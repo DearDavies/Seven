@@ -89,7 +89,7 @@ import UniformTypeIdentifiers
     required init?(coder: NSCoder) { nil }
 
     func applyTheme(_ palette: ThemePalette) {
-        window?.backgroundColor = palette.surface
+        window?.backgroundColor = palette.windowBackground
         split.applyTheme(palette)
         textView.textColor = palette.ink
         textView.applyThemeSelection(palette)
