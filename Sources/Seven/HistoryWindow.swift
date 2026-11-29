@@ -307,22 +307,13 @@ struct HistoryView: View {
 }
 
 private struct HistoryCollectionPicker: View {
-    @Environment(\.theme) private var theme
     @Binding var collection: HistoryCollection
 
     var body: some View {
-        if theme.isSystem {
-            Picker(L10n.text("range"), selection: $collection) {
-                ForEach(HistoryCollection.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-        } else {
-            SettingsSegmentedControl(
-                selection: $collection,
-                options: HistoryCollection.allCases.map { .init(value: $0, title: $0.title) },
-                accessibilityLabel: L10n.text("range")
-            )
-        }
+        SettingsSegmentedControl(
+            selection: $collection,
+            options: HistoryCollection.allCases.map { .init(value: $0, title: $0.title) },
+            accessibilityLabel: L10n.text("range")
+        )
     }
 }
