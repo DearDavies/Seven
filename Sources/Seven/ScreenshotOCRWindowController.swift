@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
     var onOpenImage: (() -> Void)?
     var onOpenFiles: (([URL]) -> Void)?
     var onTranslate: ((String) -> Void)?
+    var aiServices: () -> [OCRAIService] = { [] }
     private(set) var isPinned = false
     let textView = OCRResultTextView()
     private let progressLabel = NSTextField(labelWithString: "")
@@ -20,6 +21,7 @@ import UniformTypeIdentifiers
     private let originalButton = SymbolButton(symbol: "photo", label: L10n.text("originalImage"), size: Design.Icon.action)
     private let openButton = SymbolButton(symbol: "folder", label: L10n.text("openImage"), size: Design.Icon.action)
     private let layoutButton = SymbolButton(symbol: "text.alignleft", label: L10n.text("layout"), size: Design.Icon.action)
+    private let aiButton = SymbolButton(symbol: "sparkles", label: L10n.text("ocr.aiAction"), size: Design.Icon.action)
     let imagePreview: OCRImagePreview?
     private let split = OCRResultSplitView()
     private let textPanel = LayerBackedView(frame: .zero)
@@ -41,9 +43,11 @@ import UniformTypeIdentifiers
     private var language: String
     private var layoutSource: String?
     private var layoutLines: [OCRTextLine] = []
+    private var isAITranscription = false
     private var replacingText = false
     private var task: Task<Void, Never>?
     private var generation = UUID()
+    private var isRecognizingWithAI = false
     private var localMonitor: Any?
     private var globalMonitor: Any?
     private(set) var isRecognizing = false
@@ -123,7 +127,8 @@ import UniformTypeIdentifiers
         translateButton.target = self; translateButton.action = #selector(translateText)
         exportButton.target = self; exportButton.action = #selector(exportText)
         copyButton.target = self; copyButton.action = #selector(copyText)
-        for button in [openButton, layoutButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
+        aiButton.target = self; aiButton.action = #selector(showAIServiceMenu)
+        for button in [openButton, layoutButton, aiButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
             button.widthAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
             button.heightAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
         }
@@ -132,7 +137,7 @@ import UniformTypeIdentifiers
         progressLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         statusRow.addArrangedSubview(progress); statusRow.addArrangedSubview(progressLabel)
         statusRow.spacing = Design.Space.s; statusRow.isHidden = true
-        let bottom = NSStackView(views: [layoutButton, languageButton, NSView(), copyButton, translateButton, exportButton])
+        let bottom = NSStackView(views: [layoutButton, languageButton, NSView(), aiButton, copyButton, translateButton, exportButton])
         bottom.spacing = Design.Space.s
         let textContent = NSStackView(views: [scroll, statusRow, bottom]); textContent.orientation = .vertical
         textContent.alignment = .centerX; textContent.spacing = Design.Space.s; textContent.translatesAutoresizingMaskIntoConstraints = false
@@ -302,6 +307,7 @@ import UniformTypeIdentifiers
         copyButton.updateLocalizedLabel(L10n.text("copyText"))
         translateButton.updateLocalizedLabel(L10n.text("translate"))
         exportButton.updateLocalizedLabel(L10n.text("exportText"))
+        aiButton.updateLocalizedLabel(L10n.text("ocr.aiAction"))
         pinButton.updateLocalizedLabel(L10n.text("pinWindow2"))
         pinButton.setAccessibilityValue(isPinned ? L10n.text("pinned") : L10n.text("unpinned"))
         originalButton.updateLocalizedLabel(L10n.text("originalImage"))
@@ -318,30 +324,66 @@ import UniformTypeIdentifiers
         languageButton.apply(.init(name: language == LanguageCatalog.automatic ? L10n.text("detectAutomatically2") : OCRRecognitionLanguages.name(language), note: nil), help: L10n.text("changingTheRecognitionLanguageRunsOCRAgain"))
     }
     private func recognize() {
+        recognize(usingAI: false) { recognizer(language) }
+    }
+
+    func aiServiceMenu() -> NSMenu {
+        let menu = NSMenu(); menu.delegate = self
+        let services = aiServices()
+        let header = NSMenuItem(title: L10n.text(services.isEmpty ? "ocr.aiNoServices" : "ocr.aiSendImage"),
+                                action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        for service in services {
+            let item = OCRMenuItem(title: service.name) { [weak self] in
+                self?.recognize(usingAI: true, makeWorker: service.makeRecognizer)
+            }
+            item.toolTip = service.host
+            if #available(macOS 14.4, *) { item.subtitle = service.host }
+            menu.addItem(item)
+        }
+        if isRecognizingWithAI {
+            menu.addItem(.separator())
+            menu.addItem(OCRMenuItem(title: L10n.text("cancel")) { [weak self] in self?.cancelAIRecognition() })
+        }
+        return menu
+    }
+
+    @objc private func showAIServiceMenu() {
+        aiServiceMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -Design.Space.xs), in: aiButton)
+    }
+
+    private func recognize(usingAI: Bool, makeWorker: () throws -> any TextRecognizing) {
+        cancelRecognition()
         cancelImageCompression()
         restoreOriginalIfNeeded()
-        task?.cancel(); generation = UUID()
-        guard let image, let cg = ScreenshotSaving.cgImage(image) else { return }
-        let token = generation, worker = recognizer(language)
+        let failure = usingAI ? "ocr.aiFailed" : "ocr.recognitionFailed"
+        guard let image, let cg = ScreenshotSaving.cgImage(image), let worker = try? makeWorker() else {
+            progressKey = failure; finishRecognition(); return
+        }
+        let token = generation
+        isRecognizingWithAI = usingAI
         isRecognizing = true; progress.isHidden = false; progress.startAnimation(nil)
-        progressKey = "recognizingText"; updateActions()
+        progressKey = usingAI ? "ocr.aiRecognizing" : "recognizingText"; updateActions()
         task = Task { [weak self] in
             do {
                 let result = try await worker.recognizeText(in: cg)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 self.layoutSource = result.text
                 self.layoutLines = result.lines
-                self.replaceText(self.layoutMode.apply(to: result.text, lines: result.lines), action: L10n.text("recognizeAgain"))
+                self.isAITranscription = usingAI
+                self.replaceText(self.formatted(result.text), action: L10n.text(usingAI ? "ocr.aiAction" : "recognizeAgain"))
                 self.progressKey = nil; self.finishRecognition()
             } catch {
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                self.progressKey = "ocr.recognitionFailed"
+                self.progressKey = failure
                 self.finishRecognition()
             }
         }
     }
     private func finishRecognition() {
-        task = nil; isRecognizing = false; progress.stopAnimation(nil); progress.isHidden = true; updateActions()
+        task = nil; isRecognizingWithAI = false; isRecognizing = false
+        progress.stopAnimation(nil); progress.isHidden = true; updateActions()
         if hasShown, window?.isVisible == false { scheduleImageCompression() }
     }
     func applyLayout(_ mode: OCRResultLayout) {
@@ -349,7 +391,11 @@ import UniformTypeIdentifiers
         updateLayoutButton()
         let source = layoutSource ?? textView.string
         layoutSource = source
-        replaceText(mode.apply(to: source, lines: layoutLines), action: mode.title)
+        replaceText(formatted(source), action: mode.title)
+    }
+    private func formatted(_ source: String) -> String {
+        if isAITranscription, layoutMode == .smart { return source }
+        return layoutMode.apply(to: source, lines: layoutLines)
     }
     private func updateLayoutButton() {
         layoutButton.toolTip = L10n.format("layout2", String(describing: layoutMode.title))
@@ -393,22 +439,27 @@ import UniformTypeIdentifiers
         }
     }
     func textDidChange(_ notification: Notification) {
-        if !replacingText { layoutSource = nil; layoutLines = [] }
+        if !replacingText {
+            layoutSource = nil; layoutLines = []; isAITranscription = false
+            cancelAIRecognition()
+        }
         updateActions()
     }
     private func updateActions() {
         copyButton.isEnabled = !textView.string.isEmpty; translateButton.isEnabled = !textView.string.isEmpty
         exportButton.isEnabled = !textView.string.isEmpty; layoutButton.isEnabled = !isRecognizing
+        aiButton.isEnabled = originalImageSize != nil
         statusRow.isHidden = progressLabel.stringValue.isEmpty
     }
-    /// Closing only hides the window; the current image, edited text, undo history, and pin state remain for the app session.
+    /// Hiding keeps the local session available and stops any explicit AI request.
     override func close() {
         saveGeometry(); window?.orderOut(nil); stopOutsideMonitoring()
         imagePreview?.setPresentationActive(false)
+        if isRecognizingWithAI { cancelAIRecognition(); return }
         scheduleImageCompression()
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { close(); return false }
-    /// Tasks and window resources are actually released only when a new recognition result replaces the window or the app terminates.
+    /// Releases the session when a new result replaces the window or the app terminates.
     func dispose() {
         cancelImageCompression()
         imagePreview?.replaceDisplayedImage(nil)
@@ -417,12 +468,18 @@ import UniformTypeIdentifiers
         cancelRecognition(); stopOutsideMonitoring(); super.close()
     }
     private func cancelRecognition() { generation = UUID(); task?.cancel(); task = nil }
+    private func cancelAIRecognition() {
+        guard isRecognizingWithAI else { return }
+        cancelRecognition(); progressKey = nil; finishRecognition()
+    }
     private func stopOutsideMonitoring() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor); self.localMonitor = nil }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor); self.globalMonitor = nil }
     }
     func windowWillClose(_ notification: Notification) {
-        saveGeometry(); cancelRecognition(); stopOutsideMonitoring()
+        saveGeometry()
+        if isRecognizingWithAI { cancelAIRecognition() } else { cancelRecognition() }
+        stopOutsideMonitoring()
         cancelImageCompression()
     }
 

@@ -341,6 +341,11 @@
 "notSet" = "Sin asignar";
 "number" = "Número";
 "ocr.recognitionFailed" = "No se pudo reconocer el texto. Elige un idioma e inténtalo de nuevo.";
+"ocr.aiAction" = "Reconocer con IA";
+"ocr.aiSendImage" = "Elige un servicio al que enviar esta imagen";
+"ocr.aiNoServices" = "Activa un servicio de IA compatible con imágenes en Ajustes → Servicios";
+"ocr.aiRecognizing" = "Reconociendo con IA…";
+"ocr.aiFailed" = "Falló el reconocimiento con IA. Revisa los ajustes del servicio o prueba un modelo compatible con imágenes.";
 "ocrFailed" = "Falló el OCR";
 "ocrLanguage" = "Idioma de OCR";
 "ocrSettings" = "Configuración de OCR";
