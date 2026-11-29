@@ -202,8 +202,8 @@ final class SpeechController: NSObject, ObservableObject {
     }
 
     func setEnglishAccent(_ accent: SpeechEnglishAccent, for engine: SpeechEngineID) {
+        // Playback reads this preference when it starts. Broadcasting it would invalidate playback views.
         settings.setSpeechEnglishAccent(accent, for: engine)
-        objectWillChange.send()
     }
 
     func rate(for engine: SpeechEngineID) -> SpeechRate {
@@ -212,7 +212,6 @@ final class SpeechController: NSObject, ObservableObject {
 
     func setRate(_ rate: SpeechRate, for engine: SpeechEngineID) {
         settings.setSpeechRate(rate, for: engine)
-        objectWillChange.send()
     }
 
     func toggle(content: SpeechContent, text: String, declaredLanguage: String?) {
