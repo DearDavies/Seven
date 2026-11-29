@@ -54,6 +54,18 @@ struct ThemePalette: Equatable {
 
     var isSystem: Bool { id == Self.systemID }
 
+    var usesThemedTitlebar: Bool { !isSystem || variant == .dark }
+
+    var windowBackground: NSColor {
+        guard isSystem, usesThemedTitlebar, let appearance = AppearanceMode.dark.appearance else { return surface }
+        // AppKit can add wallpaper tint to the semantic window background in the titlebar.
+        var resolved = surface
+        appearance.performAsCurrentDrawingAppearance {
+            resolved = surface.usingColorSpace(.sRGB) ?? surface
+        }
+        return resolved
+    }
+
     init(id: String, variant: ThemeVariant, colors: [ThemeToken: NSColor], systemColorRevision: UInt64 = 0) {
         self.id = id
         self.variant = variant

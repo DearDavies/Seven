@@ -66,9 +66,9 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, Theme
 
     func applyTheme(_ palette: ThemePalette) {
         guard let window else { return }
-        window.backgroundColor = palette.surface
+        window.backgroundColor = palette.windowBackground
         if #available(macOS 26, *) {
-            let usesThemeSurface = !palette.isSystem
+            let usesThemeSurface = palette.usesThemedTitlebar
             let appearanceChanged = toolbarVariant != palette.variant
             toolbarVariant = palette.variant
             if usesThemeSurface, window.titlebarAppearsTransparent, appearanceChanged {
@@ -76,7 +76,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, Theme
                 window.titlebarAppearsTransparent = false
                 let variant = palette.variant
                 DispatchQueue.main.async { [weak self, weak window] in
-                    guard let self, self.toolbarVariant == variant, !self.themeManager.palette.isSystem else { return }
+                    guard let self, self.toolbarVariant == variant, self.themeManager.palette.usesThemedTitlebar else { return }
                     window?.titlebarAppearsTransparent = true
                 }
             } else {

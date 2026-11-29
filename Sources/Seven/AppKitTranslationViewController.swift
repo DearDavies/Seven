@@ -157,7 +157,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
     func applyTheme(_ palette: ThemePalette) {
         guard isViewLoaded, let root = view as? LayerBackedView else { return }
         root.fillColor = palette.surface
-        root.window?.backgroundColor = palette.surface
+        root.window?.backgroundColor = palette.windowBackground
         root.effectiveAppearance.performAsCurrentDrawingAppearance {
             followButton.layer?.backgroundColor = palette.surface.cgColor
         }
