@@ -388,6 +388,7 @@ private struct PermissionGuideView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let outline = RoundedRectangle(cornerRadius: Design.PermissionGuide.radius)
         VStack(alignment: .leading, spacing: Design.PermissionGuide.contentSpacing) {
             HStack(alignment: .top, spacing: Design.PermissionGuide.headerSpacing) {
                 if isWaiting {
@@ -435,7 +436,14 @@ private struct PermissionGuideView: View {
         .padding(.horizontal, Design.Space.m)
         .frame(width: width)
         .fixedSize(horizontal: false, vertical: true)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Design.PermissionGuide.radius))
+        .background {
+            if theme.variant == .dark {
+                outline.fill(ThemeStyle.background)
+                    .overlay { outline.strokeBorder(theme.swiftUI.separator) }
+            } else {
+                outline.fill(.ultraThinMaterial)
+            }
+        }
     }
 }
 
@@ -474,6 +482,7 @@ private final class PermissionGuidePanel: NSPanel {
 }
 
 private struct AppBundleDragCardContent: View {
+    @Environment(\.theme) private var theme
     @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     let url: URL
 
@@ -496,7 +505,7 @@ private struct AppBundleDragCardContent: View {
         }
         .padding(Design.PermissionGuide.cardInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ThemeStyle.permissionCardFill,
+        .background(theme.isSystem && theme.variant == .dark ? ThemeStyle.blockFill : ThemeStyle.permissionCardFill,
                     in: RoundedRectangle(cornerRadius: Design.PermissionGuide.cardRadius))
         .overlay {
             RoundedRectangle(cornerRadius: Design.PermissionGuide.cardRadius)
