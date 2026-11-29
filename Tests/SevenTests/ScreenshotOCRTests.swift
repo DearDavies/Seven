@@ -53,6 +53,36 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
             XCTAssertTrue(error is CancellationError)
         }
     }
+
+    func testSmallOCRRasterDoublesBothAxesAndPreservesTransparencyAndColorSpace() throws {
+        let source = try recognitionRaster(width: 320, height: 190)
+        let bitmap = ScreenshotImageTextRecognizer.imageForRecognition(source)
+        XCTAssertEqual(bitmap.width, 640)
+        XCTAssertEqual(bitmap.height, 380)
+        XCTAssertEqual(bitmap.colorSpace?.name, source.colorSpace?.name)
+
+        let pixels = NSBitmapImageRep(cgImage: bitmap)
+        XCTAssertEqual(pixels.colorAt(x: 0, y: 0)?.alphaComponent, 0)
+        let center = try XCTUnwrap(pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2))
+        XCTAssertEqual(center.alphaComponent, 1)
+    }
+
+    func testOCRUsesOriginalSamplesForTallAndWideRasters() throws {
+        for size in [(width: 440, height: 440), (width: 705, height: 100)] {
+            let source = try recognitionRaster(width: size.width, height: size.height)
+            XCTAssertTrue(ScreenshotImageTextRecognizer.imageForRecognition(source) === source)
+        }
+    }
+
+    private func recognitionRaster(width: Int, height: Int) throws -> CGImage {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: space,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 0.25, green: 0.5, blue: 0.75, alpha: 1)
+        context.fill(CGRect(x: width / 4, y: height / 4, width: width / 2, height: height / 2))
+        return try XCTUnwrap(context.makeImage())
+    }
 }
 
 extension ScreenshotOCRTests {

@@ -177,8 +177,62 @@ extension OCRResultLayoutTests {
     func testRestoredSmartLayoutDoesNotJoinAcrossColumnsOrLargeHeadings() {
         let lines = [line("Left", y: 0.9, width: 0.3), line("Right", x: 0.6, y: 0.9, width: 0.3), line("column", y: 0.85, width: 0.3), line("column", x: 0.6, y: 0.85, width: 0.3)]
         XCTAssertEqual(OCRResultLayout.smart.apply(to: lines.map(\.text).joined(separator: "\n"), lines: lines), "Left column\nRight column")
-        let heading = [line("标题", y: 0.9, height: 0.08), line("段落正文", y: 0.84)]
+        let heading = [line("标题", y: 0.9, height: 0.054), line("段落正文", y: 0.84)]
         XCTAssertEqual(OCRResultLayout.smart.apply(to: "标题\n段落正文", lines: heading), "标题\n段落正文")
+    }
+
+    func testSmartJoinsOffsetFragmentsInHorizontalOrderWithoutSpaceBeforeComma() {
+        let lines = [
+            line(", retained.", x: 0.31, y: 0.904, width: 0.30),
+            line("English", x: 0.1, y: 0.9, width: 0.20)
+        ]
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: ", retained.\nEnglish", lines: lines), "English, retained.")
+    }
+
+    func testSmartKeepsSameHeightColumnsSeparateWhileJoiningFragmentsWithinEach() {
+        let lines = [
+            line("right", x: 0.53, y: 0.902, width: 0.17),
+            line("the", x: 0.10, y: 0.9, width: 0.09),
+            line("left", x: 0.20, y: 0.904, width: 0.10),
+            line("column", x: 0.53, y: 0.85, width: 0.20),
+            line("column", x: 0.10, y: 0.85, width: 0.20)
+        ]
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: lines.map(\.text).joined(separator: "\n"), lines: lines),
+                       "the left column\nright column")
+    }
+
+    func testSmartMergesRaggedEnglishWrapsAndKeepsShortLineWithoutPunctuation() {
+        let lines = [
+            line("The first English line wraps", y: 0.9, width: 0.68),
+            line("before an unusually long word", y: 0.85, width: 0.76),
+            line("and ends here", y: 0.8, width: 0.34),
+            line("This is another paragraph", y: 0.75, width: 0.75),
+            line("with a final line.", y: 0.7, width: 0.45)
+        ]
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: lines.map(\.text).joined(separator: "\n"), lines: lines),
+                       "The first English line wraps before an unusually long word and ends here\nThis is another paragraph with a final line.")
+    }
+
+    func testSmartKeepsShortCodeLinesAndMixedChineseComment() {
+        let lines = [
+            line("items <- c(1, 2)", y: 0.9, width: 0.29),
+            line("n <- length(items)", y: 0.85, width: 0.36),
+            line("# 保留这行注释", y: 0.8, width: 0.22),
+            line("  print(n)", x: 0.13, y: 0.75, width: 0.20)
+        ]
+        let code = lines.map(\.text).joined(separator: "\n")
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: code, lines: lines), code)
+    }
+
+    func testSmartKeepsCodeRowsWhenRecognitionMissesAssignmentOperators() {
+        let lines = [
+            line("items c- open(\"notes.txt\")", y: 0.9, width: 0.60),
+            line("# 保留这行注释", y: 0.85, width: 0.30),
+            line("for (i in items) show(i)", y: 0.8, width: 0.58),
+            line("done", y: 0.75, width: 0.34)
+        ]
+        let raw = lines.map(\.text).joined(separator: "\n")
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines), raw)
     }
 }
 

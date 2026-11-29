@@ -21,7 +21,9 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
             try Task.checkCancellation()
             if !codes.isEmpty { return RecognizedOCRText(text: codes.joined(separator: "\n"), averageConfidence: 1) }
             do {
-                try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+                let recognitionImage = Self.imageForRecognition(image)
+                try Task.checkCancellation()
+                try VNImageRequestHandler(cgImage: recognitionImage, orientation: .up).perform([request])
             } catch {
                 try Task.checkCancellation()
                 throw error
@@ -41,6 +43,27 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
             worker.cancel()
             request.cancel()
         }
+    }
+
+    static func imageForRecognition(_ image: CGImage) -> CGImage {
+        // Keep the extra raster bounded and preserve the original normalized coordinates.
+        guard min(image.width, image.height) <= 320, max(image.width, image.height) <= 640,
+              image.bitsPerComponent == 8, let colorSpace = image.colorSpace,
+              colorSpace.model == .rgb, !CGColorSpaceUsesExtendedRange(colorSpace) else { return image }
+        if #available(macOS 15, *), image.contentHeadroom > 1 { return image }
+
+        let width = image.width * 2
+        let height = image.height * 2
+        let alpha: CGImageAlphaInfo
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: alpha = .noneSkipLast
+        default: alpha = .premultipliedLast
+        }
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: colorSpace, bitmapInfo: alpha.rawValue) else { return image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage() ?? image
     }
 }
 
