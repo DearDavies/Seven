@@ -16,12 +16,84 @@ enum OCRVerticalTiling {
     static let overlap = 96
     static let maximumTileCount = 16
 
+    enum Retry: String {
+        case none, keptFirstPass, accepted
+    }
+
+    struct SmallTextResult {
+        let lines: [OCRTextLine]
+        let retry: Retry
+        let tileCount: Int
+    }
+
     static func strategy(for image: CGImage) throws -> Strategy {
         try Task.checkCancellation()
         let height = image.height
         if height >= 3_000, Double(height) >= Double(image.width) * 1.5 { return .long }
         guard height >= 1_800 else { return .whole }
-        return try hasDenseTextBands(image) ? .dense : .whole
+        let bands = try projectedTextBands(image)
+        return bands?.isRegular(minimumCount: 120, maximumPitch: 15) == true ? .dense : .whole
+    }
+
+    static func retrySmallText(
+        in image: CGImage,
+        firstPass: [OCRTextLine],
+        using recognizeSlice: (CGImage) async throws -> [OCRTextLine]
+    ) async throws -> SmallTextResult {
+        try Task.checkCancellation()
+        guard (480...1_600).contains(image.width), (900..<1_800).contains(image.height),
+              let bands = try projectedTextBands(image),
+              bands.isRegular(minimumCount: 70, maximumPitch: 12),
+              let glyphHeight = median(bands.rows.map { CGFloat($0.count) }), glyphHeight <= 9 else {
+            return SmallTextResult(lines: firstPass, retry: .none, tileCount: 0)
+        }
+        let covered = bands.coveredRows(by: firstPass)
+        guard covered.count * 100 <= bands.rows.count * 85 else {
+            return SmallTextResult(lines: firstPass, retry: .none, tileCount: 0)
+        }
+        let plan = slices(for: .dense, height: image.height)
+        var attemptedTiles = 0
+        do {
+            let retry = try await recognize(in: image, slices: plan) { tile in
+                guard let enlarged = resampled(tile, scale: 1.5) else { throw OCRFailure.imageUnavailable }
+                try Task.checkCancellation()
+                attemptedTiles += 1
+                return try await recognizeSlice(enlarged)
+            }
+            let newCoverage = bands.coveredRows(by: retry)
+            // Count distinct image bands so additional fragments from the same line cannot win.
+            let minimumGain = max(5, (bands.rows.count + 9) / 10)
+            let maximumLoss = max(2, bands.rows.count / 20)
+            if newCoverage.count - covered.count >= minimumGain,
+               covered.subtracting(newCoverage).count <= maximumLoss {
+                return SmallTextResult(lines: retry, retry: .accepted, tileCount: attemptedTiles)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+        }
+        return SmallTextResult(lines: firstPass, retry: .keptFirstPass, tileCount: attemptedTiles)
+    }
+
+    static func resampled(_ image: CGImage, scale: CGFloat) -> CGImage? {
+        if #available(macOS 15, *), image.contentHeadroom > 1 { return nil }
+        guard image.bitsPerComponent == 8, let originalColor = image.colorSpace,
+              !CGColorSpaceUsesExtendedRange(originalColor),
+              originalColor.model == .rgb || originalColor.model == .monochrome else { return nil }
+        let colorSpace = originalColor.model == .rgb ? originalColor : CGColorSpaceCreateDeviceRGB()
+        let width = Int((CGFloat(image.width) * scale).rounded())
+        let height = Int((CGFloat(image.height) * scale).rounded())
+        let alpha: CGImageAlphaInfo
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: alpha = .noneSkipLast
+        default: alpha = .premultipliedLast
+        }
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: colorSpace, bitmapInfo: alpha.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 
     static func slices(for strategy: Strategy, height: Int) -> [Range<Int>] {
@@ -146,13 +218,42 @@ enum OCRVerticalTiling {
         return upper.confidence >= lower.confidence
     }
 
-    private static func hasDenseTextBands(_ image: CGImage) throws -> Bool {
+    private struct TextBands {
+        let rows: [Range<Int>]
+        let height: Int
+        let sourceScale: CGFloat
+
+        func isRegular(minimumCount: Int, maximumPitch: CGFloat) -> Bool {
+            guard rows.count >= minimumCount else { return false }
+            let pitches = zip(rows, rows.dropFirst()).map { CGFloat($1.lowerBound - $0.lowerBound) * sourceScale }
+            guard let pitch = median(pitches), (4...maximumPitch).contains(pitch) else { return false }
+            let tolerance = max(1, pitch * 0.2)
+            return pitches.filter { abs($0 - pitch) <= tolerance }.count * 10 >= pitches.count * 7
+        }
+
+        func coveredRows(by lines: [OCRTextLine]) -> Set<Int> {
+            var covered: Set<Int> = []
+            let rasterHeight = CGFloat(height)
+            for line in lines {
+                let box = line.boundingBox
+                let center = (1 - box.midY) * rasterHeight
+                guard center.isFinite, box.height > 0, box.height * rasterHeight <= 24 else { continue }
+                if let index = rows.firstIndex(where: { center >= CGFloat($0.lowerBound) - 1
+                    && center <= CGFloat($0.upperBound) + 1 }) {
+                    covered.insert(index)
+                }
+            }
+            return covered
+        }
+    }
+
+    private static func projectedTextBands(_ image: CGImage) throws -> TextBands? {
         // Limit the probe's memory and preserve vertical detail on normal screenshot sizes.
         let width = min(image.width, 768), height = min(image.height, 4_096)
         guard width >= 32, let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                                    bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                                                    bitmapInfo: CGImageAlphaInfo.none.rawValue),
-              let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+              let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
 
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         context.setFillColor(gray: 1, alpha: 1)
@@ -162,7 +263,7 @@ enum OCRVerticalTiling {
         let scale = CGFloat(image.height) / CGFloat(height)
         let minimumBandHeight = max(2, Int(ceil(3 / scale)))
         let minimumInk = max(3, width / 660)
-        var rows: [Int] = []
+        var rows: [Range<Int>] = []
         var start: Int?
         for y in 0...height {
             if y.isMultiple(of: 64) { try Task.checkCancellation() }
@@ -182,16 +283,11 @@ enum OCRVerticalTiling {
             if ink >= minimumInk && ink < width / 4 {
                 if start == nil { start = y }
             } else if let first = start {
-                if y - first >= minimumBandHeight { rows.append(first) }
+                if y - first >= minimumBandHeight { rows.append(first..<y) }
                 start = nil
             }
         }
-        guard rows.count >= 120 else { return false }
-        let pitches = zip(rows, rows.dropFirst()).map { CGFloat($1 - $0) * scale }
-        guard let pitch = median(pitches), (4...15).contains(pitch) else { return false }
-        let tolerance = max(1, pitch * 0.2)
-        let regular = pitches.filter { abs($0 - pitch) <= tolerance }.count
-        return regular * 10 >= pitches.count * 7
+        return TextBands(rows: rows, height: height, sourceScale: scale)
     }
 
     private static func median<T: Comparable>(_ values: [T]) -> T? {

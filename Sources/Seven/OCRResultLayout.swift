@@ -17,7 +17,10 @@ enum OCRResultLayout: String, CaseIterable {
            lines.allSatisfy({ !$0.boundingBox.isEmpty && !$0.boundingBox.isInfinite && !Self.isBlank($0.text) }) {
             let advance = Self.typicalAdvance(lines)
             return Self.columns(lines, advance: advance).map { column in
-                Self.layoutColumn(Self.physicalRows(column, advance: advance), advance: advance)
+                if let table = Self.denseTableRows(column, advance: advance) {
+                    return table.joined(separator: "\n")
+                }
+                return Self.layoutColumn(Self.physicalRows(column, advance: advance), advance: advance)
             }.joined(separator: "\n")
         }
         // Edited text has no reliable geometry.
@@ -112,6 +115,41 @@ enum OCRResultLayout: String, CaseIterable {
             rows.append(PhysicalRow(line))
         }
         return rows.map(\.line)
+    }
+
+    private static func denseTableRows(_ lines: [OCRTextLine], advance: CGFloat) -> [String]? {
+        // Apply only inside a detected column. Isolated fragments still use normal prose layout.
+        guard lines.count >= 36, advance > 0, let height = median(lines.map { $0.boundingBox.height }),
+              height <= 0.009 else { return nil }
+        var rows: [[OCRTextLine]] = []
+        for line in lines.sorted(by: { $0.boundingBox.midY > $1.boundingBox.midY }) {
+            // Use a fixed anchor to prevent two close rows from chaining through a tall glyph.
+            if let anchor = rows.last?.first, anchor.boundingBox.midY - line.boundingBox.midY <= height * 0.45 {
+                rows[rows.count - 1].append(line)
+            } else {
+                rows.append([line])
+            }
+        }
+        let dataRows = rows.filter { row in
+            row.count >= 3
+                && row.contains { $0.text.contains(where: { "|｜│".contains($0) }) }
+                && row.contains { $0.text.range(of: #"^\s*[|｜│]?\s*[+-]?\d"#, options: .regularExpression) != nil }
+        }.count
+        guard dataRows >= 10, dataRows * 4 >= rows.count else { return nil }
+        return rows.map { row in
+            let ordered = row.sorted { $0.boundingBox.minX < $1.boundingBox.minX }
+            var text = ordered[0].text
+            for (left, right) in zip(ordered, ordered.dropFirst()) {
+                // Approximate visible field spacing without changing the recognized tokens.
+                if text.last?.isWhitespace == false, right.text.first?.isWhitespace == false {
+                    let gap = (right.boundingBox.minX - left.boundingBox.maxX) / advance
+                    let spaces = Int(min(32, max(1, gap.rounded())))
+                    text += String(repeating: " ", count: spaces)
+                }
+                text += right.text
+            }
+            return text
+        }
     }
 
     private static func layoutColumn(_ rows: [OCRTextLine], advance: CGFloat) -> String {

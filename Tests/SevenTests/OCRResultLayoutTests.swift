@@ -307,6 +307,48 @@ extension OCRResultLayoutTests {
         let raw = rows.joined(separator: "\n")
         XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines), raw)
     }
+
+    func testSmartReassemblesDenseTableFieldsAndPreservesRecognizedCharacters() {
+        let lines = (0..<16).flatMap { index -> [OCRTextLine] in
+            let y = 0.92 - CGFloat(index) * 0.009
+            return [
+                line("｜hold", x: 0.40, y: y + 0.0002, width: 0.06, height: 0.006),
+                line("R-\(100 + index) |", x: 0.05, y: y, width: 0.09, height: 0.006),
+                line("\(14 + index)", x: 0.28, y: y - 0.0001, width: 0.026, height: 0.006),
+                line("北区", x: 0.18, y: y + 0.0001, width: 0.025, height: 0.006)
+            ]
+        }
+        let header = line("Record ID / Region / Value / State", x: 0.05, y: 0.94, width: 0.42, height: 0.006)
+        let overlappingLabel = line("Note", x: 0.46, y: 0.9401, width: 0.10, height: 0.006)
+        let all = [header, overlappingLabel] + lines
+        let raw = all.map(\.text).joined(separator: "\n")
+        let smart = OCRResultLayout.smart.apply(to: raw, lines: all)
+        let rows = smart.components(separatedBy: "\n")
+        XCTAssertEqual(rows.first, header.text + " Note")
+        XCTAssertEqual(rows.dropFirst().map { $0.split(whereSeparator: \.isWhitespace).joined() },
+                       (0..<16).map { "R-\(100 + $0)|北区\(14 + $0)｜hold" })
+        XCTAssertEqual(OCRResultLayout.lines.apply(to: raw, lines: all), raw)
+        XCTAssertEqual(OCRResultLayout.merged.apply(to: raw, lines: all), OCRResultLayout.merged.apply(to: raw))
+    }
+
+    func testSmartKeepsRealColumnsSeparateEvenWithSameHeightNumericFields() throws {
+        let lines = (0..<16).flatMap { index -> [OCRTextLine] in
+            let y = 0.92 - CGFloat(index) * 0.010
+            return [
+                line("\(index) | Right", x: 0.68, y: y + 0.0002, width: 0.19, height: 0.006),
+                line("\(index) | Left", x: 0.05, y: y, width: 0.19, height: 0.006),
+                line("\(index) | Middle", x: 0.37, y: y + 0.0001, width: 0.19, height: 0.006)
+            ]
+        }
+        let raw = lines.map(\.text).joined(separator: "\n")
+        let smart = OCRResultLayout.smart.apply(to: raw, lines: lines)
+        let lastLeft = try XCTUnwrap(smart.range(of: "15 | Left"))
+        let firstMiddle = try XCTUnwrap(smart.range(of: "0 | Middle"))
+        let lastMiddle = try XCTUnwrap(smart.range(of: "15 | Middle"))
+        let firstRight = try XCTUnwrap(smart.range(of: "0 | Right"))
+        XCTAssertLessThan(lastLeft.lowerBound, firstMiddle.lowerBound)
+        XCTAssertLessThan(lastMiddle.lowerBound, firstRight.lowerBound)
+    }
 }
 
 extension OCRResultWindowTests {

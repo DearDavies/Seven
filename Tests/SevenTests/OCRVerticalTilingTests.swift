@@ -89,6 +89,96 @@ final class OCRVerticalTilingTests: XCTestCase {
         XCTAssertEqual(calls, 1)
     }
 
+    func testSmallTextRetrySkipsOrdinaryImagesAndCompleteFirstPass() async throws {
+        for image in [
+            try raster(width: 479, height: 900, rows: 70, pitch: 12),
+            try raster(width: 480, height: 899, rows: 70, pitch: 12),
+            try raster(width: 480, height: 1_800, rows: 70, pitch: 12),
+            try raster(width: 480, height: 900, rows: 69, pitch: 12),
+            try raster(width: 480, height: 1_000, rows: 70, pitch: 13),
+            try raster(width: 480, height: 900, rows: 70, pitch: 12, glyphHeight: 10)
+        ] {
+            let result = try await OCRVerticalTiling.retrySmallText(in: image, firstPass: []) { _ in
+                XCTFail("Ordinary image must only use the first request")
+                return []
+            }
+            XCTAssertEqual(result.retry, .none)
+        }
+        let image = try raster(width: 480, height: 900, rows: 70, pitch: 12)
+        let original = smallTextLines(in: 0..<900, rows: 0..<60)
+        let result = try await OCRVerticalTiling.retrySmallText(in: image, firstPass: original) { _ in
+            XCTFail("Enough bands were already recognized")
+            return []
+        }
+        XCTAssertEqual(result.retry, .none)
+        XCTAssertEqual(result.lines, original)
+    }
+
+    func testSmallTextRetryUsesScaledTilesButReturnsSourceCoordinates() async throws {
+        let image = try raster(width: 480, height: 900, rows: 70, pitch: 12)
+        let original = smallTextLines(in: 0..<900, rows: 0..<50)
+        let plan = OCRVerticalTiling.slices(for: .dense, height: 900)
+        var calls = 0
+        let result = try await OCRVerticalTiling.retrySmallText(in: image, firstPass: original) { scaled in
+            let slice = plan[calls]
+            calls += 1
+            XCTAssertEqual(scaled.width, 720)
+            XCTAssertEqual(scaled.height, Int(Double(slice.count) * 1.5))
+            return smallTextLines(in: slice, rows: 0..<70)
+        }
+        XCTAssertEqual(result.retry, .accepted)
+        XCTAssertEqual(result.tileCount, 2)
+        XCTAssertEqual(result.lines.count, 70)
+        let recovered = try XCTUnwrap(result.lines.first(where: { $0.text == "Row 65" }))
+        let expected = try XCTUnwrap(smallTextLines(in: 0..<900, rows: 65..<66).first)
+        XCTAssertEqual(recovered.boundingBox.midY, expected.boundingBox.midY, accuracy: 1e-10)
+        XCTAssertEqual(recovered.boundingBox.height, expected.boundingBox.height, accuracy: 1e-10)
+    }
+
+    func testSmallTextRetryKeepsFirstPassWhenMoreFragmentsDoNotIncreaseCoverage() async throws {
+        let image = try raster(width: 480, height: 900, rows: 70, pitch: 12)
+        let original = smallTextLines(in: 0..<900, rows: 0..<50)
+        let plan = OCRVerticalTiling.slices(for: .dense, height: 900)
+        var calls = 0
+        let result = try await OCRVerticalTiling.retrySmallText(in: image, firstPass: original) { _ in
+            let slice = plan[calls]
+            calls += 1
+            let lines = smallTextLines(in: slice, rows: 0..<53)
+            return lines + lines
+        }
+        XCTAssertEqual(result.retry, .keptFirstPass)
+        XCTAssertEqual(result.tileCount, 2)
+        XCTAssertEqual(result.lines, original)
+    }
+
+    func testSmallTextRetryCancelsWithoutReturningFirstPassOrStartingNextTile() async throws {
+        let image = try raster(width: 480, height: 900, rows: 70, pitch: 12)
+        let original = smallTextLines(in: 0..<900, rows: 0..<45)
+        let gate = SliceGate()
+        let task = Task {
+            try await OCRVerticalTiling.retrySmallText(in: image, firstPass: original) { _ in await gate.read() }
+        }
+        await gate.waitForFirstSlice()
+        task.cancel()
+        await gate.releaseFirstSlice()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled retry must not return a result")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        let calls = await gate.calls
+        XCTAssertEqual(calls, 1)
+    }
+
+    private func smallTextLines(in slice: Range<Int>, rows: Range<Int>) -> [OCRTextLine] {
+        rows.compactMap { row in
+            let top = 900 - row * 12 - 8
+            guard top >= slice.lowerBound, top + 7 <= slice.upperBound else { return nil }
+            return line("Row \(row)", top: top, height: 7, slice: slice)
+        }
+    }
+
     private func line(_ text: String, x: CGFloat = 0.10, width: CGFloat = 0.32, top: Int, height: Int = 10,
                       slice: Range<Int>, confidence: Float = 1, xOffset: CGFloat = 0) -> OCRTextLine {
         OCRTextLine(text: text, boundingBox: CGRect(x: x + xOffset, y: CGFloat(slice.upperBound - top - height) / CGFloat(slice.count),
@@ -96,7 +186,8 @@ final class OCRVerticalTilingTests: XCTestCase {
                     confidence: confidence)
     }
 
-    private func raster(width: Int = 256, height: Int, rows: Int = 0, pitch: Int = 15, dark: Bool = false) throws -> CGImage {
+    private func raster(width: Int = 256, height: Int, rows: Int = 0, pitch: Int = 15, dark: Bool = false,
+                        glyphHeight: Int = 7) throws -> CGImage {
         let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                              bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
                                              bitmapInfo: CGImageAlphaInfo.none.rawValue))
@@ -105,7 +196,7 @@ final class OCRVerticalTilingTests: XCTestCase {
         context.setFillColor(gray: dark ? 0.85 : 0.25, alpha: 1)
         for row in 0..<rows {
             for glyph in 0..<8 {
-                context.fill(CGRect(x: 12 + glyph * 12, y: row * pitch + 1, width: 6, height: 7))
+                context.fill(CGRect(x: 12 + glyph * 12, y: row * pitch + 1, width: 6, height: glyphHeight))
             }
         }
         return try XCTUnwrap(context.makeImage())

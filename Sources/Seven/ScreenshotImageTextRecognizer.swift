@@ -19,16 +19,20 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
             let started = ProcessInfo.processInfo.systemUptime
             let strategy = try OCRVerticalTiling.strategy(for: image)
             let slices = OCRVerticalTiling.slices(for: strategy, height: image.height)
-            defer {
-                let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1_000)
-                Self.diagnostics.info("vision_ocr strategy=\(strategy.rawValue, privacy: .public) slices=\(slices.count, privacy: .public) width=\(image.width, privacy: .public) height=\(image.height, privacy: .public) elapsed_ms=\(elapsed, privacy: .public)")
-            }
+            var retryDisposition = OCRVerticalTiling.Retry.none
+            var retryTiles = 0
             let lines: [OCRTextLine]
             if strategy == .whole {
-                lines = try await recognizeLines(in: Self.imageForRecognition(image))
+                let firstPass = try await recognizeLines(in: Self.imageForRecognition(image))
+                let result = try await OCRVerticalTiling.retrySmallText(in: image, firstPass: firstPass, using: recognizeLines)
+                lines = result.lines
+                retryDisposition = result.retry
+                retryTiles = result.tileCount
             } else {
                 lines = try await OCRVerticalTiling.recognize(in: image, slices: slices, using: recognizeLines)
             }
+            let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1_000)
+            Self.diagnostics.info("vision_ocr strategy=\(strategy.rawValue, privacy: .public) slices=\(slices.count, privacy: .public) retry=\(retryDisposition.rawValue, privacy: .public) retry_slices=\(retryTiles, privacy: .public) width=\(image.width, privacy: .public) height=\(image.height, privacy: .public) elapsed_ms=\(elapsed, privacy: .public)")
             let text = lines.map(\.text).joined(separator: "\n")
             guard !text.isEmpty else { throw ScreenshotTranslationError.noText }
             return RecognizedOCRText(text: text, averageConfidence: lines.reduce(0) { $0 + $1.confidence } / Float(lines.count), lines: lines)
@@ -73,22 +77,8 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
     static func imageForRecognition(_ image: CGImage) -> CGImage {
         // Keep the extra raster bounded and preserve the original normalized coordinates.
         guard min(image.width, image.height) <= 320, max(image.width, image.height) <= 640,
-              image.bitsPerComponent == 8, let colorSpace = image.colorSpace,
-              colorSpace.model == .rgb, !CGColorSpaceUsesExtendedRange(colorSpace) else { return image }
-        if #available(macOS 15, *), image.contentHeadroom > 1 { return image }
-
-        let width = image.width * 2
-        let height = image.height * 2
-        let alpha: CGImageAlphaInfo
-        switch image.alphaInfo {
-        case .none, .noneSkipFirst, .noneSkipLast: alpha = .noneSkipLast
-        default: alpha = .premultipliedLast
-        }
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: colorSpace, bitmapInfo: alpha.rawValue) else { return image }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return context.makeImage() ?? image
+              image.colorSpace?.model == .rgb else { return image }
+        return OCRVerticalTiling.resampled(image, scale: 2) ?? image
     }
 }
 
