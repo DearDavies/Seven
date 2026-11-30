@@ -16,11 +16,13 @@ enum OCRResultLayout: String, CaseIterable {
         if !lines.isEmpty, lines.map(\.text).joined(separator: "\n") == text,
            lines.allSatisfy({ !$0.boundingBox.isEmpty && !$0.boundingBox.isInfinite && !Self.isBlank($0.text) }) {
             let advance = Self.typicalAdvance(lines)
-            return Self.columns(lines, advance: advance).map { column in
+            let columns = Self.columns(lines, advance: advance)
+            return columns.map { column in
                 if let table = Self.denseTableRows(column, advance: advance) {
                     return table.joined(separator: "\n")
                 }
-                return Self.layoutColumn(Self.physicalRows(column, advance: advance), advance: advance)
+                return Self.layoutColumn(Self.physicalRows(column, advance: advance), advance: advance,
+                                         restoresCodeIndentation: columns.count == 1)
             }.joined(separator: "\n")
         }
         // Edited text has no reliable geometry.
@@ -152,9 +154,14 @@ enum OCRResultLayout: String, CaseIterable {
         }
     }
 
-    private static func layoutColumn(_ rows: [OCRTextLine], advance: CGFloat) -> String {
+    private static func layoutColumn(_ rows: [OCRTextLine], advance: CGFloat, restoresCodeIndentation: Bool) -> String {
         guard !rows.isEmpty else { return "" }
         let protected = recordRows(rows, advance: advance)
+        let code = codeTranscription(rows, advance: advance, restoresIndentation: restoresCodeIndentation)
+        func render(_ indices: Range<Int>) -> String {
+            if let code { return code[indices].joined(separator: "\n") }
+            return reflow(rows[indices], advance: advance, protected: protected)
+        }
         let pairs = zip(rows, rows.dropFirst())
         let gaps = pairs.compactMap { a, b -> CGFloat? in
             let height = max(a.boundingBox.height, b.boundingBox.height)
@@ -177,13 +184,69 @@ enum OCRResultLayout: String, CaseIterable {
                 && (endsSentence(a.text) || isParagraphItem(a.text) || isParagraphItem(b.text) || protected.contains(offset))
             if blankLine || distance <= 0 || gap > max(height * 0.8, typicalGap * 1.8)
                 || height > min(a.boundingBox.height, b.boundingBox.height) * 1.4 {
-                output += reflow(rows[start..<next], advance: advance, protected: protected)
+                output += render(start..<next)
                 output += blankLine ? "\n\n" : "\n"
                 start = next
             }
         }
-        return output + reflow(rows[start...], advance: advance, protected: protected)
+        return output + render(start..<rows.count)
     }
+
+    private static func codeTranscription(_ rows: [OCRTextLine], advance: CGFloat, restoresIndentation: Bool) -> [String]? {
+        let text = rows.map(\.text)
+        let pythonLines = text.filter { $0.range(of: pythonSyntax, options: .regularExpression) != nil }.count
+        let python = pythonLines >= 3 && pythonLines * 4 >= rows.count
+            && text.contains { $0.range(of: pythonDeclaration, options: .regularExpression) != nil }
+        let properties = text.filter { $0.range(of: jsonProperty, options: .regularExpression) != nil }.count
+        let braces = text.filter { $0.range(of: #"^\s*[\[\]{}｛｝]\s*,?\s*$"#, options: .regularExpression) != nil }.count
+        let json = properties >= 2 && properties * 3 >= rows.count && (braces >= 2 || properties >= 6)
+        let declarations = text.filter { $0.range(of: braceDeclaration, options: .regularExpression) != nil }.count
+        let braceCode = declarations >= 2 && braces >= 1
+            && text.filter { $0.range(of: codeSyntax, options: .regularExpression) != nil }.count * 3 >= rows.count
+        guard python || json || braceCode else { return nil }
+        return restoresIndentation ? restoringIndentation(rows, advance: advance) : text
+    }
+
+    private static func restoringIndentation(_ rows: [OCRTextLine], advance: CGFloat) -> [String] {
+        let text = rows.map(\.text)
+        guard rows.count >= 5, advance > 0 else { return text }
+        let origins = rows.map { $0.boundingBox.minX }
+        var clusters: [[CGFloat]] = []
+        for x in origins.sorted() {
+            if let anchor = clusters.last?.first, x - anchor <= advance * 0.85 {
+                clusters[clusters.count - 1].append(x)
+            } else {
+                clusters.append([x])
+            }
+        }
+        let anchors = clusters.filter { $0.count >= 2 }.compactMap(median)
+        let gaps = zip(anchors, anchors.dropFirst()).map { $1 - $0 }
+        guard let left = anchors.first, let narrowest = gaps.min() else { return text }
+        let spaces = narrowest / advance
+        guard let step = [2, 4].min(by: { abs(CGFloat($0) - spaces) < abs(CGFloat($1) - spaces) }),
+              abs(CGFloat(step) - spaces) <= CGFloat(step) * 0.25 else { return text }
+        let nominalPitch = CGFloat(step) * advance
+        // Fit the interval across the observed levels without accumulating the smallest gap's error.
+        guard let pitch = median(gaps.map { $0 / max(1, ($0 / nominalPitch).rounded()) }) else { return text }
+        func level(_ x: CGFloat) -> Int? {
+            let position = ((x - left) / pitch).rounded()
+            guard (0...16).contains(position), abs(x - (left + position * pitch)) <= advance * 0.8 else { return nil }
+            return Int(position)
+        }
+        guard anchors.allSatisfy({ level($0) != nil }) else { return text }
+        let levels = origins.map(level)
+        guard levels.compactMap({ $0 }).count * 5 >= rows.count * 4 else { return text }
+        return zip(text, levels).map { row, indent in
+            guard let indent, indent > 0, row.first?.isWhitespace == false else { return row }
+            return String(repeating: " ", count: indent * step) + row
+        }
+    }
+
+    private static let pythonDeclaration = #"^\s*(?:(?:async\s+)?(?:def|class)\s+\w+[^:：]*[:：]\s*$|(?:from\s+[\w.]+\s+import|import)\s+[\w.]+)"#
+    private static let pythonSyntax = pythonDeclaration
+        + #"|^\s*(?:return(?:\s+\S|\s*$)|(?:if|elif|else|for|while|try|except|finally|with)\b[^:：]*[:：]\s*$)"#
+    private static let jsonProperty = #"^\s*["“”][^"“”]+["“”]\s*[:：]\s*\S"#
+    private static let braceDeclaration = #"^\s*(?:(?:func|function|class|struct|enum)\s+\w+|(?:let|const|var)\s+\w+\s*=)"#
 
     private static func regularLinePitch(_ pairs: Zip2Sequence<[OCRTextLine], ArraySlice<OCRTextLine>>) -> CGFloat? {
         let pitches = pairs.compactMap { a, b -> CGFloat? in

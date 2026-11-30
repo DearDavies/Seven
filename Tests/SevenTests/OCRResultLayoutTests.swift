@@ -50,6 +50,51 @@ final class OCRResultLayoutTests: XCTestCase {
         controller.applyLayout(.lines)
         XCTAssertEqual(controller.textView.string, "原始\n折行")
     }
+
+    func testOCRTextViewKeepsVerbatimPunctuationAcrossLayoutRoundTrip() async throws {
+        let rows = ["let value = \"literal\" -- ...", "next line"]
+        let lines = rows.enumerated().map { index, text in
+            OCRTextLine(text: text, boundingBox: CGRect(x: 0.1, y: 0.8 - Double(index) * 0.12, width: 0.5, height: 0.03))
+        }
+        let raw = rows.joined(separator: "\n")
+        let controller = ScreenshotOCRWindowController(result: .init(text: raw, averageConfidence: 1, lines: lines), defaults: nil)
+        defer { controller.dispose() }
+        controller.showWindow(nil)
+        let editor = controller.textView
+        XCTAssertFalse(editor.isAutomaticQuoteSubstitutionEnabled || editor.isAutomaticDashSubstitutionEnabled
+                       || editor.isAutomaticTextReplacementEnabled || editor.isAutomaticSpellingCorrectionEnabled
+                       || editor.isContinuousSpellCheckingEnabled || editor.isGrammarCheckingEnabled
+                       || editor.isAutomaticLinkDetectionEnabled)
+        let initial = editor.string
+        controller.applyLayout(.merged)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(editor.string, rows.joined(separator: " "))
+        controller.applyLayout(.lines)
+        XCTAssertEqual(editor.string, raw)
+        controller.applyLayout(.smart)
+        XCTAssertEqual(editor.string, initial)
+    }
+
+    func testUndoAndRedoOfLayoutRestoreModeAndOriginalGeometry() throws {
+        let rows = ["First paragraph", "Second paragraph"]
+        let lines = rows.enumerated().map { index, text in
+            OCRTextLine(text: text, boundingBox: CGRect(x: 0.1, y: 0.8 - Double(index) * 0.12, width: 0.5, height: 0.03))
+        }
+        let raw = rows.joined(separator: "\n")
+        let controller = ScreenshotOCRWindowController(result: .init(text: raw, averageConfidence: 1, lines: lines), defaults: nil)
+        defer { controller.dispose() }
+        controller.showWindow(nil)
+        let undo = try XCTUnwrap(controller.textView.undoManager)
+        controller.applyLayout(.merged)
+        XCTAssertEqual(controller.textView.string, rows.joined(separator: " "))
+        undo.undo()
+        XCTAssertEqual(controller.layoutMode, .smart)
+        XCTAssertEqual(controller.textView.string, raw)
+        undo.redo()
+        XCTAssertEqual(controller.layoutMode, .merged)
+        controller.applyLayout(.smart)
+        XCTAssertEqual(controller.textView.string, raw)
+    }
     func testCopyUsesCurrentEditedText() throws {
         var copied = ""
         let controller = ScreenshotOCRWindowController(result: .init(text: "original", averageConfidence: 1), defaults: nil, copy: { copied = $0; return true })
@@ -348,6 +393,58 @@ extension OCRResultLayoutTests {
         let firstRight = try XCTUnwrap(smart.range(of: "0 | Right"))
         XCTAssertLessThan(lastLeft.lowerBound, firstMiddle.lowerBound)
         XCTAssertLessThan(lastMiddle.lowerBound, firstRight.lowerBound)
+    }
+
+    func testSmartPreservesPythonRowsAndRecoversFourSpaceIndentationFromGeometry() {
+        let content = ["# example", "from re import compile", "def parse(value):", "value = value.strip()",
+                       "if value:", "for part in value:", "if part:", "return part", "return None",
+                       "return value", "return result", "return value"]
+        let indents = [0, 0, 0, 4, 4, 8, 12, 16, 16, 12, 8, 4]
+        let positions: [CGFloat] = [0.10, 0.149, 0.198, 0.241, 0.289]
+        let lines = content.indices.map { index in
+            line(content[index], x: positions[indents[index] / 4],
+                 y: 0.9 - CGFloat(index) * 0.05, width: 0.012 * CGFloat(content[index].count))
+        }
+        let raw = content.joined(separator: "\n")
+        let expected = zip(content, indents).map { String(repeating: " ", count: $1) + $0 }.joined(separator: "\n")
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines), expected)
+        XCTAssertEqual(OCRResultLayout.lines.apply(to: raw, lines: lines), raw)
+    }
+
+    func testSmartRecoversTwoSpaceJSONWithoutChangingExistingWhitespace() {
+        let content = ["{", "\"metadata\": {", "    \"count\": 12,", "\"label\": \"example\"", "},", "\"active\": true", "}"]
+        let indents = [0, 2, 4, 4, 2, 2, 0]
+        let lines = content.indices.map { index in
+            line(content[index], x: 0.1 + CGFloat(indents[index]) * 0.014, y: 0.9 - CGFloat(index) * 0.05,
+                 width: CGFloat(content[index].trimmingCharacters(in: .whitespaces).count) * 0.014)
+        }
+        let raw = content.joined(separator: "\n")
+        let expected = zip(content, indents).map { String(repeating: " ", count: $1) + $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: "\n")
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines), expected)
+    }
+
+    func testSmartDoesNotAddIndentationToParagraphsOrCenteredHeading() {
+        let content = ["示例标题", "第一段开头", "这里是正文。", "第二段开头", "这里也是正文。"]
+        let positions: [CGFloat] = [0.30, 0.14, 0.10, 0.14, 0.10]
+        let lines = content.indices.map { index in
+            line(content[index], x: positions[index], y: 0.9 - CGFloat(index) * 0.06,
+                 width: 0.04 * CGFloat(content[index].count), height: index == 0 ? 0.06 : 0.04)
+        }
+        let result = OCRResultLayout.smart.apply(to: content.joined(separator: "\n"), lines: lines)
+        XCTAssertFalse(result.split(separator: "\n").contains { $0.hasPrefix(" ") })
+    }
+
+    func testSmartKeepsPythonBreaksWhenTheIndentationGridIsUnstable() {
+        let content = ["from re import compile", "def parse(value):", "if value:", "return value",
+                       "return None", "return result"]
+        let origins: [CGFloat] = [0.10, 0.10, 0.13, 0.13, 0.17, 0.17]
+        let lines = content.indices.map { index in
+            line(content[index], x: origins[index], y: 0.9 - CGFloat(index) * 0.05,
+                 width: 0.012 * CGFloat(content[index].count))
+        }
+        let raw = content.joined(separator: "\n")
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines), raw)
     }
 }
 
