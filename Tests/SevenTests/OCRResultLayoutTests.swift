@@ -234,6 +234,79 @@ extension OCRResultLayoutTests {
         let raw = lines.map(\.text).joined(separator: "\n")
         XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines), raw)
     }
+
+    func testSmartPreservesContinuousRecordsAndAdjacentShortLabelsAfterJoiningFragments() {
+        let lines = [
+            line("Audit summary", y: 0.94, width: 0.7),
+            line("Left column", y: 0.89, width: 0.7),
+            line("B01 ｜ east", y: 0.84, width: 0.32),
+            line("｜ 14 ｜ pass", x: 0.43, y: 0.842, width: 0.37),
+            line("B02 | west | 21 | hold", y: 0.79, width: 0.7),
+            line("B03 ｜ north | 16 ｜ pass", y: 0.74, width: 0.7),
+            line("End of records", y: 0.69, width: 0.7)
+        ]
+        let raw = lines.map(\.text).joined(separator: "\n")
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines),
+                       "Audit summary\nLeft column\nB01 ｜ east ｜ 14 ｜ pass\nB02 | west | 21 | hold\nB03 ｜ north | 16 ｜ pass\nEnd of records")
+        XCTAssertEqual(OCRResultLayout.lines.apply(to: raw, lines: lines), raw)
+    }
+
+    func testSmartRestoresOnlyOneBlankAtWellSupportedParagraphGap() {
+        let lines = [
+            line("First paragraph starts", y: 0.9), line("with another line", y: 0.85),
+            line("and ends here.", y: 0.8),
+            line("Second paragraph starts", y: 0.70), line("with another line", y: 0.65),
+            line("and ends here.", y: 0.60),
+            line("Third paragraph starts", y: 0.35), line("with another line", y: 0.30),
+            line("and ends here.", y: 0.25)
+        ]
+        let raw = lines.map(\.text).joined(separator: "\n")
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines),
+                       "First paragraph starts with another line and ends here.\n\nSecond paragraph starts with another line and ends here.\n\nThird paragraph starts with another line and ends here.")
+    }
+
+    func testSmartDoesNotInferBlankForHeadingChangeOrAnUnfinishedLine() {
+        let lines = [
+            line("First line with", y: 0.94), line("a second line", y: 0.89),
+            line("with a missing continuation", y: 0.84),
+            line("followed by more text.", y: 0.74), line("Another line", y: 0.69),
+            line("That ends the paragraph.", y: 0.64),
+            line("A heading", y: 0.47, height: 0.057),
+            line("Body starts here", y: 0.37), line("and continues.", y: 0.32)
+        ]
+        let raw = lines.map(\.text).joined(separator: "\n")
+        let smart = OCRResultLayout.smart.apply(to: raw, lines: lines)
+        XCTAssertFalse(smart.contains("\n\n"))
+        XCTAssertTrue(smart.contains("paragraph.\nA heading\nBody"))
+    }
+
+    func testSmartDoesNotClassifyAnIsolatedPipeAsARecordBlock() {
+        let lines = [
+            line("Use A | B inline", y: 0.9),
+            line("when describing the", y: 0.85),
+            line("two options.", y: 0.8)
+        ]
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: lines.map(\.text).joined(separator: "\n"), lines: lines),
+                       "Use A | B inline when describing the two options.")
+    }
+
+    func testSmartDoesNotInferAParagraphFromAnUnspacedBulletLikeCodeFragment() {
+        let lines = [
+            line("items <- build()", y: 0.9), line("score = quantile(x),", y: 0.85),
+            line("•groups = \"drop\"", y: 0.8), line("arrange(desc(score), zone)", y: 0.70),
+            line("first <- c(1, 2)", y: 0.65), line("second <- print(first)", y: 0.60)
+        ]
+        XCTAssertFalse(OCRResultLayout.smart.apply(to: lines.map(\.text).joined(separator: "\n"), lines: lines)
+            .contains("\n\n"))
+    }
+
+    func testSmartKeepsAlignedFieldRecordsWithoutPipeCharacters() {
+        let rows = ["Region     Value    Status", "East       14       pass",
+                    "West       21       hold", "North      16       pass"]
+        let lines = rows.enumerated().map { line($0.element, y: 0.90 - CGFloat($0.offset) * 0.05) }
+        let raw = rows.joined(separator: "\n")
+        XCTAssertEqual(OCRResultLayout.smart.apply(to: raw, lines: lines), raw)
+    }
 }
 
 extension OCRResultWindowTests {

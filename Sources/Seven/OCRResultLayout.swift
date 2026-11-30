@@ -17,8 +17,7 @@ enum OCRResultLayout: String, CaseIterable {
            lines.allSatisfy({ !$0.boundingBox.isEmpty && !$0.boundingBox.isInfinite && !Self.isBlank($0.text) }) {
             let advance = Self.typicalAdvance(lines)
             return Self.columns(lines, advance: advance).map { column in
-                let physicalRows = Self.physicalRows(column, advance: advance)
-                return Self.blocks(physicalRows).map { Self.reflow($0, advance: advance) }.joined(separator: "\n")
+                Self.layoutColumn(Self.physicalRows(column, advance: advance), advance: advance)
             }.joined(separator: "\n")
         }
         // Edited text has no reliable geometry.
@@ -115,8 +114,9 @@ enum OCRResultLayout: String, CaseIterable {
         return rows.map(\.line)
     }
 
-    private static func blocks(_ rows: [OCRTextLine]) -> [[OCRTextLine]] {
-        guard let first = rows.first else { return [] }
+    private static func layoutColumn(_ rows: [OCRTextLine], advance: CGFloat) -> String {
+        guard !rows.isEmpty else { return "" }
+        let protected = recordRows(rows, advance: advance)
         let pairs = zip(rows, rows.dropFirst())
         let gaps = pairs.compactMap { a, b -> CGFloat? in
             let height = max(a.boundingBox.height, b.boundingBox.height)
@@ -124,26 +124,96 @@ enum OCRResultLayout: String, CaseIterable {
             return gap >= 0 && gap <= height * 0.8 ? gap : nil
         }
         let typicalGap = median(gaps) ?? 0
-        var blocks = [[first]]
-        for (a, b) in pairs {
+        let pitch = regularLinePitch(pairs)
+        var start = 0
+        var output = ""
+        for (offset, pair) in pairs.enumerated() {
+            let (a, b) = pair
+            let next = offset + 1
             let height = max(a.boundingBox.height, b.boundingBox.height)
             let gap = a.boundingBox.minY - b.boundingBox.maxY
-            if b.boundingBox.midY >= a.boundingBox.midY || gap > max(height * 0.8, typicalGap * 1.8)
+            let distance = a.boundingBox.midY - b.boundingBox.midY
+            let similarHeight = height <= min(a.boundingBox.height, b.boundingBox.height) * 1.25
+            let hasParagraphGap = pitch.map { distance >= $0 * 1.7 && gap >= height * 0.7 } ?? false
+            let blankLine = similarHeight && hasParagraphGap
+                && (endsSentence(a.text) || isParagraphItem(a.text) || isParagraphItem(b.text) || protected.contains(offset))
+            if blankLine || distance <= 0 || gap > max(height * 0.8, typicalGap * 1.8)
                 || height > min(a.boundingBox.height, b.boundingBox.height) * 1.4 {
-                blocks.append([b])
-            } else {
-                blocks[blocks.count - 1].append(b)
+                output += reflow(rows[start..<next], advance: advance, protected: protected)
+                output += blankLine ? "\n\n" : "\n"
+                start = next
             }
         }
-        return blocks
+        return output + reflow(rows[start...], advance: advance, protected: protected)
     }
 
-    private static func reflow(_ lines: [OCRTextLine], advance: CGFloat) -> String {
+    private static func regularLinePitch(_ pairs: Zip2Sequence<[OCRTextLine], ArraySlice<OCRTextLine>>) -> CGFloat? {
+        let pitches = pairs.compactMap { a, b -> CGFloat? in
+            let height = max(a.boundingBox.height, b.boundingBox.height)
+            let pitch = a.boundingBox.midY - b.boundingBox.midY
+            guard height <= min(a.boundingBox.height, b.boundingBox.height) * 1.25,
+                  pitch >= height * 0.65, pitch <= height * 1.7 else { return nil }
+            return pitch
+        }
+        guard pitches.count >= 4, let pitch = median(pitches),
+              pitches.filter({ abs($0 - pitch) <= pitch * 0.2 }).count >= 4 else { return nil }
+        return pitch
+    }
+
+    private static func recordRows(_ rows: [OCRTextLine], advance: CGFloat) -> Set<Int> {
+        let candidates = rows.indices.filter { isRecord(rows[$0].text) }
+        var protected: Set<Int> = []
+        var start = 0
+        while start < candidates.count {
+            var end = start + 1
+            let anchor = rows[candidates[start]].boundingBox.minX
+            while end < candidates.count,
+                  candidates[end] - candidates[end - 1] <= 2,
+                  abs(rows[candidates[end]].boundingBox.minX - anchor) <= advance * 4 {
+                end += 1
+            }
+            if end - start >= 3 {
+                let first = candidates[start], last = candidates[end - 1]
+                protected.formUnion(first...last)
+                // Compact labels immediately next to a record run also need a physical break.
+                for index in [first - 2, first - 1, last + 1] where rows.indices.contains(index) {
+                    let line = rows[index]
+                    if line.text.count <= 32, abs(line.boundingBox.minX - anchor) <= advance * 4 {
+                        protected.insert(index)
+                    }
+                }
+            }
+            start = end
+        }
+        return protected
+    }
+
+    private static func isRecord(_ text: String) -> Bool {
+        let fields = text.split(whereSeparator: { "|｜│".contains($0) })
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if fields.count >= 3 { return true }
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        let hasColumnSpacing = trimmed.contains("\t") || trimmed.contains("  ")
+        if hasColumnSpacing,
+           trimmed.range(of: #"\S(?:\t+| {2,})\S.*(?:\t+| {2,})\S"#, options: .regularExpression) != nil {
+            return true
+        }
+        guard fields.count == 2 || hasColumnSpacing else { return false }
+        return trimmed.range(of: #"^(?:[A-Za-z]{1,4}-?)?[0-9]{1,8}[ ]*(?:[|｜│]|\t| {2,})\s*\S"#,
+                          options: .regularExpression) != nil
+    }
+
+    private static func isParagraphItem(_ text: String) -> Bool {
+        text.range(of: #"^\s*(?:[-*•·]|\d+[.)、]|[一二三四五六七八九十]+[、.])[ \t]+\S"#,
+                   options: .regularExpression) != nil
+    }
+
+    private static func reflow(_ lines: ArraySlice<OCRTextLine>, advance: CGFloat, protected: Set<Int>) -> String {
         let rows = lines.map(\.text)
         let codeLines = rows.filter { $0.range(of: codeSyntax, options: .regularExpression) != nil }.count
         if codeLines >= 2 && codeLines * 3 >= rows.count { return rows.joined(separator: "\n") }
 
-        let prose = lines.filter { !isStructured($0.text) }
+        let prose = lines.indices.filter { !protected.contains($0) && !isStructured(lines[$0].text) }.map { lines[$0] }
         let left = median(prose.map { $0.boundingBox.minX }) ?? 0
         let rightEdges = prose.filter { abs($0.boundingBox.minX - left) <= advance * 2 }
             .map { $0.boundingBox.maxX }.sorted(by: >)
@@ -152,9 +222,11 @@ enum OCRResultLayout: String, CaseIterable {
             ? rightEdges[1] : rightEdges.first ?? 0
         let raggedAllowance = min(advance * 5, max(advance * 2, (right - left) * 0.14))
         return reflow(rows) { index in
-            let a = lines[index - 1].boundingBox
-            let b = lines[index].boundingBox
-            return preservesBreak(rows[index - 1], rows[index]) || rightEdges.count < 2
+            let next = lines.startIndex + index
+            let a = lines[next - 1].boundingBox
+            let b = lines[next].boundingBox
+            return protected.contains(next - 1) || protected.contains(next)
+                || preservesBreak(rows[index - 1], rows[index]) || rightEdges.count < 2
                 || a.height > b.height * 1.25 || right - a.maxX > raggedAllowance
                 || abs(b.minX - left) > advance * 1.5
         }
