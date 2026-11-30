@@ -32,7 +32,7 @@ extension AppDelegate {
     private func presentImportedImage(_ image: NSImage, forOCR: Bool) {
         inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
         if forOCR { showScreenshotOCR(image); return }
-        ocrWindowController?.close()
+        ocrWindowController?.hide()
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         let context = ScreenshotCenteredEditorContext(screenFrame: screen.frame, background: nil)
         let editor = ScreenshotEditorWindowController(image: image, context: .centered(context))

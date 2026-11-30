@@ -115,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         cancelSelectionWork()
         cancelScreenshotWork()
         imageEntryShortcuts.managers.forEach { $0.stop() }
-        ocrWindowController?.dispose(); ocrWindowController = nil
+        ocrWindowController?.close()
         hotKeyManager.stop()
         screenshotHotKeyManager.stop()
         inputHotKeyManager.stop()
