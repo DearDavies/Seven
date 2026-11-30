@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
     var onOpenImage: (() -> Void)?
     var onOpenFiles: (([URL]) -> Void)?
     var onTranslate: ((String) -> Void)?
+    var onClose: ((ScreenshotOCRWindowController) -> Void)?
     private(set) var isPinned = false
     let textView = OCRResultTextView()
     private let progressLabel = NSTextField(labelWithString: "")
@@ -31,7 +32,7 @@ import UniformTypeIdentifiers
     private var image: NSImage?
     private var compressedImage: OCRCompressedImage?
     private let originalImageSize: NSSize?
-    private var compressionTask: Task<Void, Never>?
+    private(set) var compressionTask: Task<Void, Never>?
     private var compressionUnavailable = false
     private let recognizer: @Sendable (String) -> any TextRecognizing
     private let defaults: UserDefaults?
@@ -198,7 +199,7 @@ import UniformTypeIdentifiers
               NSApp.modalWindow == nil else { return }
         if let clickedWindow, clickedWindow === window || clickedWindow.parent === window { return }
         // Do not dismiss during native menu tracking or treat events from this window's own buttons as outside clicks.
-        close()
+        hide()
     }
     func menuWillOpen(_ menu: NSMenu) { menuTracking = true }
     func menuDidClose(_ menu: NSMenu) { menuTracking = false }
@@ -381,7 +382,7 @@ import UniformTypeIdentifiers
     @objc private func translateText() {
         guard !textView.string.isEmpty else { return }
         onTranslate?(textView.string)
-        if !isPinned { close() }
+        if !isPinned { hide() }
     }
     @objc private func exportText() {
         let panel = NSSavePanel(); panel.allowedContentTypes = [.plainText]; panel.nameFieldStringValue = "Seven_OCR.txt"
@@ -401,29 +402,41 @@ import UniformTypeIdentifiers
         exportButton.isEnabled = !textView.string.isEmpty; layoutButton.isEnabled = !isRecognizing
         statusRow.isHidden = progressLabel.stringValue.isEmpty
     }
-    /// Closing only hides the window; the current image, edited text, undo history, and pin state remain for the app session.
-    override func close() {
+    /// Hiding retains the current OCR session so it can be reopened.
+    func hide() {
         saveGeometry(); window?.orderOut(nil); stopOutsideMonitoring()
         imagePreview?.setPresentationActive(false)
         scheduleImageCompression()
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { close(); return false }
-    /// Tasks and window resources are actually released only when a new recognition result replaces the window or the app terminates.
-    func dispose() {
+
+    func windowWillClose(_ notification: Notification) {
+        saveGeometry()
+        dispose()
+        let onClose = self.onClose
+        self.onClose = nil
+        onClose?(self)
+    }
+
+    private func dispose() {
+        generation = UUID()
+        task?.cancel()
         cancelImageCompression()
+        stopOutsideMonitoring()
+        imagePreview?.setPresentationActive(false)
         imagePreview?.replaceDisplayedImage(nil)
         image = nil
         compressedImage = nil
-        cancelRecognition(); stopOutsideMonitoring(); super.close()
+        layoutSource = nil
+        layoutLines = []
+        textView.string = ""
+        textView.undoManager?.removeAllActions()
+        progressKey = nil
+        finishRecognition()
     }
-    private func cancelRecognition() { generation = UUID(); task?.cancel(); task = nil }
+
     private func stopOutsideMonitoring() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor); self.localMonitor = nil }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor); self.globalMonitor = nil }
-    }
-    func windowWillClose(_ notification: Notification) {
-        saveGeometry(); cancelRecognition(); stopOutsideMonitoring()
-        cancelImageCompression()
     }
 
     private func scheduleImageCompression() {
@@ -432,15 +445,15 @@ import UniformTypeIdentifiers
         compressionTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) }
             catch { return }
-            guard let self, self.window?.isVisible == false, let image = self.image,
-                  let raster = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            guard self?.window?.isVisible == false,
+                  let raster = self?.image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
                 self?.compressionTask = nil
                 return
             }
             let worker = Task.detached(priority: .utility) { autoreleasepool { OCRCompressedImage(raster) } }
             let compressed = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-            // A previous close may still be finishing after the window was reopened and closed again.
-            guard !Task.isCancelled else { return }
+            // Cancelled compression must not overwrite the image after a later hide or keep the closed controller alive.
+            guard !Task.isCancelled, let self else { return }
             self.compressionTask = nil
             guard let compressed else {
                 self.compressionUnavailable = true

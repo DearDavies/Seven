@@ -81,7 +81,7 @@ private actor OCRHeldRecognizer:TextRecognizing {
         await coordinator.task?.value;XCTAssertEqual(failure,.clipboardWriteFailed)
     }
     func testResultWindowUsesRecognizedTextWithoutAnotherOCRPassAndAllowsTranslation() throws {
-        let controller=ScreenshotOCRWindowController(result:.init(text:"可编辑结果",averageConfidence:1),defaults:nil);defer{controller.dispose()}
+        let controller=ScreenshotOCRWindowController(result:.init(text:"可编辑结果",averageConfidence:1),defaults:nil);defer{controller.close()}
         let content = try XCTUnwrap(controller.window?.contentView)
         let translate = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? NSButton }
             .first { $0.action == NSSelectorFromString("translateText") })

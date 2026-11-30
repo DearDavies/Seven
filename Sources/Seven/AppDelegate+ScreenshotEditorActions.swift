@@ -53,10 +53,15 @@ extension AppDelegate {
     }
     private func presentOCR(_ controller:ScreenshotOCRWindowController,level:NSWindow.Level? = nil) {
         if ocrWindowController !== controller {
-            controller.inheritPinState(from: ocrWindowController)
-            ocrWindowController?.dispose()
+            let previous = ocrWindowController
+            controller.inheritPinState(from: previous)
+            ocrWindowController = controller
+            controller.onClose = { [weak self] closed in
+                guard let self, self.ocrWindowController === closed else { return }
+                self.ocrWindowController = nil
+            }
+            previous?.close()
         }
-        ocrWindowController = controller
         if let level {controller.window?.level=level}
         controller.onOpenImage = { [weak self] in self?.openLocalImageOCR() }
         controller.onOpenFiles = { [weak self] urls in self?.openImageFiles(urls) }
