@@ -1,18 +1,14 @@
 import AppKit
 import Vision
 import CoreImage
+import os
 
 /// Screenshot OCR: prioritizes local QR detection; uses Vision accurate mode for text while preserving line boxes for smart layout.
 struct ScreenshotImageTextRecognizer: TextRecognizing {
+    private static let diagnostics = Logger(subsystem: "com.crissun.seven", category: "ocr")
     var language: String = LanguageCatalog.automatic
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         try Task.checkCancellation()
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.minimumTextHeight = 0.001
-        request.automaticallyDetectsLanguage = language == LanguageCatalog.automatic
-        if language != LanguageCatalog.automatic { request.recognitionLanguages = [language] }
-        request.usesLanguageCorrection = false
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let input = CIImage(cgImage: image)
@@ -20,27 +16,69 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
             let codes = detector?.features(in: input).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
             try Task.checkCancellation()
             if !codes.isEmpty { return RecognizedOCRText(text: codes.joined(separator: "\n"), averageConfidence: 1) }
-            do {
-                try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
-            } catch {
-                try Task.checkCancellation()
-                throw error
+            let started = ProcessInfo.processInfo.systemUptime
+            let strategy = try OCRVerticalTiling.strategy(for: image)
+            let slices = OCRVerticalTiling.slices(for: strategy, height: image.height)
+            var retryDisposition = OCRVerticalTiling.Retry.none
+            var retryTiles = 0
+            let lines: [OCRTextLine]
+            if strategy == .whole {
+                let firstPass = try await recognizeLines(in: Self.imageForRecognition(image))
+                let result = try await OCRVerticalTiling.retrySmallText(in: image, firstPass: firstPass, using: recognizeLines)
+                lines = result.lines
+                retryDisposition = result.retry
+                retryTiles = result.tileCount
+            } else {
+                lines = try await OCRVerticalTiling.recognize(in: image, slices: slices, using: recognizeLines)
             }
-            try Task.checkCancellation()
-            let lines = (request.results ?? []).compactMap { observation -> OCRTextLine? in
-                guard let candidate = observation.topCandidates(1).first else { return nil }
-                return OCRTextLine(text: candidate.string, boundingBox: observation.boundingBox, confidence: candidate.confidence)
-            }
+            let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1_000)
+            Self.diagnostics.info("vision_ocr strategy=\(strategy.rawValue, privacy: .public) slices=\(slices.count, privacy: .public) retry=\(retryDisposition.rawValue, privacy: .public) retry_slices=\(retryTiles, privacy: .public) width=\(image.width, privacy: .public) height=\(image.height, privacy: .public) elapsed_ms=\(elapsed, privacy: .public)")
             let text = lines.map(\.text).joined(separator: "\n")
             guard !text.isEmpty else { throw ScreenshotTranslationError.noText }
             return RecognizedOCRText(text: text, averageConfidence: lines.reduce(0) { $0 + $1.confidence } / Float(lines.count), lines: lines)
         }
         return try await withTaskCancellationHandler {
-            try await worker.value
+            do {
+                let result = try await worker.value
+                try Task.checkCancellation()
+                return result
+            } catch {
+                try Task.checkCancellation()
+                throw error
+            }
         } onCancel: {
             worker.cancel()
+        }
+    }
+
+    private func recognizeLines(in image: CGImage) async throws -> [OCRTextLine] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.minimumTextHeight = 0.001
+        request.automaticallyDetectsLanguage = language == LanguageCatalog.automatic
+        if language != LanguageCatalog.automatic { request.recognitionLanguages = [language] }
+        request.usesLanguageCorrection = false
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            let lines = try autoreleasepool {
+                try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+                return (request.results ?? []).compactMap { observation -> OCRTextLine? in
+                    guard let candidate = observation.topCandidates(1).first else { return nil }
+                    return OCRTextLine(text: candidate.string, boundingBox: observation.boundingBox, confidence: candidate.confidence)
+                }
+            }
+            try Task.checkCancellation()
+            return lines
+        } onCancel: {
             request.cancel()
         }
+    }
+
+    static func imageForRecognition(_ image: CGImage) -> CGImage {
+        // Keep the extra raster bounded and preserve the original normalized coordinates.
+        guard min(image.width, image.height) <= 320, max(image.width, image.height) <= 640,
+              image.colorSpace?.model == .rgb else { return image }
+        return OCRVerticalTiling.resampled(image, scale: 2) ?? image
     }
 }
 

@@ -341,6 +341,11 @@
 "notSet" = "未设置";
 "number" = "序号";
 "ocr.recognitionFailed" = "识别失败，请选择语言后重试。";
+"ocr.aiAction" = "AI 识别";
+"ocr.aiSendImage" = "选择服务并发送当前图片";
+"ocr.aiNoServices" = "请在「设置 → 服务」启用支持图片的 AI 服务";
+"ocr.aiRecognizing" = "正在使用 AI 识别…";
+"ocr.aiFailed" = "AI 识别失败，请检查服务配置或更换支持图片的模型。";
 "ocrFailed" = "OCR 未完成";
 "ocrLanguage" = "识别语言";
 "ocrSettings" = "OCR 设置";

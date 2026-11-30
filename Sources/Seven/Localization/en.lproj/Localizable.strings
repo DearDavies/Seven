@@ -341,6 +341,11 @@
 "notSet" = "Not Set";
 "number" = "Number";
 "ocr.recognitionFailed" = "Recognition failed. Choose a language and try again.";
+"ocr.aiAction" = "Recognize with AI";
+"ocr.aiSendImage" = "Choose a service to send this image";
+"ocr.aiNoServices" = "Enable an image-capable AI service in Settings → Services";
+"ocr.aiRecognizing" = "Recognizing with AI…";
+"ocr.aiFailed" = "AI recognition failed. Check the service settings or try a model that supports images.";
 "ocrFailed" = "OCR Failed";
 "ocrLanguage" = "OCR Language";
 "ocrSettings" = "OCR Settings";

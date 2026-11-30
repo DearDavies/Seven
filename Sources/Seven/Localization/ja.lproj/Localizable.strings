@@ -341,6 +341,11 @@
 "notSet" = "未設定";
 "number" = "番号";
 "ocr.recognitionFailed" = "認識に失敗しました。言語を選んで再試行してください。";
+"ocr.aiAction" = "AI で文字認識";
+"ocr.aiSendImage" = "画像を送信するサービスを選択";
+"ocr.aiNoServices" = "「設定 → サービス」で画像対応の AI サービスを有効にしてください";
+"ocr.aiRecognizing" = "AI で文字を認識中…";
+"ocr.aiFailed" = "AI での認識に失敗しました。サービス設定を確認するか、画像対応モデルをお試しください。";
 "ocrFailed" = "OCR に失敗しました";
 "ocrLanguage" = "認識言語";
 "ocrSettings" = "OCR 設定";

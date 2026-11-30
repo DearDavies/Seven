@@ -2,10 +2,28 @@ import AppKit
 import UniformTypeIdentifiers
 
 @MainActor final class ScreenshotOCRWindowController: NSWindowController, NSWindowDelegate, NSTextViewDelegate, NSMenuDelegate, NSSplitViewDelegate, ThemeApplying {
+    private struct LayoutSource: Equatable {
+        let text: String
+        var lines: [OCRTextLine] = []
+        var isAITranscription = false
+
+        func formatted(as mode: OCRResultLayout) -> String {
+            if isAITranscription, mode == .smart { return text }
+            return mode.apply(to: text, lines: lines)
+        }
+    }
+
+    private struct EditorState: Equatable {
+        let text: String
+        let source: LayoutSource?
+        let mode: OCRResultLayout
+    }
+
     var onOpenImage: (() -> Void)?
     var onOpenFiles: (([URL]) -> Void)?
     var onTranslate: ((String) -> Void)?
     var onClose: ((ScreenshotOCRWindowController) -> Void)?
+    var aiServices: () -> [OCRAIService] = { [] }
     private(set) var isPinned = false
     let textView = OCRResultTextView()
     private let progressLabel = NSTextField(labelWithString: "")
@@ -21,6 +39,7 @@ import UniformTypeIdentifiers
     private let originalButton = SymbolButton(symbol: "photo", label: L10n.text("originalImage"), size: Design.Icon.action)
     private let openButton = SymbolButton(symbol: "folder", label: L10n.text("openImage"), size: Design.Icon.action)
     private let layoutButton = SymbolButton(symbol: "text.alignleft", label: L10n.text("layout"), size: Design.Icon.action)
+    private let aiButton = SymbolButton(symbol: "sparkles", label: L10n.text("ocr.aiAction"), size: Design.Icon.action)
     let imagePreview: OCRImagePreview?
     private let split = OCRResultSplitView()
     private let textPanel = LayerBackedView(frame: .zero)
@@ -40,11 +59,11 @@ import UniformTypeIdentifiers
     private let supportedLanguages: [String]
     private let copy: (String) -> Bool
     private var language: String
-    private var layoutSource: String?
-    private var layoutLines: [OCRTextLine] = []
+    private var layoutSource: LayoutSource?
     private var replacingText = false
     private var task: Task<Void, Never>?
     private var generation = UUID()
+    private var isRecognizingWithAI = false
     private var localMonitor: Any?
     private var globalMonitor: Any?
     private(set) var isRecognizing = false
@@ -57,7 +76,7 @@ import UniformTypeIdentifiers
          defaults: UserDefaults? = .standard, commonLanguages: [String] = [],
          supportedLanguages: [String]? = nil, copy: ((String) -> Bool)? = nil) {
         self.image = image; self.originalImageSize = image?.size
-        self.layoutSource = result?.text; self.layoutLines = result?.lines ?? []; self.defaults = defaults
+        self.layoutSource = result.map { LayoutSource(text: $0.text, lines: $0.lines) }; self.defaults = defaults
         self.imagePreview = image.map { OCRImagePreview(image: $0) }
         self.showsOriginal = image != nil && (defaults?.bool(forKey: OCRWindowPreferences.showOriginal) ?? false)
         self.layoutMode = defaults?.string(forKey: OCRResultLayout.preferenceKey).flatMap(OCRResultLayout.init(rawValue:)) ?? .smart
@@ -83,7 +102,7 @@ import UniformTypeIdentifiers
         buildContent(window)
         ThemeManager.shared.register(self)
         window.delegate = self; restoreGeometry()
-        if let result { textView.string = layoutMode.apply(to: result.text, lines: result.lines) }
+        if let layoutSource { textView.string = layoutSource.formatted(as: layoutMode) }
         else if image != nil { recognize() }
         updateActions()
     }
@@ -104,6 +123,15 @@ import UniformTypeIdentifiers
         scroll.drawsBackground = false; OverlayScrollerPolicy.configure(scroll)
         textView.font = Design.Text.content.nsFont
         textView.drawsBackground = false; textView.isRichText = false; textView.allowsUndo = true
+        // OCR and manual corrections must retain literal punctuation and whitespace.
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
         textView.textContainerInset = NSSize(width: Design.Space.l, height: Design.Space.l)
         textView.autoresizingMask = [.width]; textView.isVerticallyResizable = true; textView.isHorizontallyResizable = false
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -124,7 +152,8 @@ import UniformTypeIdentifiers
         translateButton.target = self; translateButton.action = #selector(translateText)
         exportButton.target = self; exportButton.action = #selector(exportText)
         copyButton.target = self; copyButton.action = #selector(copyText)
-        for button in [openButton, layoutButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
+        aiButton.target = self; aiButton.action = #selector(showAIServiceMenu)
+        for button in [openButton, layoutButton, aiButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
             button.widthAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
             button.heightAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
         }
@@ -133,7 +162,7 @@ import UniformTypeIdentifiers
         progressLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         statusRow.addArrangedSubview(progress); statusRow.addArrangedSubview(progressLabel)
         statusRow.spacing = Design.Space.s; statusRow.isHidden = true
-        let bottom = NSStackView(views: [layoutButton, languageButton, NSView(), copyButton, translateButton, exportButton])
+        let bottom = NSStackView(views: [layoutButton, languageButton, NSView(), aiButton, copyButton, translateButton, exportButton])
         bottom.spacing = Design.Space.s
         let textContent = NSStackView(views: [scroll, statusRow, bottom]); textContent.orientation = .vertical
         textContent.alignment = .centerX; textContent.spacing = Design.Space.s; textContent.translatesAutoresizingMaskIntoConstraints = false
@@ -303,6 +332,7 @@ import UniformTypeIdentifiers
         copyButton.updateLocalizedLabel(L10n.text("copyText"))
         translateButton.updateLocalizedLabel(L10n.text("translate"))
         exportButton.updateLocalizedLabel(L10n.text("exportText"))
+        aiButton.updateLocalizedLabel(L10n.text("ocr.aiAction"))
         pinButton.updateLocalizedLabel(L10n.text("pinWindow2"))
         pinButton.setAccessibilityValue(isPinned ? L10n.text("pinned") : L10n.text("unpinned"))
         originalButton.updateLocalizedLabel(L10n.text("originalImage"))
@@ -319,38 +349,71 @@ import UniformTypeIdentifiers
         languageButton.apply(.init(name: language == LanguageCatalog.automatic ? L10n.text("detectAutomatically2") : OCRRecognitionLanguages.name(language), note: nil), help: L10n.text("changingTheRecognitionLanguageRunsOCRAgain"))
     }
     private func recognize() {
+        recognize(usingAI: false) { recognizer(language) }
+    }
+
+    func aiServiceMenu() -> NSMenu {
+        let menu = NSMenu(); menu.delegate = self
+        let services = aiServices()
+        let header = NSMenuItem(title: L10n.text(services.isEmpty ? "ocr.aiNoServices" : "ocr.aiSendImage"),
+                                action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        for service in services {
+            let item = OCRMenuItem(title: service.name) { [weak self] in
+                self?.recognize(usingAI: true, makeWorker: service.makeRecognizer)
+            }
+            item.toolTip = service.host
+            if #available(macOS 14.4, *) { item.subtitle = service.host }
+            menu.addItem(item)
+        }
+        if isRecognizingWithAI {
+            menu.addItem(.separator())
+            menu.addItem(OCRMenuItem(title: L10n.text("cancel")) { [weak self] in self?.cancelAIRecognition() })
+        }
+        return menu
+    }
+
+    @objc private func showAIServiceMenu() {
+        aiServiceMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -Design.Space.xs), in: aiButton)
+    }
+
+    private func recognize(usingAI: Bool, makeWorker: () throws -> any TextRecognizing) {
+        cancelRecognition()
         cancelImageCompression()
         restoreOriginalIfNeeded()
-        task?.cancel(); generation = UUID()
-        guard let image, let cg = ScreenshotSaving.cgImage(image) else { return }
-        let token = generation, worker = recognizer(language)
+        let failure = usingAI ? "ocr.aiFailed" : "ocr.recognitionFailed"
+        guard let image, let cg = ScreenshotSaving.cgImage(image), let worker = try? makeWorker() else {
+            progressKey = failure; finishRecognition(); return
+        }
+        let token = generation
+        isRecognizingWithAI = usingAI
         isRecognizing = true; progress.isHidden = false; progress.startAnimation(nil)
-        progressKey = "recognizingText"; updateActions()
+        progressKey = usingAI ? "ocr.aiRecognizing" : "recognizingText"; updateActions()
         task = Task { [weak self] in
             do {
                 let result = try await worker.recognizeText(in: cg)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                self.layoutSource = result.text
-                self.layoutLines = result.lines
-                self.replaceText(self.layoutMode.apply(to: result.text, lines: result.lines), action: L10n.text("recognizeAgain"))
+                let source = LayoutSource(text: result.text, lines: result.lines, isAITranscription: usingAI)
+                let mode = self.layoutMode
+                self.setEditorState(EditorState(text: source.formatted(as: mode), source: source, mode: mode),
+                                    action: L10n.text(usingAI ? "ocr.aiAction" : "recognizeAgain"))
                 self.progressKey = nil; self.finishRecognition()
             } catch {
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                self.progressKey = "ocr.recognitionFailed"
+                self.progressKey = failure
                 self.finishRecognition()
             }
         }
     }
     private func finishRecognition() {
-        task = nil; isRecognizing = false; progress.stopAnimation(nil); progress.isHidden = true; updateActions()
+        task = nil; isRecognizingWithAI = false; isRecognizing = false
+        progress.stopAnimation(nil); progress.isHidden = true; updateActions()
         if hasShown, window?.isVisible == false { scheduleImageCompression() }
     }
     func applyLayout(_ mode: OCRResultLayout) {
-        layoutMode = mode; defaults?.set(mode.rawValue, forKey: OCRResultLayout.preferenceKey)
-        updateLayoutButton()
-        let source = layoutSource ?? textView.string
-        layoutSource = source
-        replaceText(mode.apply(to: source, lines: layoutLines), action: mode.title)
+        let source = layoutSource ?? LayoutSource(text: textView.string)
+        setEditorState(EditorState(text: source.formatted(as: mode), source: source, mode: mode), action: mode.title)
     }
     private func updateLayoutButton() {
         layoutButton.toolTip = L10n.format("layout2", String(describing: layoutMode.title))
@@ -368,12 +431,44 @@ import UniformTypeIdentifiers
         layoutMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -Design.Space.xs), in: layoutButton)
     }
     func replaceText(_ text: String, action: String) {
-        guard text != textView.string else { return }
+        setEditorState(EditorState(text: text, source: nil, mode: layoutMode), action: action)
+    }
+
+    private func setEditorState(_ state: EditorState, action: String) {
+        let previous = EditorState(text: textView.string, source: layoutSource, mode: layoutMode)
+        guard previous != state else { return }
+        let undo = textView.undoManager
+        if state.text != previous.text, !replaceTextInStorage(state.text, undo: undo) { return }
+        layoutSource = state.source
+        if layoutMode != state.mode {
+            layoutMode = state.mode
+            defaults?.set(state.mode.rawValue, forKey: OCRResultLayout.preferenceKey)
+            updateLayoutButton()
+        }
+        // Restore text and its layout provenance as one undoable operation.
+        undo?.registerUndo(withTarget: self) { controller in
+            controller.cancelAIRecognition()
+            controller.setEditorState(previous, action: action)
+        }
+        undo?.setActionName(action)
+        updateActions()
+    }
+
+    private func replaceTextInStorage(_ text: String, undo: UndoManager?) -> Bool {
+        guard let storage = textView.textStorage else { return false }
+        let range = NSRange(location: 0, length: storage.length)
         replacingText = true
-        defer { replacingText = false }
         textView.breakUndoCoalescing()
-        textView.insertText(text, replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
-        textView.breakUndoCoalescing(); textView.undoManager?.setActionName(action); updateActions()
+        undo?.disableUndoRegistration()
+        defer {
+            undo?.enableUndoRegistration()
+            textView.breakUndoCoalescing()
+            replacingText = false
+        }
+        guard textView.shouldChangeText(in: range, replacementString: text) else { return false }
+        storage.replaceCharacters(in: range, with: text)
+        textView.didChangeText()
+        return true
     }
     @objc private func openImage() { onOpenImage?() }
     @objc func copyText() {
@@ -394,18 +489,23 @@ import UniformTypeIdentifiers
         }
     }
     func textDidChange(_ notification: Notification) {
-        if !replacingText { layoutSource = nil; layoutLines = [] }
+        if !replacingText {
+            layoutSource = nil
+            cancelAIRecognition()
+        }
         updateActions()
     }
     private func updateActions() {
         copyButton.isEnabled = !textView.string.isEmpty; translateButton.isEnabled = !textView.string.isEmpty
         exportButton.isEnabled = !textView.string.isEmpty; layoutButton.isEnabled = !isRecognizing
+        aiButton.isEnabled = originalImageSize != nil
         statusRow.isHidden = progressLabel.stringValue.isEmpty
     }
-    /// Hiding retains the current OCR session so it can be reopened.
+    /// Hiding retains the current OCR session so it can be reopened, and stops any explicit AI request.
     func hide() {
         saveGeometry(); window?.orderOut(nil); stopOutsideMonitoring()
         imagePreview?.setPresentationActive(false)
+        if isRecognizingWithAI { cancelAIRecognition(); return }
         scheduleImageCompression()
     }
 
@@ -418,8 +518,7 @@ import UniformTypeIdentifiers
     }
 
     private func dispose() {
-        generation = UUID()
-        task?.cancel()
+        cancelRecognition()
         cancelImageCompression()
         stopOutsideMonitoring()
         imagePreview?.setPresentationActive(false)
@@ -427,13 +526,17 @@ import UniformTypeIdentifiers
         image = nil
         compressedImage = nil
         layoutSource = nil
-        layoutLines = []
         textView.string = ""
         textView.undoManager?.removeAllActions()
         progressKey = nil
         finishRecognition()
     }
 
+    private func cancelRecognition() { generation = UUID(); task?.cancel(); task = nil }
+    private func cancelAIRecognition() {
+        guard isRecognizingWithAI else { return }
+        cancelRecognition(); progressKey = nil; finishRecognition()
+    }
     private func stopOutsideMonitoring() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor); self.localMonitor = nil }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor); self.globalMonitor = nil }

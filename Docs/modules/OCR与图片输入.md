@@ -12,6 +12,10 @@
 - 未钉住时点窗外会临时隐藏 OCR 窗口。开始截屏或框选 OCR 前也会临时隐藏窗口，以免把它一起截入。隐藏保留原图、识别或编辑后的正文、撤销历史和钉住状态，从菜单重开会复用该会话。符合条件的大位图在隐藏 2 秒后进行无损压缩，使用原图时再解压。
 - 点击左上角红叉或按 ⌘W 会结束 OCR 会话。关闭时保存窗口位置和尺寸，取消识别、原图分析和压缩，释放图像、正文、撤销历史和窗口。再次选择“打开 OCR 窗口”会创建空白、未钉住的窗口，恢复窗口位置和尺寸；载入图片后仍按之前的偏好显示原图。退出应用时也释放会话。
 - 系统默认深色下，OCR 结果窗口使用解析后的主题底色，避免顶栏、内容区和窗口留白受桌面壁纸染色。
+- 本机正文 OCR 会将小尺寸标准 RGB 位图等比放大后提交给 Vision。长图与高密度截图按重叠纵向切片依次识别，行框回映到原图，重复候选只在相邻接缝处去除。中尺寸图片有规则小字带且首轮漏检明显时，才放大切片重试，覆盖明显提升才采用重试结果。原图选字独立分析。
+- 智能排版按明确分栏和物理行恢复阅读顺序，再合并正文软折行。确认是同栏内密集表格时，按行重组字段并保留识别字符。检测到的代码、终端、连续记录行和邻接标签保留物理换行；高置信的单栏代码有稳定缩进间距时恢复缺失的前导空格。同栏且有充分行距证据的段落分界恢复一个空行。
+- OCR 编辑区保留原样标点和手工修正。未编辑时切换排版从同一份识别结果重新生成；编辑后按当前文本排版。撤销或重做排版及重新识别时，连同正文恢复对应的排版模式和识别来源。
+- OCR 结果窗口的「AI 识别」菜单列出已启用且配置了端点和模型的 AI 服务。选择服务会将当前图片发送到该服务，识别需使用支持图片的模型。隐藏或关闭窗口、切换本机语言、改选服务或编辑正文会取消在途 AI 请求。失败时保留正文，智能排版与保留换行模式逐字显示 AI 结果。静默 OCR 和初次识别使用本机 Vision。
 - 框选 OCR 默认使用 ⌃⌥O。可清空、恢复默认或重新录制，清空状态跨重启保留。其余 OCR 入口默认不分配快捷键。
 - [OCRImagePreview](../../Sources/Seven/OCRImagePreview.swift) 支持滚轮缩放、拖动平移、原图文字选择。右键或单击图片周围空白恢复适应并居中；拖动、图片内单击和选择文字都不能触发空白单击复原。正文编辑与原图选择分别维护。
 
@@ -20,3 +24,9 @@
 [图片导入](../../Tests/SevenTests/ImageImportTests.swift) 覆盖剪贴板、本地格式、快捷键及空白单击；[OCR 协调器](../../Tests/SevenTests/OCRCoordinatorTests.swift) 覆盖取消与静默结果。[选区用途](../../Tests/SevenTests/OCRCapturePurposeTests.swift)、[原图文字选择](../../Tests/SevenTests/OCRImageSelectionTests.swift) 与[排版](../../Tests/SevenTests/OCRResultLayoutTests.swift) 分别验证框选、原图操作和正文。
 
 [OCR 窗口](../../Tests/SevenTests/ScreenshotOCRTests.swift) 覆盖隐藏后的原图压缩和还原、主动关闭时取消任务，以及从菜单重新打开空白会话。
+
+[本机 OCR 切片](../../Tests/SevenTests/OCRVerticalTilingTests.swift) 覆盖长图和高密图分流、小字重试采纳、原图坐标、接缝去重及取消。
+
+[AI OCR 协议测试](../../Tests/SevenTests/AIImageTextRecognizerTests.swift) 使用离线响应验证四种图像协议、图片编码、错误与取消。[AI OCR 窗口测试](../../Tests/SevenTests/OCRAIWindowTests.swift) 注入服务验证显式触发、逐字换行与保留当前正文。
+
+实测时，设置 `SEVEN_LIVE_AI_OCR_TESTS=1`，用同前缀的 `_ENDPOINT`、`_MODEL`、`_STYLE`、`_KEY` 配置服务，并用 `_IMAGE`、`_OUTPUT` 指定输入和输出文件。运行 `swift test --filter testOptInLiveTranscription`。仅使用允许发给该服务的图片，输出文件放在仓库外。

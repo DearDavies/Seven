@@ -341,6 +341,11 @@
 "notSet" = "未設定";
 "number" = "序號";
 "ocr.recognitionFailed" = "辨識失敗，請選擇語言後重試。";
+"ocr.aiAction" = "AI 辨識";
+"ocr.aiSendImage" = "選擇服務並傳送目前圖片";
+"ocr.aiNoServices" = "請在「設定 → 服務」啟用支援圖片的 AI 服務";
+"ocr.aiRecognizing" = "正在使用 AI 辨識…";
+"ocr.aiFailed" = "AI 辨識失敗，請檢查服務設定或更換支援圖片的模型。";
 "ocrFailed" = "OCR 未完成";
 "ocrLanguage" = "辨識語言";
 "ocrSettings" = "OCR 設定";

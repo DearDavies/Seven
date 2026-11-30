@@ -65,6 +65,18 @@ extension AppDelegate {
         if let level {controller.window?.level=level}
         controller.onOpenImage = { [weak self] in self?.openLocalImageOCR() }
         controller.onOpenFiles = { [weak self] urls in self?.openImageFiles(urls) }
+        controller.aiServices = { [weak self] in
+            self?.model.serviceInstances.compactMap { item in
+                guard item.enabled, !item.provider.isBuiltIn else { return nil }
+                let config = item.configuration
+                guard let host = (try? AIImageTextRecognizer.endpoint(for: config))?.host else { return nil }
+                return OCRAIService(name: item.displayName, host: host) { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    let key = try self.model.resolvedCredential(for: config)
+                    return AIImageTextRecognizer(configuration: config, apiKey: key)
+                }
+            } ?? []
+        }
         controller.onTranslate = { [weak self] text in
             guard let self else { return }
             self.inputReplacement.cancel()

@@ -341,6 +341,11 @@
 "notSet" = "설정 안 됨";
 "number" = "번호";
 "ocr.recognitionFailed" = "인식에 실패했습니다. 언어를 선택하고 다시 시도하세요.";
+"ocr.aiAction" = "AI로 텍스트 인식";
+"ocr.aiSendImage" = "이 이미지를 보낼 서비스 선택";
+"ocr.aiNoServices" = "설정 → 서비스에서 이미지를 지원하는 AI 서비스를 활성화하세요";
+"ocr.aiRecognizing" = "AI로 텍스트 인식 중…";
+"ocr.aiFailed" = "AI 인식에 실패했습니다. 서비스 설정을 확인하거나 이미지를 지원하는 모델을 사용하세요.";
 "ocrFailed" = "OCR 실패";
 "ocrLanguage" = "인식 언어";
 "ocrSettings" = "OCR 설정";
