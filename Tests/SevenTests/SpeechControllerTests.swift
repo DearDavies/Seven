@@ -4,18 +4,23 @@ import Combine
 @testable import Seven
 
 final class SpeechControllerTests: XCTestCase {
-    @MainActor func testSpeechOptionNotificationsExposeNewValues() throws {
-        let defaults = try XCTUnwrap(isolatedDefaults(suiteName: "SpeechNotify-" + UUID().uuidString))
-        let controller = SpeechController(settings: SettingsStore(defaults: defaults))
-        var snapshots: [(SpeechRate, SpeechEnglishAccent)] = []
+    @MainActor func testRapidSpeechOptionChangesSaveLatestValuesWithoutBroadcasting() throws {
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let settings = SettingsStore(defaults: defaults)
+        let controller = SpeechController(settings: settings)
+        var notifications = 0
         let subscription = controller.objectWillChange.sink {
-            snapshots.append((controller.rate(for: .system), controller.englishAccent(for: .system)))
+            notifications += 1
         }
         defer { subscription.cancel() }
-        controller.setRate(.fast, for: .system)
-        controller.setEnglishAccent(.uk, for: .system)
-        XCTAssertEqual(snapshots.map(\.0), [.fast, .fast], "通知触发求值时必须已经能读到新语速")
-        XCTAssertEqual(snapshots.map(\.1), [.us, .uk], "通知触发求值时必须已经能读到新口音")
+
+        for (rate, accent): (SpeechRate, SpeechEnglishAccent) in [(.fast, .uk), (.slow, .us), (.normal, .uk)] {
+            controller.setRate(rate, for: .youdao)
+            controller.setEnglishAccent(accent, for: .youdao)
+            XCTAssertEqual(settings.speechRate(for: .youdao), rate)
+            XCTAssertEqual(settings.speechEnglishAccent(for: .youdao), accent)
+        }
+        XCTAssertEqual(notifications, 0, "口音和语速不需要刷新订阅语音状态的界面")
     }
 
     func testPlaybackPolicyStartsSwitchesPausesAndResumes() {

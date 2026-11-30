@@ -47,6 +47,7 @@ private struct SettingsSpeechPane: View {
                         optionControl(option)
                     }
                 }
+                .id(selection)
                 SettingsDivider()
             }
             SettingsGroup(L10n.text("capabilities")) {
