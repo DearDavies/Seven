@@ -136,8 +136,12 @@ final class SlidingSegmentedControl: NSSegmentedControl, ThemeApplying {
         return super.sendAction(action, to: target)
     }
     override func draw(_ dirtyRect: NSRect) {
-        palette.segmentFill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: size.radius, yRadius: size.radius).fill()
+        // A vibrant sidebar resolves the system fill to a different color when the window is active.
+        let appearance = window?.effectiveAppearance ?? effectiveAppearance
+        appearance.performAsCurrentDrawingAppearance {
+            palette.segmentFill.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: size.radius, yRadius: size.radius).fill()
+        }
     }
     fileprivate func drawContent() {
         for index in 0..<segmentCount {
