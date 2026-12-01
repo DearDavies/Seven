@@ -72,7 +72,6 @@
 "captureFullScreen" = "全屏截图";
 "captureResetStitchingWillStartFromThe" = "已重置，从当前画面重新拼接。";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "只影响悬浮显示，复制和保存不包含这层阴影。";
-"changingTheRecognitionLanguageRunsOCRAgain" = "识别语言；切换后重新识别原图，可撤销恢复当前文字";
 "characterLimit" = "单次字数";
 "characterLimitValue" = "最多 %lld 字";
 "checkSavePermissionsAndFreeSpace" = "请检查写入权限和可用空间。";

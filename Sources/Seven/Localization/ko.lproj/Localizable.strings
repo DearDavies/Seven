@@ -72,7 +72,6 @@
 "captureFullScreen" = "전체 화면 캡처";
 "captureResetStitchingWillStartFromThe" = "캡처를 재설정했습니다. 현재 프레임부터 이미지를 다시 연결합니다.";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "화면에 표시되는 모양만 변경합니다. 복사하거나 저장한 이미지에는 이 그림자가 포함되지 않습니다.";
-"changingTheRecognitionLanguageRunsOCRAgain" = "인식 언어를 변경하면 OCR을 다시 실행합니다. 실행 취소하면 현재 텍스트를 복원할 수 있습니다.";
 "characterLimit" = "글자 수 제한";
 "characterLimitValue" = "최대 %lld자";
 "checkSavePermissionsAndFreeSpace" = "쓰기 권한과 여유 공간을 확인하세요.";

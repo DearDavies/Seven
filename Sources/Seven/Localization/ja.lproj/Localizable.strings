@@ -72,7 +72,6 @@
 "captureFullScreen" = "画面全体を撮影";
 "captureResetStitchingWillStartFromThe" = "キャプチャをリセットしました。現在のフレームから画像の結合をやり直します。";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "画面表示にのみ反映します。コピーや保存した画像にはこの影は付きません。";
-"changingTheRecognitionLanguageRunsOCRAgain" = "認識言語を変更すると OCR をやり直します。「取り消す」で元のテキストに戻せます。";
 "characterLimit" = "文字数の上限";
 "characterLimitValue" = "最大 %lld 文字";
 "checkSavePermissionsAndFreeSpace" = "書き込み権限と空き容量を確認してください。";

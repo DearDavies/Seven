@@ -72,7 +72,6 @@
 "captureFullScreen" = "Capture Full Screen";
 "captureResetStitchingWillStartFromThe" = "Capture reset. Stitching will start from the current frame.";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "Changes only on-screen appearance. Copies and saved images omit this shadow.";
-"changingTheRecognitionLanguageRunsOCRAgain" = "Changing the recognition language runs OCR again. Undo to restore the current text.";
 "characterLimit" = "Character Limit";
 "characterLimitValue" = "Up to %lld characters";
 "checkSavePermissionsAndFreeSpace" = "Check write permissions and free space.";

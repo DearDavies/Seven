@@ -72,7 +72,6 @@
 "captureFullScreen" = "Capturar toda la pantalla";
 "captureResetStitchingWillStartFromThe" = "Captura reiniciada. La imagen se volverá a unir a partir del fotograma actual.";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "Solo cambia el aspecto en pantalla. Las copias y las imágenes guardadas no incluyen esta sombra.";
-"changingTheRecognitionLanguageRunsOCRAgain" = "Al cambiar el idioma de reconocimiento se vuelve a ejecutar el OCR. Usa Deshacer para recuperar el texto actual.";
 "characterLimit" = "Límite de caracteres";
 "characterLimitValue" = "Hasta %lld caracteres";
 "checkSavePermissionsAndFreeSpace" = "Comprueba los permisos de escritura y el espacio libre.";

@@ -36,6 +36,7 @@ import UniformTypeIdentifiers
         didSet { refreshServices() }
     }
     private var serviceObserver: AnyCancellable?
+    private var languageObserver: AnyCancellable?
     private var availableServices: [OCRAIService] = []
     private(set) var isPinned = false
     let textView = OCRResultTextView()
@@ -44,7 +45,6 @@ import UniformTypeIdentifiers
     private var progressKey: String? {
         didSet { progressLabel.stringValue = progressKey.map(L10n.text) ?? "" }
     }
-    private let languageButton = LanguageMenuButton(accessibilityLabel: L10n.text("ocrLanguage"))
     private let copyButton = AnimatedSymbolButton(symbol: "doc.on.doc", label: L10n.text("copyText"), size: Design.Icon.action)
     private let translateButton = SymbolButton(symbol: "translate", label: L10n.text("translate"), size: Design.Icon.action)
     private let exportButton = SymbolButton(symbol: "square.and.arrow.down", label: L10n.text("exportText"), size: Design.Icon.action)
@@ -54,8 +54,6 @@ import UniformTypeIdentifiers
     private let layoutButton = SymbolButton(symbol: "text.alignleft", label: L10n.text("layout"), size: Design.Icon.action)
     private let sourceButton = LanguageMenuButton(accessibilityLabel: L10n.text("ocr.source"))
     private let cancelButton = NSButton(title: L10n.text("cancel"), target: nil, action: nil)
-    private let toolbar = NSStackView()
-    private let imageToolbar = NSStackView()
     private let imageContent = NSStackView()
     private let windowStatus = NSStackView()
     let imagePreview: OCRImagePreview?
@@ -73,7 +71,6 @@ import UniformTypeIdentifiers
     private var compressionUnavailable = false
     private let recognizer: @Sendable (String) -> any TextRecognizing
     private let defaults: UserDefaults?
-    private let preferredLanguageCodes: [String]
     private let supportedLanguages: [String]
     private let copy: (String) -> Bool
     private var language: String
@@ -97,7 +94,7 @@ import UniformTypeIdentifiers
     init(image: NSImage? = nil, result: RecognizedOCRText? = nil,
          recognizer: (any TextRecognizing)? = nil,
          recognizerFactory: (@Sendable (String) -> any TextRecognizing)? = nil,
-         defaults: UserDefaults? = .standard, commonLanguages: [String] = [],
+         defaults: UserDefaults? = .standard,
          supportedLanguages: [String]? = nil, copy: ((String) -> Bool)? = nil) {
         self.image = image; self.originalImageSize = image?.size
         self.layoutSource = result.map { LayoutSource(text: $0.text, lines: $0.lines) }; self.defaults = defaults
@@ -105,7 +102,6 @@ import UniformTypeIdentifiers
         self.showsOriginal = image != nil && (defaults?.bool(forKey: OCRWindowPreferences.showOriginal) ?? false)
         self.layoutMode = defaults?.string(forKey: OCRResultLayout.preferenceKey).flatMap(OCRResultLayout.init(rawValue:)) ?? .smart
         self.recognizer = recognizerFactory ?? { language in recognizer ?? ScreenshotImageTextRecognizer(language: language) }
-        self.preferredLanguageCodes = commonLanguages
         self.supportedLanguages = supportedLanguages ?? OCRRecognitionLanguages.supported()
         let saved = defaults?.string(forKey: OCRRecognitionLanguages.preferenceKey) ?? LanguageCatalog.automatic
         language = self.supportedLanguages.contains(saved) ? saved : LanguageCatalog.automatic
@@ -132,6 +128,11 @@ import UniformTypeIdentifiers
         }
         else if image != nil { recognizeLocal() }
         updateActions()
+        if let defaults, image != nil {
+            languageObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.refreshRecognitionLanguage() }
+        }
     }
     required init?(coder: NSCoder) { nil }
 
@@ -166,17 +167,13 @@ import UniformTypeIdentifiers
         textView.textContainer?.widthTracksTextView = true; textView.delegate = self
         textView.setAccessibilityLabel(L10n.text("recognizedTextEditable"))
         textView.onOpenFiles = { [weak self] urls in self?.onOpenFiles?(urls) }
-        languageButton.menuProvider = { [weak self] in self?.languageMenu() ?? NSMenu() }
-        languageButton.horizontalContentInset = Design.OCR.languageHorizontalInset
-        updateLanguageLabel(); languageButton.isEnabled = image != nil
         layoutButton.target = self; layoutButton.action = #selector(showLayoutMenu)
         updateLayoutButton()
         pinButton.target = self; pinButton.action = #selector(togglePin)
         originalButton.target = self; originalButton.action = #selector(toggleOriginal); originalButton.isEnabled = image != nil
         updateOriginalButton()
         openButton.target = self; openButton.action = #selector(openImage)
-        let top = toolbar
-        [NSView(), openButton, originalButton, pinButton].forEach(top.addArrangedSubview)
+        let top = NSStackView(views: [NSView(), openButton, originalButton, pinButton])
         top.spacing = Design.Space.s
         sourceButton.target = self
         sourceButton.action = #selector(showSourceMenu)
@@ -185,7 +182,6 @@ import UniformTypeIdentifiers
         sourceButton.cell?.lineBreakMode = .byTruncatingTail
         sourceButton.widthAnchor.constraint(lessThanOrEqualToConstant: 190).isActive = true
         sourceButton.heightAnchor.constraint(equalToConstant: Design.OCR.languageHeight).isActive = true
-        imageToolbar.addArrangedSubview(NSView())
         translateButton.target = self; translateButton.action = #selector(translateText)
         exportButton.target = self; exportButton.action = #selector(exportText)
         copyButton.target = self; copyButton.action = #selector(copyText)
@@ -201,13 +197,14 @@ import UniformTypeIdentifiers
         cancelButton.action = #selector(cancelPendingRecognition)
         statusRow.addArrangedSubview(progress)
         statusRow.addArrangedSubview(progressLabel)
+        statusRow.addArrangedSubview(NSView())
         statusRow.addArrangedSubview(cancelButton)
         NSLayoutConstraint.activate([
             progress.widthAnchor.constraint(equalToConstant: 20),
             progress.heightAnchor.constraint(equalToConstant: 20)
         ])
         statusRow.spacing = Design.Space.s; statusRow.isHidden = true
-        let bottom = NSStackView(views: [layoutButton, languageButton, NSView(), copyButton, translateButton, exportButton])
+        let bottom = NSStackView(views: [layoutButton, sourceButton, NSView(), copyButton, translateButton, exportButton])
         bottom.spacing = Design.Space.s
         let textContent = NSStackView(views: [scroll, bottom]); textContent.orientation = .vertical
         textContent.alignment = .centerX; textContent.spacing = Design.Space.s; textContent.translatesAutoresizingMaskIntoConstraints = false
@@ -218,8 +215,7 @@ import UniformTypeIdentifiers
             textContent.topAnchor.constraint(equalTo: textPanel.topAnchor), textContent.bottomAnchor.constraint(equalTo: textPanel.bottomAnchor, constant: -Design.OCR.bottomActionsInset),
             scroll.widthAnchor.constraint(equalTo: textContent.widthAnchor),
             bottom.leadingAnchor.constraint(equalTo: textPanel.leadingAnchor, constant: Design.Space.l),
-            bottom.trailingAnchor.constraint(equalTo: textPanel.trailingAnchor, constant: -Design.Space.l),
-            languageButton.heightAnchor.constraint(equalToConstant: Design.OCR.languageHeight)
+            bottom.trailingAnchor.constraint(equalTo: textPanel.trailingAnchor, constant: -Design.Space.l)
         ])
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
         split.isVertical = true; split.dividerStyle = .thin; split.delegate = self
@@ -229,7 +225,6 @@ import UniformTypeIdentifiers
             imageContent.alignment = .width
             imageContent.spacing = Design.Space.s
             imageContent.translatesAutoresizingMaskIntoConstraints = false
-            imageContent.addArrangedSubview(imageToolbar)
             imageContent.addArrangedSubview(imagePreview)
             imagePreview.setContentHuggingPriority(.defaultLow, for: .vertical)
             imagePanel.addSubview(imageContent)
@@ -246,7 +241,7 @@ import UniformTypeIdentifiers
         windowStatus.orientation = .vertical
         windowStatus.alignment = .width
         windowStatus.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
-        placeSourceControls()
+        placeStatusRow()
         root.alignment = .leading; root.spacing = Design.OCR.topPanelGap; root.translatesAutoresizingMaskIntoConstraints = false
         let host = OCRImageDropView(); host.onOpenFiles = { [weak self] urls in self?.onOpenFiles?(urls) }
         host.addSubview(root); window.contentView = host
@@ -305,17 +300,13 @@ import UniformTypeIdentifiers
             split.addSubview(imagePanel, positioned: .below, relativeTo: textPanel)
         }
         else { imagePanel.removeFromSuperview() }
-        placeSourceControls()
+        placeStatusRow()
         restoreSplitPosition()
         restoringGeometry = false
         updateOriginalButton(); saveGeometry()
     }
-    private func placeSourceControls() {
-        sourceButton.removeFromSuperview()
+    private func placeStatusRow() {
         statusRow.removeFromSuperview()
-        // Preserve the leading space reserved for the native window controls.
-        if showsOriginal { imageToolbar.insertArrangedSubview(sourceButton, at: 0) }
-        else { toolbar.insertArrangedSubview(sourceButton, at: 1) }
         (showsOriginal ? imageContent : windowStatus).addArrangedSubview(statusRow)
         windowStatus.isHidden = showsOriginal || statusRow.isHidden
     }
@@ -367,35 +358,22 @@ import UniformTypeIdentifiers
         guard showsOriginal, hasShown, !restoringGeometry, split.bounds.width > split.dividerThickness else { return }
         defaults?.set(imagePanel.frame.width / (split.bounds.width - split.dividerThickness), forKey: OCRWindowPreferences.splitRatio)
     }
-    func languageMenu() -> NSMenu {
-        let menu = NSMenu(); menu.delegate = self
-        func item(_ title: String, code: String) -> NSMenuItem {
-            let item = OCRMenuItem(title: title) { [weak self] in self?.selectLanguage(code) }
-            item.state = language == code ? .on : .off; return item
-        }
-        menu.addItem(item(L10n.text("detectAutomatically2"), code: LanguageCatalog.automatic)); menu.addItem(.separator())
-        let ordered = OCRRecognitionLanguages.ordered(supportedLanguages, common: preferredLanguageCodes)
-        for code in ordered.common { menu.addItem(item(OCRRecognitionLanguages.name(code), code: code)) }
-        let more = NSMenuItem(title: L10n.text("moreLanguages"), action: nil, keyEquivalent: ""), submenu = NSMenu()
-        for code in ordered.other { submenu.addItem(item(OCRRecognitionLanguages.name(code), code: code)) }
-        if !ordered.other.isEmpty {
-            more.submenu = submenu; more.state = ordered.other.contains(language) ? .on : .off; menu.addItem(more)
-        }
-        return menu
+    private func refreshRecognitionLanguage() {
+        let value = defaults?.string(forKey: OCRRecognitionLanguages.preferenceKey) ?? LanguageCatalog.automatic
+        selectLanguage(supportedLanguages.contains(value) ? value : LanguageCatalog.automatic)
     }
+
     func selectLanguage(_ value: String) {
         guard originalImageSize != nil,
               value == LanguageCatalog.automatic || supportedLanguages.contains(value), value != language else { return }
         cancelPendingRecognition()
-        language = value; defaults?.set(value, forKey: OCRRecognitionLanguages.preferenceKey)
+        language = value
         imagePreview?.recognitionLanguage = value
-        updateLanguageLabel()
         recognizeLocal(display: displayedAI == nil)
     }
     func refreshInterfaceLanguage() {
         window?.title = L10n.text("recognizeText")
         textView.setAccessibilityLabel(L10n.text("recognizedTextEditable"))
-        languageButton.setAccessibilityLabel(L10n.text("ocrLanguage"))
         openButton.updateLocalizedLabel(L10n.text("openImage"))
         copyButton.updateLocalizedLabel(L10n.text("copyText"))
         translateButton.updateLocalizedLabel(L10n.text("translate"))
@@ -408,15 +386,11 @@ import UniformTypeIdentifiers
         layoutButton.setAccessibilityLabel(L10n.text("layout"))
         imagePreview?.refreshInterfaceLanguage()
         progressLabel.stringValue = progressKey.map(L10n.text) ?? ""
-        updateLanguageLabel()
         updateLayoutButton()
         updateOriginalButton()
         updateActions()
     }
 
-    private func updateLanguageLabel() {
-        languageButton.apply(.init(name: language == LanguageCatalog.automatic ? L10n.text("detectAutomatically2") : OCRRecognitionLanguages.name(language), note: nil), help: L10n.text("changingTheRecognitionLanguageRunsOCRAgain"))
-    }
     func observeAIServiceChanges(_ publisher: AnyPublisher<Void, Never>) {
         serviceObserver = publisher.sink { [weak self] in
             self?.refreshServices()
@@ -659,7 +633,6 @@ import UniformTypeIdentifiers
         sourceButton.isEnabled = hasImage && !availableServices.isEmpty && !isRecognizing
         sourceButton.apply(.init(name: sourceName, note: nil), help: L10n.format("ocr.currentSource", sourceName))
         textView.isEditable = !isRecognizing
-        languageButton.isEnabled = hasImage
         progressLabel.stringValue = isRecognizing
             ? L10n.format("ocr.recognizingWith", pendingSourceName ?? L10n.text("ocr.localResult"))
             : progressKey.map(L10n.text) ?? ""
@@ -693,7 +666,7 @@ import UniformTypeIdentifiers
         compressedImage = nil
         layoutSource = nil
         localResults.removeAll(); aiResults.removeAll(); displayedAI = nil
-        serviceObserver = nil
+        serviceObserver = nil; languageObserver = nil
         textView.string = ""
         textView.undoManager?.removeAllActions()
         progressKey = nil
