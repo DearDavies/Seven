@@ -138,6 +138,8 @@ Seven 的应用更新使用 [Sparkle](https://sparkle-project.org/)，原生 Mar
 
 产品体验也受到 Bob、Easydict、Snipaste 等优秀 macOS 工具的启发。
 
+社区友链：[LINUX DO](https://linux.do/)。
+
 ## 开源协议与反馈
 
 Seven 采用 [MIT 协议](LICENSE)开源。欢迎在 [GitHub Issues](https://github.com/crismakes/Seven/issues) 反馈问题或建议，在 [Discussions](https://github.com/crismakes/Seven/discussions) 交流用法与自定义 AI 提示词；安全或隐私漏洞请按 [SECURITY.md](SECURITY.md) 私密提交。
