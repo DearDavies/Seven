@@ -4,6 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 @MainActor struct OCRAIService {
+    var id = UUID()
     let name: String
     let host: String
     let makeRecognizer: () throws -> any TextRecognizing
@@ -46,7 +47,11 @@ struct AIImageTextRecognizer: TextRecognizing {
             try Task.checkCancellation()
             guard let response = response as? HTTPURLResponse else { throw TranslationError.malformed }
             guard (200..<300).contains(response.statusCode) else {
-                throw ServiceAPIError.response(Data(data.prefix(16 * 1_024)), status: response.statusCode)
+                let excerpt = Data(data.prefix(16 * 1_024))
+                if [400, 415, 422].contains(response.statusCode), Self.rejectsImageInput(excerpt) {
+                    throw TranslationError.configuration(.key("ocr.imageInputUnsupported"))
+                }
+                throw ServiceAPIError.response(excerpt, status: response.statusCode)
             }
             let text = try Self.transcription(from: ServiceWire.object(data), style: configuration.apiStyle)
             try Task.checkCancellation()
@@ -62,17 +67,32 @@ struct AIImageTextRecognizer: TextRecognizing {
         }
     }
 
-    private func makeRequest(for image: CGImage) throws -> URLRequest {
-        let endpoint = try Self.endpoint(for: configuration)
+    private static func rejectsImageInput(_ data: Data) -> Bool {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        let fields = object["error"] as? [String: Any] ?? object
+        let message = (fields["message"] as? String ?? object["error"] as? String ?? "").lowercased()
+        let code = (fields["code"] as? String ?? "").lowercased()
+        return ["unsupported_image_input", "image_input_not_supported"].contains(code)
+            || (["image", "vision", "multimodal"].contains { message.contains($0) }
+                && ["not support", "unsupported", "text-only", "only supports text"].contains { message.contains($0) })
+    }
+
+    static func validateCredential(_ apiKey: String, for configuration: ServiceConfiguration) throws {
         guard !apiKey.contains("\n"), !apiKey.contains("\r") else {
             throw TranslationError.configuration(.key("theAPIKeyCannotContainLineBreaks"))
         }
         let key = apiKey.trimmingCharacters(in: .whitespaces)
-        let style = configuration.apiStyle
         let configuredProvider = configuration.reasoningProvider ?? ServiceProvider.inferred(from: configuration)
-        if key.isEmpty, style == .anthropic || style == .gemini || configuredProvider != .custom {
+        if key.isEmpty, configuration.apiStyle == .anthropic || configuration.apiStyle == .gemini || configuredProvider != .custom {
             throw TranslationError.configuration(.key("enterAnAPIKey"))
         }
+    }
+
+    private func makeRequest(for image: CGImage) throws -> URLRequest {
+        let endpoint = try Self.endpoint(for: configuration)
+        try Self.validateCredential(apiKey, for: configuration)
+        let key = apiKey.trimmingCharacters(in: .whitespaces)
+        let style = configuration.apiStyle
 
         let encoded = try EncodedOCRImage(image)
         let base64 = encoded.data.base64EncodedString()

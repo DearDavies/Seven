@@ -44,6 +44,29 @@ private final class AIImageFixtureProtocol: URLProtocol {
                         ["thought": true, "text": "ignore"], ["text": Self.first], ["text": Self.second]
                     ]]]]]
                 }
+            case "verify-ok", "verify-wrong":
+                let object = try ServiceWire.object(requestBody())
+                let message = try XCTUnwrap((object["messages"] as? [[String: Any]])?.first)
+                let content = try XCTUnwrap(message["content"] as? [[String: Any]])
+                let url = try XCTUnwrap((content.last?["image_url"] as? [String: String])?["url"])
+                let encoded = try XCTUnwrap(url.split(separator: ",").last)
+                let data = try XCTUnwrap(Data(base64Encoded: String(encoded)))
+                let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+                let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                XCTAssertEqual(image.width, 256)
+                XCTAssertEqual(image.height, 160)
+                let pixels = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height,
+                    bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGImageAlphaInfo.none.rawValue))
+                pixels.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                let bytes = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
+                let count = pixels.bytesPerRow * pixels.height
+                XCTAssertTrue(UnsafeBufferPointer(start: bytes, count: count).contains { $0 < 32 })
+                XCTAssertTrue(UnsafeBufferPointer(start: bytes, count: count).contains { $0 > 245 })
+                result = ["choices": [["finish_reason": "stop", "message": ["content": fixture == "verify-ok" ? " OK\n" : "Unknown"]]]]
+            case "verify-text-only":
+                status = 400
+                result = ["error": ["message": "This model does not support image input: fixture-private-data"]]
             case "http-error":
                 status = 401
                 result = ["error": ["message": "private-image-or-key"]]
@@ -156,6 +179,20 @@ final class AIImageTextRecognizerTests: XCTestCase {
         // A missing translation prompt does not affect a transcription request.
         return AIImageTextRecognizer(configuration: .init(endpoint: endpoint, model: "fixture-model", mode: .custom,
                                                           apiStyle: style), apiKey: "fixture-key", session: session)
+    }
+
+    func testVerificationSendsSyntheticImageAndRejectsTextOnlyModel() async throws {
+        try await OCRAIServiceVerification.verify(recognizer(.openAICompatible, fixture: "verify-ok", session: session()))
+        for (host, expected) in [("verify-wrong", "ocr.verifyUnexpectedText"),
+                                 ("verify-text-only", "ocr.imageInputUnsupported")] {
+            do {
+                try await OCRAIServiceVerification.verify(recognizer(.openAICompatible, fixture: host, session: session()))
+                XCTFail("Verification accepted a response without the expected transcription.")
+            } catch let error as TranslationError {
+                XCTAssertEqual(error, .configuration(.key(expected)))
+                XCTAssertFalse(error.localizedDescription.contains("fixture-private-data"))
+            }
+        }
     }
 
     func testFourImageProtocolsPreserveExactWhitespaceAndSymbols() async throws {

@@ -12,6 +12,7 @@ extension SettingsView {
                 }
                 smartSelectionToggle($ocrSmartSelectionEnabled)
             }
+            SettingsOCRServices(store: .shared, translations: model)
             SettingsGroup(L10n.text("keyboardShortcuts")) {
                 ForEach(OCRMode.allCases){mode in
                     SettingsShortcutRow(title:mode.title,manager:ocrShortcuts.manager(mode),allManagers:allHotKeyManagers,

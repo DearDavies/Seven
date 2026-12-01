@@ -1,0 +1,163 @@
+import AppKit
+import Combine
+
+struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
+    let id: UUID
+    var name: String
+    var provider: ServiceProvider
+    var baseAddress: String
+    var apiStyle: ServiceAPIStyle
+    var model: String
+    var enabled = true
+
+    init(provider: ServiceProvider) {
+        id = UUID()
+        self.provider = provider
+        name = provider.title
+        baseAddress = provider.baseAddress
+        apiStyle = provider.apiStyle
+        model = provider.defaultModel
+    }
+
+    init(copying service: ServiceInstance) {
+        self.init(provider: service.provider)
+        name = service.displayName
+        baseAddress = service.baseAddress
+        apiStyle = service.apiStyle
+        model = service.model
+    }
+
+    var configuration: ServiceConfiguration {
+        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        var config = ServiceConfiguration(name: name,
+            endpoint: ServiceEndpoint.requestAddress(base: baseAddress, style: apiStyle, model: model),
+            model: model, apiStyle: apiStyle)
+        config.reasoningProvider = provider
+        config.instanceID = "ocr-" + id.uuidString
+        return config
+    }
+
+    func recognizer(key: String) throws -> AIImageTextRecognizer {
+        let config = configuration
+        let endpoint = try AIImageTextRecognizer.endpoint(for: config)
+        let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(endpoint.host?.lowercased() ?? "")
+        if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !(local && provider == .custom && (apiStyle == .openAICompatible || apiStyle == .openAIResponses)) {
+            throw TranslationError.configuration(.key("enterAnAPIKey"))
+        }
+        try AIImageTextRecognizer.validateCredential(key, for: config)
+        return AIImageTextRecognizer(configuration: config, apiKey: key)
+    }
+}
+
+@MainActor final class OCRAIServiceStore: ObservableObject {
+    static let shared = OCRAIServiceStore(defaults: .standard,
+        credentials: FileCredentialStore(directory: FileCredentialStore().directory.appending(path: "OCR")))
+    static let storageKey = "ocr.ai.services.v1"
+
+    private struct Library: Codable {
+        var services: [OCRAIServiceDefinition] = []
+        var preferred: UUID?
+    }
+    @Published private var library: Library
+    private let defaults: UserDefaults
+    private let credentials: any CredentialStoring
+    var services: [OCRAIServiceDefinition] { library.services }
+    var preferred: UUID? { library.preferred }
+
+    init(defaults: UserDefaults, credentials: any CredentialStoring) {
+        self.defaults = defaults
+        self.credentials = credentials
+        library = defaults.data(forKey: Self.storageKey)
+            .flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library()
+    }
+
+    func credential(for service: OCRAIServiceDefinition) throws -> String {
+        try credentials.read(account: service.configuration.credentialAccount)
+    }
+
+    func save(_ service: OCRAIServiceDefinition, key: String) throws {
+        var service = service
+        service.baseAddress = ServiceEndpoint.normalizedBase(service.baseAddress)
+        service.name = service.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if service.name.isEmpty { service.name = service.provider.title }
+        let names = Set(services.filter { $0.id != service.id }.map(\.name))
+        let name = service.name
+        var suffix = 2
+        while names.contains(service.name) {
+            service.name = "\(name) \(suffix)"
+            suffix += 1
+        }
+        _ = try service.recognizer(key: key)
+        var next = library
+        if let index = next.services.firstIndex(where: { $0.id == service.id }) {
+            service.enabled = next.services[index].enabled
+            next.services[index] = service
+        } else {
+            next.services.append(service)
+        }
+        let encoded = try JSONEncoder().encode(next)
+        try credentials.save(key.trimmingCharacters(in: .whitespacesAndNewlines), account: service.configuration.credentialAccount)
+        defaults.set(encoded, forKey: Self.storageKey)
+        library = next
+    }
+
+    func setEnabled(_ service: OCRAIServiceDefinition, _ enabled: Bool) throws {
+        var next = library
+        guard let index = next.services.firstIndex(where: { $0.id == service.id }) else { return }
+        next.services[index].enabled = enabled
+        if !enabled, next.preferred == service.id { next.preferred = nil }
+        try persist(next)
+    }
+
+    func setPreferred(_ id: UUID?) throws {
+        var next = library
+        next.preferred = services.contains { $0.id == id && $0.enabled } ? id : nil
+        try persist(next)
+    }
+
+    func delete(_ service: OCRAIServiceDefinition) throws {
+        var next = library
+        next.services.removeAll { $0.id == service.id }
+        if next.preferred == service.id { next.preferred = nil }
+        let encoded = try JSONEncoder().encode(next)
+        try credentials.save("", account: service.configuration.credentialAccount)
+        defaults.set(encoded, forKey: Self.storageKey)
+        library = next
+    }
+
+    private func persist(_ next: Library) throws {
+        defaults.set(try JSONEncoder().encode(next), forKey: Self.storageKey)
+        library = next
+    }
+
+    func menuServices() -> [OCRAIService] {
+        let ordered = services.filter { $0.id == preferred } + services.filter { $0.id != preferred }
+        return ordered.compactMap { service in
+            guard service.enabled, let key = try? credential(for: service),
+                  let recognizer = try? service.recognizer(key: key),
+                  let endpoint = try? AIImageTextRecognizer.endpoint(for: recognizer.configuration),
+                  let host = endpoint.host else { return nil }
+            let presented = recognizer.configuration
+            return OCRAIService(id: service.id, name: service.name, host: host) { [weak self] in
+                guard let self, let current = self.services.first(where: { $0.id == service.id && $0.enabled }) else {
+                    throw TranslationError.configuration(.key("thisServiceIsNoLongerAvailableSelect"))
+                }
+                let worker = try current.recognizer(key: self.credential(for: current))
+                let config = worker.configuration
+                guard config.endpoint == presented.endpoint, config.apiStyle == presented.apiStyle,
+                      config.model == presented.model else {
+                    throw TranslationError.configuration(.key("ocr.serviceChanged"))
+                }
+                return worker
+            }
+        }
+    }
+
+    static func copyDraft(_ service: ServiceInstance, from model: TranslationModel) throws -> (OCRAIServiceDefinition, String) {
+        guard !service.provider.isBuiltIn else {
+            throw TranslationError.configuration(.key("thisServiceIsNoLongerAvailableSelect"))
+        }
+        return (OCRAIServiceDefinition(copying: service), try model.resolvedCredential(for: service.configuration))
+    }
+}
