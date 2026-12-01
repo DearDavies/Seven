@@ -694,14 +694,9 @@
 "zoom" = "拡大縮小";
 
 "ocr.servicesTitle" = "OCRサービス";
-"ocr.preferred" = "優先";
-"ocr.clearPreferred" = "優先を解除";
-"ocr.setPreferred" = "優先に設定";
-"ocr.serviceActions" = "サービスの操作";
 "ocr.copyService" = "翻訳サービスからコピー…";
 "ocr.servicesPrivacy" = "OCRサービスは個別に保存されます。AI認識を選んだときだけ現在の画像を送信します。";
 "ocr.deleteService" = "このOCR用AIサービスを削除しますか？";
-"ocr.visionModel" = "画像認識モデル";
 "ocr.verifyPrivacy" = "検証では内蔵の「OK」テスト画像だけを送信します。";
 "ocr.verifySuccess" = "テスト画像を認識しました";
 "ocr.verifyUnexpectedText" = "テスト画像のOKを読み取れませんでした。モデルが画像入力に対応しているか確認してください。";
@@ -711,6 +706,5 @@
 "ocr.localResult" = "オンデバイスOCR";
 "ocr.switchResult" = "認識結果を切り替える";
 "ocr.currentSource" = "現在のソース · %1$@";
-"ocr.connectionSettings" = "接続設定";
 "ocr.source" = "認識元";
 "ocr.recognizingWith" = "%1$@で認識中…";

@@ -1142,6 +1142,7 @@ struct SettingsSecondaryItem {
     var image: NSImage? = nil
     var enabled: Bool? = nil
     var allowsToggle = true
+    var allowsMove = true
     var isGroup = false
     var accessibilityStatus: String? = nil
 }
@@ -1152,6 +1153,7 @@ struct SettingsSecondaryList: NSViewRepresentable {
     @Binding var selection: String?
     var toggle: ((String, Bool) -> Void)? = nil
     var move: ((IndexSet, Int) -> Void)? = nil
+    var minimumDropRow = 0
     var allowsEmptySelection = false
     var compactLanguages = false
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1293,20 +1295,20 @@ struct SettingsSecondaryList: NSViewRepresentable {
             parent.selection = parent.items[table.selectedRow].id
         }
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-            guard parent.move != nil, !parent.items[row].isGroup else { return nil }
+            guard parent.move != nil, !parent.items[row].isGroup, parent.items[row].allowsMove else { return nil }
             let item = NSPasteboardItem(); item.setString(parent.items[row].id, forType: Self.dragType); return item
         }
         func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                        proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
             guard parent.move != nil, (info.draggingSource as? NSTableView) === tableView,
-                  operation == .above, row >= 0 else { return [] }
+                  operation == .above, row >= parent.minimumDropRow else { return [] }
             return .move
         }
         func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
                        dropOperation: NSTableView.DropOperation) -> Bool {
             guard let move = parent.move, (info.draggingSource as? NSTableView) === tableView,
                   let id = info.draggingPasteboard.string(forType: Self.dragType),
-                  let source = parent.items.firstIndex(where: { !$0.isGroup && $0.id == id }), row >= 0 else { return false }
+                  let source = parent.items.firstIndex(where: { !$0.isGroup && $0.allowsMove && $0.id == id }), row >= parent.minimumDropRow else { return false }
             let sourceIndex = parent.items.prefix(source).filter { !$0.isGroup }.count
             let destination = parent.items.prefix(row).filter { !$0.isGroup }.count
             move(IndexSet(integer: sourceIndex), destination)
@@ -1324,6 +1326,64 @@ struct SettingsSecondaryList: NSViewRepresentable {
     }
 }
 
+private func settingsListActionControl(segments: Int) -> NSSegmentedControl {
+    let control = NSSegmentedControl()
+    control.segmentCount = segments
+    control.segmentStyle = .rounded
+    control.trackingMode = .momentary
+    control.controlSize = .regular
+    for segment in 0..<segments {
+        control.setWidth(Design.Settings.listActionSize, forSegment: segment)
+    }
+    control.setContentHuggingPriority(.required, for: .horizontal)
+    return control
+}
+
+struct SettingsListMenuAction: NSViewRepresentable {
+    @Environment(\.theme) private var theme
+    let title: String
+    let items: [(id: String, title: String)]
+    let choose: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = settingsListActionControl(segments: 1)
+        control.target = context.coordinator
+        control.action = #selector(Coordinator.open(_:))
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.parent = self
+        control.setImage(Design.Icon.symbol("ellipsis.circle", description: title, tint: theme.isSystem ? nil : theme.ink), forSegment: 0)
+        control.setToolTip(title, forSegment: 0)
+        control.setAccessibilityLabel(title)
+        control.setEnabled(!items.isEmpty, forSegment: 0)
+        let menu = NSMenu()
+        for choice in items {
+            let item = NSMenuItem(title: choice.title, action: #selector(Coordinator.select(_:)), keyEquivalent: "")
+            item.representedObject = choice.id
+            item.target = context.coordinator
+            menu.addItem(item)
+        }
+        control.setMenu(menu, forSegment: 0)
+    }
+
+    final class Coordinator: NSObject {
+        var parent: SettingsListMenuAction
+        init(_ parent: SettingsListMenuAction) { self.parent = parent }
+
+        @objc func open(_ control: NSSegmentedControl) {
+            control.menu(forSegment: 0)?.popUp(positioning: nil, at: NSPoint(x: 0, y: control.bounds.maxY), in: control)
+        }
+
+        @objc func select(_ item: NSMenuItem) {
+            if let id = item.representedObject as? String { parent.choose(id) }
+        }
+    }
+}
+
 /// Native light-gray joined plus/minus control: equal widths, momentary actions, and no persistent selection state.
 struct SettingsListActions: NSViewRepresentable {
     @Environment(\.theme) private var theme
@@ -1336,14 +1396,8 @@ struct SettingsListActions: NSViewRepresentable {
     var chooseAddition: ((String) -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSSegmentedControl {
-        let control = NSSegmentedControl()
-        control.segmentCount = 2
-        control.segmentStyle = .rounded
-        control.trackingMode = .momentary
-        control.controlSize = .regular
-        for segment in 0..<2 { control.setWidth(Design.Settings.listActionSize, forSegment: segment) }
+        let control = settingsListActionControl(segments: 2)
         control.target = context.coordinator; control.action = #selector(Coordinator.performAction(_:))
-        control.setContentHuggingPriority(.required, for: .horizontal)
         return control
     }
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
@@ -1440,8 +1494,9 @@ struct SettingsListPanel: View {
     @Binding var selection: String?
     var toggle: ((String, Bool) -> Void)? = nil
     var move: ((IndexSet, Int) -> Void)? = nil
+    var minimumDropRow = 0
     var body: some View {
-        SettingsSecondaryList(items: items, selection: $selection, toggle: toggle, move: move)
+        SettingsSecondaryList(items: items, selection: $selection, toggle: toggle, move: move, minimumDropRow: minimumDropRow)
             // The native inset list already provides top padding; avoid doubling it with outer padding.
             .padding(.bottom, Design.Space.l)
     }

@@ -694,14 +694,9 @@
 "zoom" = "확대·축소";
 
 "ocr.servicesTitle" = "OCR 서비스";
-"ocr.preferred" = "우선";
-"ocr.clearPreferred" = "우선 지정 해제";
-"ocr.setPreferred" = "우선 서비스로 지정";
-"ocr.serviceActions" = "서비스 작업";
 "ocr.copyService" = "번역 서비스에서 복사…";
 "ocr.servicesPrivacy" = "OCR 서비스는 별도로 저장됩니다. AI 인식을 선택할 때만 현재 이미지가 전송됩니다.";
 "ocr.deleteService" = "이 OCR AI 서비스를 삭제할까요?";
-"ocr.visionModel" = "시각 모델";
 "ocr.verifyPrivacy" = "검증 시 내장된 “OK” 테스트 이미지만 전송합니다.";
 "ocr.verifySuccess" = "테스트 이미지를 인식했습니다";
 "ocr.verifyUnexpectedText" = "테스트 이미지의 OK를 읽지 못했습니다. 모델이 이미지 입력을 지원하는지 확인하세요.";
@@ -711,6 +706,5 @@
 "ocr.localResult" = "기기 내 OCR";
 "ocr.switchResult" = "인식 결과 전환";
 "ocr.currentSource" = "현재 출처 · %1$@";
-"ocr.connectionSettings" = "연결 설정";
 "ocr.source" = "인식 출처";
 "ocr.recognizingWith" = "%1$@(으)로 인식 중…";

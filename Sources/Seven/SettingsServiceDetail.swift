@@ -23,37 +23,13 @@ extension SettingsView {
         SettingsDetailForm {
             servicePageHeader
         } content: {
-            SettingsGroup() {
-                SettingsInputRow(title: L10n.text("name"), text: $serviceEditor.value.name,
-                                 onSubmit: finishServiceNameEditing, onEndEditing: finishServiceNameEditing)
-                SettingsKeyRow(title: "API Key", text: $serviceEditor.apiKey, focused: $apiKeyFocused,
-                               isRevealed: pageFeedback.keyIsRevealed, reveal: toggleKeyVisibility,
-                               onSubmit: {})
-                SettingsInputRow(title: L10n.text("baseURL"), text: $serviceEditor.value.baseAddress,
-                                 placeholder: "https://api.example.com/v1",
-                                 explanation: L10n.text("usesTheOfficialEndpointByDefaultYou"),
-                                 onSubmit: { serviceEditor.value.baseAddress = ServiceEndpoint.normalizedBase(serviceEditor.value.baseAddress) },
-                                 reset: serviceEditor.value.provider.baseAddress.isEmpty ? nil : { serviceEditor.value.baseAddress = serviceEditor.value.provider.baseAddress },
-                                 defaultValue: serviceEditor.value.provider.baseAddress,
-                                 onEndEditing: { serviceEditor.value.baseAddress = ServiceEndpoint.normalizedBase(serviceEditor.value.baseAddress) })
-                    .onChange(of: serviceEditor.value.baseAddress) { _, value in
-                        if let base = ServiceEndpoint.pastedBase(value) {
-                            if serviceEditor.value.provider == .openAI, let style = ServiceEndpoint.pastedOpenAIStyle(value) { serviceEditor.value.apiStyle = style }
-                            serviceEditor.value.baseAddress = base
-                        }
-                    }
-                if serviceEditor.value.provider == .custom {
-                    SettingsFixedPickerRow(title: L10n.text("apiFormat"), selection: $serviceEditor.value.apiStyle,
-                                           options: ServiceAPIStyle.allCases.map { ($0, $0.title) })
-                }
+            SettingsAIServiceConnectionFields(provider: serviceEditor.value.provider,
+                name: $serviceEditor.value.name, key: $serviceEditor.apiKey, keyFocused: $apiKeyFocused,
+                baseAddress: $serviceEditor.value.baseAddress, apiStyle: $serviceEditor.value.apiStyle,
+                isKeyRevealed: pageFeedback.keyIsRevealed, revealKey: toggleKeyVisibility) {
                 SettingsModelRow(text: $serviceEditor.value.model, models: serviceEditor.value.fetchedModels, manualModels: $serviceEditor.value.manualModels,
                                  isLoading: isLoadingModels, fetch: loadModels,
                                  message: modelCatalogMessage, messageIsError: modelCatalogMessageIsError).id(serviceEditor.value.id)
-                SettingsDivider()
-            } footer: {
-                if serviceEditor.value.provider == .doubao {
-                    SettingsNote(text: L10n.text("copyTheModelIDFromTheInference"))
-                }
             }
             SettingsGroup() {
                 SettingsSegmentedRow(title: L10n.text("mode"), selection: $serviceEditor.value.mode,
@@ -78,17 +54,9 @@ extension SettingsView {
                                            options: [(nil, L10n.text("modelDefault"))] + reasoningOptions.map { (Optional($0), $0.title) })
                 }
                 if !reasoningOptions.isEmpty { SettingsDivider() }
-                SettingsFixedPickerRow(title: L10n.text("timeout"), selection: $serviceEditor.value.timeoutSeconds,
-                                       explanation: L10n.text("requestsEndIfTheyExceedTheSelected"),
-                                       options: timeoutOptions)
+                SettingsServiceTimeoutRow(seconds: $serviceEditor.value.timeoutSeconds)
             }
         }
-    }
-
-    private var timeoutOptions: [(Int, String)] {
-        let standard = [30, 60, 120, 300]
-        let current = serviceEditor.value.timeoutSeconds
-        return (standard.contains(current) ? [] : [(current, L10n.format("secondsCurrent", String(describing: current)))]) + standard.map { ($0, L10n.format("timeoutSeconds", Int64($0))) }
     }
 
     private var reasoningOptions: [ReasoningEffort] {

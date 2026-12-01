@@ -4,18 +4,19 @@ struct SettingsOCRServices: View {
     @ObservedObject var store: OCRAIServiceStore
     @ObservedObject var translations: TranslationModel
     @ObservedObject var draft: SettingsOCRServiceDraft
+    @Binding var recognitionLanguage: String
     @State private var adding = false
     @State private var deleting: OCRAIServiceDefinition?
     @State private var keyFocused = false
     @State private var keyRevealed = false
-    @State private var connectionExpanded = false
+    private static let localRow = "local-ocr"
 
     var body: some View {
         SettingsServicePage(explanation: L10n.text("ocr.servicesPrivacy")) {
-            SettingsListPanel(items: listItems, selection: selection, toggle: toggle)
+            SettingsListPanel(items: listItems, selection: selection, toggle: toggle, move: move, minimumDropRow: 1)
         } detail: {
             if draft.selected != nil { detail }
-            else { SettingsServiceEmptyState() }
+            else { localDetail }
         } footer: {
             SettingsServiceActionsRow {
                 controls
@@ -27,14 +28,10 @@ struct SettingsOCRServices: View {
                 }
             }
         }
-        .onAppear {
-            if draft.selected == nil { draft.load(store.services.first, from: store) }
-            refreshDetail()
-        }
-        .onDisappear { draft.invalidateVerification() }
-        .onChange(of: draft.selected) { refreshDetail() }
-        .onChange(of: draft.service.usesCustomConnection) { _, custom in
-            if custom { connectionExpanded = true }
+        .onDisappear { draft.cancelOperations() }
+        .onChange(of: draft.selected) {
+            keyRevealed = false
+            keyFocused = false
         }
         .confirmationDialog(L10n.text("ocr.deleteService"), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
@@ -42,7 +39,7 @@ struct SettingsOCRServices: View {
             Button(L10n.text("delete"), role: .destructive) {
                 perform {
                     try store.delete(service)
-                    draft.load(store.services.first, from: store)
+                    draft.load(nil, from: store)
                 }
             }
             Button(L10n.text("cancel"), role: .cancel) {}
@@ -50,18 +47,22 @@ struct SettingsOCRServices: View {
     }
 
     private var listItems: [SettingsSecondaryItem] {
+        let local = SettingsSecondaryItem(id: Self.localRow, title: L10n.text("ocr.localResult"),
+            image: Design.Icon.symbol("text.viewfinder", description: nil), enabled: true, allowsToggle: false, allowsMove: false)
         let services = store.services + (draft.isNew ? [draft.service] : [])
-        return services.map { service in
-            SettingsSecondaryItem(id: service.id.uuidString,
-                title: store.preferred == service.id ? service.name + " ★" : service.name,
+        return [local] + services.map { service in
+            let saved = !draft.isNew || draft.selected != service.id
+            return SettingsSecondaryItem(id: service.id.uuidString, title: service.name,
                 image: BrandIconRenderer.image(provider: nil, serviceName: service.provider == .custom ? service.name : service.provider.title, size: Design.Icon.brand),
-                enabled: service.enabled, allowsToggle: !draft.isNew || draft.selected != service.id)
+                enabled: service.enabled, allowsToggle: saved, allowsMove: saved)
         }
     }
 
     private var selection: Binding<String?> {
-        Binding(get: { draft.selected?.uuidString }, set: { raw in
-            guard let raw, let id = UUID(uuidString: raw), id != draft.selected else { return }
+        Binding(get: { draft.selected?.uuidString ?? Self.localRow }, set: { raw in
+            guard let raw else { return }
+            let id = UUID(uuidString: raw)
+            guard id != draft.selected else { return }
             draft.requestDeparture { draft.load(store.services.first { $0.id == id }, from: store) }
         })
     }
@@ -71,10 +72,15 @@ struct SettingsOCRServices: View {
         perform { try store.setEnabled(service, enabled) }
     }
 
+    private func move(_ offsets: IndexSet, _ destination: Int) {
+        guard offsets.allSatisfy({ $0 > 0 }), destination > 0 else { return }
+        perform { try store.moveServices(from: IndexSet(offsets.map { $0 - 1 }), to: min(destination - 1, store.services.count)) }
+    }
+
     private var controls: some View {
         HStack(spacing: Design.Space.s) {
             SettingsListActions(canRemove: draft.selected != nil, add: { adding = true }, remove: {
-                if draft.isNew { draft.requestDeparture { draft.load(store.services.first, from: store) } }
+                if draft.isNew { draft.requestDeparture { draft.load(nil, from: store) } }
                 else { deleting = store.services.first { $0.id == draft.selected } }
             })
             .popover(isPresented: $adding, arrowEdge: .bottom) {
@@ -84,29 +90,34 @@ struct SettingsOCRServices: View {
                     draft.requestDeparture { draft.open(.init(provider: provider), key: "", new: true) }
                 }
             }
-            Menu {
-                let eligible = translations.serviceInstances.filter { !$0.provider.isBuiltIn }
-                Menu(L10n.text("ocr.copyService")) {
-                    ForEach(eligible) { service in
-                        Button(service.displayName) {
-                            draft.requestDeparture {
-                                perform {
-                                    guard let current = translations.instance(service.id) else { return }
-                                    let (value, key) = try OCRAIServiceStore.copyDraft(current, from: translations)
-                                    draft.open(value, key: key, new: true)
-                                }
-                            }
-                        }
-                    }
-                }.disabled(eligible.isEmpty)
-                Button(L10n.text(store.preferred == draft.selected ? "ocr.clearPreferred" : "ocr.setPreferred")) {
-                    perform { try store.setPreferred(store.preferred == draft.selected ? nil : draft.selected) }
-                }.disabled(!store.services.contains { $0.id == draft.selected && $0.enabled })
-            } label: {
-                Label(L10n.text("ocr.serviceActions"), systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+            SettingsListMenuAction(title: L10n.text("ocr.copyService"),
+                items: translations.serviceInstances.filter { !$0.provider.isBuiltIn }.map { ($0.id.rawValue, $0.displayName) },
+                choose: copyService)
+        }
+    }
+
+    private func copyService(_ id: String) {
+        draft.requestDeparture {
+            perform {
+                guard let current = translations.instance(TranslationProviderID(rawValue: id)) else { return }
+                let (value, key) = try OCRAIServiceStore.copyDraft(current, from: translations)
+                draft.open(value, key: key, new: true)
             }
-            .menuIndicator(.hidden)
-            .fixedSize()
+        }
+    }
+
+    private var localDetail: some View {
+        SettingsDetailForm {
+            SettingsPageHeader(title: L10n.text("ocr.localResult"))
+        } content: {
+            SettingsGroup {
+                SettingsPickerRow(L10n.text("ocrLanguage"), selection: $recognitionLanguage) {
+                    Text(L10n.text("detectAutomatically2")).tag(LanguageCatalog.automatic)
+                    ForEach(OCRRecognitionLanguages.supported(), id: \.self) { code in
+                        Text(OCRRecognitionLanguages.name(code)).tag(code)
+                    }
+                }
+            }
         }
     }
 
@@ -114,44 +125,21 @@ struct SettingsOCRServices: View {
         SettingsDetailForm {
             SettingsPageHeader(title: draft.service.name.isEmpty ? draft.service.provider.title : draft.service.name)
         } content: {
+            SettingsAIServiceConnectionFields(provider: draft.service.provider,
+                name: $draft.service.name, key: $draft.key, keyFocused: $keyFocused,
+                baseAddress: $draft.service.baseAddress, apiStyle: $draft.service.apiStyle,
+                isKeyRevealed: keyRevealed, revealKey: { keyRevealed.toggle() }) {
+                SettingsModelRow(text: $draft.service.model, models: draft.service.fetchedModels,
+                    manualModels: $draft.service.manualModels, isLoading: draft.isLoadingModels,
+                    fetch: { draft.loadModels() }, message: draft.modelCatalogIssue?.text,
+                    messageIsError: draft.modelCatalogMessageIsError).id(draft.service.id)
+            }
             SettingsGroup {
-                SettingsInputRow(title: L10n.text("name"), text: $draft.service.name, onSubmit: {})
-                SettingsInputRow(title: L10n.text("ocr.visionModel"), text: $draft.service.model, onSubmit: {})
-                SettingsKeyRow(title: "API Key", text: $draft.key, focused: $keyFocused,
-                               isRevealed: keyRevealed, reveal: { keyRevealed.toggle() }, onSubmit: {})
+                SettingsServiceTimeoutRow(seconds: $draft.service.timeoutSeconds)
+            } footer: {
+                SettingsNote(text: L10n.text("ocr.verifyPrivacy"))
             }
-            DisclosureGroup(isExpanded: $connectionExpanded) {
-                SettingsGroup {
-                    SettingsInputRow(title: L10n.text("baseURL"), text: $draft.service.baseAddress,
-                                     placeholder: "https://api.example.com/v1", onSubmit: {})
-                    SettingsFixedPickerRow(title: L10n.text("apiFormat"), selection: $draft.service.apiStyle,
-                                           options: ServiceAPIStyle.allCases.map { ($0, $0.title) })
-                    SettingsFixedPickerRow(title: L10n.text("timeout"), selection: $draft.service.timeoutSeconds,
-                                           options: timeoutOptions)
-                }.padding(.top, Design.Space.s)
-            } label: {
-                HStack {
-                    Text(L10n.text("ocr.connectionSettings"))
-                    Spacer()
-                    Text(draft.service.configuration.hostLabel).foregroundStyle(ThemeStyle.inkSecondary)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-            }
-            SettingsNote(text: L10n.text("ocr.verifyPrivacy"))
         }
-    }
-
-    private var timeoutOptions: [(Int, String)] {
-        let options = [30, 60, 120, 300]
-        let current = draft.service.timeoutSeconds
-        return (options.contains(current) ? options : ([current] + options).sorted())
-            .map { ($0, L10n.format("timeoutSeconds", Int64($0))) }
-    }
-
-    private func refreshDetail() {
-        keyRevealed = false
-        keyFocused = false
-        connectionExpanded = draft.service.usesCustomConnection
     }
 
     private func perform(_ action: () throws -> Void) {

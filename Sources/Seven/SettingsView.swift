@@ -305,7 +305,7 @@ struct SettingsView: View {
                 serviceEditor.requestDeparture { window.performClose(nil) }
                 return false
             } onClose: {
-                ocrDraft.invalidateVerification()
+                ocrDraft.cancelOperations()
                 clearPageFeedback()
                 launchAtLogin.refresh()
             }
@@ -413,7 +413,7 @@ struct SettingsView: View {
         case .pin: pinPane
         case .toolbar: toolbarPane
         case .ocr:ocrPane
-        case .ocrService: SettingsOCRServices(store: .shared, translations: model, draft: ocrDraft)
+        case .ocrService: SettingsOCRServices(store: .shared, translations: model, draft: ocrDraft, recognitionLanguage: $ocrRecognitionLanguage)
         case .about: aboutPane
         case .service: servicePane
         case .speech: speechPane

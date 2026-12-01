@@ -2,7 +2,45 @@ import Foundation
 import XCTest
 @testable import Seven
 
+private final class LocalOCRCatalogProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, url.host == "localhost", url.path == "/v1/models",
+              request.value(forHTTPHeaderField: "Authorization") == nil,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"data":[{"id":"fixture-vision"}]}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
 final class AIModelCatalogTests: XCTestCase {
+    func testOCRCatalogOptInAllowsKeylessLocalEndpointOnly() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LocalOCRCatalogProtocol.self]
+        let catalog = AIModelCatalogService(session: URLSession(configuration: configuration))
+        let local = ServiceConfiguration(endpoint: "http://localhost:11434/v1/chat/completions", model: "")
+        let remote = ServiceConfiguration(endpoint: "https://fixture.invalid/v1/chat/completions", model: "")
+
+        let loaded = try await catalog.fetchModels(configuration: local, apiKey: "", allowsKeylessLoopback: true)
+        XCTAssertEqual(loaded.models, ["fixture-vision"])
+        for (config, allowed) in [(local, false), (remote, true)] {
+            do {
+                _ = try await catalog.fetchModels(configuration: config, apiKey: "", allowsKeylessLoopback: allowed)
+                XCTFail("Keyless configuration was accepted unexpectedly")
+            } catch let error as TranslationError {
+                guard case .configuration = error else { return XCTFail("Expected a configuration error: \(error)") }
+            }
+        }
+    }
+
     func testModelsURLForEachFormatUsesBaseAddress() throws {
         for (style, endpoint, expected) in [
             (ServiceAPIStyle.openAICompatible, "https://api.example.com/v1/chat/completions", "https://api.example.com/v1/models"),

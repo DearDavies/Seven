@@ -694,14 +694,9 @@
 "zoom" = "缩放";
 
 "ocr.servicesTitle" = "OCR 服务";
-"ocr.preferred" = "首选";
-"ocr.clearPreferred" = "取消首选";
-"ocr.setPreferred" = "设为首选";
-"ocr.serviceActions" = "服务操作";
 "ocr.copyService" = "从翻译服务复制…";
 "ocr.servicesPrivacy" = "OCR 服务独立保存。选择 AI 识别时才会发送当前图片。";
 "ocr.deleteService" = "删除此 OCR AI 服务？";
-"ocr.visionModel" = "视觉模型";
 "ocr.verifyPrivacy" = "验证只发送内置的「OK」测试图片。";
 "ocr.verifySuccess" = "已成功识别测试图片";
 "ocr.verifyUnexpectedText" = "未识别出测试图片中的 OK，请确认模型支持图片输入";
@@ -711,6 +706,5 @@
 "ocr.localResult" = "本机 OCR";
 "ocr.switchResult" = "切换识别结果";
 "ocr.currentSource" = "当前来源 · %1$@";
-"ocr.connectionSettings" = "连接设置";
 "ocr.source" = "识别来源";
 "ocr.recognizingWith" = "正在用 %1$@ 识别…";

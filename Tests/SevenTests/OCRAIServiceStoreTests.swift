@@ -35,11 +35,11 @@ import XCTest
         XCTAssertEqual(try ocrKeys.read(account: draft.configuration.credentialAccount), "")
 
         draft.model = "image-fixture"
+        draft.manualModels = ["image-fixture"]
+        draft.fetchedModels = ["catalog-fixture"]
         try store.save(draft, key: key)
-        try store.setPreferred(draft.id)
         let reloaded = OCRAIServiceStore(defaults: defaults, credentials: ocrKeys)
         XCTAssertEqual(reloaded.services, [draft])
-        XCTAssertEqual(reloaded.preferred, draft.id)
         XCTAssertEqual(try reloaded.credential(for: draft), key)
         XCTAssertEqual(try translationKeys.read(account: draft.configuration.credentialAccount), "")
         XCTAssertEqual(try ocrKeys.read(account: source.configuration.credentialAccount), "")
@@ -50,10 +50,38 @@ import XCTest
         let otherID = model.addService(.openAI)
         try model.saveServiceKey(otherID, key: "another-translation-key")
         try reloaded.delete(draft)
-        XCTAssertNil(reloaded.preferred)
         XCTAssertEqual(try reloaded.credential(for: draft), "")
         XCTAssertEqual(try model.resolvedCredential(for: XCTUnwrap(model.instance(otherID)).configuration),
                        "another-translation-key")
+    }
+
+    func testLegacyPreferredServiceDoesNotOverrideSavedMenuOrder() throws {
+        let suite = "SevenTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let credentials = FileCredentialStore(directory: directory)
+        let store = OCRAIServiceStore(defaults: defaults, credentials: credentials)
+        let first = OCRAIServiceDefinition(provider: .openAI)
+        let second = OCRAIServiceDefinition(provider: .gemini)
+        try store.save(first, key: "fixture-key")
+        try store.save(second, key: "fixture-key")
+        let saved = try XCTUnwrap(defaults.data(forKey: OCRAIServiceStore.storageKey))
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        legacy["preferred"] = second.id.uuidString
+        defaults.set(try JSONSerialization.data(withJSONObject: legacy), forKey: OCRAIServiceStore.storageKey)
+        let reloaded = OCRAIServiceStore(defaults: defaults, credentials: credentials)
+        XCTAssertEqual(reloaded.menuServices().map(\.id), [first.id, second.id])
+        try reloaded.moveServices(from: IndexSet(integer: 1), to: 0)
+        XCTAssertEqual(reloaded.menuServices().map(\.id), [second.id, first.id])
+        try reloaded.setEnabled(second, false)
+        XCTAssertEqual(reloaded.menuServices().map(\.id), [first.id])
+        let reopened = OCRAIServiceStore(defaults: defaults, credentials: credentials)
+        XCTAssertEqual(reopened.services.map(\.id), [second.id, first.id])
+        XCTAssertEqual(reopened.menuServices().map(\.id), [first.id])
     }
 
     func testMenuRejectsChangesAndOnlyExposesEnabledValidServices() throws {

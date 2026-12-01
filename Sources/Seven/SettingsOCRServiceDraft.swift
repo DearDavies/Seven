@@ -1,8 +1,27 @@
 import SwiftUI
 
 @MainActor final class SettingsOCRServiceDraft: ObservableObject {
-    @Published var service = OCRAIServiceDefinition(provider: .custom) { didSet { invalidateVerification() } }
-    @Published var key = "" { didSet { invalidateVerification() } }
+    @Published var service = OCRAIServiceDefinition(provider: .custom) {
+        didSet {
+            guard !isLoadingDraft else { return }
+            if service.configuration != oldValue.configuration { invalidateVerification() }
+            if service.baseAddress != oldValue.baseAddress || service.apiStyle != oldValue.apiStyle {
+                resetModelCatalog()
+            }
+        }
+    }
+    @Published var key = "" {
+        didSet {
+            guard !isLoadingDraft, key != oldValue else { return }
+            invalidateVerification()
+            resetModelCatalog()
+        }
+    }
+    @Published private(set) var isLoadingModels = false
+    @Published private(set) var modelCatalogIssue: LocalizedMessage?
+    @Published private(set) var modelCatalogMessageIsError = false
+    private var modelCatalogTask: Task<Void, Never>?
+    private var isLoadingDraft = false
     @Published private(set) var selected: UUID?
     @Published private(set) var isNew = false
     @Published private(set) var isVerifying = false
@@ -26,7 +45,7 @@ import SwiftUI
 
     func load(_ value: OCRAIServiceDefinition?, from store: OCRAIServiceStore) {
         guard let value else {
-            invalidateVerification()
+            cancelOperations()
             selected = nil; baseline = nil
             key = ""; baselineKey = ""
             isNew = false; canReadKey = true
@@ -41,9 +60,11 @@ import SwiftUI
     }
 
     func open(_ value: OCRAIServiceDefinition, key: String, new: Bool) {
-        invalidateVerification()
+        cancelOperations()
+        isLoadingDraft = true
         service = value
         self.key = key
+        isLoadingDraft = false
         selected = value.id
         isNew = new
         baseline = value
@@ -86,6 +107,48 @@ import SwiftUI
         } catch { report(error) }
     }
 
+    func loadModels(using catalog: AIModelCatalogService = .shared) {
+        guard canVerify, !isLoadingModels else { return }
+        let config = service.configuration
+        let credential = key
+        let canUseLocalEndpoint = service.provider == .custom
+        isLoadingModels = true
+        modelCatalogIssue = nil
+        modelCatalogTask = Task { [weak self] in
+            do {
+                let result = try await catalog.fetchModels(configuration: config, apiKey: credential,
+                                                           allowsKeylessLoopback: canUseLocalEndpoint)
+                guard let self, !Task.isCancelled else { return }
+                self.service.fetchedModels = result.models
+                self.modelCatalogIssue = .key("modelCount", .count(result.models.count))
+                self.modelCatalogMessageIsError = false
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.modelCatalogIssue = .key("modelCatalogUnavailable")
+                self.modelCatalogMessageIsError = true
+            }
+            self?.modelCatalogTask = nil
+            self?.isLoadingModels = false
+        }
+    }
+
+    func cancelOperations() {
+        invalidateVerification()
+        cancelModelCatalog()
+    }
+
+    private func cancelModelCatalog() {
+        modelCatalogTask?.cancel()
+        modelCatalogTask = nil
+        isLoadingModels = false
+        modelCatalogIssue = nil
+    }
+
+    private func resetModelCatalog() {
+        cancelModelCatalog()
+        if !service.fetchedModels.isEmpty { service.fetchedModels = [] }
+    }
+
     func report(_ error: Error) {
         succeeded = false
         message = (error as? TranslationError)?.localizedDescription ?? L10n.text("ocr.servicesError")
@@ -104,7 +167,7 @@ import SwiftUI
             departure = action
             confirmsDeparture = true
         } else {
-            invalidateVerification()
+            cancelOperations()
             action()
         }
     }

@@ -694,14 +694,9 @@
 "zoom" = "Zoom";
 
 "ocr.servicesTitle" = "OCR Services";
-"ocr.preferred" = "Preferred";
-"ocr.clearPreferred" = "Clear Preference";
-"ocr.setPreferred" = "Set as Preferred";
-"ocr.serviceActions" = "Service Actions";
 "ocr.copyService" = "Copy from Translation Services…";
 "ocr.servicesPrivacy" = "OCR services are saved separately. The current image is sent only when you choose AI recognition.";
 "ocr.deleteService" = "Delete this OCR AI service?";
-"ocr.visionModel" = "Vision Model";
 "ocr.verifyPrivacy" = "Verification sends only the built-in “OK” test image.";
 "ocr.verifySuccess" = "Test image recognized";
 "ocr.verifyUnexpectedText" = "The model did not read OK from the test image. Check that it supports image input.";
@@ -711,6 +706,5 @@
 "ocr.localResult" = "On-Device OCR";
 "ocr.switchResult" = "Switch Recognition Result";
 "ocr.currentSource" = "Current Source · %1$@";
-"ocr.connectionSettings" = "Connection Settings";
-"ocr.source" = "Recognition Source";
+"ocr.source" = "OCR Source";
 "ocr.recognizingWith" = "Recognizing with %1$@…";

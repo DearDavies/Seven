@@ -31,9 +31,17 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         (.custom, "")
     ]
 
-    var usesCustomConnection: Bool {
-        provider == .custom || apiStyle != provider.apiStyle
-            || ServiceEndpoint.normalizedBase(baseAddress) != provider.baseAddress
+    private var catalogModelIDs: [String]?
+    private var manualModelIDs: [String]?
+
+    var fetchedModels: [String] {
+        get { catalogModelIDs ?? [] }
+        set { catalogModelIDs = newValue.isEmpty ? nil : newValue }
+    }
+
+    var manualModels: [String] {
+        get { manualModelIDs ?? [] }
+        set { manualModelIDs = newValue.isEmpty ? nil : newValue }
     }
 
     init(provider: ServiceProvider) {
@@ -84,13 +92,11 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
 
     private struct Library: Codable {
         var services: [OCRAIServiceDefinition] = []
-        var preferred: UUID?
     }
     @Published private var library: Library
     private let defaults: UserDefaults
     private let credentials: any CredentialStoring
     var services: [OCRAIServiceDefinition] { library.services }
-    var preferred: UUID? { library.preferred }
     private let savedChanges = PassthroughSubject<Void, Never>()
     var changes: AnyPublisher<Void, Never> { savedChanges.eraseToAnyPublisher() }
 
@@ -136,20 +142,23 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         var next = library
         guard let index = next.services.firstIndex(where: { $0.id == service.id }) else { return }
         next.services[index].enabled = enabled
-        if !enabled, next.preferred == service.id { next.preferred = nil }
         try persist(next)
     }
 
-    func setPreferred(_ id: UUID?) throws {
+    func moveServices(from offsets: IndexSet, to destination: Int) throws {
         var next = library
-        next.preferred = services.contains { $0.id == id && $0.enabled } ? id : nil
-        try persist(next)
+        guard !offsets.isEmpty, offsets.allSatisfy({ next.services.indices.contains($0) }),
+              (0...next.services.count).contains(destination) else { return }
+        let moving = offsets.map { next.services[$0] }
+        for offset in offsets.reversed() { next.services.remove(at: offset) }
+        let insertion = destination - offsets.filter { $0 < destination }.count
+        next.services.insert(contentsOf: moving, at: insertion)
+        if next.services != services { try persist(next) }
     }
 
     func delete(_ service: OCRAIServiceDefinition) throws {
         var next = library
         next.services.removeAll { $0.id == service.id }
-        if next.preferred == service.id { next.preferred = nil }
         let encoded = try JSONEncoder().encode(next)
         try credentials.save("", account: service.configuration.credentialAccount)
         defaults.set(encoded, forKey: Self.storageKey)
@@ -164,8 +173,7 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
     }
 
     func menuServices() -> [OCRAIService] {
-        let ordered = services.filter { $0.id == preferred } + services.filter { $0.id != preferred }
-        return ordered.compactMap { service in
+        services.compactMap { service in
             guard service.enabled, let key = try? credential(for: service),
                   let recognizer = try? service.recognizer(key: key),
                   let endpoint = try? AIImageTextRecognizer.endpoint(for: recognizer.configuration),

@@ -694,14 +694,9 @@
 "zoom" = "Zoom";
 
 "ocr.servicesTitle" = "Servicios de OCR";
-"ocr.preferred" = "Preferido";
-"ocr.clearPreferred" = "Quitar preferencia";
-"ocr.setPreferred" = "Marcar como preferido";
-"ocr.serviceActions" = "Acciones del servicio";
 "ocr.copyService" = "Copiar de los servicios de traducción…";
 "ocr.servicesPrivacy" = "Los servicios de OCR se guardan por separado. La imagen actual solo se envía al elegir el reconocimiento por IA.";
 "ocr.deleteService" = "¿Eliminar este servicio de IA para OCR?";
-"ocr.visionModel" = "Modelo de visión";
 "ocr.verifyPrivacy" = "La verificación solo envía la imagen de prueba «OK» incluida.";
 "ocr.verifySuccess" = "Imagen de prueba reconocida";
 "ocr.verifyUnexpectedText" = "El modelo no leyó OK en la imagen de prueba. Comprueba que admita imágenes.";
@@ -711,6 +706,5 @@
 "ocr.localResult" = "OCR en el dispositivo";
 "ocr.switchResult" = "Cambiar resultado de reconocimiento";
 "ocr.currentSource" = "Origen actual · %1$@";
-"ocr.connectionSettings" = "Ajustes de conexión";
 "ocr.source" = "Origen del reconocimiento";
 "ocr.recognizingWith" = "Reconociendo con %1$@…";
