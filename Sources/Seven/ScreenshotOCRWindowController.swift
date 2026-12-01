@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import UniformTypeIdentifiers
 
 @MainActor final class ScreenshotOCRWindowController: NSWindowController, NSWindowDelegate, NSTextViewDelegate, NSMenuDelegate, NSSplitViewDelegate, ThemeApplying {
@@ -17,6 +18,7 @@ import UniformTypeIdentifiers
         let revision = UUID()
         let id: UUID
         let name: String
+        let identity: OCRAIService.RequestIdentity?
     }
 
     private struct EditorState: Equatable {
@@ -30,8 +32,11 @@ import UniformTypeIdentifiers
     var onOpenFiles: (([URL]) -> Void)?
     var onTranslate: ((String) -> Void)?
     var onClose: ((ScreenshotOCRWindowController) -> Void)?
-    var onOpenOCRSettings: (() -> Void)?
-    var aiServices: () -> [OCRAIService] = { [] }
+    var aiServices: () -> [OCRAIService] = { [] } {
+        didSet { refreshServices() }
+    }
+    private var serviceObserver: AnyCancellable?
+    private var availableServices: [OCRAIService] = []
     private(set) var isPinned = false
     let textView = OCRResultTextView()
     private let progressLabel = NSTextField(labelWithString: "")
@@ -47,7 +52,12 @@ import UniformTypeIdentifiers
     private let originalButton = SymbolButton(symbol: "photo", label: L10n.text("originalImage"), size: Design.Icon.action)
     private let openButton = SymbolButton(symbol: "folder", label: L10n.text("openImage"), size: Design.Icon.action)
     private let layoutButton = SymbolButton(symbol: "text.alignleft", label: L10n.text("layout"), size: Design.Icon.action)
-    private let aiButton = SymbolButton(symbol: "sparkles", label: L10n.text("ocr.aiAction"), size: Design.Icon.action)
+    private let sourceButton = LanguageMenuButton(accessibilityLabel: L10n.text("ocr.source"))
+    private let cancelButton = NSButton(title: L10n.text("cancel"), target: nil, action: nil)
+    private let toolbar = NSStackView()
+    private let imageToolbar = NSStackView()
+    private let imageContent = NSStackView()
+    private let windowStatus = NSStackView()
     let imagePreview: OCRImagePreview?
     private let split = OCRResultSplitView()
     private let textPanel = LayerBackedView(frame: .zero)
@@ -68,8 +78,10 @@ import UniformTypeIdentifiers
     private let copy: (String) -> Bool
     private var language: String
     private var layoutSource: LayoutSource?
-    private var localResult: LayoutSource?
-    private var aiResult: (layout: LayoutSource, origin: AIResultSource)?
+    private var localResults: [String: LayoutSource] = [:]
+    private var aiResults: [UUID: (layout: LayoutSource, origin: AIResultSource)] = [:]
+    private var pendingAI: AIResultSource?
+    private var pendingSourceName: String?
     private var displayedAI: AIResultSource?
     private var displaysPendingLocal = true
     private var replacingText = false
@@ -89,7 +101,6 @@ import UniformTypeIdentifiers
          supportedLanguages: [String]? = nil, copy: ((String) -> Bool)? = nil) {
         self.image = image; self.originalImageSize = image?.size
         self.layoutSource = result.map { LayoutSource(text: $0.text, lines: $0.lines) }; self.defaults = defaults
-        self.localResult = layoutSource
         self.imagePreview = image.map { OCRImagePreview(image: $0) }
         self.showsOriginal = image != nil && (defaults?.bool(forKey: OCRWindowPreferences.showOriginal) ?? false)
         self.layoutMode = defaults?.string(forKey: OCRResultLayout.preferenceKey).flatMap(OCRResultLayout.init(rawValue:)) ?? .smart
@@ -115,8 +126,11 @@ import UniformTypeIdentifiers
         buildContent(window)
         ThemeManager.shared.register(self)
         window.delegate = self; restoreGeometry()
-        if let layoutSource { textView.string = layoutSource.formatted(as: layoutMode) }
-        else if image != nil { recognize() }
+        if let layoutSource {
+            localResults[language] = layoutSource
+            textView.string = layoutSource.formatted(as: layoutMode)
+        }
+        else if image != nil { recognizeLocal() }
         updateActions()
     }
     required init?(coder: NSCoder) { nil }
@@ -161,23 +175,41 @@ import UniformTypeIdentifiers
         originalButton.target = self; originalButton.action = #selector(toggleOriginal); originalButton.isEnabled = image != nil
         updateOriginalButton()
         openButton.target = self; openButton.action = #selector(openImage)
-        let top = NSStackView(views: [NSView(), openButton, originalButton, pinButton]); top.spacing = Design.Space.s
+        let top = toolbar
+        [NSView(), openButton, originalButton, pinButton].forEach(top.addArrangedSubview)
+        top.spacing = Design.Space.s
+        sourceButton.target = self
+        sourceButton.action = #selector(showSourceMenu)
+        sourceButton.menuProvider = { [weak self] in self?.aiServiceMenu() ?? NSMenu() }
+        sourceButton.horizontalContentInset = Design.OCR.languageHorizontalInset
+        sourceButton.cell?.lineBreakMode = .byTruncatingTail
+        sourceButton.widthAnchor.constraint(lessThanOrEqualToConstant: 190).isActive = true
+        sourceButton.heightAnchor.constraint(equalToConstant: Design.OCR.languageHeight).isActive = true
+        imageToolbar.addArrangedSubview(NSView())
         translateButton.target = self; translateButton.action = #selector(translateText)
         exportButton.target = self; exportButton.action = #selector(exportText)
         copyButton.target = self; copyButton.action = #selector(copyText)
-        aiButton.target = self; aiButton.action = #selector(showAIServiceMenu)
-        for button in [openButton, layoutButton, aiButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
+        for button in [openButton, layoutButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
             button.widthAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
             button.heightAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
         }
-        progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false; progress.isHidden = true
+        progress.style = .spinning; progress.controlSize = .regular; progress.isDisplayedWhenStopped = false; progress.isHidden = true
         progressLabel.font = Design.Text.note.nsFont
         progressLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        statusRow.addArrangedSubview(progress); statusRow.addArrangedSubview(progressLabel)
+        cancelButton.bezelStyle = .rounded
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelPendingRecognition)
+        statusRow.addArrangedSubview(progress)
+        statusRow.addArrangedSubview(progressLabel)
+        statusRow.addArrangedSubview(cancelButton)
+        NSLayoutConstraint.activate([
+            progress.widthAnchor.constraint(equalToConstant: 20),
+            progress.heightAnchor.constraint(equalToConstant: 20)
+        ])
         statusRow.spacing = Design.Space.s; statusRow.isHidden = true
-        let bottom = NSStackView(views: [layoutButton, languageButton, NSView(), aiButton, copyButton, translateButton, exportButton])
+        let bottom = NSStackView(views: [layoutButton, languageButton, NSView(), copyButton, translateButton, exportButton])
         bottom.spacing = Design.Space.s
-        let textContent = NSStackView(views: [scroll, statusRow, bottom]); textContent.orientation = .vertical
+        let textContent = NSStackView(views: [scroll, bottom]); textContent.orientation = .vertical
         textContent.alignment = .centerX; textContent.spacing = Design.Space.s; textContent.translatesAutoresizingMaskIntoConstraints = false
         textPanel.cornerRadius = Design.Radius.block
         textPanel.addSubview(textContent)
@@ -187,25 +219,34 @@ import UniformTypeIdentifiers
             scroll.widthAnchor.constraint(equalTo: textContent.widthAnchor),
             bottom.leadingAnchor.constraint(equalTo: textPanel.leadingAnchor, constant: Design.Space.l),
             bottom.trailingAnchor.constraint(equalTo: textPanel.trailingAnchor, constant: -Design.Space.l),
-            statusRow.leadingAnchor.constraint(equalTo: bottom.leadingAnchor), statusRow.trailingAnchor.constraint(equalTo: bottom.trailingAnchor),
             languageButton.heightAnchor.constraint(equalToConstant: Design.OCR.languageHeight)
         ])
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
         split.isVertical = true; split.dividerStyle = .thin; split.delegate = self
         if let imagePreview {
             imagePanel.cornerRadius = Design.Radius.block
-            imagePreview.translatesAutoresizingMaskIntoConstraints = false
-            imagePanel.addSubview(imagePreview)
+            imageContent.orientation = .vertical
+            imageContent.alignment = .width
+            imageContent.spacing = Design.Space.s
+            imageContent.translatesAutoresizingMaskIntoConstraints = false
+            imageContent.addArrangedSubview(imageToolbar)
+            imageContent.addArrangedSubview(imagePreview)
+            imagePreview.setContentHuggingPriority(.defaultLow, for: .vertical)
+            imagePanel.addSubview(imageContent)
             NSLayoutConstraint.activate([
-                imagePreview.leadingAnchor.constraint(equalTo: imagePanel.leadingAnchor, constant: Design.Space.l),
-                imagePreview.trailingAnchor.constraint(equalTo: imagePanel.trailingAnchor, constant: -Design.Space.l),
-                imagePreview.topAnchor.constraint(equalTo: imagePanel.topAnchor, constant: Design.Space.l),
-                imagePreview.bottomAnchor.constraint(equalTo: imagePanel.bottomAnchor, constant: -Design.Space.l)
+                imageContent.leadingAnchor.constraint(equalTo: imagePanel.leadingAnchor, constant: Design.Space.l),
+                imageContent.trailingAnchor.constraint(equalTo: imagePanel.trailingAnchor, constant: -Design.Space.l),
+                imageContent.topAnchor.constraint(equalTo: imagePanel.topAnchor, constant: Design.Space.s),
+                imageContent.bottomAnchor.constraint(equalTo: imagePanel.bottomAnchor, constant: -Design.Space.s)
             ])
         }
         if showsOriginal { split.addSubview(imagePanel) }
         split.addSubview(textPanel)
-        let root = NSStackView(views: [top, split]); root.orientation = .vertical
+        let root = NSStackView(views: [top, split, windowStatus]); root.orientation = .vertical
+        windowStatus.orientation = .vertical
+        windowStatus.alignment = .width
+        windowStatus.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        placeSourceControls()
         root.alignment = .leading; root.spacing = Design.OCR.topPanelGap; root.translatesAutoresizingMaskIntoConstraints = false
         let host = OCRImageDropView(); host.onOpenFiles = { [weak self] urls in self?.onOpenFiles?(urls) }
         host.addSubview(root); window.contentView = host
@@ -264,10 +305,19 @@ import UniformTypeIdentifiers
             split.addSubview(imagePanel, positioned: .below, relativeTo: textPanel)
         }
         else { imagePanel.removeFromSuperview() }
+        placeSourceControls()
         restoreSplitPosition()
         restoringGeometry = false
         updateOriginalButton(); saveGeometry()
     }
+    private func placeSourceControls() {
+        sourceButton.removeFromSuperview()
+        statusRow.removeFromSuperview()
+        (showsOriginal ? imageToolbar : toolbar).insertArrangedSubview(sourceButton, at: 0)
+        (showsOriginal ? imageContent : windowStatus).addArrangedSubview(statusRow)
+        windowStatus.isHidden = showsOriginal || statusRow.isHidden
+    }
+
     private func updateOriginalButton() {
         originalButton.setThemeTint(showsOriginal ? .accent : .inkSecondary)
         originalButton.setAccessibilityValue(showsOriginal ? L10n.text("showOriginalImage") : L10n.text("hideOriginalImage"))
@@ -332,12 +382,13 @@ import UniformTypeIdentifiers
         return menu
     }
     func selectLanguage(_ value: String) {
-        guard originalImageSize != nil, value == LanguageCatalog.automatic || supportedLanguages.contains(value) else { return }
-        guard value != language || localResult == nil else { return }
-        if value != language { localResult = nil }
+        guard originalImageSize != nil,
+              value == LanguageCatalog.automatic || supportedLanguages.contains(value), value != language else { return }
+        cancelPendingRecognition()
         language = value; defaults?.set(value, forKey: OCRRecognitionLanguages.preferenceKey)
         imagePreview?.recognitionLanguage = value
-        updateLanguageLabel(); recognize()
+        updateLanguageLabel()
+        recognizeLocal(display: displayedAI == nil)
     }
     func refreshInterfaceLanguage() {
         window?.title = L10n.text("recognizeText")
@@ -347,7 +398,8 @@ import UniformTypeIdentifiers
         copyButton.updateLocalizedLabel(L10n.text("copyText"))
         translateButton.updateLocalizedLabel(L10n.text("translate"))
         exportButton.updateLocalizedLabel(L10n.text("exportText"))
-        aiButton.updateLocalizedLabel(L10n.text("ocr.aiAction"))
+        sourceButton.setAccessibilityLabel(L10n.text("ocr.source"))
+        cancelButton.title = L10n.text("cancel")
         pinButton.updateLocalizedLabel(L10n.text("pinWindow2"))
         pinButton.setAccessibilityValue(isPinned ? L10n.text("pinned") : L10n.text("unpinned"))
         originalButton.updateLocalizedLabel(L10n.text("originalImage"))
@@ -363,96 +415,101 @@ import UniformTypeIdentifiers
     private func updateLanguageLabel() {
         languageButton.apply(.init(name: language == LanguageCatalog.automatic ? L10n.text("detectAutomatically2") : OCRRecognitionLanguages.name(language), note: nil), help: L10n.text("changingTheRecognitionLanguageRunsOCRAgain"))
     }
-    private func recognize() {
-        displaysPendingLocal = displayedAI == nil
+    func observeAIServiceChanges(_ publisher: AnyPublisher<Void, Never>) {
+        serviceObserver = publisher.sink { [weak self] in
+            self?.refreshServices()
+        }
+    }
+
+    private func refreshServices() {
+        availableServices = aiServices()
+        aiResults = aiResults.filter { id, cached in
+            availableServices.contains { $0.id == id && $0.identity == cached.origin.identity }
+        }
+        if let pendingAI, !availableServices.contains(where: { $0.id == pendingAI.id && $0.identity == pendingAI.identity }) {
+            cancelPendingRecognition()
+        }
+        updateActions()
+    }
+
+    private func recognizeLocal(display: Bool = true) {
+        displaysPendingLocal = display
         recognize(ai: nil) { recognizer(language) }
     }
 
     private func showCached(_ layout: LayoutSource, origin: AIResultSource?) {
-        cancelAIRecognition()
-        displaysPendingLocal = false
-        if !isRecognizing { progressKey = nil }
+        progressKey = nil
         setEditorState(EditorState(text: layout.formatted(as: layoutMode), source: layout,
                                    mode: layoutMode, aiOrigin: origin), action: L10n.text("ocr.switchResult"))
+        updateActions()
     }
 
     func aiServiceMenu() -> NSMenu {
-        let menu = NSMenu(); menu.delegate = self
+        refreshServices()
+        let menu = NSMenu()
+        menu.delegate = self
         menu.autoenablesItems = false
+        let hasImage = image != nil || compressedImage != nil
         let local = OCRMenuItem(title: L10n.text("ocr.localResult")) { [weak self] in
-            guard let self, let layout = self.localResult else { return }
-            guard self.displayedAI != nil || (self.layoutSource != nil && self.layoutSource != layout) else { return }
-            self.showCached(layout, origin: nil)
+            guard let self, !self.isRecognizing else { return }
+            if let cached = self.localResults[self.language] { self.showCached(cached, origin: nil) }
+            else { self.recognizeLocal() }
         }
-        local.state = displayedAI == nil && !textView.string.isEmpty ? .on : .off
-        local.isEnabled = localResult != nil
+        local.state = displayedAI == nil ? .on : .off
+        local.isEnabled = hasImage && !isRecognizing
         menu.addItem(local)
-        if let cached = aiResult {
-            let item = OCRMenuItem(title: L10n.format("ocr.cachedAIResult", cached.origin.name)) { [weak self] in
-                guard let self, let current = self.aiResult, current.origin == cached.origin,
-                      self.displayedAI != current.origin else { return }
-                self.showCached(current.layout, origin: current.origin)
-            }
-            item.state = displayedAI == cached.origin ? .on : .off
+        for service in availableServices {
+            let item = OCRMenuItem(title: service.name) { [weak self] in self?.selectService(service, force: false) }
+            item.state = displayedAI?.id == service.id ? .on : .off
+            item.isEnabled = hasImage && !isRecognizing
+            item.toolTip = service.host
             menu.addItem(item)
         }
-        if localResult == nil && !isRecognizing {
-            menu.addItem(OCRMenuItem(title: L10n.text("ocr.retryLocal")) { [weak self] in self?.recognize() })
-        }
-
         menu.addItem(.separator())
-        let services = aiServices()
-        let header = NSMenuItem(title: L10n.text(services.isEmpty ? "ocr.aiNoServices" : "ocr.aiSendImage"),
-                                action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        if services.isEmpty, onOpenOCRSettings != nil {
-            menu.addItem(OCRMenuItem(title: L10n.text("ocr.openSettings")) { [weak self] in self?.onOpenOCRSettings?() })
-        }
-        if let last = aiResult?.origin, let service = services.first(where: { $0.id == last.id }) {
-            menu.addItem(sendItem(service, title: L10n.format("ocr.retryAI", service.name)))
-        }
-        let more = NSMenu()
-        more.autoenablesItems = false
-        for (index, service) in services.enumerated() {
-            let item = sendItem(service, title: L10n.format("ocr.sendWithService", service.name))
-            (index < 4 ? menu : more).addItem(item)
-        }
-        if !more.items.isEmpty {
-            let item = NSMenuItem(title: L10n.text("ocr.moreServices"), action: nil, keyEquivalent: "")
-            item.submenu = more
-            menu.addItem(item)
-        }
-        if isRecognizingWithAI {
-            menu.addItem(.separator())
-            menu.addItem(OCRMenuItem(title: L10n.text("ocr.cancelAI")) { [weak self] in self?.cancelAIRecognition() })
-        }
+        let retry = OCRMenuItem(title: L10n.text("recognizeAgain")) { [weak self] in self?.rerunCurrentSource() }
+        retry.isEnabled = hasImage && !isRecognizing && (displayedAI == nil
+            || availableServices.contains { $0.id == displayedAI?.id })
+        menu.addItem(retry)
         return menu
     }
 
-    private func sendItem(_ service: OCRAIService, title: String) -> NSMenuItem {
-        let item = OCRMenuItem(title: title) { [weak self] in
-            self?.recognize(ai: AIResultSource(id: service.id, name: service.name), makeWorker: service.makeRecognizer)
-        }
-        item.toolTip = service.host
-        if #available(macOS 14.4, *) { item.subtitle = service.host }
-        return item
+    @objc private func showSourceMenu() {
+        _ = sourceButton.accessibilityPerformPress()
     }
 
-    @objc private func showAIServiceMenu() {
-        aiServiceMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -Design.Space.xs), in: aiButton)
+    private func selectService(_ service: OCRAIService, force: Bool) {
+        guard !isRecognizing else { return }
+        refreshServices()
+        guard availableServices.contains(where: { $0.id == service.id && $0.identity == service.identity }) else {
+            progressKey = "ocr.serviceChanged"
+            updateActions()
+            return
+        }
+        if !force, let cached = aiResults[service.id], cached.origin.identity == service.identity {
+            showCached(cached.layout, origin: cached.origin)
+            return
+        }
+        recognize(ai: .init(id: service.id, name: service.name, identity: service.identity), makeWorker: service.makeRecognizer)
+    }
+
+    private func rerunCurrentSource() {
+        guard !isRecognizing else { return }
+        if let displayedAI {
+            refreshServices()
+            guard let service = availableServices.first(where: { $0.id == displayedAI.id }) else { return }
+            selectService(service, force: true)
+        } else { recognizeLocal() }
     }
 
     private func recognize(ai: AIResultSource?, makeWorker: () throws -> any TextRecognizing) {
+        guard !isRecognizing else { return }
         let usingAI = ai != nil
         let worker: any TextRecognizing
         do { worker = try makeWorker() }
         catch {
-            if !isRecognizing {
-                progressKey = (error as? TranslationError)?.issue == .key("ocr.serviceChanged")
-                    ? "ocr.serviceChanged" : "ocr.aiFailed"
-                updateActions()
-            }
+            progressKey = (error as? TranslationError)?.issue == .key("ocr.serviceChanged")
+                ? "ocr.serviceChanged" : "ocr.aiFailed"
+            updateActions()
             return
         }
         cancelRecognition()
@@ -464,16 +521,26 @@ import UniformTypeIdentifiers
         }
         let token = generation
         isRecognizingWithAI = usingAI
+        pendingAI = ai
+        pendingSourceName = ai?.name
+        let recognitionLanguage = language
         isRecognizing = true; progress.isHidden = false; progress.startAnimation(nil)
-        progressKey = usingAI ? "ocr.aiRecognizing" : "recognizingText"; updateActions()
+        progressKey = nil; updateActions()
         task = Task { [weak self] in
             do {
                 let result = try await worker.recognizeText(in: cg)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 let source = LayoutSource(text: result.text, lines: result.lines, isAITranscription: usingAI)
-                if let ai { self.aiResult = (source, ai) }
-                else { self.localResult = source }
+                if let ai {
+                    guard self.aiServices().contains(where: { $0.id == ai.id && $0.identity == ai.identity }) else {
+                        self.cancelPendingRecognition()
+                        return
+                    }
+                    self.aiResults[ai.id] = (source, ai)
+                } else { self.localResults[recognitionLanguage] = source }
                 if usingAI || self.displaysPendingLocal {
+                    // AppKit requires editability for the controlled replacement below.
+                    self.textView.isEditable = true
                     let mode = self.layoutMode
                     self.setEditorState(EditorState(text: source.formatted(as: mode), source: source,
                                                     mode: mode, aiOrigin: ai),
@@ -489,6 +556,7 @@ import UniformTypeIdentifiers
     }
     private func finishRecognition() {
         task = nil; isRecognizingWithAI = false; isRecognizing = false
+        pendingAI = nil; pendingSourceName = nil
         progress.stopAnimation(nil); progress.isHidden = true; updateActions()
         if hasShown, window?.isVisible == false { scheduleImageCompression() }
     }
@@ -580,13 +648,22 @@ import UniformTypeIdentifiers
     private func updateActions() {
         copyButton.isEnabled = !textView.string.isEmpty; translateButton.isEnabled = !textView.string.isEmpty
         exportButton.isEnabled = !textView.string.isEmpty; layoutButton.isEnabled = !isRecognizing
-        aiButton.isEnabled = image != nil || compressedImage != nil
-        aiButton.setThemeTint(displayedAI == nil ? .inkSecondary : .accent)
-        let sourceName = displayedAI.map { L10n.format("ocr.aiSource", $0.name) } ?? L10n.text("ocr.localResult")
-        aiButton.toolTip = L10n.format("ocr.currentSource", sourceName)
-        aiButton.setAccessibilityValue(sourceName)
-        progressLabel.stringValue = progressKey.map(L10n.text) ?? ""
+        let hasImage = image != nil || compressedImage != nil
+        let sourceName = displayedAI.map { origin in
+            availableServices.first { $0.id == origin.id }?.name ?? origin.name
+        } ?? L10n.text("ocr.localResult")
+        sourceButton.isHidden = !hasImage
+        sourceButton.showsChevron = !availableServices.isEmpty
+        sourceButton.isEnabled = hasImage && !availableServices.isEmpty && !isRecognizing
+        sourceButton.apply(.init(name: sourceName, note: nil), help: L10n.format("ocr.currentSource", sourceName))
+        textView.isEditable = !isRecognizing
+        languageButton.isEnabled = hasImage
+        progressLabel.stringValue = isRecognizing
+            ? L10n.format("ocr.recognizingWith", pendingSourceName ?? L10n.text("ocr.localResult"))
+            : progressKey.map(L10n.text) ?? ""
+        cancelButton.isHidden = !isRecognizing
         statusRow.isHidden = progressLabel.stringValue.isEmpty
+        windowStatus.isHidden = showsOriginal || statusRow.isHidden
     }
     /// Hiding retains the current OCR session so it can be reopened, and stops any explicit AI request.
     func hide() {
@@ -613,7 +690,8 @@ import UniformTypeIdentifiers
         image = nil
         compressedImage = nil
         layoutSource = nil
-        localResult = nil; aiResult = nil; displayedAI = nil
+        localResults.removeAll(); aiResults.removeAll(); displayedAI = nil
+        serviceObserver = nil
         textView.string = ""
         textView.undoManager?.removeAllActions()
         progressKey = nil
@@ -625,7 +703,7 @@ import UniformTypeIdentifiers
         guard isRecognizingWithAI else { return }
         cancelPendingRecognition()
     }
-    private func cancelPendingRecognition() {
+    @objc private func cancelPendingRecognition() {
         guard isRecognizing else { return }
         cancelRecognition(); progressKey = nil; finishRecognition()
     }
@@ -709,7 +787,10 @@ final class OCRResultTextView: NSTextView {
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if modifiers == .command || modifiers == [.command, .shift] {
             switch event.charactersIgnoringModifiers?.lowercased() {
-            case "z": if modifiers.contains(.shift) { undoManager?.redo() } else { undoManager?.undo() }
+            case "z":
+                if isEditable {
+                    if modifiers.contains(.shift) { undoManager?.redo() } else { undoManager?.undo() }
+                }
             case "c": copy(nil)
             case "x": cut(nil)
             case "v": paste(nil)

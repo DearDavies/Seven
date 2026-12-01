@@ -167,7 +167,8 @@ extension OCRResultWindowTests {
         XCTAssertTrue(first.showsOriginal)
         let initialWidth = try XCTUnwrap(first.window).frame.width
         XCTAssertGreaterThanOrEqual(initialWidth, Design.OCR.minimumSize.width)
-        let split = try XCTUnwrap(first.imagePreview?.superview?.superview as? NSSplitView)
+        let content = try XCTUnwrap(first.window?.contentView)
+        let split = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? NSSplitView }.first)
         split.setPosition(Design.OCR.minimumPanelWidth + 60, ofDividerAt: 0)
         first.window?.contentView?.layoutSubtreeIfNeeded()
         let leftWidth = try XCTUnwrap(first.imagePreview).frame.width

@@ -1524,6 +1524,7 @@ struct SettingsVerificationRow: View {
     var save: (() -> Void)? = nil
     var canSave = false
     var statusMessage: String? = nil
+    var canVerify = true
     var body: some View {
         HStack(spacing: Design.Space.s) {
             Spacer(minLength: 0)
@@ -1537,7 +1538,7 @@ struct SettingsVerificationRow: View {
             }
             Button(L10n.text("verify"), action: verify).buttonStyle(.bordered)
                 .controlSize(.regular).font(Design.Settings.controlTextFont)
-                .frame(height: Design.Settings.controlHeight).fixedSize().disabled(isLoading)
+                .frame(height: Design.Settings.controlHeight).fixedSize().disabled(isLoading || !canVerify)
             if let save {
                 Button(L10n.text("save"), action: save).buttonStyle(.bordered)
                     .controlSize(.regular).font(Design.Settings.controlTextFont)
@@ -1631,11 +1632,13 @@ private struct SettingsMenu<Value: Hashable>: View {
 struct SettingsProviderGrid: View {
     @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     let addedProviders: Set<ServiceProvider>
+    var builtInProviders: [ServiceProvider] = ServiceProvider.builtIns
+    var keyProviders: [ServiceProvider] = ServiceProvider.keyProviders
     let add: (ServiceProvider) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Space.l) {
-            group(L10n.text("builtIn"), providers: ServiceProvider.builtIns)
-            group(L10n.text("bringYourOwnKey"), providers: ServiceProvider.keyProviders)
+            if !builtInProviders.isEmpty { group(L10n.text("builtIn"), providers: builtInProviders) }
+            group(L10n.text("bringYourOwnKey"), providers: keyProviders)
         }.padding(Design.Space.l).frame(width: Design.Settings.providerGridWidth)
     }
     private func group(_ title: String, providers: [ServiceProvider]) -> some View {

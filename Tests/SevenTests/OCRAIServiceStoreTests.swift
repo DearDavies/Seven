@@ -17,6 +17,7 @@ import XCTest
         let id = model.addService(.openAI)
         var translation = try XCTUnwrap(model.instance(id))
         translation.model = "translation-fixture"
+        translation.timeoutSeconds = 120
         model.updateService(translation)
         try model.saveServiceKey(id, key: "fixture-key")
         model.rememberVerifiedAPIStyle(.openAICompatible, configuration: translation.configuration)
@@ -27,6 +28,8 @@ import XCTest
         var (draft, key) = try OCRAIServiceStore.copyDraft(source, from: model)
         XCTAssertEqual(draft.apiStyle, .openAIResponses)
         XCTAssertEqual(draft.baseAddress, source.baseAddress)
+        XCTAssertEqual(draft.timeoutSeconds, 120)
+        XCTAssertEqual(draft.configuration.timeoutSeconds, 120)
         XCTAssertEqual(key, "fixture-key")
         XCTAssertTrue(store.services.isEmpty)
         XCTAssertEqual(try ocrKeys.read(account: draft.configuration.credentialAccount), "")
@@ -77,6 +80,61 @@ import XCTest
         var remote = first
         remote.baseAddress = "https://fixture.invalid/v1"
         XCTAssertThrowsError(try store.save(remote, key: ""))
+    }
+
+    func testNewDraftCanStayDiscardOrSaveBeforeDeparting() throws {
+        let suite = "SevenTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = OCRAIServiceStore(defaults: defaults, credentials: FileCredentialStore(directory: directory))
+        let draft = SettingsOCRServiceDraft()
+        let service = OCRAIServiceDefinition(provider: .gemini)
+        var departures = 0
+        draft.open(service, key: "fixture-key", new: true)
+        draft.requestDeparture { departures += 1 }
+        XCTAssertTrue(draft.confirmsDeparture)
+        draft.cancelDeparture()
+        XCTAssertEqual(departures, 0)
+        XCTAssertTrue(store.services.isEmpty)
+        XCTAssertEqual(draft.selected, service.id)
+
+        draft.requestDeparture { departures += 1 }
+        draft.finishDeparture(in: store, saving: false)
+        XCTAssertEqual(departures, 1)
+        XCTAssertTrue(store.services.isEmpty)
+        XCTAssertNil(draft.selected)
+
+        draft.open(service, key: "fixture-key", new: true)
+        draft.requestDeparture { departures += 1 }
+        draft.finishDeparture(in: store, saving: true)
+        XCTAssertEqual(departures, 2)
+        XCTAssertEqual(store.services.first?.id, service.id)
+        XCTAssertEqual(try store.credential(for: service), "fixture-key")
+    }
+
+    func testOCRPresetsUseDedicatedVisionModelsAndOldServiceDataDefaultsToSixtySeconds() throws {
+        let presets = OCRAIServiceDefinition.presets
+        XCTAssertFalse(presets.contains { $0.provider == .deepSeek })
+        XCTAssertEqual(presets.filter { $0.provider == .custom }.count, 1)
+        for preset in presets where preset.provider != .custom {
+            let service = OCRAIServiceDefinition(provider: preset.provider)
+            XCTAssertFalse(service.model.isEmpty)
+            XCTAssertEqual(service.model, preset.model)
+            XCTAssertNoThrow(try service.recognizer(key: "fixture-key"))
+        }
+        var service = OCRAIServiceDefinition(provider: .openAI)
+        service.timeoutSeconds = 120
+        let data = try JSONEncoder().encode(service)
+        XCTAssertEqual(try JSONDecoder().decode(OCRAIServiceDefinition.self, from: data).timeoutSeconds, 120)
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old.removeValue(forKey: "savedTimeoutSeconds")
+        let migrated = try JSONDecoder().decode(OCRAIServiceDefinition.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual(migrated.timeoutSeconds, 60)
+        XCTAssertEqual(migrated.id, service.id)
     }
 
     func testGeminiUsesEditedModelInRequestPath() throws {

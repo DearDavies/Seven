@@ -1,0 +1,126 @@
+import SwiftUI
+
+@MainActor final class SettingsOCRServiceDraft: ObservableObject {
+    @Published var service = OCRAIServiceDefinition(provider: .custom) { didSet { invalidateVerification() } }
+    @Published var key = "" { didSet { invalidateVerification() } }
+    @Published private(set) var selected: UUID?
+    @Published private(set) var isNew = false
+    @Published private(set) var isVerifying = false
+    @Published private(set) var message: String?
+    @Published private(set) var succeeded = false
+    @Published var confirmsDeparture = false
+    private var baseline: OCRAIServiceDefinition?
+    private var baselineKey = ""
+    private var canReadKey = true
+    private var verification: Task<Void, Never>?
+    private var departure: (() -> Void)?
+
+    var hasChanges: Bool {
+        guard let baseline else { return false }
+        var comparable = service
+        comparable.enabled = baseline.enabled
+        return isNew || comparable != baseline || key != baselineKey
+    }
+    var canSave: Bool { hasChanges && canReadKey }
+    var canVerify: Bool { selected != nil && canReadKey }
+
+    func load(_ value: OCRAIServiceDefinition?, from store: OCRAIServiceStore) {
+        guard let value else {
+            invalidateVerification()
+            selected = nil; baseline = nil
+            key = ""; baselineKey = ""
+            isNew = false; canReadKey = true
+            return
+        }
+        do { open(value, key: try store.credential(for: value), new: false) }
+        catch {
+            open(value, key: "", new: false)
+            canReadKey = false
+            report(error)
+        }
+    }
+
+    func open(_ value: OCRAIServiceDefinition, key: String, new: Bool) {
+        invalidateVerification()
+        service = value
+        self.key = key
+        selected = value.id
+        isNew = new
+        baseline = value
+        baselineKey = key
+        canReadKey = true
+    }
+
+    @discardableResult func save(in store: OCRAIServiceStore) -> Bool {
+        guard canSave else { return !hasChanges }
+        do {
+            try store.save(service, key: key)
+            load(store.services.first { $0.id == service.id }, from: store)
+            return true
+        } catch {
+            invalidateVerification()
+            report(error)
+            return false
+        }
+    }
+
+    func verify() {
+        guard canVerify, !isVerifying else { return }
+        invalidateVerification()
+        do {
+            let worker = try service.recognizer(key: key)
+            isVerifying = true
+            verification = Task {
+                do {
+                    try await OCRAIServiceVerification.verify(worker)
+                    guard !Task.isCancelled else { return }
+                    succeeded = true
+                    message = L10n.text("ocr.verifySuccess")
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    report(error)
+                }
+                verification = nil
+                isVerifying = false
+            }
+        } catch { report(error) }
+    }
+
+    func report(_ error: Error) {
+        succeeded = false
+        message = (error as? TranslationError)?.localizedDescription ?? L10n.text("ocr.servicesError")
+    }
+
+    func invalidateVerification() {
+        verification?.cancel()
+        verification = nil
+        isVerifying = false
+        message = nil
+    }
+
+    func requestDeparture(_ action: @escaping () -> Void) {
+        guard departure == nil else { return }
+        if hasChanges {
+            departure = action
+            confirmsDeparture = true
+        } else {
+            invalidateVerification()
+            action()
+        }
+    }
+
+    func finishDeparture(in store: OCRAIServiceStore, saving: Bool) {
+        guard !saving || save(in: store) else { cancelDeparture(); return }
+        if !saving {
+            load(store.services.first { $0.id == selected } ?? store.services.first, from: store)
+        }
+        let action = departure
+        cancelDeparture()
+        action?()
+    }
+
+    func cancelDeparture() {
+        departure = nil
+        confirmsDeparture = false
+    }
+}

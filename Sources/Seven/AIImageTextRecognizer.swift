@@ -4,9 +4,21 @@ import ImageIO
 import UniformTypeIdentifiers
 
 @MainActor struct OCRAIService {
+    struct RequestIdentity: Equatable {
+        let endpoint: String
+        let style: ServiceAPIStyle
+        let model: String
+
+        init(_ config: ServiceConfiguration) {
+            endpoint = config.endpoint
+            style = config.apiStyle
+            model = config.requestModel
+        }
+    }
     var id = UUID()
     let name: String
     let host: String
+    var identity: RequestIdentity? = nil
     let makeRecognizer: () throws -> any TextRecognizing
 }
 

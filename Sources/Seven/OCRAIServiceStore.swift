@@ -9,6 +9,32 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
     var apiStyle: ServiceAPIStyle
     var model: String
     var enabled = true
+    // Optional on disk so configurations saved by the first trial still decode.
+    var savedTimeoutSeconds: Int?
+    var timeoutSeconds: Int {
+        get { savedTimeoutSeconds ?? 60 }
+        set { savedTimeoutSeconds = newValue == 60 ? nil : newValue }
+    }
+
+    // OCR defaults use documented image-input models (verified 2026-12-01).
+    // DeepSeek is omitted from the preset grid per the trial scope.
+    static let presets: [(provider: ServiceProvider, model: String)] = [
+        (.openAI, "gpt-5-mini"),             // developers.openai.com/api/docs/models/gpt-5-mini
+        (.claude, "claude-haiku-5-5"),       // platform.claude.com/docs/en/models/overview
+        (.gemini, "gemini-3.8-flash"),       // aistudio.google.com/docs/models/gemini-3.8-flash
+        (.miniMax, "MiniMax-M3.1-Flash"),    // platform.minimax.io/docs/api-reference/text-chat-openai
+        (.zhipu, "glm-4.6v"),               // docs.bigmodel.cn/cn/guide/models/vlm/glm-4.6v
+        (.kimi, "kimi-k3.1-pro"),            // huggingface.co/moonshotai/Kimi-K3.1-Pro
+        (.qwen, "qwen3-vl-plus"),            // alibabacloud.com/help/en/model-studio/vision
+        (.doubao, "doubao-seed-2-0-lite-260428"), // console.volcengine.com/ark/region:cn-beijing/docs/model-list
+        (.openRouter, "openai/gpt-5-mini"),  // openrouter.ai/openai/gpt-5-mini
+        (.custom, "")
+    ]
+
+    var usesCustomConnection: Bool {
+        provider == .custom || apiStyle != provider.apiStyle
+            || ServiceEndpoint.normalizedBase(baseAddress) != provider.baseAddress
+    }
 
     init(provider: ServiceProvider) {
         id = UUID()
@@ -16,7 +42,7 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         name = provider.title
         baseAddress = provider.baseAddress
         apiStyle = provider.apiStyle
-        model = provider.defaultModel
+        model = Self.presets.first { $0.provider == provider }?.model ?? ""
     }
 
     init(copying service: ServiceInstance) {
@@ -25,13 +51,14 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         baseAddress = service.baseAddress
         apiStyle = service.apiStyle
         model = service.model
+        timeoutSeconds = service.timeoutSeconds
     }
 
     var configuration: ServiceConfiguration {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         var config = ServiceConfiguration(name: name,
             endpoint: ServiceEndpoint.requestAddress(base: baseAddress, style: apiStyle, model: model),
-            model: model, apiStyle: apiStyle)
+            model: model, timeoutSeconds: timeoutSeconds, apiStyle: apiStyle)
         config.reasoningProvider = provider
         config.instanceID = "ocr-" + id.uuidString
         return config
@@ -64,6 +91,8 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
     private let credentials: any CredentialStoring
     var services: [OCRAIServiceDefinition] { library.services }
     var preferred: UUID? { library.preferred }
+    private let savedChanges = PassthroughSubject<Void, Never>()
+    var changes: AnyPublisher<Void, Never> { savedChanges.eraseToAnyPublisher() }
 
     init(defaults: UserDefaults, credentials: any CredentialStoring) {
         self.defaults = defaults
@@ -100,6 +129,7 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         try credentials.save(key.trimmingCharacters(in: .whitespacesAndNewlines), account: service.configuration.credentialAccount)
         defaults.set(encoded, forKey: Self.storageKey)
         library = next
+        savedChanges.send()
     }
 
     func setEnabled(_ service: OCRAIServiceDefinition, _ enabled: Bool) throws {
@@ -124,11 +154,13 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         try credentials.save("", account: service.configuration.credentialAccount)
         defaults.set(encoded, forKey: Self.storageKey)
         library = next
+        savedChanges.send()
     }
 
     private func persist(_ next: Library) throws {
         defaults.set(try JSONEncoder().encode(next), forKey: Self.storageKey)
         library = next
+        savedChanges.send()
     }
 
     func menuServices() -> [OCRAIService] {
@@ -139,17 +171,14 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
                   let endpoint = try? AIImageTextRecognizer.endpoint(for: recognizer.configuration),
                   let host = endpoint.host else { return nil }
             let presented = recognizer.configuration
-            return OCRAIService(id: service.id, name: service.name, host: host) { [weak self] in
+            return OCRAIService(id: service.id, name: service.name, host: host, identity: .init(presented)) { [weak self] in
                 guard let self, let current = self.services.first(where: { $0.id == service.id && $0.enabled }) else {
                     throw TranslationError.configuration(.key("thisServiceIsNoLongerAvailableSelect"))
                 }
-                let worker = try current.recognizer(key: self.credential(for: current))
-                let config = worker.configuration
-                guard config.endpoint == presented.endpoint, config.apiStyle == presented.apiStyle,
-                      config.model == presented.model else {
+                guard OCRAIService.RequestIdentity(current.configuration) == OCRAIService.RequestIdentity(presented) else {
                     throw TranslationError.configuration(.key("ocr.serviceChanged"))
                 }
-                return worker
+                return try current.recognizer(key: self.credential(for: current))
             }
         }
     }

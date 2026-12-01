@@ -168,6 +168,7 @@ private final class ClosureMenuItem: NSMenuItem {
 final class LanguageMenuButton: NSButton, ThemeApplying {
     private var palette = ThemePalette.system
     var menuProvider: (() -> NSMenu)?
+    var showsChevron = true { didSet { if oldValue != showsChevron { updateTitle() } } }
     /// Used only where a wider hit target is needed; preserves the equal-width layout of the translation language bar.
     var horizontalContentInset: CGFloat = 0 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     override var intrinsicContentSize: NSSize {
@@ -216,8 +217,10 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
                 .font: Design.Text.body.nsFont, .foregroundColor: palette.inkSecondary
             ]))
         }
-        title.append(NSAttributedString(string: " "))
-        title.append(Self.chevron(alignedTo: Design.Text.title.nsFont, ink: palette.ink))
+        if showsChevron {
+            title.append(NSAttributedString(string: " "))
+            title.append(Self.chevron(alignedTo: Design.Text.title.nsFont, ink: palette.ink))
+        }
         attributedTitle = title
         setAccessibilityValue(label.note.map { "\(label.name)，\($0)" } ?? label.name)
     }
@@ -270,7 +273,7 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard let menu = menuProvider?() else { return false }
+        guard isEnabled, let menu = menuProvider?() else { return false }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.maxY : 0), in: self)
         return true
     }
