@@ -195,6 +195,14 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
 
     required init?(coder: NSCoder) { nil }
 
+    override var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if !label.name.isEmpty { updateTitle() }
+            updateFill(animated: false)
+        }
+    }
+
     func apply(_ label: LanguageBarLabel, help: String) {
         toolTip = help
         guard label != self.label else { return }
@@ -209,17 +217,18 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     }
 
     private func updateTitle() {
+        let ink = isEnabled ? palette.ink : palette.disabledInk
         let title = NSMutableAttributedString(string: label.name, attributes: [
-            .font: Design.Text.title.nsFont, .foregroundColor: palette.ink
+            .font: Design.Text.title.nsFont, .foregroundColor: ink
         ])
         if let note = label.note {
             title.append(NSAttributedString(string: " · \(note)", attributes: [
-                .font: Design.Text.body.nsFont, .foregroundColor: palette.inkSecondary
+                .font: Design.Text.body.nsFont, .foregroundColor: isEnabled ? palette.inkSecondary : ink
             ]))
         }
         if showsChevron {
             title.append(NSAttributedString(string: " "))
-            title.append(Self.chevron(alignedTo: Design.Text.title.nsFont, ink: palette.ink))
+            title.append(Self.chevron(alignedTo: Design.Text.title.nsFont, ink: ink))
         }
         attributedTitle = title
         setAccessibilityValue(label.note.map { "\(label.name)，\($0)" } ?? label.name)

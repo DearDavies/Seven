@@ -111,18 +111,32 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         try credentials.read(account: service.configuration.credentialAccount)
     }
 
+    func addService(_ provider: ServiceProvider) throws -> OCRAIServiceDefinition {
+        var service = OCRAIServiceDefinition(provider: provider)
+        service.name = uniqueName(for: service)
+        var next = library
+        next.services.append(service)
+        try persist(next)
+        return service
+    }
+
+    private func uniqueName(for service: OCRAIServiceDefinition) -> String {
+        let trimmed = service.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = trimmed.isEmpty ? service.provider.title : trimmed
+        let names = Set(services.filter { $0.id != service.id }.map(\.name))
+        var name = base
+        var suffix = 2
+        while names.contains(name) {
+            name = "\(base) \(suffix)"
+            suffix += 1
+        }
+        return name
+    }
+
     func save(_ service: OCRAIServiceDefinition, key: String) throws {
         var service = service
         service.baseAddress = ServiceEndpoint.normalizedBase(service.baseAddress)
-        service.name = service.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if service.name.isEmpty { service.name = service.provider.title }
-        let names = Set(services.filter { $0.id != service.id }.map(\.name))
-        let name = service.name
-        var suffix = 2
-        while names.contains(service.name) {
-            service.name = "\(name) \(suffix)"
-            suffix += 1
-        }
+        service.name = uniqueName(for: service)
         _ = try service.recognizer(key: key)
         var next = library
         if let index = next.services.firstIndex(where: { $0.id == service.id }) {

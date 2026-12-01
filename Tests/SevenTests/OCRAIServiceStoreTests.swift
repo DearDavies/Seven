@@ -114,6 +114,36 @@ import XCTest
         XCTAssertThrowsError(try store.save(remote, key: ""))
     }
 
+    func testAddedServiceStaysSavedBeforeAnyEditingButCannotBeUsedForOCR() throws {
+        let suite = "SevenTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let credentials = FileCredentialStore(directory: directory)
+        let store = OCRAIServiceStore(defaults: defaults, credentials: credentials)
+        let service = try store.addService(.openAI)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: credentials.fileURL.path))
+        let draft = SettingsOCRServiceDraft()
+        draft.load(service, from: store)
+        var left = false
+        draft.requestDeparture { left = true }
+        XCTAssertTrue(left)
+        XCTAssertFalse(draft.confirmsDeparture)
+
+        let reopened = OCRAIServiceStore(defaults: defaults, credentials: credentials)
+        XCTAssertEqual(reopened.services.map(\.id), [service.id])
+        XCTAssertTrue(reopened.menuServices().isEmpty)
+        draft.load(try XCTUnwrap(reopened.services.first), from: reopened)
+        draft.key = "fixture-key"
+        XCTAssertTrue(draft.save(in: reopened))
+        XCTAssertEqual(reopened.menuServices().map(\.id), [service.id])
+        try reopened.delete(service)
+        XCTAssertTrue(reopened.services.isEmpty)
+    }
+
     func testLeavingUntouchedNewDraftDoesNotAskToSave() {
         let draft = SettingsOCRServiceDraft()
         let service = OCRAIServiceDefinition(provider: .gemini)

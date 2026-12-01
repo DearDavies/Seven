@@ -701,7 +701,7 @@
 "ocr.verifySuccess" = "テスト画像を認識しました";
 "ocr.verifyUnexpectedText" = "テスト画像のOKを読み取れませんでした。モデルが画像入力に対応しているか確認してください。";
 "ocr.imageInputUnsupported" = "画像入力が拒否されました。API形式を確認するか、画像対応モデルを選んでください。";
-"ocr.deepSeekProImageUnsupported" = "DeepSeek Pro は画像入力に対応していません。deepseek-flash を選んでください。";
+"ocr.modelDoesNotSupportImages" = "選択中のモデルは画像入力に対応していません。";
 "ocr.servicesError" = "OCRサービス設定を読み込みまたは保存できませんでした";
 "ocr.serviceChanged" = "サービス設定が変更されました。メニューを開き直して選択してください。";
 "ocr.localResult" = "オンデバイスOCR";

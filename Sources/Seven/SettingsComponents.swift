@@ -260,10 +260,8 @@ struct SettingsFixedPickerRow<Value: Hashable>: View {
     let options: [(Value, String)]
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Space.s) {
-            HStack(spacing: Design.Space.m) {
-                Text(title).font(Design.Settings.rowFont)
-                Spacer(minLength: Design.Space.s)
-                SettingsMenu(title: title, selection: $selection, options: options).fixedSize()
+            SettingsServiceMenuRow(title: title) {
+                SettingsServiceMenu(title: title, selection: $selection, options: options)
             }
             if let explanation { SettingsNote(text: explanation) }
         }
@@ -1679,17 +1677,6 @@ private final class SettingsHoverFeedbackView: NSView, ThemeApplying {
         guard hovered, isEnabled else { return }
         palette.controlHoverFill.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: Design.Radius.control, yRadius: Design.Radius.control).fill()
-    }
-}
-
-/// Shared menu trigger for service parameters: frameless text with persistent circular double-chevron indicator.
-private struct SettingsMenu<Value: Hashable>: View {
-    let title: String
-    @Binding var selection: Value
-    let options: [(Value, String)]
-    var body: some View {
-        SettingsServiceMenu(title: title, selection: $selection, options: options)
-            .settingsSmartTarget("AXPopUpButton")
     }
 }
 

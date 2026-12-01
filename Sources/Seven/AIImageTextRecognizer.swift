@@ -105,7 +105,7 @@ struct AIImageTextRecognizer: TextRecognizing {
         // https://api-docs.deepseek.com/quick_start/pricing/
         if configuration.requestModel.lowercased() == "deepseek-v4-pro",
            configuration.reasoningProvider == .deepSeek || endpoint.host?.lowercased() == "api.deepseek.com" {
-            throw TranslationError.configuration(.key("ocr.deepSeekProImageUnsupported"))
+            throw TranslationError.configuration(.key("ocr.modelDoesNotSupportImages"))
         }
     }
 

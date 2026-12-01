@@ -88,7 +88,9 @@ struct SettingsOCRServices: View {
                 SettingsProviderGrid(addedProviders: [], builtInProviders: [],
                     keyProviders: OCRAIServiceDefinition.presets.map(\.provider)) { provider in
                     adding = false
-                    draft.requestDeparture { draft.open(.init(provider: provider), key: "", new: true) }
+                    draft.requestDeparture {
+                        perform { draft.load(try store.addService(provider), from: store) }
+                    }
                 }
             }
             SettingsListMenuAction(title: L10n.text("ocr.copyService"),

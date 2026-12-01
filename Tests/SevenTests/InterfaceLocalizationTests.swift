@@ -117,10 +117,10 @@ final class InterfaceLocalizationTests: XCTestCase {
     }
 
     func testOCRVerificationCanShowTheCompleteDiagnostic() {
-        let message = L10n.text("ocr.deepSeekProImageUnsupported")
+        let message = L10n.text("ocr.verifyUnexpectedText")
         let status = SettingsConnectionResult(message: message, succeeded: false, showsFullMessage: true)
         XCTAssertEqual(status.displayedMessage, message)
-        XCTAssertTrue(status.displayedMessage.contains("deepseek-flash"))
+        XCTAssertNotEqual(SettingsConnectionResult.shortReason(message), message)
     }
 
     func testShortConnectionReasonKeepsDomainsAndVersions() {

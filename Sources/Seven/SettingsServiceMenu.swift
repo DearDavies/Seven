@@ -8,6 +8,20 @@ indirect enum SettingsServiceMenuItem<Value: Hashable> {
     case submenu(String, [SettingsServiceMenuItem<Value>])
 }
 
+/// Keeps model and other service pickers on the same trailing-aligned settings row.
+struct SettingsServiceMenuRow<Menu: View>: View {
+    let title: String
+    @ViewBuilder var menu: Menu
+
+    var body: some View {
+        HStack(spacing: Design.Space.m) {
+            Text(title).font(Design.Settings.rowFont).layoutPriority(1)
+            Spacer(minLength: Design.Space.s)
+            menu.settingsSmartTarget("AXPopUpButton")
+        }
+    }
+}
+
 /// Reuses the grouped Form native menu environment from translation settings while letting the service detail view handle outer alignment.
 struct SettingsServiceMenu<Value: Hashable>: View {
     let title: String
@@ -27,40 +41,46 @@ struct SettingsServiceMenu<Value: Hashable>: View {
     }
 
     var body: some View {
-        SettingsMenuFormHost(content: Form {
-            SettingsServiceMenuControl(title: title, selection: selection, items: items, placeholder: placeholder, isEnabled: isEnabled) {
-                if selection != $0 { selection = $0 }
-            }.fixedSize()
-        }.settingsForm().groupBoxStyle(SettingsMenuFormGroupStyle()).scrollDisabled(true).scrollIndicators(.hidden).fixedSize()
-            .environment(\.theme, theme)
-            .environment(\.isEnabled, isEnabled).environment(\.colorScheme, colorScheme))
-            .fixedSize()
+        SettingsMenuFormHost { width in
+            Form {
+                SettingsServiceMenuControl(title: title, selection: selection, items: items, placeholder: placeholder, isEnabled: isEnabled) {
+                    if selection != $0 { selection = $0 }
+                }
+                .frame(width: width)
+                .fixedSize()
+            }.settingsForm().groupBoxStyle(SettingsMenuFormGroupStyle()).scrollDisabled(true).scrollIndicators(.hidden).fixedSize()
+                .environment(\.theme, theme)
+                .environment(\.isEnabled, isEnabled).environment(\.colorScheme, colorScheme)
+        }
     }
 }
 
 /// Exposes only the native button's layout bounds so the local Form's card chrome and margins do not consume space in the service row.
 private struct SettingsMenuFormHost<Content: View>: NSViewRepresentable {
-    let content: Content
+    let content: (CGFloat?) -> Content
     func makeNSView(context: Context) -> SettingsMenuFormViewport<Content> {
-        SettingsMenuFormViewport(rootView: content)
+        SettingsMenuFormViewport(content: content)
     }
     func updateNSView(_ view: SettingsMenuFormViewport<Content>, context: Context) {
-        view.host.rootView = content
-        view.measureMenu()
+        view.updateContent(content)
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: SettingsMenuFormViewport<Content>, context: Context) -> CGSize? {
-        nsView.intrinsicContentSize
+        let naturalSize = nsView.intrinsicContentSize
+        return CGSize(width: min(naturalSize.width, proposal.width ?? naturalSize.width), height: naturalSize.height)
     }
 }
 
 private final class SettingsMenuFormViewport<Content: View>: NSView {
-    let host: NSHostingView<Content>
+    private let host: NSHostingView<Content>
+    private var content: (CGFloat?) -> Content
     private var menuSize = NSSize.zero
+    private var widthLimit: CGFloat?
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { menuSize }
 
-    init(rootView: Content) {
-        host = NSHostingView(rootView: rootView)
+    init(content: @escaping (CGFloat?) -> Content) {
+        self.content = content
+        host = NSHostingView(rootView: content(nil))
         super.init(frame: .zero)
         host.sizingOptions = []
         identifier = NSUserInterfaceItemIdentifier("settingsMenuFormViewport")
@@ -76,28 +96,39 @@ private final class SettingsMenuFormViewport<Content: View>: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHidden, alphaValue > 0, bounds.contains(convert(point, from: superview)) else { return nil }
-        // The clipping host shifts the bounds origin; forward clicks directly to the visible native button,
-        // preventing the inner Form's scroll or hosting container from swallowing events in unclipped coordinates.
         return Self.menu(in: host)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        alignMenu()
+        let limit = bounds.width > 0 && bounds.width < menuSize.width ? bounds.width : nil
+        if limit != widthLimit {
+            widthLimit = limit
+            host.rootView = content(limit)
+        }
+        measureMenu()
     }
 
-    func measureMenu() {
+    func updateContent(_ content: @escaping (CGFloat?) -> Content) {
+        self.content = content
+        host.rootView = content(widthLimit)
+        measureMenu()
+        needsLayout = true
+    }
+
+    private func measureMenu() {
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         host.layoutSubtreeIfNeeded()
-        alignMenu()
-    }
-
-    private func alignMenu() {
         guard let menu = Self.menu(in: host) else { return }
-        let rect = menu.convert(menu.bounds, to: host)
-        setBoundsOrigin(rect.origin)
-        if menuSize != rect.size {
-            menuSize = rect.size
+        setBoundsOrigin(menu.convert(menu.bounds, to: host).origin)
+        let measured = menu.intrinsicContentSize
+        if menuSize != measured {
+            menuSize = measured
             invalidateIntrinsicContentSize()
         }
     }
@@ -116,6 +147,10 @@ private struct SettingsServiceMenuControl<Value: Hashable>: NSViewRepresentable 
     let placeholder: String
     let isEnabled: Bool
     let onSelect: (Value) -> Void
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
+        let naturalSize = nsView.intrinsicContentSize
+        return CGSize(width: min(naturalSize.width, proposal.width ?? naturalSize.width), height: naturalSize.height)
+    }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSPopUpButton {
         let button = NSPopUpButton()
@@ -124,6 +159,8 @@ private struct SettingsServiceMenuControl<Value: Hashable>: NSViewRepresentable 
         button.isBordered = true
         (button.cell as? NSPopUpButtonCell)?.usesItemFromMenu = false
         (button.cell as? NSPopUpButtonCell)?.altersStateOfSelectedItem = false
+        button.cell?.usesSingleLineMode = true
+        button.cell?.lineBreakMode = .byTruncatingMiddle
         button.target = context.coordinator
         button.action = #selector(Coordinator.chooseFromButton(_:))
         return button
@@ -165,7 +202,10 @@ private struct SettingsServiceMenuControl<Value: Hashable>: NSViewRepresentable 
         let menu = makeMenu(items)
         button.menu = menu
         if let selectedItem { button.select(selectedItem) } else { button.selectItem(at: -1) }
-        button.applyThemeToMenuTitle(theme, title: selectedItem?.title ?? placeholder)
+        let selectedTitle = selectedItem?.title ?? placeholder
+        button.applyThemeToMenuTitle(theme, title: selectedTitle)
+        button.toolTip = selectedTitle
+        button.setAccessibilityValue(selectedTitle)
     }
     final class Coordinator: NSObject {
         var parent: SettingsServiceMenuControl

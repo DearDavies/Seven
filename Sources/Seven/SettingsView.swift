@@ -81,7 +81,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .toolbar:
             return SettingsSidebarIcon("slider.horizontal.3", tint: Color(red: 0.07, green: 0.53, blue: 0.53))
         case .ocrService:
-            return SettingsSidebarIcon("globe", tint: Color(red: 0.80, green: 0.41, blue: 0.12))
+            return SettingsSidebarIcon("server.rack", tint: Color(red: 0.31, green: 0.35, blue: 0.76))
         case .ocr:
             return SettingsSidebarIcon("text.viewfinder", tint: Color(red: 0.80, green: 0.41, blue: 0.12))
         case .general: return SettingsSidebarIcon("gearshape.fill")

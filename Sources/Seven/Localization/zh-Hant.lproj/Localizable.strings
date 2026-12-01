@@ -701,7 +701,7 @@
 "ocr.verifySuccess" = "已成功辨識測試圖片";
 "ocr.verifyUnexpectedText" = "未辨識出測試圖片中的 OK，請確認模型支援圖片輸入";
 "ocr.imageInputUnsupported" = "服務拒絕圖片輸入，請檢查協定或改用視覺模型";
-"ocr.deepSeekProImageUnsupported" = "DeepSeek Pro 不支援圖片輸入，請改用 deepseek-flash。";
+"ocr.modelDoesNotSupportImages" = "目前的模型不支援圖片輸入。";
 "ocr.servicesError" = "無法讀取或儲存 OCR 服務設定";
 "ocr.serviceChanged" = "服務設定已變更，請重新開啟選單後選擇";
 "ocr.localResult" = "本機 OCR";

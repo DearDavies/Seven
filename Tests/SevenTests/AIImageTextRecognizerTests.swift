@@ -206,7 +206,7 @@ final class AIImageTextRecognizerTests: XCTestCase {
             try await OCRAIServiceVerification.verify(pro)
             XCTFail("A known text-only model must fail even if its endpoint returns OK.")
         } catch let error as TranslationError {
-            XCTAssertEqual(error, .configuration(.key("ocr.deepSeekProImageUnsupported")))
+            XCTAssertEqual(error, .configuration(.key("ocr.modelDoesNotSupportImages")))
         }
 
         configuration.model = "deepseek-flash"

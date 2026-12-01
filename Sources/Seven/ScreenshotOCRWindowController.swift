@@ -52,10 +52,10 @@ import UniformTypeIdentifiers
     private let pinButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("pinWindow2"), size: Design.Icon.action)
     private let originalButton = SymbolButton(symbol: "photo", label: L10n.text("originalImage"), size: Design.Icon.action)
     private let openButton = SymbolButton(symbol: "folder", label: L10n.text("openImage"), size: Design.Icon.action)
-    private let layoutButton = SymbolButton(symbol: "text.alignleft", label: L10n.text("layout"), size: Design.Icon.action)
+    private let layoutButton = LanguageMenuButton(accessibilityLabel: L10n.text("layout"))
     private let sourceButton = LanguageMenuButton(accessibilityLabel: L10n.text("ocr.source"))
-    private let cancelButton = NSButton(title: L10n.text("cancel"), target: nil, action: nil)
-    private let imageContent = NSStackView()
+    private let cancelButton = OCRCancelButton(title: L10n.text("cancel"), target: nil, action: nil)
+    private let imageStatus = NSStackView()
     private let windowStatus = NSStackView()
     let imagePreview: OCRImagePreview?
     private let split = OCRResultSplitView()
@@ -170,7 +170,12 @@ import UniformTypeIdentifiers
         textView.textContainer?.widthTracksTextView = true; textView.delegate = self
         textView.setAccessibilityLabel(L10n.text("recognizedTextEditable"))
         textView.onOpenFiles = { [weak self] urls in self?.onOpenFiles?(urls) }
-        layoutButton.target = self; layoutButton.action = #selector(showLayoutMenu)
+        layoutButton.target = self
+        layoutButton.action = #selector(showLayoutMenu)
+        layoutButton.menuProvider = { [weak self] in self?.layoutMenu() ?? NSMenu() }
+        layoutButton.horizontalContentInset = Design.OCR.languageHorizontalInset
+        layoutButton.cell?.lineBreakMode = .byTruncatingTail
+        layoutButton.heightAnchor.constraint(equalToConstant: Design.OCR.languageHeight).isActive = true
         updateLayoutButton()
         pinButton.target = self; pinButton.action = #selector(togglePin)
         originalButton.target = self; originalButton.action = #selector(toggleOriginal); originalButton.isEnabled = image != nil
@@ -188,7 +193,7 @@ import UniformTypeIdentifiers
         translateButton.target = self; translateButton.action = #selector(translateText)
         exportButton.target = self; exportButton.action = #selector(exportText)
         copyButton.target = self; copyButton.action = #selector(copyText)
-        for button in [openButton, layoutButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
+        for button in [openButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
             button.widthAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
             button.heightAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
         }
@@ -225,18 +230,21 @@ import UniformTypeIdentifiers
         split.isVertical = true; split.dividerStyle = .thin; split.delegate = self
         if let imagePreview {
             imagePanel.cornerRadius = Design.Radius.block
-            imageContent.orientation = .vertical
-            imageContent.alignment = .width
-            imageContent.spacing = Design.Space.s
-            imageContent.translatesAutoresizingMaskIntoConstraints = false
-            imageContent.addArrangedSubview(imagePreview)
-            imagePreview.setContentHuggingPriority(.defaultLow, for: .vertical)
-            imagePanel.addSubview(imageContent)
+            imageStatus.orientation = .vertical
+            imageStatus.alignment = .width
+            imageStatus.translatesAutoresizingMaskIntoConstraints = false
+            imagePreview.translatesAutoresizingMaskIntoConstraints = false
+            imagePanel.addSubview(imagePreview)
+            imagePanel.addSubview(imageStatus)
             NSLayoutConstraint.activate([
-                imageContent.leadingAnchor.constraint(equalTo: imagePanel.leadingAnchor, constant: Design.Space.l),
-                imageContent.trailingAnchor.constraint(equalTo: imagePanel.trailingAnchor, constant: -Design.Space.l),
-                imageContent.topAnchor.constraint(equalTo: imagePanel.topAnchor, constant: Design.Space.s),
-                imageContent.bottomAnchor.constraint(equalTo: imagePanel.bottomAnchor, constant: -Design.Space.s)
+                imagePreview.leadingAnchor.constraint(equalTo: imagePanel.leadingAnchor, constant: Design.Space.l),
+                imagePreview.trailingAnchor.constraint(equalTo: imagePanel.trailingAnchor, constant: -Design.Space.l),
+                imagePreview.topAnchor.constraint(equalTo: imagePanel.topAnchor, constant: Design.Space.s),
+                imagePreview.bottomAnchor.constraint(equalTo: imageStatus.topAnchor, constant: -Design.Space.s),
+                imageStatus.leadingAnchor.constraint(equalTo: imagePreview.leadingAnchor),
+                imageStatus.trailingAnchor.constraint(equalTo: imagePreview.trailingAnchor),
+                imageStatus.bottomAnchor.constraint(equalTo: imagePanel.bottomAnchor, constant: -Design.Space.s),
+                imageStatus.heightAnchor.constraint(equalToConstant: Design.OCR.languageHeight)
             ])
         }
         if showsOriginal { split.addSubview(imagePanel) }
@@ -319,7 +327,7 @@ import UniformTypeIdentifiers
     }
     private func placeStatusRow() {
         statusRow.removeFromSuperview()
-        (showsOriginal ? imageContent : windowStatus).addArrangedSubview(statusRow)
+        (showsOriginal ? imageStatus : windowStatus).addArrangedSubview(statusRow)
         windowStatus.isHidden = showsOriginal || statusRow.isHidden
     }
 
@@ -540,7 +548,7 @@ import UniformTypeIdentifiers
             } catch {
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 let issue = (error as? TranslationError)?.issue
-                let imageFailures = ["ocr.deepSeekProImageUnsupported", "ocr.imageInputUnsupported"]
+                let imageFailures = ["ocr.modelDoesNotSupportImages", "ocr.imageInputUnsupported"]
                 self.progressKey = imageFailures.first { issue == .key($0) } ?? failure
                 self.finishRecognition()
             }
@@ -558,8 +566,8 @@ import UniformTypeIdentifiers
         setEditorState(EditorState(text: source.formatted(as: mode), source: source, mode: mode, aiOrigin: displayedAI), action: mode.title)
     }
     private func updateLayoutButton() {
-        layoutButton.toolTip = L10n.format("layout2", String(describing: layoutMode.title))
-        layoutButton.setAccessibilityValue(layoutMode.title)
+        layoutButton.apply(.init(name: layoutMode.title, note: nil),
+                           help: L10n.format("layout2", layoutMode.title))
     }
     func layoutMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self
@@ -574,7 +582,7 @@ import UniformTypeIdentifiers
     }
     @objc private func showLayoutMenu() {
         guard canApplyLayout else { return }
-        layoutMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -Design.Space.xs), in: layoutButton)
+        _ = layoutButton.accessibilityPerformPress()
     }
     func replaceText(_ text: String, action: String) {
         setEditorState(EditorState(text: text, source: nil, mode: layoutMode, aiOrigin: displayedAI), action: action)
@@ -779,6 +787,14 @@ import UniformTypeIdentifiers
         image = restored
         imagePreview?.replaceDisplayedImage(restored)
         self.compressedImage = nil
+    }
+}
+
+private final class OCRCancelButton: NSButton {
+    override var intrinsicContentSize: NSSize {
+        var size = super.intrinsicContentSize
+        size.width += Design.Space.xs
+        return size
     }
 }
 

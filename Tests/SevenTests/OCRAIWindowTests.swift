@@ -339,6 +339,28 @@ private struct FixedLocalTranscription: TextRecognizing {
         XCTAssertEqual(localCalls, 1)
     }
 
+    func testRecognitionStatusDoesNotMoveTheOriginalPreview() async throws {
+        let recognizer = HeldAITranscription()
+        let controller = try makeController(recognizer: recognizer)
+        defer { controller.close() }
+        controller.showWindow(nil)
+        controller.toggleOriginal()
+        let root = try XCTUnwrap(controller.window?.contentView)
+        let preview = try XCTUnwrap(controller.imagePreview)
+        root.layoutSubtreeIfNeeded()
+        let original = preview.convert(preview.bounds, to: root)
+
+        controller.selectLanguage("en-US")
+        try await waitForStart(recognizer)
+        root.layoutSubtreeIfNeeded()
+        XCTAssertEqual(preview.convert(preview.bounds, to: root), original)
+
+        await recognizer.finish("Updated")
+        try await waitForFinish(controller)
+        root.layoutSubtreeIfNeeded()
+        XCTAssertEqual(preview.convert(preview.bounds, to: root), original)
+    }
+
     func testRecognitionIsReadOnlyAndCancelKeepsTextAndRestoresEditing() async throws {
         let local = HeldAITranscription()
         let controller = try makeController(recognizer: local)
@@ -347,6 +369,15 @@ private struct FixedLocalTranscription: TextRecognizing {
         try await waitForStart(local)
         XCTAssertFalse(controller.textView.isEditable)
         XCTAssertTrue(controller.textView.isSelectable)
+        let toolbar = try XCTUnwrap(controller.window?.contentView)
+        let pickers = screenshotDescendants(of: toolbar).compactMap { $0 as? LanguageMenuButton }
+        for key in ["layout", "ocr.source"] {
+            let picker = try XCTUnwrap(pickers.first { $0.accessibilityLabel() == L10n.text(key) })
+            XCTAssertFalse(picker.isEnabled)
+            XCTAssertFalse(picker.accessibilityPerformPress())
+            XCTAssertEqual(picker.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor,
+                           ThemeManager.shared.palette.disabledInk)
+        }
         let before = try XCTUnwrap(controller.textView.font).pointSize
         let fontScroll = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
                                               wheel1: 1, wheel2: 0, wheel3: 0))
