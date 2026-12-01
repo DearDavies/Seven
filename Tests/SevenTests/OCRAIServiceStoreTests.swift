@@ -146,7 +146,7 @@ import XCTest
 
     func testOCRPresetsUseDedicatedVisionModelsAndOldServiceDataDefaultsToSixtySeconds() throws {
         let presets = OCRAIServiceDefinition.presets
-        XCTAssertFalse(presets.contains { $0.provider == .deepSeek })
+        XCTAssertEqual(presets.first { $0.provider == .deepSeek }?.model, "deepseek-flash")
         XCTAssertEqual(presets.filter { $0.provider == .custom }.count, 1)
         for preset in presets where preset.provider != .custom {
             let service = OCRAIServiceDefinition(provider: preset.provider)

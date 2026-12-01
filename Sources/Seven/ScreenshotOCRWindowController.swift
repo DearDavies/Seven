@@ -29,6 +29,9 @@ import UniformTypeIdentifiers
     }
 
     var onOpenImage: (() -> Void)?
+    var onOpenOCRServices: (() -> Void)? {
+        didSet { updateActions() }
+    }
     var onOpenFiles: (([URL]) -> Void)?
     var onTranslate: ((String) -> Void)?
     var onClose: ((ScreenshotOCRWindowController) -> Void)?
@@ -48,7 +51,7 @@ import UniformTypeIdentifiers
     private let copyButton = AnimatedSymbolButton(symbol: "doc.on.doc", label: L10n.text("copyText"), size: Design.Icon.action)
     private let translateButton = SymbolButton(symbol: "translate", label: L10n.text("translate"), size: Design.Icon.action)
     private let exportButton = SymbolButton(symbol: "square.and.arrow.down", label: L10n.text("exportText"), size: Design.Icon.action)
-    private let pinButton = SymbolButton(symbol: "pin", label: L10n.text("pinWindow2"), size: Design.Icon.action)
+    private let pinButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("pinWindow2"), size: Design.Icon.action)
     private let originalButton = SymbolButton(symbol: "photo", label: L10n.text("originalImage"), size: Design.Icon.action)
     private let openButton = SymbolButton(symbol: "folder", label: L10n.text("openImage"), size: Design.Icon.action)
     private let layoutButton = SymbolButton(symbol: "text.alignleft", label: L10n.text("layout"), size: Design.Icon.action)
@@ -106,7 +109,7 @@ import UniformTypeIdentifiers
         let saved = defaults?.string(forKey: OCRRecognitionLanguages.preferenceKey) ?? LanguageCatalog.automatic
         language = self.supportedLanguages.contains(saved) ? saved : LanguageCatalog.automatic
         self.copy = copy ?? { text in NSPasteboard.general.clearContents(); return NSPasteboard.general.setString(text, forType: .string) }
-        let window = NSPanel(contentRect: NSRect(origin: .zero, size: showsOriginal ? Design.OCR.comparisonSize : Design.OCR.windowSize),
+        let window = OCRResultPanel(contentRect: NSRect(origin: .zero, size: showsOriginal ? Design.OCR.comparisonSize : Design.OCR.windowSize),
                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = L10n.text("recognizeText"); window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -116,6 +119,7 @@ import UniformTypeIdentifiers
         window.minSize = Design.OCR.minimumSize
         window.standardWindowButton(.zoomButton)?.isHidden = true
         super.init(window: window)
+        window.onFontScroll = { [weak self] steps in self?.adjustFontSize(by: steps) }
         imagePreview?.setPresentationActive(false)
         imagePreview?.onMenuTrackingChange = { [weak self] tracking in self?.menuTracking = tracking }
         imagePreview?.recognitionLanguage = language
@@ -149,7 +153,8 @@ import UniformTypeIdentifiers
     private func buildContent(_ window: NSWindow) {
         let scroll = NSScrollView(); scroll.documentView = textView; scroll.hasVerticalScroller = true
         scroll.drawsBackground = false; OverlayScrollerPolicy.configure(scroll)
-        textView.font = Design.Text.content.nsFont
+        let storedSize = defaults?.object(forKey: OCRWindowPreferences.fontSize) as? NSNumber
+        textView.font = resultFont(at: storedSize.map { CGFloat($0.doubleValue) } ?? Design.Text.content.nsFont.pointSize)
         textView.drawsBackground = false; textView.isRichText = false; textView.allowsUndo = true
         // OCR and manual corrections must retain literal punctuation and whitespace.
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -281,15 +286,23 @@ import UniformTypeIdentifiers
     }
     func menuWillOpen(_ menu: NSMenu) { menuTracking = true }
     func menuDidClose(_ menu: NSMenu) { menuTracking = false }
-    /// A new image replaces the result window's content, but pinning is a window-session state and must not be cleared with the content.
+    /// Pinning belongs to the window session when a new image replaces its content.
     func inheritPinState(from previous: ScreenshotOCRWindowController?) {
-        if let previous, previous !== self, previous.isPinned != isPinned { togglePin() }
+        if let previous, previous !== self { setPinned(previous.isPinned, animated: false) }
     }
-    @objc func togglePin() {
-        isPinned.toggle(); window?.level = isPinned ? .floating : .normal
-        pinButton.setSymbol(isPinned ? "pin.fill" : "pin"); pinButton.setThemeTint(isPinned ? .accent : .inkSecondary)
-        pinButton.setAccessibilityValue(isPinned ? L10n.text("pinned") : L10n.text("unpinned"))
+
+    @objc func togglePin() { setPinned(!isPinned, animated: true) }
+
+    private func setPinned(_ pinned: Bool, animated: Bool) {
+        guard isPinned != pinned else { return }
+        isPinned = pinned
+        window?.level = pinned ? .floating : .normal
+        pinButton.setSymbol(pinned ? "pin.fill" : "pin", animated: animated)
+        if animated, pinned { pinButton.wiggle() }
+        pinButton.setThemeTint(pinned ? .accent : .inkSecondary)
+        pinButton.setAccessibilityValue(pinned ? L10n.text("pinned") : L10n.text("unpinned"))
     }
+
     @objc func toggleOriginal() {
         guard imagePreview != nil else { return }
         saveGeometry()
@@ -446,6 +459,9 @@ import UniformTypeIdentifiers
         retry.isEnabled = hasImage && !isRecognizing && (displayedAI == nil
             || availableServices.contains { $0.id == displayedAI?.id })
         menu.addItem(retry)
+        if availableServices.isEmpty, onOpenOCRServices != nil {
+            menu.addItem(OCRMenuItem(title: L10n.text("ocr.addService")) { [weak self] in self?.onOpenOCRServices?() })
+        }
         return menu
     }
 
@@ -537,6 +553,7 @@ import UniformTypeIdentifiers
         if hasShown, window?.isVisible == false { scheduleImageCompression() }
     }
     func applyLayout(_ mode: OCRResultLayout) {
+        guard canApplyLayout else { return }
         let source = layoutSource ?? LayoutSource(text: textView.string)
         setEditorState(EditorState(text: source.formatted(as: mode), source: source, mode: mode, aiOrigin: displayedAI), action: mode.title)
     }
@@ -546,13 +563,17 @@ import UniformTypeIdentifiers
     }
     func layoutMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self
+        menu.autoenablesItems = false
         for mode in OCRResultLayout.allCases {
             let item = OCRMenuItem(title: mode.title) { [weak self] in self?.applyLayout(mode) }
-            item.state = mode == layoutMode ? .on : .off; menu.addItem(item)
+            item.state = mode == layoutMode ? .on : .off
+            item.isEnabled = canApplyLayout
+            menu.addItem(item)
         }
         return menu
     }
     @objc private func showLayoutMenu() {
+        guard canApplyLayout else { return }
         layoutMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -Design.Space.xs), in: layoutButton)
     }
     func replaceText(_ text: String, action: String) {
@@ -621,16 +642,44 @@ import UniformTypeIdentifiers
         }
         updateActions()
     }
+    private var canApplyLayout: Bool {
+        !isRecognizing && textView.string.contains { !$0.isWhitespace }
+    }
+
+    private func resultFont(at size: CGFloat) -> NSFont {
+        let base = Design.Text.content.nsFont
+        guard size.isFinite else { return base }
+        let clamped = min(max(size, Design.OCR.minimumFontSize), Design.OCR.maximumFontSize)
+        return NSFontManager.shared.convert(base, toSize: clamped)
+    }
+
+    private func adjustFontSize(by steps: Int) {
+        let current = textView.font?.pointSize ?? Design.Text.content.nsFont.pointSize
+        let font = resultFont(at: current + CGFloat(steps))
+        guard font.pointSize != current else { return }
+        let undo = textView.undoManager
+        let selectedRanges = textView.selectedRanges
+        let wasReplacingText = replacingText
+        replacingText = true
+        undo?.disableUndoRegistration()
+        textView.font = font
+        textView.selectedRanges = selectedRanges
+        undo?.enableUndoRegistration()
+        replacingText = wasReplacingText
+        defaults?.set(Double(font.pointSize), forKey: OCRWindowPreferences.fontSize)
+    }
+
     private func updateActions() {
         copyButton.isEnabled = !textView.string.isEmpty; translateButton.isEnabled = !textView.string.isEmpty
-        exportButton.isEnabled = !textView.string.isEmpty; layoutButton.isEnabled = !isRecognizing
+        exportButton.isEnabled = !textView.string.isEmpty; layoutButton.isEnabled = canApplyLayout
         let hasImage = image != nil || compressedImage != nil
         let sourceName = displayedAI.map { origin in
             availableServices.first { $0.id == origin.id }?.name ?? origin.name
         } ?? L10n.text("ocr.localResult")
-        sourceButton.isHidden = !hasImage
-        sourceButton.showsChevron = !availableServices.isEmpty
-        sourceButton.isEnabled = hasImage && !availableServices.isEmpty && !isRecognizing
+        let canAddService = availableServices.isEmpty && onOpenOCRServices != nil
+        sourceButton.isHidden = !hasImage && !canAddService
+        sourceButton.showsChevron = true
+        sourceButton.isEnabled = (hasImage || canAddService) && !isRecognizing
         sourceButton.apply(.init(name: sourceName, note: nil), help: L10n.format("ocr.currentSource", sourceName))
         textView.isEditable = !isRecognizing
         progressLabel.stringValue = isRecognizing
@@ -728,6 +777,34 @@ import UniformTypeIdentifiers
     }
 }
 
+private final class OCRResultPanel: NSPanel {
+    var onFontScroll: ((Int) -> Void)?
+    private var accumulatedScroll: CGFloat = 0
+
+    override func sendEvent(_ event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard event.type == .scrollWheel, modifiers == .command, let onFontScroll else {
+            if event.type == .scrollWheel { accumulatedScroll = 0 }
+            super.sendEvent(event)
+            return
+        }
+        guard event.momentumPhase.isEmpty else { return }
+        if !event.hasPreciseScrollingDeltas {
+            if event.scrollingDeltaY != 0 { onFontScroll(event.scrollingDeltaY > 0 ? 1 : -1) }
+            return
+        }
+        if event.phase.contains(.began) { accumulatedScroll = 0 }
+        accumulatedScroll += event.scrollingDeltaY
+        let stepDistance: CGFloat = 12
+        let steps = Int(accumulatedScroll / stepDistance)
+        if steps != 0 {
+            accumulatedScroll -= CGFloat(steps) * stepDistance
+            onFontScroll(steps)
+        }
+        if !event.phase.intersection([.ended, .cancelled]).isEmpty { accumulatedScroll = 0 }
+    }
+}
+
 private final class OCRMenuItem: NSMenuItem {
     private let handler: () -> Void
     init(title: String, handler: @escaping () -> Void) {
@@ -778,8 +855,9 @@ final class OCRResultTextView: NSTextView {
     }
 }
 
-/// Persists only window geometry, view mode, and split ratio; never saves images or recognized text.
+/// Persists display preferences; never saves images or recognized text.
 enum OCRWindowPreferences {
+    static let fontSize = "ocr.fontSize.v1"
     static let showOriginal = "ocr.showOriginal.v1"
     static let frame = "ocr.windowFrame.v1"
     // Used only for reading legacy window geometry.

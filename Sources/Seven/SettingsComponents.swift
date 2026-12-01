@@ -1361,6 +1361,9 @@ struct SettingsListMenuAction: NSViewRepresentable {
         control.setAccessibilityLabel(title)
         control.setEnabled(!items.isEmpty, forSegment: 0)
         let menu = NSMenu()
+        let heading = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        heading.isEnabled = false
+        menu.addItem(heading)
         for choice in items {
             let item = NSMenuItem(title: choice.title, action: #selector(Coordinator.select(_:)), keyEquivalent: "")
             item.representedObject = choice.id
@@ -1368,6 +1371,11 @@ struct SettingsListMenuAction: NSViewRepresentable {
             menu.addItem(item)
         }
         control.setMenu(menu, forSegment: 0)
+        let size = control.intrinsicContentSize
+        if size.width > 0, size.height > 0 {
+            let squareWidth = control.width(forSegment: 0) + size.height - size.width
+            control.setWidth(max(1, squareWidth), forSegment: 0)
+        }
     }
 
     final class Coordinator: NSObject {

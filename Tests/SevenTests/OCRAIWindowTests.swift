@@ -227,6 +227,63 @@ private struct FixedLocalTranscription: TextRecognizing {
 
     }
 
+    func testEmptyResultCannotOpenLayoutAndOnlyLocalSourceCanOpenItsMenu() throws {
+        let empty = ScreenshotOCRWindowController(defaults: nil)
+        defer { empty.close() }
+        let emptyContent = try XCTUnwrap(empty.window?.contentView)
+        let layout = try XCTUnwrap(screenshotDescendants(of: emptyContent).compactMap { $0 as? NSButton }
+            .first { $0.accessibilityLabel() == L10n.text("layout") })
+        XCTAssertFalse(layout.isEnabled)
+        empty.textView.insertText("Manual transcription", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(layout.isEnabled)
+
+        let local = try makeController()
+        defer { local.close() }
+        let content = try XCTUnwrap(local.window?.contentView)
+        let source = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? LanguageMenuButton }
+            .first { $0.accessibilityLabel() == L10n.text("ocr.source") })
+        XCTAssertTrue(source.isEnabled)
+        XCTAssertTrue(source.showsChevron)
+        var opened = false
+        local.onOpenOCRServices = { opened = true }
+        try choose(L10n.text("ocr.addService"), in: local.aiServiceMenu())
+        XCTAssertTrue(opened)
+        XCTAssertFalse(local.isRecognizing)
+        XCTAssertEqual(local.textView.string, "Current result")
+    }
+
+    func testCommandWheelChangesFontWithoutEditingAndRestoresItInNextWindow() throws {
+        let suite = "OCRFontTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let seed = RecognizedOCRText(text: "Existing text", averageConfidence: 1)
+        let controller = ScreenshotOCRWindowController(result: seed, defaults: defaults)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let initialSize = try XCTUnwrap(controller.textView.font).pointSize
+        controller.textView.setSelectedRange(NSRange(location: 0, length: 8))
+        controller.textView.isEditable = false
+
+        let scroll = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                         wheel1: 1, wheel2: 0, wheel3: 0))
+        window.sendEvent(try XCTUnwrap(NSEvent(cgEvent: scroll)))
+        XCTAssertEqual(controller.textView.font?.pointSize, initialSize)
+        scroll.flags = .maskCommand
+        window.sendEvent(try XCTUnwrap(NSEvent(cgEvent: scroll)))
+        let largeSize = try XCTUnwrap(controller.textView.font).pointSize
+        XCTAssertGreaterThan(largeSize, initialSize)
+        let storage = try XCTUnwrap(controller.textView.textStorage)
+        XCTAssertEqual((storage.attribute(.font, at: storage.length - 1, effectiveRange: nil) as? NSFont)?.pointSize, largeSize)
+        XCTAssertFalse(controller.textView.isEditable)
+        XCTAssertEqual(controller.textView.selectedRange(), NSRange(location: 0, length: 8))
+        XCTAssertEqual(controller.textView.string, seed.text)
+        XCTAssertFalse(controller.textView.undoManager?.canUndo == true)
+
+        let reopened = ScreenshotOCRWindowController(result: seed, defaults: defaults)
+        defer { reopened.close() }
+        XCTAssertEqual(reopened.textView.font?.pointSize, largeSize)
+    }
+
     func testToolbarSourceSelectorLeavesNativeCloseControlReachable() throws {
         let controller = try makeController()
         defer { controller.close() }
@@ -289,6 +346,14 @@ private struct FixedLocalTranscription: TextRecognizing {
         try await waitForStart(local)
         XCTAssertFalse(controller.textView.isEditable)
         XCTAssertTrue(controller.textView.isSelectable)
+        let before = try XCTUnwrap(controller.textView.font).pointSize
+        let fontScroll = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                              wheel1: 1, wheel2: 0, wheel3: 0))
+        fontScroll.flags = .maskCommand
+        try XCTUnwrap(controller.window).sendEvent(try XCTUnwrap(NSEvent(cgEvent: fontScroll)))
+        XCTAssertGreaterThan(try XCTUnwrap(controller.textView.font).pointSize, before)
+        XCTAssertTrue(controller.isRecognizing)
+        XCTAssertFalse(controller.textView.isEditable)
         controller.textView.insertText("Blocked", replacementRange: NSRange(location: 0, length: 0))
         XCTAssertEqual(controller.textView.string, "Current result")
         XCTAssertTrue(controller.isRecognizing)

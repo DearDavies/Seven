@@ -65,6 +65,7 @@ extension AppDelegate {
         if let level {controller.window?.level=level}
         controller.onOpenImage = { [weak self] in self?.openLocalImageOCR() }
         controller.onOpenFiles = { [weak self] urls in self?.openImageFiles(urls) }
+        controller.onOpenOCRServices = { [weak self] in self?.showOCRServiceSettings() }
         controller.aiServices = { OCRAIServiceStore.shared.menuServices() }
         controller.observeAIServiceChanges(OCRAIServiceStore.shared.changes)
         controller.onTranslate = { [weak self] text in

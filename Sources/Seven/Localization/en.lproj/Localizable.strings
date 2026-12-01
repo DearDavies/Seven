@@ -695,9 +695,9 @@
 
 "ocr.servicesTitle" = "OCR Services";
 "ocr.copyService" = "Copy from Translation Services…";
+"ocr.addService" = "Add OCR Service…";
 "ocr.servicesPrivacy" = "OCR services are saved separately. The current image is sent only when you choose AI recognition.";
 "ocr.deleteService" = "Delete this OCR AI service?";
-"ocr.verifyPrivacy" = "Verification sends only the built-in “OK” test image.";
 "ocr.verifySuccess" = "Test image recognized";
 "ocr.verifyUnexpectedText" = "The model did not read OK from the test image. Check that it supports image input.";
 "ocr.imageInputUnsupported" = "The service rejected image input. Check the API format or choose a vision model.";

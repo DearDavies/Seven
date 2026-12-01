@@ -17,11 +17,11 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
     }
 
     // OCR defaults use documented image-input models (verified 2026-12-01).
-    // DeepSeek is omitted from the preset grid per the trial scope.
     static let presets: [(provider: ServiceProvider, model: String)] = [
         (.openAI, "gpt-5-mini"),             // developers.openai.com/api/docs/models/gpt-5-mini
         (.claude, "claude-haiku-5-5"),       // platform.claude.com/docs/en/models/overview
         (.gemini, "gemini-3.8-flash"),       // aistudio.google.com/docs/models/gemini-3.8-flash
+        (.deepSeek, "deepseek-flash"),      // api-docs.deepseek.com/guides/vision/
         (.miniMax, "MiniMax-M3.1-Flash"),    // platform.minimax.io/docs/api-reference/text-chat-openai
         (.zhipu, "glm-4.6v"),               // docs.bigmodel.cn/cn/guide/models/vlm/glm-4.6v
         (.kimi, "kimi-k3.1-pro"),            // huggingface.co/moonshotai/Kimi-K3.1-Pro

@@ -48,7 +48,8 @@ struct SettingsOCRServices: View {
 
     private var listItems: [SettingsSecondaryItem] {
         let local = SettingsSecondaryItem(id: Self.localRow, title: L10n.text("ocr.localResult"),
-            image: Design.Icon.symbol("text.viewfinder", description: nil), enabled: true, allowsToggle: false, allowsMove: false)
+            image: BrandIconRenderer.image(for: ServiceBrandIconCatalog.localOCR, size: Design.Icon.brand),
+            enabled: true, allowsToggle: false, allowsMove: false)
         let services = store.services + (draft.isNew ? [draft.service] : [])
         return [local] + services.map { service in
             let saved = !draft.isNew || draft.selected != service.id
@@ -136,8 +137,6 @@ struct SettingsOCRServices: View {
             }
             SettingsGroup {
                 SettingsServiceTimeoutRow(seconds: $draft.service.timeoutSeconds)
-            } footer: {
-                SettingsNote(text: L10n.text("ocr.verifyPrivacy"))
             }
         }
     }

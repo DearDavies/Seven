@@ -150,6 +150,7 @@ extension AppDelegate {
     }
     @objc func quitSeven() { NSApp.terminate(nil) }
     @objc func showSettings() { presentSettings() }
+    func showOCRServiceSettings() { presentSettings(section: .ocrService) }
     @objc func showAbout() { presentSettings(section: .about) }
     @objc func checkForSevenUpdates() { updater.installAvailableUpdate() }
 
