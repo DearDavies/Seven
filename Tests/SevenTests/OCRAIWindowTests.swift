@@ -227,6 +227,21 @@ private struct FixedLocalTranscription: TextRecognizing {
 
     }
 
+    func testToolbarSourceSelectorLeavesNativeCloseControlReachable() throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        let item = choice("Fixture", HeldAITranscription())
+        controller.aiServices = { [item] }
+        controller.showWindow(nil)
+        let window = try XCTUnwrap(controller.window)
+        let content = try XCTUnwrap(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        let selector = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? LanguageMenuButton }
+            .first { $0.accessibilityLabel() == L10n.text("ocr.source") })
+        XCTAssertFalse(selector.convert(selector.bounds, to: nil).intersects(close.convert(close.bounds, to: nil)))
+    }
+
     func testExplicitLocalRerunUpdatesCacheButReselectingLocalIsInstant() async throws {
         let worker = HeldAITranscription()
         let controller = try makeController(recognizer: worker)

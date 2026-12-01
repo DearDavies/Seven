@@ -313,7 +313,9 @@ import UniformTypeIdentifiers
     private func placeSourceControls() {
         sourceButton.removeFromSuperview()
         statusRow.removeFromSuperview()
-        (showsOriginal ? imageToolbar : toolbar).insertArrangedSubview(sourceButton, at: 0)
+        // Preserve the leading space reserved for the native window controls.
+        if showsOriginal { imageToolbar.insertArrangedSubview(sourceButton, at: 0) }
+        else { toolbar.insertArrangedSubview(sourceButton, at: 1) }
         (showsOriginal ? imageContent : windowStatus).addArrangedSubview(statusRow)
         windowStatus.isHidden = showsOriginal || statusRow.isHidden
     }
