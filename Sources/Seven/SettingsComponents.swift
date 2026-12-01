@@ -1588,6 +1588,7 @@ struct SettingsVerificationRow: View {
     var canSave = false
     var statusMessage: String? = nil
     var canVerify = true
+    var showsFullMessage = false
     var body: some View {
         HStack(spacing: Design.Space.s) {
             Spacer(minLength: 0)
@@ -1597,7 +1598,7 @@ struct SettingsVerificationRow: View {
             } else if let statusMessage {
                 SettingsStatus(text: statusMessage, isError: false)
             } else if let message {
-                SettingsConnectionResult(message: message, succeeded: succeeded)
+                SettingsConnectionResult(message: message, succeeded: succeeded, showsFullMessage: showsFullMessage)
             }
             Button(L10n.text("verify"), action: verify).buttonStyle(.bordered)
                 .controlSize(.regular).font(Design.Settings.controlTextFont)
@@ -1614,14 +1615,15 @@ struct SettingsVerificationRow: View {
 struct SettingsConnectionResult: View {
     let message: String
     let succeeded: Bool
+    var showsFullMessage = false
     static func shortReason(_ message: String) -> String {
         guard let boundary = message.range(of: #"[。，；,\r\n]|\.\s"#, options: .regularExpression) else { return message }
         return String(message[..<boundary.lowerBound])
     }
-    var displayedMessage: String { succeeded ? message : Self.shortReason(message) }
+    var displayedMessage: String { succeeded || showsFullMessage ? message : Self.shortReason(message) }
 
     var body: some View {
-        SettingsStatus(text: displayedMessage, isError: !succeeded)
+        SettingsStatus(text: displayedMessage, isError: !succeeded).help(message)
     }
 }
 

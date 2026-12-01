@@ -24,7 +24,7 @@ struct SettingsOCRServices: View {
                 if draft.selected != nil {
                     SettingsVerificationRow(isLoading: draft.isVerifying, message: draft.message,
                         succeeded: draft.succeeded, verify: { draft.verify() }, save: { draft.save(in: store) },
-                        canSave: draft.canSave, canVerify: draft.canVerify)
+                        canSave: draft.canSave, canVerify: draft.canVerify, showsFullMessage: true)
                 }
             }
         }

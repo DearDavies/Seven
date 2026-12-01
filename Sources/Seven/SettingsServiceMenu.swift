@@ -65,6 +65,9 @@ private final class SettingsMenuFormViewport<Content: View>: NSView {
         host.sizingOptions = []
         identifier = NSUserInterfaceItemIdentifier("settingsMenuFormViewport")
         wantsLayer = true
+        // Native Form hover can paint a rectangular fill beyond the popup's rounded bezel.
+        layer?.cornerRadius = Design.Radius.control
+        layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
         addSubview(host)
         measureMenu()

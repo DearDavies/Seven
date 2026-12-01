@@ -100,8 +100,18 @@ struct AIImageTextRecognizer: TextRecognizing {
         }
     }
 
+    private func validateImageInput(at endpoint: URL) throws {
+        // DeepSeek's official model catalog lists image input for Flash only, verified 2026-12-01.
+        // https://api-docs.deepseek.com/quick_start/pricing/
+        if configuration.requestModel.lowercased() == "deepseek-v4-pro",
+           configuration.reasoningProvider == .deepSeek || endpoint.host?.lowercased() == "api.deepseek.com" {
+            throw TranslationError.configuration(.key("ocr.deepSeekProImageUnsupported"))
+        }
+    }
+
     private func makeRequest(for image: CGImage) throws -> URLRequest {
         let endpoint = try Self.endpoint(for: configuration)
+        try validateImageInput(at: endpoint)
         try Self.validateCredential(apiKey, for: configuration)
         let key = apiKey.trimmingCharacters(in: .whitespaces)
         let style = configuration.apiStyle

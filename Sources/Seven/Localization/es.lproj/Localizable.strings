@@ -701,6 +701,7 @@
 "ocr.verifySuccess" = "Imagen de prueba reconocida";
 "ocr.verifyUnexpectedText" = "El modelo no leyó OK en la imagen de prueba. Comprueba que admita imágenes.";
 "ocr.imageInputUnsupported" = "El servicio rechazó la imagen. Comprueba el formato de la API o elige un modelo de visión.";
+"ocr.deepSeekProImageUnsupported" = "DeepSeek Pro no admite imágenes. Usa deepseek-flash.";
 "ocr.servicesError" = "No se pudo leer o guardar la configuración del servicio de OCR";
 "ocr.serviceChanged" = "La configuración del servicio cambió. Abre el menú y vuelve a elegir.";
 "ocr.localResult" = "OCR en el dispositivo";

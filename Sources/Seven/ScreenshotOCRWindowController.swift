@@ -197,13 +197,14 @@ import UniformTypeIdentifiers
         progress.style = .spinning; progress.controlSize = .regular; progress.isDisplayedWhenStopped = false; progress.isHidden = true
         progressLabel.font = Design.Text.note.nsFont
         progressLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        cancelButton.bezelStyle = .rounded
+        cancelButton.bezelStyle = .inline
+        cancelButton.controlSize = .small
         cancelButton.target = self
         cancelButton.action = #selector(cancelPendingRecognition)
         statusRow.addArrangedSubview(progress)
         statusRow.addArrangedSubview(progressLabel)
-        statusRow.addArrangedSubview(NSView())
         statusRow.addArrangedSubview(cancelButton)
+        statusRow.addArrangedSubview(NSView())
         NSLayoutConstraint.activate([
             progress.widthAnchor.constraint(equalToConstant: 20),
             progress.heightAnchor.constraint(equalToConstant: 20)
@@ -541,7 +542,9 @@ import UniformTypeIdentifiers
                 self.progressKey = nil; self.finishRecognition()
             } catch {
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                self.progressKey = failure
+                let issue = (error as? TranslationError)?.issue
+                let imageFailures = ["ocr.deepSeekProImageUnsupported", "ocr.imageInputUnsupported"]
+                self.progressKey = imageFailures.first { issue == .key($0) } ?? failure
                 self.finishRecognition()
             }
         }

@@ -195,6 +195,29 @@ final class AIImageTextRecognizerTests: XCTestCase {
         }
     }
 
+    func testDeepSeekProVerificationExplainsUnsupportedImageInput() async throws {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        let endpoint = "https://verify-ok.fixture.invalid/v1/chat/completions"
+        var configuration = ServiceConfiguration(endpoint: endpoint, model: "deepseek-v4-pro", apiStyle: .openAICompatible)
+        configuration.reasoningProvider = .deepSeek
+        let pro = AIImageTextRecognizer(configuration: configuration, apiKey: "fixture-key", session: session)
+        do {
+            try await OCRAIServiceVerification.verify(pro)
+            XCTFail("A known text-only model must fail even if its endpoint returns OK.")
+        } catch let error as TranslationError {
+            XCTAssertEqual(error, .configuration(.key("ocr.deepSeekProImageUnsupported")))
+        }
+
+        configuration.model = "deepseek-flash"
+        try await OCRAIServiceVerification.verify(AIImageTextRecognizer(
+            configuration: configuration, apiKey: "fixture-key", session: session))
+        configuration.reasoningProvider = .custom
+        configuration.model = "deepseek-v4-pro"
+        try await OCRAIServiceVerification.verify(AIImageTextRecognizer(
+            configuration: configuration, apiKey: "fixture-key", session: session))
+    }
+
     func testFourImageProtocolsPreserveExactWhitespaceAndSymbols() async throws {
         let session = session()
         defer { session.invalidateAndCancel() }
