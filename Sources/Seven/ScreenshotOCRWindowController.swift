@@ -45,9 +45,7 @@ import UniformTypeIdentifiers
     let textView = OCRResultTextView()
     private let progressLabel = NSTextField(labelWithString: "")
     private let progress = NSProgressIndicator()
-    private var progressKey: String? {
-        didSet { progressLabel.stringValue = progressKey.map(L10n.text) ?? "" }
-    }
+    private var progressKey: String?
     private let copyButton = AnimatedSymbolButton(symbol: "doc.on.doc", label: L10n.text("copyText"), size: Design.Icon.action)
     private let translateButton = SymbolButton(symbol: "translate", label: L10n.text("translate"), size: Design.Icon.action)
     private let exportButton = SymbolButton(symbol: "square.and.arrow.down", label: L10n.text("exportText"), size: Design.Icon.action)
@@ -145,7 +143,7 @@ import UniformTypeIdentifiers
         split.applyTheme(palette)
         textView.textColor = palette.ink
         textView.applyThemeSelection(palette)
-        progressLabel.textColor = palette.inkSecondary
+        progressLabel.textColor = statusTextColor(in: palette)
         textPanel.fillColor = palette.blockFill
         imagePanel.fillColor = palette.blockFill
     }
@@ -399,7 +397,6 @@ import UniformTypeIdentifiers
         originalButton.updateLocalizedLabel(L10n.text("originalImage"))
         layoutButton.setAccessibilityLabel(L10n.text("layout"))
         imagePreview?.refreshInterfaceLanguage()
-        progressLabel.stringValue = progressKey.map(L10n.text) ?? ""
         updateLayoutButton()
         updateOriginalButton()
         updateActions()
@@ -672,6 +669,10 @@ import UniformTypeIdentifiers
         defaults?.set(Double(font.pointSize), forKey: OCRWindowPreferences.fontSize)
     }
 
+    private func statusTextColor(in palette: ThemePalette) -> NSColor {
+        !isRecognizing && progressKey != nil ? palette.error : palette.inkSecondary
+    }
+
     private func updateActions() {
         copyButton.isEnabled = !textView.string.isEmpty; translateButton.isEnabled = !textView.string.isEmpty
         exportButton.isEnabled = !textView.string.isEmpty; layoutButton.isEnabled = canApplyLayout
@@ -685,6 +686,7 @@ import UniformTypeIdentifiers
         sourceButton.isEnabled = (hasImage || canAddService) && !isRecognizing
         sourceButton.apply(.init(name: sourceName, note: nil), help: L10n.format("ocr.currentSource", sourceName))
         textView.isEditable = !isRecognizing
+        progressLabel.textColor = statusTextColor(in: ThemeManager.shared.palette)
         progressLabel.stringValue = isRecognizing
             ? L10n.format("ocr.recognizingWith", pendingSourceName ?? L10n.text("ocr.localResult"))
             : progressKey.map(L10n.text) ?? ""

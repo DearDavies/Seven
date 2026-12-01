@@ -38,25 +38,35 @@ import SwiftUI
         guard let baseline else { return false }
         var comparable = service
         comparable.enabled = baseline.enabled
-        return isNew || comparable != baseline || key != baselineKey
+        return comparable != baseline || key != baselineKey
     }
-    var canSave: Bool { hasChanges && canReadKey }
+    var canSave: Bool {
+        guard canReadKey else { return false }
+        if hasChanges { return true }
+        return isNew && (try? service.recognizer(key: key)) != nil
+    }
     var canVerify: Bool { selected != nil && canReadKey }
 
     func load(_ value: OCRAIServiceDefinition?, from store: OCRAIServiceStore) {
-        guard let value else {
-            cancelOperations()
-            selected = nil; baseline = nil
-            key = ""; baselineKey = ""
-            isNew = false; canReadKey = true
-            return
-        }
+        guard let value else { clearSelection(); return }
         do { open(value, key: try store.credential(for: value), new: false) }
         catch {
             open(value, key: "", new: false)
             canReadKey = false
             report(error)
         }
+    }
+
+    private func clearSelection() {
+        cancelOperations()
+        selected = nil; baseline = nil
+        key = ""; baselineKey = ""
+        isNew = false; canReadKey = true
+    }
+
+    func finishEditingContext() {
+        if isNew && !hasChanges { clearSelection() }
+        else { cancelOperations() }
     }
 
     func open(_ value: OCRAIServiceDefinition, key: String, new: Bool) {
@@ -73,7 +83,7 @@ import SwiftUI
     }
 
     @discardableResult func save(in store: OCRAIServiceStore) -> Bool {
-        guard canSave else { return !hasChanges }
+        guard canSave else { return !isNew && !hasChanges }
         do {
             try store.save(service, key: key)
             load(store.services.first { $0.id == service.id }, from: store)
@@ -167,7 +177,7 @@ import SwiftUI
             departure = action
             confirmsDeparture = true
         } else {
-            cancelOperations()
+            finishEditingContext()
             action()
         }
     }

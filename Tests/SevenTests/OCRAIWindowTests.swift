@@ -75,8 +75,9 @@ private struct FixedLocalTranscription: TextRecognizing {
         try await waitForFinish(controller)
         XCTAssertEqual(controller.textView.string, "Current result")
         let view = try XCTUnwrap(controller.window?.contentView)
-        XCTAssertTrue(screenshotDescendants(of: view).compactMap { $0 as? NSTextField }
-            .contains { $0.stringValue == L10n.text("ocr.aiFailed") && !$0.isHiddenOrHasHiddenAncestor })
+        let status = try XCTUnwrap(screenshotDescendants(of: view).compactMap { $0 as? NSTextField }
+            .first { $0.stringValue == L10n.text("ocr.aiFailed") && !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertEqual(status.textColor, ThemeManager.shared.palette.error)
     }
 
     func testEachAIServiceKeepsItsOwnCacheAndRerunRefreshesOnlyCurrentSource() async throws {

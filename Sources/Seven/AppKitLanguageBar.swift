@@ -228,10 +228,21 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     /// Up/down chevrons embedded as a text attachment, vertically centered on the font midline.
     /// Using it as a button image aligns it with the text baseline, about 1.5pt lower than the text center.
     static func chevron(alignedTo font: NSFont, ink: NSColor) -> NSAttributedString {
-        let configuration = NSImage.SymbolConfiguration(pointSize: Design.Icon.tiny, weight: .semibold)
-            .applying(.init(paletteColors: [ink]))  // Match the language name color
-        guard let image = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
+        // Small diagonal strokes need slightly more weight to match nearby title text.
+        let configuration = NSImage.SymbolConfiguration(pointSize: Design.Icon.tiny, weight: .bold)
+        guard let glyph = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return NSAttributedString() }
+        // Isolate the glyph alpha before painting the same ink used by the title text.
+        let image = NSImage(size: glyph.size, flipped: false) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            glyph.draw(in: rect)
+            ink.setFill()
+            rect.fill(using: .sourceIn)
+            context.endTransparencyLayer()
+            return true
+        }
+        image.isTemplate = false
         let attachment = NSTextAttachment()
         attachment.image = image
         let midline = (font.ascender + font.descender) / 2

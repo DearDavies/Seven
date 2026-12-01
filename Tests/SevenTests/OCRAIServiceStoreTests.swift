@@ -37,7 +37,11 @@ import XCTest
         draft.model = "image-fixture"
         draft.manualModels = ["image-fixture"]
         draft.fetchedModels = ["catalog-fixture"]
-        try store.save(draft, key: key)
+        let editor = SettingsOCRServiceDraft()
+        editor.open(draft, key: key, new: true)
+        XCTAssertFalse(editor.hasChanges)
+        XCTAssertTrue(editor.canSave)
+        XCTAssertTrue(editor.save(in: store))
         let reloaded = OCRAIServiceStore(defaults: defaults, credentials: ocrKeys)
         XCTAssertEqual(reloaded.services, [draft])
         XCTAssertEqual(try reloaded.credential(for: draft), key)
@@ -110,6 +114,25 @@ import XCTest
         XCTAssertThrowsError(try store.save(remote, key: ""))
     }
 
+    func testLeavingUntouchedNewDraftDoesNotAskToSave() {
+        let draft = SettingsOCRServiceDraft()
+        let service = OCRAIServiceDefinition(provider: .gemini)
+        draft.open(service, key: "", new: true)
+        XCTAssertFalse(draft.hasChanges)
+        XCTAssertFalse(draft.canSave)
+
+        var departed = false
+        draft.requestDeparture { departed = true }
+        XCTAssertTrue(departed)
+        XCTAssertFalse(draft.confirmsDeparture)
+        XCTAssertNil(draft.selected)
+        draft.open(service, key: "", new: true)
+        draft.key = "temporary"
+        draft.key = ""
+        draft.finishEditingContext()
+        XCTAssertNil(draft.selected)
+    }
+
     func testNewDraftCanStayDiscardOrSaveBeforeDeparting() throws {
         let suite = "SevenTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -122,7 +145,8 @@ import XCTest
         let draft = SettingsOCRServiceDraft()
         let service = OCRAIServiceDefinition(provider: .gemini)
         var departures = 0
-        draft.open(service, key: "fixture-key", new: true)
+        draft.open(service, key: "", new: true)
+        draft.key = "fixture-key"
         draft.requestDeparture { departures += 1 }
         XCTAssertTrue(draft.confirmsDeparture)
         draft.cancelDeparture()
@@ -136,7 +160,8 @@ import XCTest
         XCTAssertTrue(store.services.isEmpty)
         XCTAssertNil(draft.selected)
 
-        draft.open(service, key: "fixture-key", new: true)
+        draft.open(service, key: "", new: true)
+        draft.key = "fixture-key"
         draft.requestDeparture { departures += 1 }
         draft.finishDeparture(in: store, saving: true)
         XCTAssertEqual(departures, 2)

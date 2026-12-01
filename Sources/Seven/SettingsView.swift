@@ -305,7 +305,7 @@ struct SettingsView: View {
                 serviceEditor.requestDeparture { window.performClose(nil) }
                 return false
             } onClose: {
-                ocrDraft.cancelOperations()
+                ocrDraft.finishEditingContext()
                 clearPageFeedback()
                 launchAtLogin.refresh()
             }
