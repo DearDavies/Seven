@@ -606,9 +606,14 @@ final class FrozenSelectionView: ThemedDrawingView {
         dragged = true
         smartTarget = nil
         hovered = nil
+        updateDraggedSelection(from: anchor, to: point, modifiers: event.modifierFlags)
         pointer = point; guides.updatePointer(point)
-        selection = FrozenSquareSelection.rect(from: anchor, to: point, within: bounds, square: !purpose.isTextSelection && event.modifierFlags.contains(.shift))
         updateMagnifier(at:point)
+    }
+    private func updateDraggedSelection(from anchor: CGPoint, to point: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        selection = FrozenSquareSelection.rect(from: anchor, to: point, within: bounds,
+            square: !purpose.isTextSelection && modifiers.contains(.shift))
+        guides.draggedSelection = selection
         needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
@@ -637,8 +642,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         if released { finishWindows() }
         if anchor == nil, let pointer { refreshHover(at: pointer) }
         else if let pointer, let anchor, dragged {
-            selection = FrozenSquareSelection.rect(from: anchor, to: pointer, within: bounds, square: !purpose.isTextSelection && event.modifierFlags.contains(.shift))
-            needsDisplay = true
+            updateDraggedSelection(from: anchor, to: pointer, modifiers: event.modifierFlags)
         }
     }
     override func rightMouseDown(with event: NSEvent) { cancelSmartSelection(); complete(nil, nil) }

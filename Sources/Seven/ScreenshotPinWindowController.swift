@@ -240,6 +240,14 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
         closeButton.imagePosition = .imageOnly; closeButton.isBordered = false; closeButton.focusRingType = .none
         closeButton.target = self; closeButton.action = #selector(closePin); closeButton.isHidden = true
         closeButton.toolTip = L10n.text("closePin"); closeButton.setAccessibilityLabel(L10n.text("closePin"))
+        closeButton.wantsLayer = true
+        closeButton.layer?.backgroundColor = Design.ScreenshotPin.closeFill.cgColor
+        closeButton.layer?.cornerRadius = Design.ScreenshotPin.closeSize / 2
+        closeButton.layer?.borderWidth = Design.ScreenshotPin.closeBorderWidth
+        closeButton.layer?.borderColor = NSColor.white.cgColor
+        closeButton.contentTintColor = .white
+        closeButton.image = Design.Icon.symbol("xmark", description: L10n.text("closePin"))?
+            .withSymbolConfiguration(.init(pointSize: Design.ScreenshotPin.closeSymbolSize, weight: .semibold))
         closeButton.translatesAutoresizingMaskIntoConstraints = false; addSubview(closeButton)
         let leading=closeButton.leadingAnchor.constraint(equalTo:leadingAnchor,constant:Design.ScreenshotPin.closeInset)
         let top=closeButton.topAnchor.constraint(equalTo:topAnchor,constant:Design.ScreenshotPin.closeInset)
@@ -249,13 +257,6 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
             closeButton.widthAnchor.constraint(equalToConstant:Design.ScreenshotPin.closeSize),
             closeButton.heightAnchor.constraint(equalToConstant:Design.ScreenshotPin.closeSize)
         ])
-        applyTheme(ThemeManager.shared.palette)
-    }
-    override func applyTheme(_ palette: ThemePalette) {
-        super.applyTheme(palette)
-        closeButton.image = Design.Icon.symbol("xmark.circle.fill",description:L10n.text("closePin"))?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:Design.ScreenshotPin.closeSymbolSize,weight:.regular))?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors:[palette.pinCloseInk,palette.pinCloseFill]))
     }
 
     required init?(coder:NSCoder){nil}

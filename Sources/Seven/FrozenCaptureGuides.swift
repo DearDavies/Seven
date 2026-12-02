@@ -7,6 +7,7 @@ final class FrozenCaptureGuidesView: ThemedDrawingView {
     var hintTitle = L10n.text("screenshotShortcuts") { didSet { hint.hintTitle = hintTitle; needsLayout = true } }
     var showsCrosshair=true {didSet{needsDisplay=true}}
     var showsHints=true {didSet{updateHintVisibility()}}
+    var draggedSelection = CGRect.zero { didSet { updateHintVisibility() } }
     private var pointer: CGPoint?
     private let hint = FrozenCaptureHintView()
     override init(frame frameRect: NSRect) {
@@ -23,7 +24,7 @@ final class FrozenCaptureGuidesView: ThemedDrawingView {
     }
     private func updateHintVisibility() {
         let avoidance = hint.frame.insetBy(dx: -Design.ScreenshotCapture.hintHoverDistance, dy: -Design.ScreenshotCapture.hintHoverDistance)
-        hint.isHidden = !showsHints || (pointer.map(avoidance.contains) ?? false)
+        hint.isHidden = !showsHints || (pointer.map(avoidance.contains) ?? false) || !hint.frame.intersection(draggedSelection).isEmpty
     }
     override func layout() {
         super.layout()

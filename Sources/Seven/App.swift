@@ -99,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !pendingImageURLs.isEmpty {
             let urls = pendingImageURLs; pendingImageURLs.removeAll()
             openImageFiles(urls)
+        } else if SettingsView.previewsUpdateShortcut {
+            showSettings()
         } else if shouldShowOnboarding {
             showOnboarding()
         }

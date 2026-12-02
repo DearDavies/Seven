@@ -135,6 +135,14 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
+    static var previewsUpdateShortcut: Bool {
+#if DEBUG || SEVEN_DEVELOPMENT
+        CommandLine.arguments.contains("--preview-update-shortcut")
+#else
+        false
+#endif
+    }
+
     @ObservedObject var model: TranslationModel
     @ObservedObject var replacementHotKeyManager: HotKeyManager
     @ObservedObject var inputHotKeyManager: HotKeyManager
@@ -357,7 +365,7 @@ struct SettingsView: View {
         .listStyle(.sidebar)
         .themeSidebar()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if updater.showsUpdateShortcut {
+            if updater.showsUpdateShortcut || Self.previewsUpdateShortcut {
                 SettingsUpdateShortcut(updater: updater)
             }
         }
@@ -436,7 +444,7 @@ private struct SettingsUpdateShortcut: View {
         }
         .buttonStyle(.bordered)
         .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
-        .disabled(!updater.canCheckForUpdates)
+        .disabled(!SettingsView.previewsUpdateShortcut && !updater.canCheckForUpdates)
         .padding(Design.Space.m)
     }
 }
