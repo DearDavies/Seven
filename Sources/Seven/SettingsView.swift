@@ -138,6 +138,7 @@ struct SettingsView: View {
     static var previewsUpdateShortcut: Bool {
 #if DEBUG || SEVEN_DEVELOPMENT
         CommandLine.arguments.contains("--preview-update-shortcut")
+            || (Bundle.main.object(forInfoDictionaryKey: "SevenPreviewUpdateShortcut") as? Bool == true)
 #else
         false
 #endif

@@ -8,8 +8,9 @@ configuration="release"
 variant=""
 universal=false
 local_signing=false
+preview_update_shortcut=false
 usage() {
-  print -u2 "用法：./build-app.sh [release|debug] [--variant <name>] [--universal] [--local-signing]"
+  print -u2 "用法：./build-app.sh [release|debug] [--variant <name>] [--universal] [--local-signing] [--preview-update-shortcut]"
   exit 2
 }
 if (( $# > 0 )) && [[ "$1" == release || "$1" == debug ]]; then
@@ -26,10 +27,14 @@ while (( $# > 0 )); do
       ;;
     --universal) universal=true ;;
     --local-signing) local_signing=true ;;
+    --preview-update-shortcut) preview_update_shortcut=true ;;
     *) usage ;;
   esac
   shift
 done
+if [[ "$preview_update_shortcut" == true && -z "$variant" ]]; then
+  usage
+fi
 
 cd "$project_dir"
 mkdir -p "$project_dir/.build"
@@ -178,6 +183,9 @@ if [[ -n "$variant" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_identifier" "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $app_name" "$app/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName $app_name" "$app/Contents/Info.plist"
+fi
+if [[ "$preview_update_shortcut" == true ]]; then
+  plutil -insert SevenPreviewUpdateShortcut -bool YES "$app/Contents/Info.plist"
 fi
 for localization in "$project_dir/Sources/Seven/Localization/"*.lproj; do
   cp -R "$localization" "$app/Contents/Resources/"
