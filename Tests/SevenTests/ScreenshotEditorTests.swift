@@ -338,6 +338,42 @@ extension ScreenshotEditorTests {
         }
     }
 
+    func testDraggingMainToolbarLeavesDimensionsStillAndAvoidsThem() throws {
+        let screen = CGRect(x: -960, y: 100, width: 960, height: 500)
+        let selection = CGRect(x: 40, y: 10, width: 840, height: 144)
+        let background = try XCTUnwrap(CGContext(data: nil, width: 960, height: 500, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let context = FrozenSelectionContext(screenFrame: screen, localSelection: selection, image: background)
+        let image = try XCTUnwrap(context.croppedImage(in: selection))
+        let editor = ScreenshotEditorWindowController(image: image, context: .selection(context), preferences: .init())
+        defer { editor.close() }
+        let toolbar = try screenshotEditorToolbarContent(editor)
+        let main = try XCTUnwrap(toolbar.window)
+        let dimensions = try XCTUnwrap(editor.window?.childWindows?.first { $0.contentView is ScreenshotSelectionSizeToolbar })
+        let handle = try XCTUnwrap(screenshotDescendants(of: toolbar).compactMap { $0 as? ScreenshotToolbarDragButton }.first)
+        let begin = try XCTUnwrap(handle.onDragBegan)
+        let drag = try XCTUnwrap(handle.onDrag)
+        let end = try XCTUnwrap(handle.onDragEnded)
+        let originalMain = main.frame
+        let originalDimensions = dimensions.frame
+        let gap = Design.Space.s
+
+        begin()
+        drag(CGSize(width: 60, height: 100))
+        XCTAssertEqual(main.frame, originalMain.offsetBy(dx: 60, dy: 100))
+        XCTAssertEqual(dimensions.frame, originalDimensions)
+
+        let collision = CGRect(origin: originalDimensions.origin, size: originalMain.size)
+        XCTAssertTrue(collision.intersects(originalDimensions))
+        drag(CGSize(width: collision.minX - originalMain.minX, height: collision.minY - originalMain.minY))
+        end()
+        XCTAssertNotEqual(main.frame, collision)
+        XCTAssertEqual(dimensions.frame, originalDimensions)
+        XCTAssertTrue(main.frame.intersection(originalDimensions.insetBy(dx: -gap, dy: -gap)).isEmpty)
+        XCTAssertTrue(screen.contains(main.frame))
+    }
+
     private func sizingContext(scaleX: Int = 2, scaleY: Int = 2) throws -> FrozenSelectionContext {
         let pixels = try XCTUnwrap(CGContext(data: nil, width: 400 * scaleX, height: 300 * scaleY, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
         return FrozenSelectionContext(screenFrame: CGRect(x: -200, y: 100, width: 400, height: 300), localSelection: CGRect(x: 20, y: 50, width: 150, height: 100), image: pixels)

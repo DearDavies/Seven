@@ -3,7 +3,7 @@ import CoreGraphics
 enum ScreenshotToolbarPlacement {
     /// The main panel includes the active tool's options, so all rows move and clear the dimensions panel together.
     static func resolve(main: CGRect, dimensionsSize: CGSize, selection: CGRect, screen: CGRect,
-                        gap: CGFloat, stacksAtTop: Bool, canMoveMain: Bool) -> (main: CGRect, dimensions: CGRect) {
+                        gap: CGFloat, stacksAtTop: Bool) -> (main: CGRect, dimensions: CGRect) {
         let area = screen.insetBy(dx: gap, dy: gap)
         let width = dimensionsSize.width
         let height = dimensionsSize.height
@@ -27,7 +27,7 @@ enum ScreenshotToolbarPlacement {
             let lift = max(0, aboveY + height + gap - main.minY)
             let raisedMain = main.offsetBy(dx: 0, dy: lift)
             let outside = dimensions(y: raisedMain.minY - gap - height)
-            if (lift == 0 || canMoveMain), area.contains(raisedMain), area.contains(outside) {
+            if area.contains(raisedMain), area.contains(outside) {
                 return (raisedMain, outside)
             }
 
@@ -41,5 +41,21 @@ enum ScreenshotToolbarPlacement {
         let belowToolbar = dimensions(y: main.minY - gap - height)
         let aboveToolbar = dimensions(y: main.maxY + gap)
         return (main, [belowToolbar, aboveToolbar].first(where: fits) ?? preferred)
+    }
+
+    static func avoidingDimensions(_ main: CGRect, dimensions: CGRect, screen: CGRect, gap: CGFloat) -> CGRect {
+        let clearance = dimensions.insetBy(dx: -gap, dy: -gap)
+        guard !main.intersection(clearance).isEmpty else { return main }
+
+        let area = screen.insetBy(dx: gap, dy: gap)
+        let offsets = [
+            CGSize(width: 0, height: clearance.maxY - main.minY),
+            CGSize(width: 0, height: clearance.minY - main.maxY),
+            CGSize(width: clearance.maxX - main.minX, height: 0),
+            CGSize(width: clearance.minX - main.maxX, height: 0)
+        ]
+        return offsets.sorted { abs($0.width) + abs($0.height) < abs($1.width) + abs($1.height) }
+            .lazy.map { main.offsetBy(dx: $0.width, dy: $0.height) }
+            .first(where: area.contains) ?? main
     }
 }
