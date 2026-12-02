@@ -191,6 +191,29 @@ final class AppUpdaterTests: XCTestCase {
         }
     }
 
+    func testDevelopmentStatusMenuPreviewShowsSampleWithoutCheckingForUpdates() throws {
+        try withDefaults { defaults in
+            let backend = MockUpdateBackend()
+            let updater = AppUpdater(defaults: defaults, configuration: configuration(development: true)) { backend }
+            let target = UpdateMenuTarget(updater: updater)
+            try L10n.$languageOverride.withValue(.english) {
+                let menu = AppStatusMenu.build(translation: [], screenshots: [], ocr: [], settings: NSMenuItem(),
+                                               updater: updater, target: target)
+                let item = try XCTUnwrap(menu.items.first)
+                AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater, previewRequested: false)
+                XCTAssertTrue(item.isHidden)
+
+                AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater, previewRequested: true)
+                XCTAssertFalse(item.isHidden)
+                XCTAssertEqual(item.title, "Update Available · 0.17.0")
+                XCTAssertNotNil(item.image)
+                let action = try XCTUnwrap(item.action)
+                XCTAssertTrue(NSApplication.shared.sendAction(action, to: item.target, from: item))
+                XCTAssertEqual(backend.checks, 0)
+            }
+        }
+    }
+
     func testReleaseNotesUseVersionTagOnlyForReleaseBuilds() {
         let releases = "https://github.com/crismakes/Seven/releases"
         XCTAssertEqual(configuration().releaseNotesURL.absoluteString, releases + "/tag/v1.2.3")

@@ -5,12 +5,23 @@ import AppKit
     private static let updateTag = 1
     private static let updateSeparatorTag = 2
 
-    static func refreshUpdateShortcut(in menu: NSMenu, updater: AppUpdater) {
+    private static var previewsUpdateShortcut: Bool {
+#if DEBUG || SEVEN_DEVELOPMENT
+        CommandLine.arguments.contains("--preview-update-shortcut")
+            || (Bundle.main.object(forInfoDictionaryKey: "SevenPreviewUpdateShortcut") as? Bool == true)
+#else
+        false
+#endif
+    }
+
+    static func refreshUpdateShortcut(in menu: NSMenu, updater: AppUpdater, previewRequested: Bool? = nil) {
         guard let update = menu.item(withTag: updateTag) else { return }
-        update.title = updater.availableVersion.map { L10n.format("about.updateAvailableVersion", $0) }
+        let isPreview = updater.availability == .development && (previewRequested ?? previewsUpdateShortcut)
+        let version = isPreview ? "0.17.0" : updater.availableVersion
+        update.title = version.map { L10n.format("about.updateAvailableVersion", $0) }
             ?? L10n.text("about.updateAvailable")
-        update.isHidden = !updater.showsUpdateShortcut
-        update.action = updater.canCheckForUpdates ? #selector(AppDelegate.checkForSevenUpdates) : nil
+        update.isHidden = !isPreview && !updater.showsUpdateShortcut
+        update.action = isPreview || updater.canCheckForUpdates ? #selector(AppDelegate.checkForSevenUpdates) : nil
         menu.item(withTag: updateSeparatorTag)?.isHidden = update.isHidden
     }
 
