@@ -355,8 +355,7 @@ private actor ScreenshotScrollProcessor {
                 trace?.record(.discarded, sequence: frameID, generation: token)
                 return
             }
-            scale = CGFloat(image.width) / rect.width
-            recordSample(frame, id: frameID, token: token, update: update)
+            didProcessFrame(frame, id: frameID, token: token, update: update)
             if !stopped, !sharingServiceActive {
                 present(update, frameHeight: image.height, received: frame.time, id: frameID)
             }
@@ -378,9 +377,7 @@ private actor ScreenshotScrollProcessor {
         guard let window, rect.width > 0 else { return nil }
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? 0
         let quartz = CGRect(x: rect.minX, y: primaryTop-rect.maxY, width: rect.width, height: rect.height)
-        guard let image = capture(quartz, CGWindowID(window.windowNumber)) else { return nil }
-        scale = CGFloat(image.width)/rect.width
-        return image
+        return capture(quartz, CGWindowID(window.windowNumber))
     }
     func sample() {
         guard !stopped,!sharingServiceActive, streamBuffer == nil, sampling == nil else { return }
@@ -401,7 +398,7 @@ private actor ScreenshotScrollProcessor {
                 guard let self, self.generation == token, !Task.isCancelled else {
                     trace?.record(.discarded, sequence: frameID, generation: token); return
                 }
-                self.recordSample(.init(image: image, time: started), id: frameID, token: token, update: update)
+                self.didProcessFrame(.init(image: image, time: started), id: frameID, token: token, update: update)
                 if !self.sharingServiceActive, !self.stopped {
                     self.present(update, frameHeight: image.height, received: started, id: frameID)
                 }
@@ -418,7 +415,8 @@ private actor ScreenshotScrollProcessor {
         }
     }
 
-    private func recordSample(_ frame: ScreenshotScrollCapturedFrame, id: Int, token: UUID, update: ScreenshotScrollUpdate) {
+    private func didProcessFrame(_ frame: ScreenshotScrollCapturedFrame, id: Int, token: UUID, update: ScreenshotScrollUpdate) {
+        if update.info.reason == .initial { scale = CGFloat(frame.image.width) / rect.width }
         trace?.record(.sampleFinished, sequence: id, generation: token, pixelWidth: frame.image.width, pixelHeight: frame.image.height,
                       scale: Double(scale), elapsedMS: (ProcessInfo.processInfo.systemUptime - frame.time) * 1000, match: update.info)
     }
@@ -588,8 +586,7 @@ private actor ScreenshotScrollProcessor {
                 do {
                     let update = try await processor.consume(frame, direction: self.directionHint)
                     guard !Task.isCancelled,self.generation == token else { self.trace?.record(.discarded,sequence:frameID,generation:token); return }
-                    self.trace?.record(.sampleFinished,sequence:frameID,generation:token,pixelWidth:frame.width,pixelHeight:frame.height,
-                        scale:Double(self.scale),elapsedMS:(ProcessInfo.processInfo.systemUptime-started)*1000,match:update.info)
+                    self.didProcessFrame(.init(image: frame, time: started), id: frameID, token: token, update: update)
                 } catch { self.trace?.record(.discarded,sequence:frameID,generation:token) }
             }
             guard !Task.isCancelled else { return }

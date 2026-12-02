@@ -461,6 +461,36 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(source.stops, 1)
     }
 
+    @MainActor func testStreamFallbackKeepsPointSizeWhenCompatibilityFrameHasDifferentResolution() async throws {
+        _ = NSApplication.shared
+        let streamed = try frame(offset: 0, height: 160, width: 200).image
+        let compatibility = try frame(offset: 0, height: 80, width: 100).image
+        let fellBack = expectation(description: "The legacy backend took over")
+        let finished = expectation(description: "The already captured image was exported")
+        var fallbackCaptures = 0
+        let source = ScrollFrameSourceMock { buffer in
+            buffer.offer(.init(image: streamed, time: 1))
+            buffer.finish(failed: true)
+        }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let controller = ScreenshotScrollWindowController(rect: CGRect(x: screen.frame.midX - 50, y: screen.frame.midY - 40, width: 100, height: 80),
+            capture: { _, _ in
+                fallbackCaptures += 1
+                if fallbackCaptures == 1 { fellBack.fulfill() }
+                return compatibility
+            },
+            captureBackground: { _, _ in nil }, events: ScrollEventMock(), makeFrameSource: { _, _ in source }) { output in
+                XCTAssertEqual(output.size, CGSize(width: 100, height: 80))
+                XCTAssertEqual(output.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width, streamed.width)
+                finished.fulfill()
+            }
+        defer { controller.close() }
+        controller.showWindow(nil)
+        await fulfillment(of: [fellBack], timeout: 2)
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("editImage"), to: controller, from: nil))
+        await fulfillment(of: [finished], timeout: 2)
+    }
+
     @MainActor func testLiveStreamStitchesAnAnimatedWindowWithCapturePanelsVisible() async throws {
         guard ProcessInfo.processInfo.environment["SEVEN_LIVE_SCROLL_TESTS"] == "1" else {
             throw XCTSkip("Enable the synthetic on-screen fixture explicitly with SEVEN_LIVE_SCROLL_TESTS=1")
