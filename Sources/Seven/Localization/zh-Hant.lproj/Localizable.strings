@@ -6,6 +6,7 @@
 "about.developmentUpdatesUnavailable" = "開發版本不支援自動更新或手動檢查。";
 "about.updatesUnconfigured" = "此版本尚未設定更新來源。";
 "about.updateAvailable" = "發現新版本";
+"about.updateAvailableVersion" = "發現新版本 · %@";
 "about.openGitHub" = "前往";
 "about.updateButton" = "更新按鈕";
 "about.whatsNew" = "更新內容";

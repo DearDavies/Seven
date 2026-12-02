@@ -66,7 +66,7 @@ protocol AppUpdateBackend: AnyObject {
 
 enum AppUpdateEvent {
     case canCheck(Bool)
-    case updateAvailable(Bool)
+    case availableVersion(String?)
     case automaticDownloadsChanged(Bool)
 }
 
@@ -80,7 +80,7 @@ final class AppUpdater: ObservableObject {
 
     @Published private(set) var availability: AppUpdateConfiguration.Availability
     @Published private(set) var canCheckForUpdates = false
-    @Published private(set) var updateAvailable = false
+    @Published private(set) var availableVersion: String?
     @Published var automaticDownloadsEnabled: Bool {
         didSet {
             guard automaticDownloadsEnabled != oldValue else { return }
@@ -93,7 +93,7 @@ final class AppUpdater: ObservableObject {
     }
     let releaseNotesURL: URL
 
-    var showsUpdateShortcut: Bool { availability == .supported && updateAvailable && updateButtonEnabled }
+    var showsUpdateShortcut: Bool { availability == .supported && availableVersion != nil && updateButtonEnabled }
     var isChecking: Bool { availability == .supported && !canCheckForUpdates }
 
     init(defaults: UserDefaults, configuration: AppUpdateConfiguration, makeBackend: () -> any AppUpdateBackend) {
@@ -145,8 +145,8 @@ final class AppUpdater: ObservableObject {
         switch event {
         case .canCheck(let allowed):
             canCheckForUpdates = allowed
-        case .updateAvailable(let available):
-            updateAvailable = available
+        case .availableVersion(let version):
+            availableVersion = version
         case .automaticDownloadsChanged(let enabled):
             if enabled != automaticDownloadsEnabled { automaticDownloadsEnabled = enabled }
         }
@@ -200,14 +200,14 @@ private final class SparkleUpdateBackend: NSObject, AppUpdateBackend, SPUUpdater
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
-        onChange?(.updateAvailable(!item.isInformationOnlyUpdate))
+        onChange?(.availableVersion(item.isInformationOnlyUpdate ? nil : item.displayVersionString))
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) {
-        onChange?(.updateAvailable(false))
+        onChange?(.availableVersion(nil))
     }
 
     func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
-        if choice == .skip { onChange?(.updateAvailable(false)) }
+        if choice == .skip { onChange?(.availableVersion(nil)) }
     }
 }

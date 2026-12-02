@@ -6,6 +6,7 @@
 "about.developmentUpdatesUnavailable" = "Update checks and automatic updates are unavailable in development builds.";
 "about.updatesUnconfigured" = "Updates are not configured for this build.";
 "about.updateAvailable" = "Update Available";
+"about.updateAvailableVersion" = "Update Available · %@";
 "about.openGitHub" = "Open";
 "about.updateButton" = "Update Button";
 "about.whatsNew" = "What's New";

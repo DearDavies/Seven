@@ -6,6 +6,7 @@
 "about.developmentUpdatesUnavailable" = "開発ビルドではアップデートの確認や自動更新は利用できません。";
 "about.updatesUnconfigured" = "このビルドにはアップデートの配信元が設定されていません。";
 "about.updateAvailable" = "新バージョンあり";
+"about.updateAvailableVersion" = "新バージョンあり · %@";
 "about.openGitHub" = "開く";
 "about.updateButton" = "更新ボタン";
 "about.whatsNew" = "新機能";
