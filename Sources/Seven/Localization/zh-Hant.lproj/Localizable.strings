@@ -72,7 +72,6 @@
 "captureFullScreen" = "全屏截圖";
 "captureResetStitchingWillStartFromThe" = "已重置，從目前畫面重新拼接。";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "隻影響懸浮顯示，複製和儲存不包含這層陰影。";
-"changingTheRecognitionLanguageRunsOCRAgain" = "辨識語言；切換後重新辨識原圖，可復原恢復目前文字";
 "characterLimit" = "單次字數";
 "characterLimitValue" = "最多 %lld 字";
 "checkSavePermissionsAndFreeSpace" = "請檢查寫入權限和可用空間。";
@@ -342,9 +341,6 @@
 "number" = "序號";
 "ocr.recognitionFailed" = "辨識失敗，請選擇語言後重試。";
 "ocr.aiAction" = "AI 辨識";
-"ocr.aiSendImage" = "選擇服務並傳送目前圖片";
-"ocr.aiNoServices" = "請在「設定 → 服務」啟用支援圖片的 AI 服務";
-"ocr.aiRecognizing" = "正在使用 AI 辨識…";
 "ocr.aiFailed" = "AI 辨識失敗，請檢查服務設定或更換支援圖片的模型。";
 "ocrFailed" = "OCR 未完成";
 "ocrLanguage" = "辨識語言";
@@ -696,3 +692,19 @@
 "youdaoTranslateDoesNotSupportThisLanguage" = "有道翻譯暫不支援目前語言組合。";
 "zhipuAI" = "智譜";
 "zoom" = "縮放";
+
+"ocr.servicesTitle" = "OCR 服務";
+"ocr.copyService" = "從翻譯服務複製⋯";
+"ocr.addService" = "加入 OCR 服務⋯";
+"ocr.servicesPrivacy" = "OCR 服務獨立儲存。只有選擇 AI 辨識時才會傳送目前的圖片。";
+"ocr.verifySuccess" = "已成功辨識測試圖片";
+"ocr.verifyUnexpectedText" = "未辨識出測試圖片中的 OK，請確認模型支援圖片輸入";
+"ocr.imageInputUnsupported" = "服務拒絕圖片輸入，請檢查協定或改用視覺模型";
+"ocr.modelDoesNotSupportImages" = "目前的模型不支援圖片輸入。";
+"ocr.servicesError" = "無法讀取或儲存 OCR 服務設定";
+"ocr.serviceChanged" = "服務設定已變更，請重新開啟選單後選擇";
+"ocr.localResult" = "本機 OCR";
+"ocr.switchResult" = "切換辨識結果";
+"ocr.currentSource" = "目前來源 · %1$@";
+"ocr.source" = "辨識來源";
+"ocr.recognizingWith" = "正在使用 %1$@ 辨識⋯";

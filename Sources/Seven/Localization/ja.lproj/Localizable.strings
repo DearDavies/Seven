@@ -72,7 +72,6 @@
 "captureFullScreen" = "画面全体を撮影";
 "captureResetStitchingWillStartFromThe" = "キャプチャをリセットしました。現在のフレームから画像の結合をやり直します。";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "画面表示にのみ反映します。コピーや保存した画像にはこの影は付きません。";
-"changingTheRecognitionLanguageRunsOCRAgain" = "認識言語を変更すると OCR をやり直します。「取り消す」で元のテキストに戻せます。";
 "characterLimit" = "文字数の上限";
 "characterLimitValue" = "最大 %lld 文字";
 "checkSavePermissionsAndFreeSpace" = "書き込み権限と空き容量を確認してください。";
@@ -342,9 +341,6 @@
 "number" = "番号";
 "ocr.recognitionFailed" = "認識に失敗しました。言語を選んで再試行してください。";
 "ocr.aiAction" = "AI で文字認識";
-"ocr.aiSendImage" = "画像を送信するサービスを選択";
-"ocr.aiNoServices" = "「設定 → サービス」で画像対応の AI サービスを有効にしてください";
-"ocr.aiRecognizing" = "AI で文字を認識中…";
 "ocr.aiFailed" = "AI での認識に失敗しました。サービス設定を確認するか、画像対応モデルをお試しください。";
 "ocrFailed" = "OCR に失敗しました";
 "ocrLanguage" = "認識言語";
@@ -696,3 +692,19 @@
 "youdaoTranslateDoesNotSupportThisLanguage" = "Youdao 翻訳はこの言語の組み合わせに対応していません。";
 "zhipuAI" = "Zhipu AI";
 "zoom" = "拡大縮小";
+
+"ocr.servicesTitle" = "OCRサービス";
+"ocr.copyService" = "翻訳サービスからコピー…";
+"ocr.addService" = "OCRサービスを追加…";
+"ocr.servicesPrivacy" = "OCRサービスは個別に保存されます。AI認識を選んだときだけ現在の画像を送信します。";
+"ocr.verifySuccess" = "テスト画像を認識しました";
+"ocr.verifyUnexpectedText" = "テスト画像のOKを読み取れませんでした。モデルが画像入力に対応しているか確認してください。";
+"ocr.imageInputUnsupported" = "画像入力が拒否されました。API形式を確認するか、画像対応モデルを選んでください。";
+"ocr.modelDoesNotSupportImages" = "選択中のモデルは画像入力に対応していません。";
+"ocr.servicesError" = "OCRサービス設定を読み込みまたは保存できませんでした";
+"ocr.serviceChanged" = "サービス設定が変更されました。メニューを開き直して選択してください。";
+"ocr.localResult" = "オンデバイスOCR";
+"ocr.switchResult" = "認識結果を切り替える";
+"ocr.currentSource" = "現在のソース · %1$@";
+"ocr.source" = "認識元";
+"ocr.recognizingWith" = "%1$@で認識中…";

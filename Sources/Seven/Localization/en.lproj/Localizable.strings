@@ -72,7 +72,6 @@
 "captureFullScreen" = "Capture Full Screen";
 "captureResetStitchingWillStartFromThe" = "Capture reset. Stitching will start from the current frame.";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "Changes only on-screen appearance. Copies and saved images omit this shadow.";
-"changingTheRecognitionLanguageRunsOCRAgain" = "Changing the recognition language runs OCR again. Undo to restore the current text.";
 "characterLimit" = "Character Limit";
 "characterLimitValue" = "Up to %lld characters";
 "checkSavePermissionsAndFreeSpace" = "Check write permissions and free space.";
@@ -342,9 +341,6 @@
 "number" = "Number";
 "ocr.recognitionFailed" = "Recognition failed. Choose a language and try again.";
 "ocr.aiAction" = "Recognize with AI";
-"ocr.aiSendImage" = "Choose a service to send this image";
-"ocr.aiNoServices" = "Enable an image-capable AI service in Settings → Services";
-"ocr.aiRecognizing" = "Recognizing with AI…";
 "ocr.aiFailed" = "AI recognition failed. Check the service settings or try a model that supports images.";
 "ocrFailed" = "OCR Failed";
 "ocrLanguage" = "OCR Language";
@@ -696,3 +692,19 @@
 "youdaoTranslateDoesNotSupportThisLanguage" = "Youdao Translate does not support this language pair.";
 "zhipuAI" = "Zhipu AI";
 "zoom" = "Zoom";
+
+"ocr.servicesTitle" = "OCR Services";
+"ocr.copyService" = "Copy from Translation Services…";
+"ocr.addService" = "Add OCR Service…";
+"ocr.servicesPrivacy" = "OCR services are saved separately. The current image is sent only when you choose AI recognition.";
+"ocr.verifySuccess" = "Test image recognized";
+"ocr.verifyUnexpectedText" = "The model did not read OK from the test image. Check that it supports image input.";
+"ocr.imageInputUnsupported" = "The service rejected image input. Check the API format or choose a vision model.";
+"ocr.modelDoesNotSupportImages" = "The selected model does not support image input.";
+"ocr.servicesError" = "Could not read or save the OCR service configuration";
+"ocr.serviceChanged" = "The service configuration changed. Reopen the menu and choose again.";
+"ocr.localResult" = "On-Device OCR";
+"ocr.switchResult" = "Switch Recognition Result";
+"ocr.currentSource" = "Current Source · %1$@";
+"ocr.source" = "OCR Source";
+"ocr.recognizingWith" = "Recognizing with %1$@…";

@@ -72,6 +72,7 @@ enum ServiceBrandIconCatalog {
     }
 
     static let baidu = BrandTile(Design.Palette.brand(0x2932E1), .monochrome("baidu.svg", scale: 0.75))
+    static let localOCR = BrandTile(Design.Palette.brand(0x313131), .symbol("text.viewfinder", scale: 0.66))
     static let systemSpeech = BrandTile(generic.background, .symbol("speaker.wave.2.fill", scale: 0.7))
 
     static let zhipu = BrandTile(Design.Palette.brand(0x3859FF), .monochrome("zhipu.svg", scale: 0.75))

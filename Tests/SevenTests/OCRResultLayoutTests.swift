@@ -135,12 +135,12 @@ extension OCRResultWindowTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name)); defer { defaults.removePersistentDomain(forName: name) }
         let old = OCRLanguageGate(), new = OCRLanguageGate()
         let controller = ScreenshotOCRWindowController(image: image(), result: .init(text: "edited text", averageConfidence: 1),
-            recognizerFactory: { $0 == "ja-JP" ? new : old }, defaults: defaults, commonLanguages: ["ja"], supportedLanguages: ["en-US", "ja-JP"])
+            recognizerFactory: { $0 == "ja-JP" ? new : old }, defaults: defaults, supportedLanguages: ["en-US", "ja-JP"])
         defer { controller.close() }
         controller.togglePin()
-        controller.selectLanguage("en-US")
+        defaults.set("en-US", forKey: OCRRecognitionLanguages.preferenceKey)
         for _ in 0..<100 where !(await old.started) { try await Task.sleep(for: .milliseconds(5)) }
-        controller.selectLanguage("ja-JP")
+        defaults.set("ja-JP", forKey: OCRRecognitionLanguages.preferenceKey)
         for _ in 0..<100 where !(await new.started) { try await Task.sleep(for: .milliseconds(5)) }
         await new.finish("新しい結果")
         for _ in 0..<100 where controller.isRecognizing { try await Task.sleep(for: .milliseconds(5)) }
@@ -167,7 +167,8 @@ extension OCRResultWindowTests {
         XCTAssertTrue(first.showsOriginal)
         let initialWidth = try XCTUnwrap(first.window).frame.width
         XCTAssertGreaterThanOrEqual(initialWidth, Design.OCR.minimumSize.width)
-        let split = try XCTUnwrap(first.imagePreview?.superview?.superview as? NSSplitView)
+        let content = try XCTUnwrap(first.window?.contentView)
+        let split = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? NSSplitView }.first)
         split.setPosition(Design.OCR.minimumPanelWidth + 60, ofDividerAt: 0)
         first.window?.contentView?.layoutSubtreeIfNeeded()
         let leftWidth = try XCTUnwrap(first.imagePreview).frame.width

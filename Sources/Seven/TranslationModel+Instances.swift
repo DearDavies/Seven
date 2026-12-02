@@ -57,8 +57,7 @@ extension TranslationModel {
     }
     func hasSavedServiceKey(_ id: TranslationProviderID) -> Bool {
         guard let item = instance(id), !item.provider.isBuiltIn else { return false }
-        do { return !(try credentials.read(account: item.configuration.credentialAccount)).isEmpty }
-        catch { return true }
+        return credentials.requiresServiceDeletionConfirmation(account: item.configuration.credentialAccount)
     }
     func deleteService(_ id: TranslationProviderID) throws {
         guard let item = instance(id) else { return }

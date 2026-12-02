@@ -87,8 +87,7 @@ struct ServiceConfiguration: Codable, Equatable, Sendable {
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
               let url = components.url else { throw TranslationError.configuration(.key("enterTheCompleteEndpointAddressWithoutKeys")) }
-        let local = ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host.lowercased())
-        guard components.scheme == "https" || (components.scheme == "http" && local) else {
+        guard components.scheme == "https" || (components.scheme == "http" && ServiceEndpoint.isLoopbackHost(host)) else {
             throw TranslationError.configuration(.key("remoteServicesRequireHTTPSLocalServicesCan"))
         }
         let requiredSuffix: String

@@ -4,11 +4,12 @@ import XCTest
 
 private actor HeldAITranscription: TextRecognizing {
     private var continuation: CheckedContinuation<RecognizedOCRText, Error>?
-    private(set) var started = false
+    private(set) var invocations = 0
+    var started: Bool { continuation != nil }
     private(set) var returnedAfterCancellation = false
 
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
-        started = true
+        invocations += 1
         let result = try await withCheckedThrowingContinuation { continuation = $0 }
         returnedAfterCancellation = Task.isCancelled
         return result
@@ -37,12 +38,11 @@ private struct FixedLocalTranscription: TextRecognizing {
         defer { controller.close() }
         let service = HeldAITranscription()
         var loads = 0
-        controller.aiServices = {
-            [OCRAIService(name: "Fixture", host: "example.invalid") {
-                loads += 1
-                return service
-            }]
+        let item = OCRAIService(name: "Fixture", host: "example.invalid") {
+            loads += 1
+            return service
         }
+        controller.aiServices = { [item] }
         let menu = controller.aiServiceMenu()
         XCTAssertEqual(loads, 0)
         XCTAssertFalse(controller.isRecognizing)
@@ -64,46 +64,96 @@ private struct FixedLocalTranscription: TextRecognizing {
     }
 
     func testAIErrorShowsStatusAndPreservesExistingText() async throws {
-        let controller = try makeController()
+        let controller = try makeController(failureFeedbackDuration: .milliseconds(250))
         defer { controller.close() }
         let service = HeldAITranscription()
-        controller.aiServices = { [choice("Fixture", service)] }
+        let item = choice("Fixture", service)
+        controller.aiServices = { [item] }
         try choose("Fixture", in: controller.aiServiceMenu())
         try await waitForStart(service)
         await service.fail()
         try await waitForFinish(controller)
         XCTAssertEqual(controller.textView.string, "Current result")
         let view = try XCTUnwrap(controller.window?.contentView)
-        XCTAssertTrue(screenshotDescendants(of: view).compactMap { $0 as? NSTextField }
-            .contains { $0.stringValue == L10n.text("ocr.aiFailed") && !$0.isHiddenOrHasHiddenAncestor })
+        let status = try XCTUnwrap(screenshotDescendants(of: view).compactMap { $0 as? NSTextField }
+            .first { $0.stringValue == L10n.text("ocr.aiFailed") && !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertEqual(status.textColor, ThemeManager.shared.palette.error)
+        for _ in 0..<100 where !status.isHiddenOrHasHiddenAncestor {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(status.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(controller.textView.string, "Current result")
     }
 
-    func testReselectionThenLocalLanguageInvalidatesBothEarlierAIResults() async throws {
+    func testEachAIServiceKeepsItsOwnCacheAndRerunRefreshesOnlyCurrentSource() async throws {
         let controller = try makeController()
         defer { controller.close() }
-        let earlier = HeldAITranscription(), later = HeldAITranscription()
-        controller.aiServices = { [choice("Earlier", earlier), choice("Later", later)] }
-
-        try choose("Earlier", in: controller.aiServiceMenu())
-        try await waitForStart(earlier)
-        try choose("Later", in: controller.aiServiceMenu())
-        try await waitForStart(later)
-        await earlier.finish("Obsolete earlier result")
-        try await waitForCancellation(earlier)
-        XCTAssertEqual(controller.textView.string, "Current result")
-
-        controller.selectLanguage("en-US")
+        let first = HeldAITranscription(), second = HeldAITranscription()
+        let firstItem = choice("First", first), secondItem = choice("Second", second)
+        controller.aiServices = { [firstItem, secondItem] }
+        try choose("First", in: controller.aiServiceMenu())
+        try await waitForStart(first)
+        await first.finish("First original")
         try await waitForFinish(controller)
-        await later.finish("Obsolete later result")
-        try await waitForCancellation(later)
-        XCTAssertEqual(controller.textView.string, "Local result")
+        try choose("Second", in: controller.aiServiceMenu())
+        try await waitForStart(second)
+        await second.finish("Second original")
+        try await waitForFinish(controller)
+        let menu = controller.aiServiceMenu()
+        XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
+                       [L10n.text("ocr.localResult"), "First", "Second", L10n.text("recognizeAgain")])
+        XCTAssertEqual(menu.item(withTitle: "Second")?.state, .on)
+        try choose("First", in: menu)
+        XCTAssertEqual(controller.textView.string, "First original")
+        XCTAssertFalse(controller.isRecognizing)
+        let callsBeforeRerun = await first.invocations
+        XCTAssertEqual(callsBeforeRerun, 1)
+
+        try choose(L10n.text("recognizeAgain"), in: controller.aiServiceMenu())
+        try await waitForStart(first)
+        XCTAssertEqual(controller.textView.string, "First original")
+        await first.finish("First updated")
+        try await waitForFinish(controller)
+        XCTAssertEqual(controller.textView.string, "First updated")
+        try choose("Second", in: controller.aiServiceMenu())
+        XCTAssertEqual(controller.textView.string, "Second original")
+        let callsAfterSwitch = await second.invocations
+        XCTAssertEqual(callsAfterSwitch, 1)
+    }
+
+    func testChangedConfigurationInvalidatesCacheAndRejectsOldMenu() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        let first = HeldAITranscription(), second = HeldAITranscription()
+        let id = UUID()
+        func item(model: String, worker: HeldAITranscription) -> OCRAIService {
+            OCRAIService(id: id, name: "Fixture", host: "fixture.invalid",
+                identity: .init(ServiceConfiguration(endpoint: "https://fixture.invalid/v1/chat/completions", model: model))) { worker }
+        }
+        var selected = item(model: "old", worker: first)
+        controller.aiServices = { [selected] }
+        let oldMenu = controller.aiServiceMenu()
+        try choose("Fixture", in: oldMenu)
+        try await waitForStart(first)
+        await first.finish("Old result")
+        try await waitForFinish(controller)
+        selected = item(model: "new", worker: second)
+        try choose("Fixture", in: oldMenu)
+        XCTAssertFalse(controller.isRecognizing)
+        try choose("Fixture", in: controller.aiServiceMenu())
+        XCTAssertTrue(controller.isRecognizing)
+        try await waitForStart(second)
+        await second.finish("New result")
+        try await waitForFinish(controller)
+        XCTAssertEqual(controller.textView.string, "New result")
     }
 
     func testCloseCancelsAIAndIgnoresLateResult() async throws {
         let controller = try makeController()
         defer { controller.close() }
         let service = HeldAITranscription()
-        controller.aiServices = { [choice("Fixture", service)] }
+        let item = choice("Fixture", service)
+        controller.aiServices = { [item] }
         controller.showWindow(nil)
         try choose("Fixture", in: controller.aiServiceMenu())
         try await waitForStart(service)
@@ -116,14 +166,262 @@ private struct FixedLocalTranscription: TextRecognizing {
         XCTAssertFalse(controller.window?.isVisible == true)
     }
 
-    private func makeController() throws -> ScreenshotOCRWindowController {
+    func testCachedResultsSwitchWithoutSendingAndUndoRestoresEditedAISource() async throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        let worker = HeldAITranscription()
+        let service = choice("Fixture", worker)
+        var requests = 0
+        controller.aiServices = { [OCRAIService(id: service.id, name: service.name, host: service.host) {
+            requests += 1
+            return worker
+        }] }
+        try choose("Fixture", in: controller.aiServiceMenu())
+        try await waitForStart(worker)
+        await worker.finish("Remote result")
+        try await waitForFinish(controller)
+
+        let undo = try XCTUnwrap(controller.textView.undoManager)
+        undo.removeAllActions()
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
+        controller.replaceText("Edited remote", action: "Edit")
+        undo.endUndoGrouping()
+        XCTAssertEqual(controller.aiServiceMenu().item(withTitle: "Fixture")?.state, .on)
+        undo.beginUndoGrouping()
+        try choose(L10n.text("ocr.localResult"), in: controller.aiServiceMenu())
+        undo.endUndoGrouping()
+        XCTAssertEqual(controller.textView.string, "Current result")
+        XCTAssertFalse(controller.isRecognizing)
+        undo.undo()
+        XCTAssertEqual(controller.textView.string, "Edited remote")
+        XCTAssertEqual(controller.aiServiceMenu().item(withTitle: "Fixture")?.state, .on)
+        undo.redo()
+        XCTAssertEqual(controller.textView.string, "Current result")
+        undo.beginUndoGrouping()
+        try choose("Fixture", in: controller.aiServiceMenu())
+        undo.endUndoGrouping()
+        XCTAssertEqual(controller.textView.string, "Remote result")
+        XCTAssertEqual(requests, 1)
+        controller.showWindow(nil)
+        controller.close()
+        XCTAssertTrue(controller.textView.string.isEmpty)
+        XCTAssertFalse(controller.textView.undoManager?.canUndo == true)
+        XCTAssertFalse(controller.aiServiceMenu().item(withTitle: "Fixture")?.isEnabled ?? true)
+    }
+
+    func testLocalLanguageRefreshKeepsAIDisplayedAndCachesTheNewLanguage() async throws {
+        let local = HeldAITranscription()
+        let controller = try makeController(recognizer: local)
+        defer { controller.close() }
+        let remote = HeldAITranscription()
+        let service = choice("Fixture", remote)
+        controller.aiServices = { [service] }
+        try choose("Fixture", in: controller.aiServiceMenu())
+        try await waitForStart(remote)
+        await remote.finish("Remote result")
+        try await waitForFinish(controller)
+
+        controller.selectLanguage("en-US")
+        try await waitForStart(local)
+        XCTAssertEqual(controller.textView.string, "Remote result")
+        await local.finish("Refreshed local")
+        try await waitForFinish(controller)
+        XCTAssertEqual(controller.textView.string, "Remote result")
+        try choose(L10n.text("ocr.localResult"), in: controller.aiServiceMenu())
+        XCTAssertEqual(controller.textView.string, "Refreshed local")
+
+    }
+
+    func testEmptyResultCannotOpenLayoutAndOnlyLocalSourceCanOpenItsMenu() throws {
+        let empty = ScreenshotOCRWindowController(defaults: nil)
+        defer { empty.close() }
+        let emptyContent = try XCTUnwrap(empty.window?.contentView)
+        let layout = try XCTUnwrap(screenshotDescendants(of: emptyContent).compactMap { $0 as? NSButton }
+            .first { $0.accessibilityLabel() == L10n.text("layout") })
+        XCTAssertFalse(layout.isEnabled)
+        empty.textView.insertText("Manual transcription", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(layout.isEnabled)
+
+        let local = try makeController()
+        defer { local.close() }
+        let content = try XCTUnwrap(local.window?.contentView)
+        let source = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? LanguageMenuButton }
+            .first { $0.accessibilityLabel() == L10n.text("ocr.source") })
+        XCTAssertTrue(source.isEnabled)
+        XCTAssertTrue(source.showsChevron)
+        var opened = false
+        local.onOpenOCRServices = { opened = true }
+        try choose(L10n.text("ocr.addService"), in: local.aiServiceMenu())
+        XCTAssertTrue(opened)
+        XCTAssertFalse(local.isRecognizing)
+        XCTAssertEqual(local.textView.string, "Current result")
+    }
+
+    func testCommandWheelChangesFontWithoutEditingAndRestoresItInNextWindow() throws {
+        let suite = "OCRFontTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let seed = RecognizedOCRText(text: "Existing text", averageConfidence: 1)
+        let controller = ScreenshotOCRWindowController(result: seed, defaults: defaults)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let initialSize = try XCTUnwrap(controller.textView.font).pointSize
+        controller.textView.setSelectedRange(NSRange(location: 0, length: 8))
+        controller.textView.isEditable = false
+
+        let scroll = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                         wheel1: 1, wheel2: 0, wheel3: 0))
+        window.sendEvent(try XCTUnwrap(NSEvent(cgEvent: scroll)))
+        XCTAssertEqual(controller.textView.font?.pointSize, initialSize)
+        scroll.flags = .maskCommand
+        window.sendEvent(try XCTUnwrap(NSEvent(cgEvent: scroll)))
+        let largeSize = try XCTUnwrap(controller.textView.font).pointSize
+        XCTAssertGreaterThan(largeSize, initialSize)
+        let storage = try XCTUnwrap(controller.textView.textStorage)
+        XCTAssertEqual((storage.attribute(.font, at: storage.length - 1, effectiveRange: nil) as? NSFont)?.pointSize, largeSize)
+        XCTAssertFalse(controller.textView.isEditable)
+        XCTAssertEqual(controller.textView.selectedRange(), NSRange(location: 0, length: 8))
+        XCTAssertEqual(controller.textView.string, seed.text)
+        XCTAssertFalse(controller.textView.undoManager?.canUndo == true)
+
+        let reopened = ScreenshotOCRWindowController(result: seed, defaults: defaults)
+        defer { reopened.close() }
+        XCTAssertEqual(reopened.textView.font?.pointSize, largeSize)
+    }
+
+    func testToolbarSourceSelectorLeavesNativeCloseControlReachable() throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        let item = choice("Fixture", HeldAITranscription())
+        controller.aiServices = { [item] }
+        controller.showWindow(nil)
+        let window = try XCTUnwrap(controller.window)
+        let content = try XCTUnwrap(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        let selector = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? LanguageMenuButton }
+            .first { $0.accessibilityLabel() == L10n.text("ocr.source") })
+        XCTAssertFalse(selector.convert(selector.bounds, to: nil).intersects(close.convert(close.bounds, to: nil)))
+    }
+
+    func testSourceSelectorStaysInTheResultToolbarWhenShowingAndHidingOriginal() throws {
+        let controller = try makeController()
+        defer { controller.close() }
+        let item = choice("Fixture", HeldAITranscription())
+        controller.aiServices = { [item] }
+        controller.showWindow(nil)
+        let window = try XCTUnwrap(controller.window)
+        let content = try XCTUnwrap(window.contentView)
+        let selector = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? LanguageMenuButton }
+            .first { $0.accessibilityLabel() == L10n.text("ocr.source") })
+        let results = try XCTUnwrap(controller.textView.enclosingScrollView)
+        for showOriginal in [false, true, false] {
+            if showOriginal != controller.showsOriginal { controller.toggleOriginal() }
+            content.layoutSubtreeIfNeeded()
+            let sourceFrame = selector.convert(selector.bounds, to: nil)
+            let resultsFrame = results.convert(results.bounds, to: nil)
+            XCTAssertGreaterThanOrEqual(sourceFrame.minX, resultsFrame.minX)
+            XCTAssertLessThanOrEqual(sourceFrame.maxY, resultsFrame.minY + 1)
+        }
+    }
+
+    func testExplicitLocalRerunUpdatesCacheButReselectingLocalIsInstant() async throws {
+        let worker = HeldAITranscription()
+        let controller = try makeController(recognizer: worker)
+        defer { controller.close() }
+        let localName = L10n.text("ocr.localResult")
+        try choose(localName, in: controller.aiServiceMenu())
+        XCTAssertFalse(controller.isRecognizing)
+        try choose(L10n.text("recognizeAgain"), in: controller.aiServiceMenu())
+        try await waitForStart(worker)
+        await worker.finish("Updated local")
+        try await waitForFinish(controller)
+        try choose(localName, in: controller.aiServiceMenu())
+        XCTAssertFalse(controller.isRecognizing)
+        XCTAssertEqual(controller.textView.string, "Updated local")
+        let localCalls = await worker.invocations
+        XCTAssertEqual(localCalls, 1)
+    }
+
+    func testRecognitionStatusDoesNotMoveTheOriginalPreview() async throws {
+        let recognizer = HeldAITranscription()
+        let controller = try makeController(recognizer: recognizer)
+        defer { controller.close() }
+        controller.showWindow(nil)
+        controller.toggleOriginal()
+        let root = try XCTUnwrap(controller.window?.contentView)
+        let preview = try XCTUnwrap(controller.imagePreview)
+        root.layoutSubtreeIfNeeded()
+        let original = preview.convert(preview.bounds, to: root)
+        let imagePane = try XCTUnwrap(preview.superview)
+        XCTAssertEqual(original.minY, imagePane.convert(imagePane.bounds, to: root).minY + Design.Space.s, accuracy: 1)
+
+        controller.selectLanguage("en-US")
+        try await waitForStart(recognizer)
+        root.layoutSubtreeIfNeeded()
+        XCTAssertEqual(preview.convert(preview.bounds, to: root), original)
+        let cancel = try XCTUnwrap(screenshotDescendants(of: root).compactMap { $0 as? NSButton }
+            .first { $0.title == L10n.text("cancel") && !$0.isHiddenOrHasHiddenAncestor })
+        let center = cancel.convert(NSPoint(x: cancel.bounds.midX, y: cancel.bounds.midY), to: root.superview)
+        let hit = root.hitTest(center)
+        XCTAssertTrue(hit === cancel || hit?.isDescendant(of: cancel) == true)
+
+        await recognizer.finish("Updated")
+        try await waitForFinish(controller)
+        root.layoutSubtreeIfNeeded()
+        XCTAssertEqual(preview.convert(preview.bounds, to: root), original)
+    }
+
+    func testRecognitionIsReadOnlyAndCancelKeepsTextAndRestoresEditing() async throws {
+        let local = HeldAITranscription()
+        let controller = try makeController(recognizer: local)
+        defer { controller.close() }
+        controller.selectLanguage("en-US")
+        try await waitForStart(local)
+        XCTAssertFalse(controller.textView.isEditable)
+        XCTAssertTrue(controller.textView.isSelectable)
+        let toolbar = try XCTUnwrap(controller.window?.contentView)
+        let pickers = screenshotDescendants(of: toolbar).compactMap { $0 as? LanguageMenuButton }
+        for key in ["layout", "ocr.source"] {
+            let picker = try XCTUnwrap(pickers.first { $0.accessibilityLabel() == L10n.text(key) })
+            XCTAssertFalse(picker.isEnabled)
+            XCTAssertFalse(picker.accessibilityPerformPress())
+            XCTAssertEqual(picker.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor,
+                           ThemeManager.shared.palette.disabledInk)
+        }
+        let before = try XCTUnwrap(controller.textView.font).pointSize
+        let fontScroll = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+                                              wheel1: 1, wheel2: 0, wheel3: 0))
+        fontScroll.flags = .maskCommand
+        try XCTUnwrap(controller.window).sendEvent(try XCTUnwrap(NSEvent(cgEvent: fontScroll)))
+        XCTAssertGreaterThan(try XCTUnwrap(controller.textView.font).pointSize, before)
+        XCTAssertTrue(controller.isRecognizing)
+        XCTAssertFalse(controller.textView.isEditable)
+        controller.textView.insertText("Blocked", replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertEqual(controller.textView.string, "Current result")
+        XCTAssertTrue(controller.isRecognizing)
+
+        let content = try XCTUnwrap(controller.window?.contentView)
+        let cancel = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? NSButton }
+            .first { $0.title == L10n.text("cancel") && !$0.isHiddenOrHasHiddenAncestor })
+        cancel.performClick(nil)
+        XCTAssertTrue(controller.textView.isEditable)
+        await local.finish("Late local")
+        try await waitForCancellation(local)
+        XCTAssertEqual(controller.textView.string, "Current result")
+    }
+
+    private func makeController(recognizer: any TextRecognizing = FixedLocalTranscription(),
+                                failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration) throws -> ScreenshotOCRWindowController {
         _ = NSApplication.shared
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 24, height: 16, bitsPerComponent: 8,
                                              bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         let image = NSImage(cgImage: try XCTUnwrap(context.makeImage()), size: NSSize(width: 24, height: 16))
         return ScreenshotOCRWindowController(image: image, result: .init(text: "Current result", averageConfidence: 1),
-                                              recognizer: FixedLocalTranscription(), defaults: nil, supportedLanguages: ["en-US"])
+                                              recognizer: recognizer, defaults: nil, supportedLanguages: ["en-US"],
+                                              failureFeedbackDuration: failureFeedbackDuration)
     }
 
     private func choose(_ title: String, in menu: NSMenu) throws {

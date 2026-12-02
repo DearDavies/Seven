@@ -34,7 +34,7 @@ final class SettingsPageFeedback {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case translation, service, speech, history, screenshot, pin, toolbar, ocr, general, about
+    case translation, service, speech, history, screenshot, pin, toolbar, ocr, ocrService, general, about
 #if DEBUG || SEVEN_DEVELOPMENT
     case diagnostics
 #endif
@@ -50,6 +50,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .pin: return L10n.text("pinnedImages")
         case .toolbar: return L10n.text("toolbar")
         case .ocr: return L10n.text("ocrSettings")
+        case .ocrService: return L10n.text("ocr.servicesTitle")
         case .general: return L10n.text("generalSettings")
         case .about: return L10n.text("about")
 #if DEBUG || SEVEN_DEVELOPMENT
@@ -79,6 +80,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
                                        symbolSize: Design.Settings.sidebarLargeSymbolSize)
         case .toolbar:
             return SettingsSidebarIcon("slider.horizontal.3", tint: Color(red: 0.07, green: 0.53, blue: 0.53))
+        case .ocrService:
+            return SettingsSidebarIcon("server.rack", tint: Color(red: 0.31, green: 0.35, blue: 0.76))
         case .ocr:
             return SettingsSidebarIcon("text.viewfinder", tint: Color(red: 0.80, green: 0.41, blue: 0.12))
         case .general: return SettingsSidebarIcon("gearshape.fill")
@@ -120,7 +123,7 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
         switch self {
         case .translation: return [.translation, .service, .speech, .history]
         case .screenshot: return [.screenshot, .pin, .toolbar]
-        case .ocr: return [.ocr]
+        case .ocr: return [.ocr, .ocrService]
         case .general:
 #if DEBUG || SEVEN_DEVELOPMENT
             return [.general, .about, .diagnostics]
@@ -157,6 +160,7 @@ struct SettingsView: View {
     @ObservedObject var interfaceLanguage = InterfaceLanguageState.shared
     @State private var selection: SettingsSection = .translation
     @State var selectedService: TranslationProviderID?
+    @StateObject private var ocrDraft = SettingsOCRServiceDraft()
     @StateObject var serviceEditor = SettingsServiceDraft()
     let pageFeedback = SettingsPageFeedback()
     @State var apiKeyFocused = false
@@ -240,6 +244,13 @@ struct SettingsView: View {
             } message: {
                 Text(L10n.text("thisServiceHasUnsavedChanges"))
             }
+            .alert(L10n.text("saveChangesToThisService"), isPresented: $ocrDraft.confirmsDeparture) {
+                Button(L10n.text("save")) { ocrDraft.finishDeparture(in: .shared, saving: true) }
+                Button(L10n.text("donTSave"), role: .destructive) { ocrDraft.finishDeparture(in: .shared, saving: false) }
+                Button(L10n.text("cancel"), role: .cancel) { ocrDraft.cancelDeparture() }
+            } message: {
+                Text(L10n.text("thisServiceHasUnsavedChanges"))
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 screenCaptureTrusted = CGPreflightScreenCaptureAccess()
                 smartSelectionAccess.refresh()
@@ -285,10 +296,16 @@ struct SettingsView: View {
         .onChange(of: selectedService) { prepareServiceDraft() }
         .overlay {
             SettingsServiceCloseGuard { window in
+                if selection == .ocrService {
+                    guard ocrDraft.needsDepartureConfirmation else { return true }
+                    ocrDraft.requestDeparture { window.performClose(nil) }
+                    return false
+                }
                 guard serviceEditor.hasChanges else { return true }
                 serviceEditor.requestDeparture { window.performClose(nil) }
                 return false
             } onClose: {
+                ocrDraft.cancelOperations()
                 clearPageFeedback()
                 launchAtLogin.refresh()
             }
@@ -302,10 +319,15 @@ struct SettingsView: View {
                           explanation: L10n.text("detectInterfaceElementsAutomatically"))
     }
 
+    private func requestSettingsDeparture(_ action: @escaping () -> Void) {
+        if selection == .ocrService { ocrDraft.requestDeparture(action) }
+        else { serviceEditor.requestDeparture(action) }
+    }
+
     private var sidebarSelection: Binding<SettingsSection> {
         Binding(get: { selection }, set: { next in
             guard next != selection else { return }
-            serviceEditor.requestDeparture {
+            requestSettingsDeparture {
                 clearPageFeedback()
                 if selection == .general || next == .general { launchAtLogin.refresh() }
                 selection = next
@@ -391,6 +413,7 @@ struct SettingsView: View {
         case .pin: pinPane
         case .toolbar: toolbarPane
         case .ocr:ocrPane
+        case .ocrService: SettingsOCRServices(store: .shared, translations: model, draft: ocrDraft, recognitionLanguage: $ocrRecognitionLanguage)
         case .about: aboutPane
         case .service: servicePane
         case .speech: speechPane

@@ -116,6 +116,13 @@ final class InterfaceLocalizationTests: XCTestCase {
         }
     }
 
+    func testOCRVerificationCanShowTheCompleteDiagnostic() {
+        let message = L10n.text("ocr.verifyUnexpectedText")
+        let status = SettingsConnectionResult(message: message, succeeded: false, showsFullMessage: true)
+        XCTAssertEqual(status.displayedMessage, message)
+        XCTAssertNotEqual(SettingsConnectionResult.shortReason(message), message)
+    }
+
     func testShortConnectionReasonKeepsDomainsAndVersions() {
         XCTAssertEqual(
             SettingsConnectionResult.shortReason("Version 2.1 failed at api.example.com. Check the address."),

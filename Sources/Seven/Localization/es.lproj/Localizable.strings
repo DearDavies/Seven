@@ -72,7 +72,6 @@
 "captureFullScreen" = "Capturar toda la pantalla";
 "captureResetStitchingWillStartFromThe" = "Captura reiniciada. La imagen se volverá a unir a partir del fotograma actual.";
 "changesOnlyOnScreenAppearanceCopiesAnd" = "Solo cambia el aspecto en pantalla. Las copias y las imágenes guardadas no incluyen esta sombra.";
-"changingTheRecognitionLanguageRunsOCRAgain" = "Al cambiar el idioma de reconocimiento se vuelve a ejecutar el OCR. Usa Deshacer para recuperar el texto actual.";
 "characterLimit" = "Límite de caracteres";
 "characterLimitValue" = "Hasta %lld caracteres";
 "checkSavePermissionsAndFreeSpace" = "Comprueba los permisos de escritura y el espacio libre.";
@@ -342,9 +341,6 @@
 "number" = "Número";
 "ocr.recognitionFailed" = "No se pudo reconocer el texto. Elige un idioma e inténtalo de nuevo.";
 "ocr.aiAction" = "Reconocer con IA";
-"ocr.aiSendImage" = "Elige un servicio al que enviar esta imagen";
-"ocr.aiNoServices" = "Activa un servicio de IA compatible con imágenes en Ajustes → Servicios";
-"ocr.aiRecognizing" = "Reconociendo con IA…";
 "ocr.aiFailed" = "Falló el reconocimiento con IA. Revisa los ajustes del servicio o prueba un modelo compatible con imágenes.";
 "ocrFailed" = "Falló el OCR";
 "ocrLanguage" = "Idioma de OCR";
@@ -696,3 +692,19 @@
 "youdaoTranslateDoesNotSupportThisLanguage" = "El traductor de Youdao no admite esta combinación de idiomas.";
 "zhipuAI" = "Zhipu AI";
 "zoom" = "Zoom";
+
+"ocr.servicesTitle" = "Servicios de OCR";
+"ocr.copyService" = "Copiar de los servicios de traducción…";
+"ocr.addService" = "Añadir servicio de OCR…";
+"ocr.servicesPrivacy" = "Los servicios de OCR se guardan por separado. La imagen actual solo se envía al elegir el reconocimiento por IA.";
+"ocr.verifySuccess" = "Imagen de prueba reconocida";
+"ocr.verifyUnexpectedText" = "El modelo no leyó OK en la imagen de prueba. Comprueba que admita imágenes.";
+"ocr.imageInputUnsupported" = "El servicio rechazó la imagen. Comprueba el formato de la API o elige un modelo de visión.";
+"ocr.modelDoesNotSupportImages" = "El modelo seleccionado no admite imágenes.";
+"ocr.servicesError" = "No se pudo leer o guardar la configuración del servicio de OCR";
+"ocr.serviceChanged" = "La configuración del servicio cambió. Abre el menú y vuelve a elegir.";
+"ocr.localResult" = "OCR en el dispositivo";
+"ocr.switchResult" = "Cambiar resultado de reconocimiento";
+"ocr.currentSource" = "Origen actual · %1$@";
+"ocr.source" = "Origen del reconocimiento";
+"ocr.recognizingWith" = "Reconociendo con %1$@…";

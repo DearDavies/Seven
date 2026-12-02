@@ -321,6 +321,10 @@ enum Design {
 
     /// Local OCR result window: minimum usable dimensions for the language bar, source image comparison, and text editor.
     enum OCR {
+        /// Time a failed task remains readable in the floating status overlay.
+        static let failureFeedbackDuration: Duration = .seconds(5)
+        static let minimumFontSize: CGFloat = 11
+        static let maximumFontSize: CGFloat = 32
         static let windowSize = NSSize(width: 760, height: 560)
         static let comparisonSize = NSSize(width: 1040, height: 680)
         // Both views share the same minimum window size to fit both panes and margins without resizing the window frame on switch.
@@ -335,7 +339,7 @@ enum Design {
         static let actionSize: CGFloat = 28
         static let topBarHeight: CGFloat = 32
         static let topPanelGap: CGFloat = 4
-        static let bottomActionsInset: CGFloat = 8
+        static let bottomActionsVerticalInset = Design.Space.xs
         static let languageHorizontalInset: CGFloat = 12
         static let minimumTextHeight: CGFloat = 160
     }

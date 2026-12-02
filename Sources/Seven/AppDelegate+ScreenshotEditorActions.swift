@@ -41,14 +41,14 @@ extension AppDelegate {
         }
     }
     func showScreenshotOCR(_ image: NSImage, level: NSWindow.Level? = nil) {
-        let controller = ScreenshotOCRWindowController(image: image, commonLanguages: model.commonLanguages)
+        let controller = ScreenshotOCRWindowController(image: image)
         presentOCR(controller,level:level)
     }
     func showRecognizedOCR(_ result:RecognizedOCRText, image: NSImage) {
-        presentOCR(ScreenshotOCRWindowController(image: image, result: result, commonLanguages: model.commonLanguages))
+        presentOCR(ScreenshotOCRWindowController(image: image, result: result))
     }
     @objc func openOCRWindow() {
-        let controller = ocrWindowController ?? ScreenshotOCRWindowController(commonLanguages: model.commonLanguages)
+        let controller = ocrWindowController ?? ScreenshotOCRWindowController()
         presentOCR(controller)
     }
     private func presentOCR(_ controller:ScreenshotOCRWindowController,level:NSWindow.Level? = nil) {
@@ -65,18 +65,9 @@ extension AppDelegate {
         if let level {controller.window?.level=level}
         controller.onOpenImage = { [weak self] in self?.openLocalImageOCR() }
         controller.onOpenFiles = { [weak self] urls in self?.openImageFiles(urls) }
-        controller.aiServices = { [weak self] in
-            self?.model.serviceInstances.compactMap { item in
-                guard item.enabled, !item.provider.isBuiltIn else { return nil }
-                let config = item.configuration
-                guard let host = (try? AIImageTextRecognizer.endpoint(for: config))?.host else { return nil }
-                return OCRAIService(name: item.displayName, host: host) { [weak self] in
-                    guard let self else { throw CancellationError() }
-                    let key = try self.model.resolvedCredential(for: config)
-                    return AIImageTextRecognizer(configuration: config, apiKey: key)
-                }
-            } ?? []
-        }
+        controller.onOpenOCRServices = { [weak self] in self?.showOCRServiceSettings() }
+        controller.aiServices = { OCRAIServiceStore.shared.menuServices() }
+        controller.observeAIServiceChanges(OCRAIServiceStore.shared.changes)
         controller.onTranslate = { [weak self] text in
             guard let self else { return }
             self.inputReplacement.cancel()

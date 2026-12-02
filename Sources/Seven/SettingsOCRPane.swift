@@ -4,12 +4,6 @@ extension SettingsView {
     var ocrPane:some View {
         SettingsForm {
             SettingsGroup(L10n.text("recognition")) {
-                SettingsPickerRow(L10n.text("ocrLanguage"), selection: $ocrRecognitionLanguage) {
-                    Text(L10n.text("detectAutomatically2")).tag(LanguageCatalog.automatic)
-                    ForEach(OCRRecognitionLanguages.supported(), id: \.self) { code in
-                        Text(OCRRecognitionLanguages.name(code)).tag(code)
-                    }
-                }
                 smartSelectionToggle($ocrSmartSelectionEnabled)
             }
             SettingsGroup(L10n.text("keyboardShortcuts")) {

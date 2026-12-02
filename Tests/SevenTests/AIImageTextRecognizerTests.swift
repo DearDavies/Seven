@@ -44,6 +44,39 @@ private final class AIImageFixtureProtocol: URLProtocol {
                         ["thought": true, "text": "ignore"], ["text": Self.first], ["text": Self.second]
                     ]]]]]
                 }
+            case "localhost", "remote-keyless":
+                if fixture == "remote-keyless" { XCTFail("A remote request was sent without a key.") }
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                if url.path.hasSuffix("/responses") {
+                    result = ["status": "completed", "output": [
+                        ["type": "message", "content": [["type": "output_text", "text": "OK"]]]
+                    ]]
+                } else {
+                    result = ["choices": [["finish_reason": "stop", "message": ["content": "OK"]]]]
+                }
+            case "verify-ok", "verify-wrong":
+                let object = try ServiceWire.object(requestBody())
+                let message = try XCTUnwrap((object["messages"] as? [[String: Any]])?.first)
+                let content = try XCTUnwrap(message["content"] as? [[String: Any]])
+                let url = try XCTUnwrap((content.last?["image_url"] as? [String: String])?["url"])
+                let encoded = try XCTUnwrap(url.split(separator: ",").last)
+                let data = try XCTUnwrap(Data(base64Encoded: String(encoded)))
+                let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+                let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                XCTAssertEqual(image.width, 256)
+                XCTAssertEqual(image.height, 160)
+                let pixels = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height,
+                    bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGImageAlphaInfo.none.rawValue))
+                pixels.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                let bytes = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
+                let count = pixels.bytesPerRow * pixels.height
+                XCTAssertTrue(UnsafeBufferPointer(start: bytes, count: count).contains { $0 < 32 })
+                XCTAssertTrue(UnsafeBufferPointer(start: bytes, count: count).contains { $0 > 245 })
+                result = ["choices": [["finish_reason": "stop", "message": ["content": fixture == "verify-ok" ? " OK\n" : "Unknown"]]]]
+            case "verify-text-only":
+                status = 400
+                result = ["error": ["message": "This model does not support image input: fixture-private-data"]]
             case "http-error":
                 status = 401
                 result = ["error": ["message": "private-image-or-key"]]
@@ -156,6 +189,68 @@ final class AIImageTextRecognizerTests: XCTestCase {
         // A missing translation prompt does not affect a transcription request.
         return AIImageTextRecognizer(configuration: .init(endpoint: endpoint, model: "fixture-model", mode: .custom,
                                                           apiStyle: style), apiKey: "fixture-key", session: session)
+    }
+
+    func testVerificationSendsSyntheticImageAndRejectsTextOnlyModel() async throws {
+        try await OCRAIServiceVerification.verify(recognizer(.openAICompatible, fixture: "verify-ok", session: session()))
+        for (host, expected) in [("verify-wrong", "ocr.verifyUnexpectedText"),
+                                 ("verify-text-only", "ocr.imageInputUnsupported")] {
+            do {
+                try await OCRAIServiceVerification.verify(recognizer(.openAICompatible, fixture: host, session: session()))
+                XCTFail("Verification accepted a response without the expected transcription.")
+            } catch let error as TranslationError {
+                XCTAssertEqual(error, .configuration(.key(expected)))
+                XCTAssertFalse(error.localizedDescription.contains("fixture-private-data"))
+            }
+        }
+    }
+
+    func testDirectRecognizerRejectsKeylessRemoteCustomEndpointBeforeSending() async throws {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        let configuration = ServiceConfiguration(endpoint: "https://remote-keyless.fixture.invalid/v1/chat/completions",
+                                                 model: "fixture-model", apiStyle: .openAICompatible)
+        let worker = AIImageTextRecognizer(configuration: configuration, apiKey: "", session: session)
+        do {
+            try await OCRAIServiceVerification.verify(worker)
+            XCTFail("A remote endpoint was allowed without a key.")
+        } catch let error as TranslationError {
+            XCTAssertEqual(error, .configuration(.key("enterAnAPIKey")))
+        }
+    }
+
+    func testDirectRecognizerAllowsKeylessLoopbackCompatibleEndpoints() async throws {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        for style in [ServiceAPIStyle.openAICompatible, .openAIResponses] {
+            let endpoint = ServiceEndpoint.requestAddress(base: "http://localhost:11434/v1", style: style, model: "fixture-model")
+            let configuration = ServiceConfiguration(endpoint: endpoint, model: "fixture-model", apiStyle: style)
+            let worker = AIImageTextRecognizer(configuration: configuration, apiKey: "", session: session)
+            try await OCRAIServiceVerification.verify(worker)
+        }
+    }
+
+    func testDeepSeekProVerificationExplainsUnsupportedImageInput() async throws {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        let endpoint = "https://verify-ok.fixture.invalid/v1/chat/completions"
+        var configuration = ServiceConfiguration(endpoint: endpoint, model: "deepseek-v4-pro", apiStyle: .openAICompatible)
+        configuration.reasoningProvider = .deepSeek
+        let pro = AIImageTextRecognizer(configuration: configuration, apiKey: "fixture-key", session: session)
+        do {
+            try await OCRAIServiceVerification.verify(pro)
+            XCTFail("A known text-only model must fail even if its endpoint returns OK.")
+        } catch let error as TranslationError {
+            XCTAssertEqual(error, .configuration(.key("ocr.modelDoesNotSupportImages")))
+        }
+
+        configuration.model = "deepseek-flash"
+        try await OCRAIServiceVerification.verify(AIImageTextRecognizer(
+            configuration: configuration, apiKey: "fixture-key", session: session))
+        configuration.reasoningProvider = .custom
+        configuration.model = "deepseek-v4-pro"
+        try await OCRAIServiceVerification.verify(AIImageTextRecognizer(
+            configuration: configuration, apiKey: "fixture-key", session: session))
     }
 
     func testFourImageProtocolsPreserveExactWhitespaceAndSymbols() async throws {

@@ -155,6 +155,10 @@ struct ServiceInstance: Identifiable, Codable, Equatable, Sendable {
 }
 
 enum ServiceEndpoint {
+    static func isLoopbackHost(_ host: String?) -> Bool {
+        ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host?.lowercased() ?? "")
+    }
+
     static func pastedOpenAIStyle(_ value: String) -> ServiceAPIStyle? {
         guard let path = URLComponents(string: value)?.path else { return nil }
         if path.hasSuffix("/chat/completions") { return .openAICompatible }
