@@ -9,6 +9,7 @@ struct ScreenshotScrollFrame {
     let height: Int
     let pixels: [UInt8]
     let gray: [UInt8]
+    let grayWidth: Int
 
     init(image: CGImage) throws {
         let width = image.width, height = image.height
@@ -23,21 +24,19 @@ struct ScreenshotScrollFrame {
         }
         guard rendered else { throw ScreenshotTranslationError.captureFailed }
         self.image = image; self.width = width; self.height = height; self.pixels = pixels
-        var grayscale = [UInt8]()
-        grayscale.reserveCapacity(width * height)
-        for offset in stride(from: 0, to: pixels.count, by: 4) {
-            let red = Double(pixels[offset]) * 0.299
-            let green = Double(pixels[offset + 1]) * 0.587
-            let blue = Double(pixels[offset + 2]) * 0.114
-            grayscale.append(UInt8((red + green + blue).rounded()))
+        let grayWidth = min(512, width)
+        self.grayWidth = grayWidth
+        var grayscale = [UInt8](repeating: 0, count: grayWidth * height)
+        pixels.withUnsafeBufferPointer { source in
+            grayscale.withUnsafeMutableBufferPointer { destination in
+                seven_scroll_grayscale(source.baseAddress, destination.baseAddress, Int32(width), Int32(grayWidth), Int32(height))
+            }
         }
         gray = grayscale
     }
-
-
 }
 
-enum ScreenshotScrollSample: Equatable {
+enum ScreenshotScrollSample: Equatable, Sendable {
     case unchanged, movedWithinRange, noMatch, limitReached
     case addedPixels(Int)
 }
@@ -77,13 +76,9 @@ struct ScreenshotScrollMatchInfo: Codable, Sendable {
 /// Matches scroll frames via changed regions, mask scoring, and staged pruning, then stitches new frames onto existing strips.
 /// Raw screenshot pixels are kept in memory only.
 struct ScreenshotScrollMatcher {
-    private struct Tile {
-        let origin: Int
-        let image: CGImage
-        var end: Int { origin+image.height }
-    }
     private let initial: ScreenshotScrollFrame
     private var current: ScreenshotScrollFrame
+    private typealias Tile = ScreenshotScrollPreviewContent.Tile
     private var tiles: [Tile]
     private var references: ScreenshotScrollReferences
     var referenceCount: Int { references.count }
@@ -106,12 +101,12 @@ struct ScreenshotScrollMatcher {
         guard frame.width==initial.width,frame.height==initial.height else {matchInfo.reason = .sizeChanged;return .noMatch}
         if frame.pixels==current.pixels {matchInfo.reason = .identical;matchInfo.displacement=0;return .unchanged}
         var found=current.gray.withUnsafeBufferPointer { old in
-            frame.gray.withUnsafeBufferPointer { next in seven_scroll_match(old.baseAddress,next.baseAddress,Int32(frame.width),Int32(frame.height)) }
+            frame.gray.withUnsafeBufferPointer { next in seven_scroll_match_viewport(old.baseAddress,next.baseAddress,Int32(frame.grayWidth),Int32(frame.height)) }
         }
         var referencePosition = position
         // Repeating rows can give the previous frame a plausible but wrong offset; also compare against historical viewports,
         // preferring exact revisits or lower-error captured positions rather than recovering only after the previous frame fails outright.
-        if found.status != 0, found.score > 0,
+        if found.status != 0, found.feature_rows == 0, found.score > 0,
            let relocated = references.locate(frame),
            found.status != 1 || relocated.match.status == 0 || relocated.match.score < found.score {
             found = relocated.match
@@ -127,7 +122,7 @@ struct ScreenshotScrollMatcher {
                       cutoffMismatch:stage.cutoff_score<Float.greatestFiniteMagnitude ? Double(stage.cutoff_score):nil)
             }
         }
-        matchInfo.candidates=Int(found.candidates);matchInfo.stages=Int(found.stages)
+        matchInfo.candidates=Int(found.candidates);matchInfo.stages=Int(found.stages);matchInfo.featureRows=Int(found.feature_rows)
         matchInfo.validPixels=Int(found.valid_pixels);matchInfo.badPixels=Int(found.bad_pixels)
         matchInfo.roiWidth=Int(found.roi_width);matchInfo.roiHeight=Int(found.roi_height)
         matchInfo.overlap=max(0,Int(found.roi_height)-abs(Int(found.offset)))
@@ -148,11 +143,19 @@ struct ScreenshotScrollMatcher {
         let added=newUpper-newLower-addedHeight
         guard frame.height+newUpper-newLower<=maximumPixels/max(1,frame.width) else {matchInfo.reason = .pixelLimit;return .limitReached}
         if added>0 {
-            let half=frame.height/2
-            let sourceTop=next<lower ? 0 : half
-            let count=next<lower ? half : frame.height-half
-            let origin=next+sourceTop
-            guard origin<=upper+frame.height,origin+count>=lower,
+            let movingUp = next < lower
+            let bodyTop = Int(found.roi_y)
+            let bodyBottom = bodyTop + Int(found.roi_height)
+            let shift = -Int(found.offset)
+            let overlapTop = bodyTop + max(0, -shift)
+            let overlapBottom = bodyBottom - max(0, shift)
+            // Choose a seam on verified shared body rows, away from fixed chrome on either viewport.
+            let seam = min(max(frame.height / 2, overlapTop), overlapBottom)
+            let sourceTop = movingUp ? 0 : seam
+            let count = movingUp ? seam : frame.height - seam
+            let origin = next + sourceTop
+            guard overlapTop < overlapBottom,
+                  origin <= upper + frame.height, origin + count >= lower,
                   let image=compact(frame.image,top:sourceTop,count:count),
                   let updated=contact(Tile(origin:origin,image:image)) else {matchInfo.reason = .allocationFailed;return .noMatch}
             tiles=updated
@@ -189,21 +192,44 @@ struct ScreenshotScrollMatcher {
                 space:CGColorSpaceCreateDeviceRGB(),bitmapInfo: .init(alpha: .premultipliedLast)) else {return nil}
         context.draw(crop,in:CGRect(x:0,y:0,width:image.width,height:count));return context.makeImage()
     }
-    var image:CGImage? {render(maximumSize:nil)}
-    func previewImage(maximumSize:CGSize)->CGImage? {render(maximumSize:maximumSize)}
-    private func render(maximumSize:CGSize?)->CGImage? {
-        let height=outputHeight
-        let factor=maximumSize.map {min(1,$0.width/CGFloat(initial.width),$0.height/CGFloat(height))} ?? 1
-        let width=max(1,Int(CGFloat(initial.width)*factor)),targetHeight=max(1,Int(CGFloat(height)*factor))
-        guard let context=CGContext(data:nil,width:width,height:targetHeight,bitsPerComponent:8,bytesPerRow:width*4,
-            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo: .init(alpha: .premultipliedLast)) else {return nil}
-        if maximumSize != nil {context.interpolationQuality = .high}
-        context.scaleBy(x:CGFloat(width)/CGFloat(initial.width),y:CGFloat(targetHeight)/CGFloat(height))
-        for tile in tiles {
-            let y=tile.origin-lower
-            context.draw(tile.image,in:CGRect(x:0,y:height-y-tile.image.height,width:initial.width,height:tile.image.height))
-        }
+    var preview: ScreenshotScrollPreviewContent {
+        .init(size: CGSize(width: initial.width, height: outputHeight), origin: lower, tiles: tiles)
+    }
+    var image: CGImage? {
+        let width = initial.width, height = outputHeight
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: .init(alpha: .premultipliedLast)) else { return nil }
+        preview.draw(in: context, rows: 0..<CGFloat(height))
         return context.makeImage()
+    }
+}
+
+struct ScreenshotScrollPreviewContent: Sendable {
+    struct Tile: Sendable {
+        let origin: Int
+        let image: CGImage
+        var end: Int { origin + image.height }
+    }
+
+    let size: CGSize
+    let origin: Int
+    let tiles: [Tile]
+
+    /// The native scroll view supplies a dirty rect. Find the first visible strip
+    /// without traversing or flattening the growing screenshot.
+    func draw(in context: CGContext, rows: Range<CGFloat>) {
+        var start = 0, end = tiles.count
+        while start < end {
+            let middle = (start + end) / 2
+            if CGFloat(tiles[middle].end - origin) <= rows.lowerBound { start = middle + 1 }
+            else { end = middle }
+        }
+        for tile in tiles[start...] {
+            let top = CGFloat(tile.origin - origin)
+            if top >= rows.upperBound { break }
+            let height = CGFloat(tile.image.height)
+            context.draw(tile.image, in: CGRect(x: 0, y: size.height - top - height, width: size.width, height: height))
+        }
     }
 }
 

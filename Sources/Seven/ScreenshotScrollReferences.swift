@@ -56,7 +56,7 @@ struct ScreenshotScrollReferences {
                 if snapshots.count > 1, snapshots[1].position - snapshots[0].position < spacing { snapshots.removeFirst() }
             } else { return }
         }
-        let gray = reduced(frame.gray, sourceWidth: frame.width, targetWidth: width)
+        let gray = frame.gray
         snapshots.append(Snapshot(position: position, gray: gray, sketch: sketch(gray)))
         snapshots.sort { $0.position < $1.position }
         if snapshots.count > capacity {
@@ -69,7 +69,7 @@ struct ScreenshotScrollReferences {
     }
     func locate(_ frame: ScreenshotScrollFrame) -> (position: Int, match: SevenScrollMatch)? {
         guard !snapshots.isEmpty else { return nil }
-        let gray = reduced(frame.gray, sourceWidth: frame.width, targetWidth: width)
+        let gray = frame.gray
         // Match exact revisits first so sticky headers or coarse pruning cannot pick a false offset.
         if let exact = snapshots.first(where: { $0.gray == gray }) {
             let match = SevenScrollMatch()
@@ -89,7 +89,7 @@ struct ScreenshotScrollReferences {
         for (snapshot, _) in ranked.prefix(3) {
             let match = snapshot.gray.withUnsafeBufferPointer { old in
                 gray.withUnsafeBufferPointer { next in
-                    seven_scroll_match(old.baseAddress, next.baseAddress, Int32(width), Int32(height))
+                    seven_scroll_match_viewport(old.baseAddress, next.baseAddress, Int32(width), Int32(height))
                 }
             }
             // Cursor or scrollbar flicker in the same viewport can create a tiny ROI; reuse the kernel's zero-offset check,
