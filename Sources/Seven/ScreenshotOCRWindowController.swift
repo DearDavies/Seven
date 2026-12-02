@@ -237,12 +237,12 @@ import UniformTypeIdentifiers
         [layoutButton, sourceButton, NSView(), copyButton, translateButton, exportButton].forEach(bottom.addArrangedSubview)
         bottom.spacing = Design.Space.s
         let textContent = NSStackView(views: [scroll, bottom]); textContent.orientation = .vertical
-        textContent.alignment = .centerX; textContent.spacing = Design.Space.s; textContent.translatesAutoresizingMaskIntoConstraints = false
+        textContent.alignment = .centerX; textContent.spacing = Design.OCR.bottomActionsVerticalInset; textContent.translatesAutoresizingMaskIntoConstraints = false
         textPanel.cornerRadius = Design.Radius.block
         textPanel.addSubview(textContent)
         NSLayoutConstraint.activate([
             textContent.leadingAnchor.constraint(equalTo: textPanel.leadingAnchor), textContent.trailingAnchor.constraint(equalTo: textPanel.trailingAnchor),
-            textContent.topAnchor.constraint(equalTo: textPanel.topAnchor), textContent.bottomAnchor.constraint(equalTo: textPanel.bottomAnchor, constant: -Design.OCR.bottomActionsInset),
+            textContent.topAnchor.constraint(equalTo: textPanel.topAnchor), textContent.bottomAnchor.constraint(equalTo: textPanel.bottomAnchor, constant: -Design.OCR.bottomActionsVerticalInset),
             scroll.widthAnchor.constraint(equalTo: textContent.widthAnchor),
             bottom.leadingAnchor.constraint(equalTo: textPanel.leadingAnchor, constant: Design.Space.l),
             bottom.trailingAnchor.constraint(equalTo: textPanel.trailingAnchor, constant: -Design.Space.l)

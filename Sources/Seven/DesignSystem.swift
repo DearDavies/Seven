@@ -339,7 +339,7 @@ enum Design {
         static let actionSize: CGFloat = 28
         static let topBarHeight: CGFloat = 32
         static let topPanelGap: CGFloat = 4
-        static let bottomActionsInset: CGFloat = 8
+        static let bottomActionsVerticalInset = Design.Space.xs
         static let languageHorizontalInset: CGFloat = 12
         static let minimumTextHeight: CGFloat = 160
     }
