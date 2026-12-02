@@ -386,15 +386,18 @@ import AppKit
         let size = toolbarPanel.frame.size
         let margin = Design.Space.s
         let origin: CGPoint
+        let stacksAtTop: Bool
         if let point = manualToolbarTopLeft {
             let x = min(max(point.x, screen.minX + margin), max(screen.minX + margin, screen.maxX - size.width - margin))
             let y = min(max(point.y - size.height, screen.minY + margin), max(screen.minY + margin, screen.maxY - size.height - margin))
             origin = CGPoint(x: x, y: y)
             manualToolbarTopLeft = CGPoint(x: x, y: y + size.height)
+            stacksAtTop = y + size.height >= screen.minY + selected.maxY
         } else {
             let x = min(max(selected.maxX - size.width, margin), max(margin, bounds.width - size.width - margin))
             let below = selected.minY - size.height - margin
-            let y = below >= margin ? below : min(selected.maxY + margin, bounds.height - size.height - margin)
+            stacksAtTop = below < margin
+            let y = stacksAtTop ? min(selected.maxY + margin, bounds.height - size.height - margin) : below
             origin = CGPoint(x: screen.minX + x, y: screen.minY + max(margin, y))
         }
 
@@ -408,7 +411,7 @@ import AppKit
         sizeToolbar.layoutSubtreeIfNeeded()
         let placement = ScreenshotToolbarPlacement.resolve(main: main, dimensionsSize: dimensionsSize,
             selection: selected.offsetBy(dx: screen.minX, dy: screen.minY), screen: screen,
-            gap: margin, canMoveMain: manualToolbarTopLeft == nil)
+            gap: margin, stacksAtTop: stacksAtTop, canMoveMain: manualToolbarTopLeft == nil)
         if toolbarPanel.frame.origin != placement.main.origin { toolbarPanel.setFrameOrigin(placement.main.origin) }
         if sizePanel.frame.origin != placement.dimensions.origin { sizePanel.setFrameOrigin(placement.dimensions.origin) }
     }

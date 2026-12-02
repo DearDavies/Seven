@@ -299,7 +299,8 @@ enum Design {
         static let menuHintPosition: CGFloat = 210
         static let menuFont = NSFont.menuFont(ofSize: 13)
         static let closeSize: CGFloat = 20
-        static let closeSymbolSize: CGFloat = 9
+        static let closeSymbolSize: CGFloat = 7
+        static let closeSymbolStrokeWidth: CGFloat = 1.5
         static let closeBorderWidth: CGFloat = 1
         static let closeFill = NSColor(srgbRed: 0.16, green: 0.16, blue: 0.16, alpha: 1)
         static let closeInset: CGFloat = 4

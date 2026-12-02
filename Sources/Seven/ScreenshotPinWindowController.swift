@@ -240,14 +240,28 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
         closeButton.imagePosition = .imageOnly; closeButton.isBordered = false; closeButton.focusRingType = .none
         closeButton.target = self; closeButton.action = #selector(closePin); closeButton.isHidden = true
         closeButton.toolTip = L10n.text("closePin"); closeButton.setAccessibilityLabel(L10n.text("closePin"))
-        closeButton.wantsLayer = true
-        closeButton.layer?.backgroundColor = Design.ScreenshotPin.closeFill.cgColor
-        closeButton.layer?.cornerRadius = Design.ScreenshotPin.closeSize / 2
-        closeButton.layer?.borderWidth = Design.ScreenshotPin.closeBorderWidth
-        closeButton.layer?.borderColor = NSColor.white.cgColor
-        closeButton.contentTintColor = .white
-        closeButton.image = Design.Icon.symbol("xmark", description: L10n.text("closePin"))?
-            .withSymbolConfiguration(.init(pointSize: Design.ScreenshotPin.closeSymbolSize, weight: .semibold))
+        let closeSize = Design.ScreenshotPin.closeSize
+        closeButton.imageScaling = .scaleNone
+        closeButton.image = NSImage(size: NSSize(width: closeSize, height: closeSize), flipped: false) { rect in
+            let border = Design.ScreenshotPin.closeBorderWidth
+            let circle = NSBezierPath(ovalIn: rect.insetBy(dx: border / 2, dy: border / 2))
+            Design.ScreenshotPin.closeFill.setFill()
+            circle.fill()
+            NSColor.white.setStroke()
+            circle.lineWidth = border
+            circle.stroke()
+
+            let offset = Design.ScreenshotPin.closeSymbolSize / 2
+            let cross = NSBezierPath()
+            cross.move(to: CGPoint(x: rect.midX - offset, y: rect.midY - offset))
+            cross.line(to: CGPoint(x: rect.midX + offset, y: rect.midY + offset))
+            cross.move(to: CGPoint(x: rect.midX - offset, y: rect.midY + offset))
+            cross.line(to: CGPoint(x: rect.midX + offset, y: rect.midY - offset))
+            cross.lineWidth = Design.ScreenshotPin.closeSymbolStrokeWidth
+            cross.lineCapStyle = .round
+            cross.stroke()
+            return true
+        }
         closeButton.translatesAutoresizingMaskIntoConstraints = false; addSubview(closeButton)
         let leading=closeButton.leadingAnchor.constraint(equalTo:leadingAnchor,constant:Design.ScreenshotPin.closeInset)
         let top=closeButton.topAnchor.constraint(equalTo:topAnchor,constant:Design.ScreenshotPin.closeInset)

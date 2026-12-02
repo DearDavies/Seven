@@ -299,6 +299,43 @@ extension ScreenshotEditorTests {
         }
     }
 
+    func testWideScreenStacksDimensionsBelowToolbarEvenWhenBothFitOnOneRow() throws {
+        let screen = CGRect(x: -960, y: 100, width: 960, height: 400)
+        let background = try XCTUnwrap(CGContext(data: nil, width: 960, height: 400, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let gap = Design.Space.s
+        let toggle = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "1",
+            charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18))
+
+        for height in [144, 390] {
+            let selection = CGRect(x: 40, y: 10, width: 840, height: CGFloat(height))
+            let context = FrozenSelectionContext(screenFrame: screen, localSelection: selection, image: background)
+            let image = try XCTUnwrap(context.croppedImage(in: selection))
+            let editor = ScreenshotEditorWindowController(image: image, context: .selection(context), preferences: .init())
+            defer { editor.close() }
+            let main = try XCTUnwrap(screenshotEditorToolbarContent(editor).window)
+            let dimensions = try XCTUnwrap(editor.window?.childWindows?.first { $0.contentView is ScreenshotSelectionSizeToolbar })
+            let top = screen.minY + selection.maxY
+
+            func assertStacked() {
+                XCTAssertEqual(dimensions.frame.minX, main.frame.minX)
+                XCTAssertEqual(dimensions.frame.maxY + gap, main.frame.minY)
+                if height == 144 {
+                    XCTAssertEqual(dimensions.frame.minY, top + gap)
+                } else {
+                    XCTAssertLessThanOrEqual(dimensions.frame.maxY, top - gap)
+                }
+            }
+
+            XCTAssertLessThan(main.frame.width + dimensions.frame.width + gap * 3, screen.width)
+            assertStacked()
+            XCTAssertTrue(editor.performShortcut(toggle))
+            assertStacked()
+        }
+    }
+
     private func sizingContext(scaleX: Int = 2, scaleY: Int = 2) throws -> FrozenSelectionContext {
         let pixels = try XCTUnwrap(CGContext(data: nil, width: 400 * scaleX, height: 300 * scaleY, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
         return FrozenSelectionContext(screenFrame: CGRect(x: -200, y: 100, width: 400, height: 300), localSelection: CGRect(x: 20, y: 50, width: 150, height: 100), image: pixels)

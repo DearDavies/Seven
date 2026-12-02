@@ -438,14 +438,22 @@ private struct SettingsUpdateShortcut: View {
     @Environment(\.theme) private var theme
     @ObservedObject var updater: AppUpdater
 
+    private var canActivate: Bool { SettingsView.previewsUpdateShortcut || updater.canCheckForUpdates }
+
     var body: some View {
         Button(action: updater.installAvailableUpdate) {
-            Label(L10n.text("about.updateAvailable"), systemImage: "arrow.down.circle")
+            let label = Label(L10n.text("about.updateAvailable"), systemImage: "arrow.down.circle")
                 .frame(maxWidth: .infinity)
+            if theme.isSystem || !canActivate {
+                label
+            } else {
+                label.foregroundStyle(theme.swiftUI.onAccent)
+            }
         }
-        .buttonStyle(.bordered)
-        .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
-        .disabled(!SettingsView.previewsUpdateShortcut && !updater.canCheckForUpdates)
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .tint(theme.swiftUI.accentFill)
+        .disabled(!canActivate)
         .padding(Design.Space.m)
     }
 }
