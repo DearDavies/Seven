@@ -38,6 +38,7 @@ import SwiftUI
         guard let baseline else { return false }
         var comparable = service
         comparable.enabled = baseline.enabled
+        comparable.fetchedModels = baseline.fetchedModels
         return comparable != baseline || key != baselineKey
     }
     var needsDepartureConfirmation: Bool { isCopyDraft || hasChanges }

@@ -289,4 +289,28 @@ import XCTest
         let endpoint = try AIImageTextRecognizer.endpoint(for: recognizer.configuration)
         XCTAssertEqual(endpoint.path, "/v1beta/models/vision-fixture:generateContent")
     }
+
+    func testRefreshingFetchedModelsDoesNotTriggerDepartureConfirmation() throws {
+        let suite = "OCRAIServiceStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = OCRAIServiceStore(defaults: defaults, credentials: FileCredentialStore(directory: directory))
+        let service = OCRAIServiceDefinition(provider: .openAI)
+        try store.save(service, key: "fixture-key")
+
+        let draft = SettingsOCRServiceDraft()
+        draft.load(store.services.first, from: store)
+        draft.service.fetchedModels = ["gpt-5-mini", "gpt-5"]
+        XCTAssertFalse(draft.hasChanges)
+        XCTAssertFalse(draft.needsDepartureConfirmation)
+
+        var departed = false
+        draft.requestDeparture { departed = true }
+        XCTAssertFalse(draft.confirmsDeparture)
+        XCTAssertTrue(departed)
+    }
 }
