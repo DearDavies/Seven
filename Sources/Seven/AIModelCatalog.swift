@@ -31,7 +31,7 @@ final class AIModelCatalogService: @unchecked Sendable {
     func fetchModels(configuration: ServiceConfiguration, apiKey: String, allowsKeylessLoopback: Bool = false) async throws -> AIModelCatalog {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let endpoint = try Self.modelsURL(for: configuration)
-        let loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(endpoint.host?.lowercased() ?? "")
+        let loopback = ServiceEndpoint.isLoopbackHost(endpoint.host)
         let compatible = configuration.apiStyle == .openAICompatible || configuration.apiStyle == .openAIResponses
         guard !key.isEmpty || (allowsKeylessLoopback && loopback && compatible) else {
             throw TranslationError.configuration("需要 API Key 才能获取模型列表。")

@@ -75,12 +75,7 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
     func recognizer(key: String) throws -> AIImageTextRecognizer {
         let config = configuration
         let endpoint = try AIImageTextRecognizer.endpoint(for: config)
-        let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(endpoint.host?.lowercased() ?? "")
-        if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           !(local && provider == .custom && (apiStyle == .openAICompatible || apiStyle == .openAIResponses)) {
-            throw TranslationError.configuration(.key("enterAnAPIKey"))
-        }
-        try AIImageTextRecognizer.validateCredential(key, for: config)
+        try AIImageTextRecognizer.validateCredential(key, for: config, at: endpoint)
         return AIImageTextRecognizer(configuration: config, apiKey: key)
     }
 }

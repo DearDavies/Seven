@@ -31,9 +31,13 @@ final class AIModelCatalogTests: XCTestCase {
 
         let loaded = try await catalog.fetchModels(configuration: local, apiKey: "", allowsKeylessLoopback: true)
         XCTAssertEqual(loaded.models, ["fixture-vision"])
-        for (config, allowed) in [(local, false), (remote, true)] {
+        let rejectedFetches: [() async throws -> AIModelCatalog] = [
+            { try await catalog.fetchModels(configuration: local, apiKey: "") },
+            { try await catalog.fetchModels(configuration: remote, apiKey: "", allowsKeylessLoopback: true) }
+        ]
+        for fetch in rejectedFetches {
             do {
-                _ = try await catalog.fetchModels(configuration: config, apiKey: "", allowsKeylessLoopback: allowed)
+                _ = try await fetch()
                 XCTFail("Keyless configuration was accepted unexpectedly")
             } catch let error as TranslationError {
                 guard case .configuration = error else { return XCTFail("Expected a configuration error: \(error)") }

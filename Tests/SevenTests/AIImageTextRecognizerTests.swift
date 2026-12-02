@@ -44,6 +44,16 @@ private final class AIImageFixtureProtocol: URLProtocol {
                         ["thought": true, "text": "ignore"], ["text": Self.first], ["text": Self.second]
                     ]]]]]
                 }
+            case "localhost", "remote-keyless":
+                if fixture == "remote-keyless" { XCTFail("A remote request was sent without a key.") }
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                if url.path.hasSuffix("/responses") {
+                    result = ["status": "completed", "output": [
+                        ["type": "message", "content": [["type": "output_text", "text": "OK"]]]
+                    ]]
+                } else {
+                    result = ["choices": [["finish_reason": "stop", "message": ["content": "OK"]]]]
+                }
             case "verify-ok", "verify-wrong":
                 let object = try ServiceWire.object(requestBody())
                 let message = try XCTUnwrap((object["messages"] as? [[String: Any]])?.first)
@@ -192,6 +202,31 @@ final class AIImageTextRecognizerTests: XCTestCase {
                 XCTAssertEqual(error, .configuration(.key(expected)))
                 XCTAssertFalse(error.localizedDescription.contains("fixture-private-data"))
             }
+        }
+    }
+
+    func testDirectRecognizerRejectsKeylessRemoteCustomEndpointBeforeSending() async throws {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        let configuration = ServiceConfiguration(endpoint: "https://remote-keyless.fixture.invalid/v1/chat/completions",
+                                                 model: "fixture-model", apiStyle: .openAICompatible)
+        let worker = AIImageTextRecognizer(configuration: configuration, apiKey: "", session: session)
+        do {
+            try await OCRAIServiceVerification.verify(worker)
+            XCTFail("A remote endpoint was allowed without a key.")
+        } catch let error as TranslationError {
+            XCTAssertEqual(error, .configuration(.key("enterAnAPIKey")))
+        }
+    }
+
+    func testDirectRecognizerAllowsKeylessLoopbackCompatibleEndpoints() async throws {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        for style in [ServiceAPIStyle.openAICompatible, .openAIResponses] {
+            let endpoint = ServiceEndpoint.requestAddress(base: "http://localhost:11434/v1", style: style, model: "fixture-model")
+            let configuration = ServiceConfiguration(endpoint: endpoint, model: "fixture-model", apiStyle: style)
+            let worker = AIImageTextRecognizer(configuration: configuration, apiKey: "", session: session)
+            try await OCRAIServiceVerification.verify(worker)
         }
     }
 

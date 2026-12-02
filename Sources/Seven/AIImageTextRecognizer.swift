@@ -89,13 +89,14 @@ struct AIImageTextRecognizer: TextRecognizing {
                 && ["not support", "unsupported", "text-only", "only supports text"].contains { message.contains($0) })
     }
 
-    static func validateCredential(_ apiKey: String, for configuration: ServiceConfiguration) throws {
+    static func validateCredential(_ apiKey: String, for configuration: ServiceConfiguration, at endpoint: URL) throws {
         guard !apiKey.contains("\n"), !apiKey.contains("\r") else {
             throw TranslationError.configuration(.key("theAPIKeyCannotContainLineBreaks"))
         }
-        let key = apiKey.trimmingCharacters(in: .whitespaces)
-        let configuredProvider = configuration.reasoningProvider ?? ServiceProvider.inferred(from: configuration)
-        if key.isEmpty, configuration.apiStyle == .anthropic || configuration.apiStyle == .gemini || configuredProvider != .custom {
+        guard apiKey.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let provider = configuration.reasoningProvider ?? ServiceProvider.inferred(from: configuration)
+        let compatible = configuration.apiStyle == .openAICompatible || configuration.apiStyle == .openAIResponses
+        guard provider == .custom, compatible, ServiceEndpoint.isLoopbackHost(endpoint.host) else {
             throw TranslationError.configuration(.key("enterAnAPIKey"))
         }
     }
@@ -112,7 +113,7 @@ struct AIImageTextRecognizer: TextRecognizing {
     private func makeRequest(for image: CGImage) throws -> URLRequest {
         let endpoint = try Self.endpoint(for: configuration)
         try validateImageInput(at: endpoint)
-        try Self.validateCredential(apiKey, for: configuration)
+        try Self.validateCredential(apiKey, for: configuration, at: endpoint)
         let key = apiKey.trimmingCharacters(in: .whitespaces)
         let style = configuration.apiStyle
 
