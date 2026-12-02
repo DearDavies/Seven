@@ -135,15 +135,6 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
-    static var previewsUpdateShortcut: Bool {
-#if DEBUG || SEVEN_DEVELOPMENT
-        CommandLine.arguments.contains("--preview-update-shortcut")
-            || (Bundle.main.object(forInfoDictionaryKey: "SevenPreviewUpdateShortcut") as? Bool == true)
-#else
-        false
-#endif
-    }
-
     @ObservedObject var model: TranslationModel
     @ObservedObject var replacementHotKeyManager: HotKeyManager
     @ObservedObject var inputHotKeyManager: HotKeyManager
@@ -366,7 +357,7 @@ struct SettingsView: View {
         .listStyle(.sidebar)
         .themeSidebar()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if updater.showsUpdateShortcut || Self.previewsUpdateShortcut {
+            if updater.showsUpdateShortcut {
                 SettingsUpdateShortcut(updater: updater)
             }
         }
@@ -438,7 +429,7 @@ private struct SettingsUpdateShortcut: View {
     @Environment(\.theme) private var theme
     @ObservedObject var updater: AppUpdater
 
-    private var canActivate: Bool { SettingsView.previewsUpdateShortcut || updater.canCheckForUpdates }
+    private var canActivate: Bool { updater.canCheckForUpdates }
 
     var body: some View {
         Button(action: updater.installAvailableUpdate) {
