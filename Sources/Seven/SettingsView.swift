@@ -297,7 +297,7 @@ struct SettingsView: View {
         .overlay {
             SettingsServiceCloseGuard { window in
                 if selection == .ocrService {
-                    guard ocrDraft.hasChanges else { return true }
+                    guard ocrDraft.needsDepartureConfirmation else { return true }
                     ocrDraft.requestDeparture { window.performClose(nil) }
                     return false
                 }
@@ -305,7 +305,7 @@ struct SettingsView: View {
                 serviceEditor.requestDeparture { window.performClose(nil) }
                 return false
             } onClose: {
-                ocrDraft.finishEditingContext()
+                ocrDraft.cancelOperations()
                 clearPageFeedback()
                 launchAtLogin.refresh()
             }

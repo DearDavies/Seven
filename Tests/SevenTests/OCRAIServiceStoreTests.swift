@@ -39,10 +39,19 @@ import XCTest
         draft.manualModels = ["image-fixture"]
         draft.fetchedModels = ["catalog-fixture"]
         let editor = SettingsOCRServiceDraft()
-        editor.open(draft, key: key, new: true)
+        editor.openCopy(draft, key: key)
         XCTAssertFalse(editor.hasChanges)
         XCTAssertTrue(editor.canSave)
-        XCTAssertTrue(editor.save(in: store))
+        var departed = false
+        editor.requestDeparture { departed = true }
+        XCTAssertTrue(editor.confirmsDeparture)
+        XCTAssertFalse(departed)
+        XCTAssertTrue(store.services.isEmpty)
+        XCTAssertEqual(try ocrKeys.read(account: draft.configuration.credentialAccount), "")
+
+        editor.finishDeparture(in: store, saving: true)
+        XCTAssertTrue(departed)
+        XCTAssertFalse(editor.confirmsDeparture)
         let reloaded = OCRAIServiceStore(defaults: defaults, credentials: ocrKeys)
         XCTAssertEqual(reloaded.services, [draft])
         XCTAssertEqual(try reloaded.credential(for: draft), key)
@@ -186,26 +195,37 @@ import XCTest
         XCTAssertTrue(store.requiresDeletionConfirmation(for: configured))
     }
 
-    func testLeavingUntouchedNewDraftDoesNotAskToSave() {
+    func testCopyWithMissingCredentialsKeepsDraftAfterFailedSave() throws {
+        let suite = "SevenTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = OCRAIServiceStore(defaults: defaults, credentials: FileCredentialStore(directory: directory))
         let draft = SettingsOCRServiceDraft()
         let service = OCRAIServiceDefinition(provider: .gemini)
-        draft.open(service, key: "", new: true)
+        draft.openCopy(service, key: "")
         XCTAssertFalse(draft.hasChanges)
         XCTAssertFalse(draft.canSave)
 
         var departed = false
         draft.requestDeparture { departed = true }
+        XCTAssertTrue(draft.confirmsDeparture)
+        draft.finishDeparture(in: store, saving: true)
+        XCTAssertFalse(departed)
+        XCTAssertEqual(draft.selected, service.id)
+        XCTAssertEqual(draft.message, L10n.text("enterAnAPIKey"))
+        XCTAssertTrue(store.services.isEmpty)
+
+        draft.requestDeparture { departed = true }
+        draft.finishDeparture(in: store, saving: false)
         XCTAssertTrue(departed)
-        XCTAssertFalse(draft.confirmsDeparture)
-        XCTAssertNil(draft.selected)
-        draft.open(service, key: "", new: true)
-        draft.key = "temporary"
-        draft.key = ""
-        draft.finishEditingContext()
         XCTAssertNil(draft.selected)
     }
 
-    func testNewDraftCanStayDiscardOrSaveBeforeDeparting() throws {
+    func testCopiedDraftCanStayDiscardOrSaveBeforeDeparting() throws {
         let suite = "SevenTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -217,8 +237,7 @@ import XCTest
         let draft = SettingsOCRServiceDraft()
         let service = OCRAIServiceDefinition(provider: .gemini)
         var departures = 0
-        draft.open(service, key: "", new: true)
-        draft.key = "fixture-key"
+        draft.openCopy(service, key: "fixture-key")
         draft.requestDeparture { departures += 1 }
         XCTAssertTrue(draft.confirmsDeparture)
         draft.cancelDeparture()
@@ -232,13 +251,13 @@ import XCTest
         XCTAssertTrue(store.services.isEmpty)
         XCTAssertNil(draft.selected)
 
-        draft.open(service, key: "", new: true)
-        draft.key = "fixture-key"
+        draft.openCopy(service, key: "fixture-key")
         draft.requestDeparture { departures += 1 }
         draft.finishDeparture(in: store, saving: true)
         XCTAssertEqual(departures, 2)
         XCTAssertEqual(store.services.first?.id, service.id)
         XCTAssertEqual(try store.credential(for: service), "fixture-key")
+        XCTAssertFalse(draft.needsDepartureConfirmation)
     }
 
     func testOCRPresetsUseDedicatedVisionModelsAndOldServiceDataDefaultsToSixtySeconds() throws {

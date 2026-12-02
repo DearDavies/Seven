@@ -45,9 +45,9 @@ struct SettingsOCRServices: View {
         let local = SettingsSecondaryItem(id: Self.localRow, title: L10n.text("ocr.localResult"),
             image: BrandIconRenderer.image(for: ServiceBrandIconCatalog.localOCR, size: Design.Icon.brand),
             enabled: true, allowsToggle: false, allowsMove: false)
-        let services = store.services + (draft.isNew ? [draft.service] : [])
+        let services = store.services + (draft.isCopyDraft ? [draft.service] : [])
         return [local] + services.map { service in
-            let saved = !draft.isNew || draft.selected != service.id
+            let saved = !draft.isCopyDraft || draft.selected != service.id
             return SettingsSecondaryItem(id: service.id.uuidString, title: service.name,
                 image: BrandIconRenderer.image(provider: nil, serviceName: service.provider == .custom ? service.name : service.provider.title, size: Design.Icon.brand),
                 enabled: service.enabled, allowsToggle: saved, allowsMove: saved)
@@ -92,7 +92,7 @@ struct SettingsOCRServices: View {
     }
 
     private func requestDeletion() {
-        if draft.isNew {
+        if draft.isCopyDraft {
             draft.load(nil, from: store)
             return
         }
@@ -113,7 +113,7 @@ struct SettingsOCRServices: View {
             perform {
                 guard let current = translations.instance(TranslationProviderID(rawValue: id)) else { return }
                 let (value, key) = try OCRAIServiceStore.copyDraft(current, from: translations)
-                draft.open(value, key: key, new: true)
+                draft.openCopy(value, key: key)
             }
         }
     }

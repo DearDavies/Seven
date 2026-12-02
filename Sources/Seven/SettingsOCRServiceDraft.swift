@@ -23,7 +23,7 @@ import SwiftUI
     private var modelCatalogTask: Task<Void, Never>?
     private var isLoadingDraft = false
     @Published private(set) var selected: UUID?
-    @Published private(set) var isNew = false
+    @Published private(set) var isCopyDraft = false
     @Published private(set) var isVerifying = false
     @Published private(set) var message: String?
     @Published private(set) var succeeded = false
@@ -40,18 +40,20 @@ import SwiftUI
         comparable.enabled = baseline.enabled
         return comparable != baseline || key != baselineKey
     }
+    var needsDepartureConfirmation: Bool { isCopyDraft || hasChanges }
+
     var canSave: Bool {
         guard canReadKey else { return false }
         if hasChanges { return true }
-        return isNew && (try? service.recognizer(key: key)) != nil
+        return isCopyDraft && (try? service.recognizer(key: key)) != nil
     }
     var canVerify: Bool { selected != nil && canReadKey }
 
     func load(_ value: OCRAIServiceDefinition?, from store: OCRAIServiceStore) {
         guard let value else { clearSelection(); return }
-        do { open(value, key: try store.credential(for: value), new: false) }
+        do { open(value, key: try store.credential(for: value), copied: false) }
         catch {
-            open(value, key: "", new: false)
+            open(value, key: "", copied: false)
             canReadKey = false
             report(error)
         }
@@ -61,29 +63,29 @@ import SwiftUI
         cancelOperations()
         selected = nil; baseline = nil
         key = ""; baselineKey = ""
-        isNew = false; canReadKey = true
+        isCopyDraft = false; canReadKey = true
     }
 
-    func finishEditingContext() {
-        if isNew && !hasChanges { clearSelection() }
-        else { cancelOperations() }
+    func openCopy(_ value: OCRAIServiceDefinition, key: String) {
+        open(value, key: key, copied: true)
     }
 
-    func open(_ value: OCRAIServiceDefinition, key: String, new: Bool) {
+    private func open(_ value: OCRAIServiceDefinition, key: String, copied: Bool) {
         cancelOperations()
         isLoadingDraft = true
         service = value
         self.key = key
         isLoadingDraft = false
         selected = value.id
-        isNew = new
+        isCopyDraft = copied
         baseline = value
         baselineKey = key
         canReadKey = true
     }
 
     @discardableResult func save(in store: OCRAIServiceStore) -> Bool {
-        guard canSave else { return !isNew && !hasChanges }
+        guard canReadKey else { return false }
+        guard needsDepartureConfirmation else { return true }
         do {
             try store.save(service, key: key)
             load(store.services.first { $0.id == service.id }, from: store)
@@ -173,11 +175,11 @@ import SwiftUI
 
     func requestDeparture(_ action: @escaping () -> Void) {
         guard departure == nil else { return }
-        if hasChanges {
+        if needsDepartureConfirmation {
             departure = action
             confirmsDeparture = true
         } else {
-            finishEditingContext()
+            cancelOperations()
             action()
         }
     }
