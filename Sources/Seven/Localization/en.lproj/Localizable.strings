@@ -541,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "Shown first in language menus. Drag to reorder.";
 "showsAShortcutCardInTheLower" = "Shows a shortcut card in the lower-left corner while selecting an area. It hides when the pointer approaches.";
 "silentOCR" = "Silent OCR";
+"playSilentOCRCompletionSound" = "Silent OCR Completion Sound";
 "simplifiedChinese" = "Simplified Chinese";
 "skippedThisDictionaryLooksUpEnglishWords" = "Skipped. This dictionary looks up English words and phrases only.";
 "slow" = "Slow";

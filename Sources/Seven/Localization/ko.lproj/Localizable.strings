@@ -541,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "언어 메뉴의 상단에 표시됩니다. 드래그하여 순서를 바꾸세요.";
 "showsAShortcutCardInTheLower" = "영역 선택 중 왼쪽 아래에 단축키 안내를 표시합니다. 포인터가 가까워지면 숨겨집니다.";
 "silentOCR" = "자동 복사 OCR";
+"playSilentOCRCompletionSound" = "자동 복사 OCR 완료음";
 "simplifiedChinese" = "중국어(간체)";
 "skippedThisDictionaryLooksUpEnglishWords" = "건너뛰었습니다. 이 사전은 영어 단어와 표현만 검색합니다.";
 "slow" = "느리게";

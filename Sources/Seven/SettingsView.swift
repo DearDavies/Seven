@@ -196,6 +196,7 @@ struct SettingsView: View {
     @State var recordingFullCaptureShortcut=false
     @State var recordingPreviousCaptureShortcut=false
     @AppStorage(FrozenCapturePurpose.ocr.smartSelectionKey) var ocrSmartSelectionEnabled = true
+    @AppStorage(OCRMode.silentCompletionSoundKey) var silentOCRCompletionSound = OCRMode.defaultSilentCompletionSound
     @AppStorage(FrozenCapturePurpose.translation.smartSelectionKey) var translationSmartSelectionEnabled = true
     @AppStorage(OCRRecognitionLanguages.preferenceKey) var ocrRecognitionLanguage = LanguageCatalog.automatic
     @State var recordingOCRMode:OCRMode?

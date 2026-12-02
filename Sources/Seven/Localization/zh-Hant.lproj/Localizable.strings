@@ -541,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "在所有語言選單中優先展示，拖曳調整順序。";
 "showsAShortcutCardInTheLower" = "框選時顯示左下角提示卡，滑鼠靠近時自動隱藏。";
 "silentOCR" = "靜默 OCR";
+"playSilentOCRCompletionSound" = "靜默 OCR 成功提示音";
 "simplifiedChinese" = "簡體中文";
 "skippedThisDictionaryLooksUpEnglishWords" = "僅用於英文單詞或片語，本次未執行。";
 "slow" = "慢";

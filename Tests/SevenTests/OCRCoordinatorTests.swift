@@ -48,6 +48,22 @@ private actor OCRHeldRecognizer:TextRecognizing {
         await coordinator.task?.value
         XCTAssertTrue(completed);XCTAssertEqual(copied,["第一行\n日本語\n  retained spacing"])
     }
+    func testSilentOCRCompletionSoundUsesItsOwnSwitch() throws {
+        let suite = "SevenTests.OCRCompletionSound." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertTrue(OCRMode.silent.playsCompletionSound(in: defaults))
+        XCTAssertFalse(OCRMode.standard.playsCompletionSound(in: defaults))
+
+        defaults.set(false, forKey: ScreenshotCapturePreferences.completionSoundKey)
+        XCTAssertTrue(OCRMode.silent.playsCompletionSound(in: defaults))
+
+        defaults.set(false, forKey: OCRMode.silentCompletionSoundKey)
+        defaults.set(true, forKey: ScreenshotCapturePreferences.completionSoundKey)
+        XCTAssertFalse(OCRMode.silent.playsCompletionSound(in: defaults))
+        XCTAssertTrue(ScreenshotCapturePreferences(defaults: defaults).completionSound)
+    }
     func testCancelRejectsLateRecognitionWithoutCallbacksOrClipboardChanges() async throws {
         let recognizer=OCRHeldRecognizer();var calls=0
         let coordinator=OCRCoordinator(recognizer:recognizer,copyText:{_ in calls+=1;return true})

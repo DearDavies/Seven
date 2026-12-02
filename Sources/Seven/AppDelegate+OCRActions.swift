@@ -14,8 +14,11 @@ extension AppDelegate {
             case .success(let image):
                 self.ocrCoordinator.start(image:image,mode:mode,completed:{ [weak self] result in
                     guard let self,self.screenshotGate.finish(token) else{return}
-                    if let result {self.showRecognizedOCR(result, image: image)}
-                    if ScreenshotCapturePreferences(defaults:.standard).completionSound {ScreenshotCompletionSound.play()}
+                    if let result {
+                        self.showRecognizedOCR(result, image: image)
+                    } else if mode.playsCompletionSound(in: .standard) {
+                        NSSound.beep()
+                    }
                 },failed:{ [weak self] error in
                     guard let self,self.screenshotGate.finish(token) else{return}
                     self.showOCRError(error.localizedDescription)

@@ -541,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "Se muestran primero en los menús de idiomas. Arrastra para reordenarlos.";
 "showsAShortcutCardInTheLower" = "Muestra los atajos abajo a la izquierda mientras seleccionas un área. Se ocultan al acercar el puntero.";
 "silentOCR" = "OCR silencioso";
+"playSilentOCRCompletionSound" = "Sonido al completar el OCR silencioso";
 "simplifiedChinese" = "Chino simplificado";
 "skippedThisDictionaryLooksUpEnglishWords" = "Se omitió. Este diccionario solo busca palabras y frases en inglés.";
 "slow" = "Lenta";

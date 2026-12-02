@@ -541,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "言語メニューの上部に表示します。ドラッグで並べ替えられます。";
 "showsAShortcutCardInTheLower" = "範囲を選択中、左下にショートカットガイドを表示します。ポインタを近づけると非表示になります。";
 "silentOCR" = "サイレント OCR";
+"playSilentOCRCompletionSound" = "サイレント OCR の完了音";
 "simplifiedChinese" = "簡体字中国語";
 "skippedThisDictionaryLooksUpEnglishWords" = "スキップしました。この辞書は英単語やフレーズ専用です。";
 "slow" = "遅い";

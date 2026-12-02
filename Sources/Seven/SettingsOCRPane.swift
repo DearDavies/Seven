@@ -5,6 +5,7 @@ extension SettingsView {
         SettingsForm {
             SettingsGroup(L10n.text("recognition")) {
                 smartSelectionToggle($ocrSmartSelectionEnabled)
+                SettingsToggleRow(L10n.text("playSilentOCRCompletionSound"), isOn: $silentOCRCompletionSound)
             }
             SettingsGroup(L10n.text("keyboardShortcuts")) {
                 ForEach(OCRMode.allCases){mode in
