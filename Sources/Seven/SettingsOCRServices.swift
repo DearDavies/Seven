@@ -33,15 +33,10 @@ struct SettingsOCRServices: View {
             keyRevealed = false
             keyFocused = false
         }
-        .confirmationDialog(L10n.text("ocr.deleteService"), isPresented: Binding(
+        .confirmationDialog(L10n.format("deleteAndItsAPIKey", deleting?.name ?? L10n.text("service")), isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible, presenting: deleting) { service in
-            Button(L10n.text("delete"), role: .destructive) {
-                perform {
-                    try store.delete(service)
-                    draft.load(nil, from: store)
-                }
-            }
+            Button(L10n.text("deleteService"), role: .destructive) { deleteService(service) }
             Button(L10n.text("cancel"), role: .cancel) {}
         }
     }
@@ -80,10 +75,7 @@ struct SettingsOCRServices: View {
 
     private var controls: some View {
         HStack(spacing: Design.Space.s) {
-            SettingsListActions(canRemove: draft.selected != nil, add: { adding = true }, remove: {
-                if draft.isNew { draft.requestDeparture { draft.load(nil, from: store) } }
-                else { deleting = store.services.first { $0.id == draft.selected } }
-            })
+            SettingsListActions(canRemove: draft.selected != nil, add: { adding = true }, remove: requestDeletion)
             .popover(isPresented: $adding, arrowEdge: .bottom) {
                 SettingsProviderGrid(addedProviders: [], builtInProviders: [],
                     keyProviders: OCRAIServiceDefinition.presets.map(\.provider)) { provider in
@@ -96,6 +88,23 @@ struct SettingsOCRServices: View {
             SettingsListMenuAction(title: L10n.text("ocr.copyService"),
                 items: translations.serviceInstances.filter { !$0.provider.isBuiltIn }.map { ($0.id.rawValue, $0.displayName) },
                 choose: copyService)
+        }
+    }
+
+    private func requestDeletion() {
+        if draft.isNew {
+            draft.load(nil, from: store)
+            return
+        }
+        guard let service = store.services.first(where: { $0.id == draft.selected }) else { return }
+        if store.requiresDeletionConfirmation(for: service) { deleting = service }
+        else { deleteService(service) }
+    }
+
+    private func deleteService(_ service: OCRAIServiceDefinition) {
+        perform {
+            try store.delete(service)
+            draft.load(nil, from: store)
         }
     }
 
@@ -114,12 +123,9 @@ struct SettingsOCRServices: View {
             SettingsPageHeader(title: L10n.text("ocr.localResult"))
         } content: {
             SettingsGroup {
-                SettingsPickerRow(L10n.text("ocrLanguage"), selection: $recognitionLanguage) {
-                    Text(L10n.text("detectAutomatically2")).tag(LanguageCatalog.automatic)
-                    ForEach(OCRRecognitionLanguages.supported(), id: \.self) { code in
-                        Text(OCRRecognitionLanguages.name(code)).tag(code)
-                    }
-                }
+                SettingsFixedPickerRow(title: L10n.text("ocrLanguage"), selection: $recognitionLanguage,
+                    options: [(LanguageCatalog.automatic, L10n.text("detectAutomatically2"))]
+                        + OCRRecognitionLanguages.supported().map { ($0, OCRRecognitionLanguages.name($0)) })
             }
         }
     }

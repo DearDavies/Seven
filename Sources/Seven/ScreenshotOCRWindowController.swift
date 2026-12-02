@@ -45,7 +45,23 @@ import UniformTypeIdentifiers
     let textView = OCRResultTextView()
     private let progressLabel = NSTextField(labelWithString: "")
     private let progress = NSProgressIndicator()
-    private var progressKey: String?
+    private let failureFeedbackDuration: Duration
+    private var dismissFailureTask: Task<Void, Never>?
+    private var progressKey: String? {
+        didSet {
+            dismissFailureTask?.cancel()
+            dismissFailureTask = nil
+            guard progressKey != nil else { return }
+            let duration = failureFeedbackDuration
+            dismissFailureTask = Task { [weak self] in
+                do { try await Task.sleep(for: duration) }
+                catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.progressKey = nil
+                self.updateActions()
+            }
+        }
+    }
     private let copyButton = AnimatedSymbolButton(symbol: "doc.on.doc", label: L10n.text("copyText"), size: Design.Icon.action)
     private let translateButton = SymbolButton(symbol: "translate", label: L10n.text("translate"), size: Design.Icon.action)
     private let exportButton = SymbolButton(symbol: "square.and.arrow.down", label: L10n.text("exportText"), size: Design.Icon.action)
@@ -55,13 +71,13 @@ import UniformTypeIdentifiers
     private let layoutButton = LanguageMenuButton(accessibilityLabel: L10n.text("layout"))
     private let sourceButton = LanguageMenuButton(accessibilityLabel: L10n.text("ocr.source"))
     private let cancelButton = OCRCancelButton(title: L10n.text("cancel"), target: nil, action: nil)
-    private let imageStatus = NSStackView()
-    private let windowStatus = NSStackView()
+    private let statusOverlay = OCRStatusOverlay()
+    private var statusPlacement: [NSLayoutConstraint] = []
+    private let resultActions = NSStackView()
     let imagePreview: OCRImagePreview?
     private let split = OCRResultSplitView()
     private let textPanel = LayerBackedView(frame: .zero)
     private let imagePanel = LayerBackedView(frame: .zero)
-    private let statusRow = NSStackView()
     private(set) var showsOriginal: Bool
     private var restoringGeometry = false
     private var hasShown = false
@@ -96,7 +112,9 @@ import UniformTypeIdentifiers
          recognizer: (any TextRecognizing)? = nil,
          recognizerFactory: (@Sendable (String) -> any TextRecognizing)? = nil,
          defaults: UserDefaults? = .standard,
-         supportedLanguages: [String]? = nil, copy: ((String) -> Bool)? = nil) {
+         supportedLanguages: [String]? = nil, copy: ((String) -> Bool)? = nil,
+         failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration) {
+        self.failureFeedbackDuration = failureFeedbackDuration
         self.image = image; self.originalImageSize = image?.size
         self.layoutSource = result.map { LayoutSource(text: $0.text, lines: $0.lines) }; self.defaults = defaults
         self.imagePreview = image.map { OCRImagePreview(image: $0) }
@@ -204,16 +222,19 @@ import UniformTypeIdentifiers
         cancelButton.controlSize = .small
         cancelButton.target = self
         cancelButton.action = #selector(cancelPendingRecognition)
-        statusRow.addArrangedSubview(progress)
-        statusRow.addArrangedSubview(progressLabel)
-        statusRow.addArrangedSubview(cancelButton)
-        statusRow.addArrangedSubview(NSView())
+        statusOverlay.addArrangedSubview(progress)
+        statusOverlay.addArrangedSubview(progressLabel)
+        statusOverlay.addArrangedSubview(cancelButton)
+        statusOverlay.spacing = Design.Space.s
+        statusOverlay.translatesAutoresizingMaskIntoConstraints = false
+        statusOverlay.action = cancelButton
+        statusOverlay.isHidden = true
         NSLayoutConstraint.activate([
             progress.widthAnchor.constraint(equalToConstant: 20),
             progress.heightAnchor.constraint(equalToConstant: 20)
         ])
-        statusRow.spacing = Design.Space.s; statusRow.isHidden = true
-        let bottom = NSStackView(views: [layoutButton, sourceButton, NSView(), copyButton, translateButton, exportButton])
+        let bottom = resultActions
+        [layoutButton, sourceButton, NSView(), copyButton, translateButton, exportButton].forEach(bottom.addArrangedSubview)
         bottom.spacing = Design.Space.s
         let textContent = NSStackView(views: [scroll, bottom]); textContent.orientation = .vertical
         textContent.alignment = .centerX; textContent.spacing = Design.Space.s; textContent.translatesAutoresizingMaskIntoConstraints = false
@@ -230,29 +251,18 @@ import UniformTypeIdentifiers
         split.isVertical = true; split.dividerStyle = .thin; split.delegate = self
         if let imagePreview {
             imagePanel.cornerRadius = Design.Radius.block
-            imageStatus.orientation = .vertical
-            imageStatus.alignment = .width
-            imageStatus.translatesAutoresizingMaskIntoConstraints = false
             imagePreview.translatesAutoresizingMaskIntoConstraints = false
             imagePanel.addSubview(imagePreview)
-            imagePanel.addSubview(imageStatus)
             NSLayoutConstraint.activate([
                 imagePreview.leadingAnchor.constraint(equalTo: imagePanel.leadingAnchor, constant: Design.Space.l),
                 imagePreview.trailingAnchor.constraint(equalTo: imagePanel.trailingAnchor, constant: -Design.Space.l),
                 imagePreview.topAnchor.constraint(equalTo: imagePanel.topAnchor, constant: Design.Space.s),
-                imagePreview.bottomAnchor.constraint(equalTo: imageStatus.topAnchor, constant: -Design.Space.s),
-                imageStatus.leadingAnchor.constraint(equalTo: imagePreview.leadingAnchor),
-                imageStatus.trailingAnchor.constraint(equalTo: imagePreview.trailingAnchor),
-                imageStatus.bottomAnchor.constraint(equalTo: imagePanel.bottomAnchor, constant: -Design.Space.s),
-                imageStatus.heightAnchor.constraint(equalToConstant: Design.OCR.languageHeight)
+                imagePreview.bottomAnchor.constraint(equalTo: imagePanel.bottomAnchor, constant: -Design.Space.s)
             ])
         }
         if showsOriginal { split.addSubview(imagePanel) }
         split.addSubview(textPanel)
-        let root = NSStackView(views: [top, split, windowStatus]); root.orientation = .vertical
-        windowStatus.orientation = .vertical
-        windowStatus.alignment = .width
-        windowStatus.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
+        let root = NSStackView(views: [top, split]); root.orientation = .vertical
         placeStatusRow()
         root.alignment = .leading; root.spacing = Design.OCR.topPanelGap; root.translatesAutoresizingMaskIntoConstraints = false
         let host = OCRImageDropView(); host.onOpenFiles = { [weak self] urls in self?.onOpenFiles?(urls) }
@@ -326,9 +336,17 @@ import UniformTypeIdentifiers
         updateOriginalButton(); saveGeometry()
     }
     private func placeStatusRow() {
-        statusRow.removeFromSuperview()
-        (showsOriginal ? imageStatus : windowStatus).addArrangedSubview(statusRow)
-        windowStatus.isHidden = showsOriginal || statusRow.isHidden
+        NSLayoutConstraint.deactivate(statusPlacement)
+        statusOverlay.removeFromSuperview()
+        let pane = showsOriginal ? imagePanel : textPanel
+        let edge = showsOriginal ? imagePanel.bottomAnchor : resultActions.topAnchor
+        pane.addSubview(statusOverlay, positioned: .above, relativeTo: nil)
+        statusPlacement = [
+            statusOverlay.leadingAnchor.constraint(equalTo: pane.leadingAnchor, constant: Design.Space.l),
+            statusOverlay.trailingAnchor.constraint(lessThanOrEqualTo: pane.trailingAnchor, constant: -Design.Space.l),
+            statusOverlay.bottomAnchor.constraint(equalTo: edge, constant: -Design.Space.s)
+        ]
+        NSLayoutConstraint.activate(statusPlacement)
     }
 
     private func updateOriginalButton() {
@@ -699,8 +717,7 @@ import UniformTypeIdentifiers
             ? L10n.format("ocr.recognizingWith", pendingSourceName ?? L10n.text("ocr.localResult"))
             : progressKey.map(L10n.text) ?? ""
         cancelButton.isHidden = !isRecognizing
-        statusRow.isHidden = progressLabel.stringValue.isEmpty
-        windowStatus.isHidden = showsOriginal || statusRow.isHidden
+        statusOverlay.isHidden = progressLabel.stringValue.isEmpty
     }
     /// Hiding retains the current OCR session so it can be reopened, and stops any explicit AI request.
     func hide() {
@@ -787,6 +804,16 @@ import UniformTypeIdentifiers
         image = restored
         imagePreview?.replaceDisplayedImage(restored)
         self.compressedImage = nil
+    }
+}
+
+private final class OCRStatusOverlay: NSStackView {
+    weak var action: NSButton?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let action, let hit = super.hitTest(point),
+              hit === action || hit.isDescendant(of: action) else { return nil }
+        return hit
     }
 }
 

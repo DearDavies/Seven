@@ -6,6 +6,14 @@ protocol CredentialStoring: Sendable {
     func save(_ value: String, account: String) throws
 }
 
+extension CredentialStoring {
+    /// Treat unreadable credentials as present so their removal still requires confirmation.
+    func requiresServiceDeletionConfirmation(account: String) -> Bool {
+        do { return !(try read(account: account)).isEmpty }
+        catch { return true }
+    }
+}
+
 struct KeychainStore: CredentialStoring {
     let service = "com.crissun.seven.api-key"
     private func base(_ account: String) -> [String: Any] {

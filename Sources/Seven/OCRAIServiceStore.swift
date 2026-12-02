@@ -170,6 +170,10 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         if next.services != services { try persist(next) }
     }
 
+    func requiresDeletionConfirmation(for service: OCRAIServiceDefinition) -> Bool {
+        credentials.requiresServiceDeletionConfirmation(account: service.configuration.credentialAccount)
+    }
+
     func delete(_ service: OCRAIServiceDefinition) throws {
         var next = library
         next.services.removeAll { $0.id == service.id }

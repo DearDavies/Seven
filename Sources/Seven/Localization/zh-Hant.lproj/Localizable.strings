@@ -697,7 +697,6 @@
 "ocr.copyService" = "從翻譯服務複製⋯";
 "ocr.addService" = "加入 OCR 服務⋯";
 "ocr.servicesPrivacy" = "OCR 服務獨立儲存。只有選擇 AI 辨識時才會傳送目前的圖片。";
-"ocr.deleteService" = "刪除此 OCR AI 服務？";
 "ocr.verifySuccess" = "已成功辨識測試圖片";
 "ocr.verifyUnexpectedText" = "未辨識出測試圖片中的 OK，請確認模型支援圖片輸入";
 "ocr.imageInputUnsupported" = "服務拒絕圖片輸入，請檢查協定或改用視覺模型";

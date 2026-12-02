@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import XCTest
 @testable import Seven
 
@@ -142,6 +143,47 @@ import XCTest
         XCTAssertEqual(reopened.menuServices().map(\.id), [service.id])
         try reopened.delete(service)
         XCTAssertTrue(reopened.services.isEmpty)
+    }
+
+    func testDeleteUntouchedPresetThroughSettingsRemovesItWithoutConfirmation() async throws {
+        _ = NSApplication.shared
+        let suite = "SevenTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let credentials = FileCredentialStore(directory: directory)
+        let store = OCRAIServiceStore(defaults: defaults, credentials: credentials)
+        let model = TranslationModel(credentials: credentials, settings: SettingsStore(defaults: defaults))
+        let draft = SettingsOCRServiceDraft()
+        draft.load(try store.addService(.openAI), from: store)
+        let host = NSHostingView(rootView: SettingsOCRServices(store: store, translations: model, draft: draft,
+            recognitionLanguage: .constant(LanguageCatalog.automatic)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 550),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        let actions = try XCTUnwrap(screenshotDescendants(of: host).compactMap { $0 as? NSSegmentedControl }
+            .first { $0.segmentCount == 2 && $0.toolTip(forSegment: 1) == L10n.text("deleteService") })
+        // The real control is momentary, so a synthetic click must retain its selected segment until dispatch.
+        actions.trackingMode = .selectOne
+        actions.selectedSegment = 1
+        XCTAssertEqual(actions.selectedSegment, 1)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(actions.action), to: actions.target, from: actions))
+        XCTAssertTrue(store.services.isEmpty)
+        XCTAssertNil(draft.selected)
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        let language = try XCTUnwrap(screenshotDescendants(of: host).compactMap { $0 as? NSPopUpButton }
+            .first { $0.accessibilityLabel() == L10n.text("ocrLanguage") })
+        XCTAssertEqual(language.selectedItem?.title, L10n.text("detectAutomatically2"))
+        let configured = try store.addService(.openAI)
+        try store.save(configured, key: "fixture-key")
+        XCTAssertTrue(store.requiresDeletionConfirmation(for: configured))
     }
 
     func testLeavingUntouchedNewDraftDoesNotAskToSave() {

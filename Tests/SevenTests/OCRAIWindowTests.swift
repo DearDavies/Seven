@@ -64,7 +64,7 @@ private struct FixedLocalTranscription: TextRecognizing {
     }
 
     func testAIErrorShowsStatusAndPreservesExistingText() async throws {
-        let controller = try makeController()
+        let controller = try makeController(failureFeedbackDuration: .milliseconds(250))
         defer { controller.close() }
         let service = HeldAITranscription()
         let item = choice("Fixture", service)
@@ -78,6 +78,11 @@ private struct FixedLocalTranscription: TextRecognizing {
         let status = try XCTUnwrap(screenshotDescendants(of: view).compactMap { $0 as? NSTextField }
             .first { $0.stringValue == L10n.text("ocr.aiFailed") && !$0.isHiddenOrHasHiddenAncestor })
         XCTAssertEqual(status.textColor, ThemeManager.shared.palette.error)
+        for _ in 0..<100 where !status.isHiddenOrHasHiddenAncestor {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(status.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(controller.textView.string, "Current result")
     }
 
     func testEachAIServiceKeepsItsOwnCacheAndRerunRefreshesOnlyCurrentSource() async throws {
@@ -349,11 +354,18 @@ private struct FixedLocalTranscription: TextRecognizing {
         let preview = try XCTUnwrap(controller.imagePreview)
         root.layoutSubtreeIfNeeded()
         let original = preview.convert(preview.bounds, to: root)
+        let imagePane = try XCTUnwrap(preview.superview)
+        XCTAssertEqual(original.minY, imagePane.convert(imagePane.bounds, to: root).minY + Design.Space.s, accuracy: 1)
 
         controller.selectLanguage("en-US")
         try await waitForStart(recognizer)
         root.layoutSubtreeIfNeeded()
         XCTAssertEqual(preview.convert(preview.bounds, to: root), original)
+        let cancel = try XCTUnwrap(screenshotDescendants(of: root).compactMap { $0 as? NSButton }
+            .first { $0.title == L10n.text("cancel") && !$0.isHiddenOrHasHiddenAncestor })
+        let center = cancel.convert(NSPoint(x: cancel.bounds.midX, y: cancel.bounds.midY), to: root.superview)
+        let hit = root.hitTest(center)
+        XCTAssertTrue(hit === cancel || hit?.isDescendant(of: cancel) == true)
 
         await recognizer.finish("Updated")
         try await waitForFinish(controller)
@@ -400,14 +412,16 @@ private struct FixedLocalTranscription: TextRecognizing {
         XCTAssertEqual(controller.textView.string, "Current result")
     }
 
-    private func makeController(recognizer: any TextRecognizing = FixedLocalTranscription()) throws -> ScreenshotOCRWindowController {
+    private func makeController(recognizer: any TextRecognizing = FixedLocalTranscription(),
+                                failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration) throws -> ScreenshotOCRWindowController {
         _ = NSApplication.shared
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 24, height: 16, bitsPerComponent: 8,
                                              bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         let image = NSImage(cgImage: try XCTUnwrap(context.makeImage()), size: NSSize(width: 24, height: 16))
         return ScreenshotOCRWindowController(image: image, result: .init(text: "Current result", averageConfidence: 1),
-                                              recognizer: recognizer, defaults: nil, supportedLanguages: ["en-US"])
+                                              recognizer: recognizer, defaults: nil, supportedLanguages: ["en-US"],
+                                              failureFeedbackDuration: failureFeedbackDuration)
     }
 
     private func choose(_ title: String, in menu: NSMenu) throws {

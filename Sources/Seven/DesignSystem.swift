@@ -321,6 +321,8 @@ enum Design {
 
     /// Local OCR result window: minimum usable dimensions for the language bar, source image comparison, and text editor.
     enum OCR {
+        /// Time a failed task remains readable in the floating status overlay.
+        static let failureFeedbackDuration: Duration = .seconds(5)
         static let minimumFontSize: CGFloat = 11
         static let maximumFontSize: CGFloat = 32
         static let windowSize = NSSize(width: 760, height: 560)

@@ -697,7 +697,6 @@
 "ocr.copyService" = "Copiar de los servicios de traducción…";
 "ocr.addService" = "Añadir servicio de OCR…";
 "ocr.servicesPrivacy" = "Los servicios de OCR se guardan por separado. La imagen actual solo se envía al elegir el reconocimiento por IA.";
-"ocr.deleteService" = "¿Eliminar este servicio de IA para OCR?";
 "ocr.verifySuccess" = "Imagen de prueba reconocida";
 "ocr.verifyUnexpectedText" = "El modelo no leyó OK en la imagen de prueba. Comprueba que admita imágenes.";
 "ocr.imageInputUnsupported" = "El servicio rechazó la imagen. Comprueba el formato de la API o elige un modelo de visión.";

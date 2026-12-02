@@ -697,7 +697,6 @@
 "ocr.copyService" = "翻訳サービスからコピー…";
 "ocr.addService" = "OCRサービスを追加…";
 "ocr.servicesPrivacy" = "OCRサービスは個別に保存されます。AI認識を選んだときだけ現在の画像を送信します。";
-"ocr.deleteService" = "このOCR用AIサービスを削除しますか？";
 "ocr.verifySuccess" = "テスト画像を認識しました";
 "ocr.verifyUnexpectedText" = "テスト画像のOKを読み取れませんでした。モデルが画像入力に対応しているか確認してください。";
 "ocr.imageInputUnsupported" = "画像入力が拒否されました。API形式を確認するか、画像対応モデルを選んでください。";
