@@ -1,6 +1,9 @@
 import AppKit
 
 extension AppDelegate {
+    // macOS displays the system Glass sound as Crystal in Sound settings.
+    private static let silentOCRCompletionSound = NSSound(contentsOfFile: "/System/Library/Sounds/Glass.aiff", byReference: true)
+
     @objc func captureOCR() { startOCR(.standard) }
     func startOCR(_ mode:OCRMode) {
         guard !frozenScreenshotCapture.isCapturing,scrollCapture == nil,
@@ -17,7 +20,8 @@ extension AppDelegate {
                     if let result {
                         self.showRecognizedOCR(result, image: image)
                     } else if mode.playsCompletionSound(in: .standard) {
-                        NSSound.beep()
+                        _ = Self.silentOCRCompletionSound?.stop()
+                        _ = Self.silentOCRCompletionSound?.play()
                     }
                 },failed:{ [weak self] error in
                     guard let self,self.screenshotGate.finish(token) else{return}
