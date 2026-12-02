@@ -107,21 +107,64 @@ static int compare_fingerprints(const void *a, const void *b) {
     return (first > second) - (first < second);
 }
 
-static void fingerprint_rows(const uint8_t *pixels, RowFingerprint *rows, int width, int height) {
-    int inset = width / 32;
-    int step = (width - 2 * inset + 31) / 32;
-    for (int y = 0; y < height; y++) {
-        const uint8_t *row = pixels + (size_t)y * width;
-        int low = 255, high = 0;
-        uint64_t hash = 14695981039346656037ull;
-        for (int x = inset; x < width - inset; x += step) {
-            if (row[x] < low) low = row[x];
-            if (row[x] > high) high = row[x];
-            hash = (hash ^ row[x]) * 1099511628211ull;
-        }
-        rows[y] = (RowFingerprint){high - low > 10 ? hash : 0, y};
+static const uint64_t fingerprint_seed = 14695981039346656037ull;
+static const uint64_t fingerprint_prime = 1099511628211ull;
+
+static uint64_t exact_fingerprint(const uint8_t *row, int width) {
+    int step = (width + 31) / 32;
+    int low = 255, high = 0;
+    uint64_t hash = fingerprint_seed;
+    for (int x = 0; x < width; x += step) {
+        if (row[x] < low) low = row[x];
+        if (row[x] > high) high = row[x];
+        hash = (hash ^ row[x]) * fingerprint_prime;
     }
-    qsort(rows, height, sizeof(RowFingerprint), compare_fingerprints);
+    return high - low > 10 ? hash : 0;
+}
+
+static uint64_t gradient_fingerprint(const uint8_t *row, int width) {
+    // Pair adjacent pixels and hash their local contrast. Uniform tone shifts
+    // and small changes in antialiasing have little effect on these edges.
+    int previous = row[0] + row[1], edges = 0;
+    uint64_t hash = fingerprint_seed;
+    for (int x = 2; x + 1 < width; x += 2) {
+        int sum = row[x] + row[x + 1];
+        int delta = sum - previous;
+        int magnitude = abs(delta) / 32;
+        unsigned symbol = magnitude ? (unsigned)(2 * magnitude + (delta > 0)) : 0;
+        hash = (hash ^ symbol) * fingerprint_prime;
+        edges += magnitude != 0;
+        previous = sum;
+    }
+    return edges >= 2 ? hash : 0;
+}
+
+static int fingerprint_rows(const uint8_t *pixels, RowFingerprint *rows, int stride, int left, int width, int height, int gradients) {
+    int count = 0, inset = width / 32;
+    for (int y = 0; y < height; y++) {
+        const uint8_t *row = pixels + (size_t)y * stride + left + inset;
+        int columns = width - 2 * inset;
+        uint64_t hash = gradients ? gradient_fingerprint(row, columns) : exact_fingerprint(row, columns);
+        if (hash) rows[count++] = (RowFingerprint){hash, y};
+    }
+    qsort(rows, count, sizeof(RowFingerprint), compare_fingerprints);
+    return count;
+}
+
+static void vote_unique_rows(const RowFingerprint *rows, int old_count, const RowFingerprint *next, int new_count,
+                             int maximum, int *votes) {
+    // Repeated rules cannot vote for a displacement.
+    for (int i = 0, j = 0; i < old_count && j < new_count;) {
+        if (rows[i].hash < next[j].hash) { i++; continue; }
+        if (next[j].hash < rows[i].hash) { j++; continue; }
+        uint64_t hash = rows[i].hash;
+        int old_start = i, next_start = j;
+        while (i < old_count && rows[i].hash == hash) i++;
+        while (j < new_count && next[j].hash == hash) j++;
+        if (i - old_start != 1 || j - next_start != 1) continue;
+        int offset = next[next_start].index - rows[old_start].index;
+        if (offset && abs(offset) <= maximum) votes[offset + maximum]++;
+    }
 }
 
 static int match_stable_rows(const uint8_t *a, const uint8_t *b, const uint8_t *mask,
@@ -132,21 +175,9 @@ static int match_stable_rows(const uint8_t *a, const uint8_t *b, const uint8_t *
     int *votes = calloc((size_t)maximum * 2 + 1, sizeof(int));
     if (!rows || !votes) { free(rows); free(votes); return 0; }
     RowFingerprint *next = rows + height;
-    fingerprint_rows(a, rows, width, height);
-    fingerprint_rows(b, next, width, height);
-
-    // A repeated rule or blank line cannot vote for a displacement.
-    for (int i = 0, j = 0; i < height && j < height;) {
-        if (rows[i].hash < next[j].hash) { i++; continue; }
-        if (next[j].hash < rows[i].hash) { j++; continue; }
-        uint64_t hash = rows[i].hash;
-        int old_start = i, next_start = j;
-        while (i < height && rows[i].hash == hash) i++;
-        while (j < height && next[j].hash == hash) j++;
-        if (!hash || i - old_start != 1 || j - next_start != 1) continue;
-        int offset = next[next_start].index - rows[old_start].index;
-        if (offset && abs(offset) <= maximum) votes[offset + maximum]++;
-    }
+    int old_count = fingerprint_rows(a, rows, width, 0, width, height, 0);
+    int new_count = fingerprint_rows(b, next, width, 0, width, height, 0);
+    vote_unique_rows(rows, old_count, next, new_count, maximum, votes);
 
     int best = 0, runner_up = 0, proposed = 0, candidates = 0;
     for (int offset = -maximum; offset <= maximum; offset++) {
@@ -173,6 +204,124 @@ static int match_stable_rows(const uint8_t *a, const uint8_t *b, const uint8_t *
     result->bad_pixels = verified.bad;
     result->candidates = candidates;
     result->feature_rows = best;
+    return 1;
+}
+
+/* Timelines can have several unrelated changes in one viewport. Vote on
+ * separate horizontal regions so a video or side panel cannot erase evidence
+ * from nearby text. Verify the translation against pixels within those regions. */
+static int match_local_rows(const uint8_t *a, const uint8_t *b, const uint8_t *mask,
+                            int width, int height, int preferred, SevenScrollMatch *result) {
+    if (width < 48 || height < 32) return 0;
+    int minimum_overlap = height / 12 > 20 ? height / 12 : 20;
+    int maximum = height - minimum_overlap;
+    int count = 2 * maximum + 1;
+    int band_width = width / 4 < 32 ? width / 4 : 32;
+    int band_step = band_width / 2;
+    int edge = width / 32;
+    RowFingerprint *rows = malloc(2 * (size_t)height * sizeof(*rows));
+    int *votes = calloc((size_t)count, sizeof(*votes));
+    if (!rows || !votes) { free(rows); free(votes); return 0; }
+    RowFingerprint *next = rows + height;
+    for (int x = edge; x + band_width <= width - edge; x += band_step) {
+        int old_count = fingerprint_rows(a, rows, width, x, band_width, height, 1);
+        int new_count = fingerprint_rows(b, next, width, x, band_width, height, 1);
+        vote_unique_rows(rows, old_count, next, new_count, maximum, votes);
+    }
+
+    int best = 0, second = 0, offset = 0, candidates = 0;
+    for (int i = 0; i < count; i++) {
+        int support = votes[i];
+        if (support) candidates++;
+        if (support > best) {
+            second = best;
+            best = support;
+            offset = i - maximum;
+        } else if (support > second) {
+            second = support;
+        }
+    }
+    free(rows);
+    free(votes);
+    if (best < 10 || best - second < 6 || second * 4 > best * 3) return 0;
+
+    int start = offset < 0 ? -offset : 0;
+    int end = offset > 0 ? height - offset : height;
+    int first = -1, last = -1, seam = -1, supported = 0, verified = 0, rejected = 0;
+    int leftmost = width, rightmost = 0;
+    for (int y = start; y < end; y++) {
+        size_t old_row = (size_t)y * width, new_row = (size_t)(y + offset) * width;
+        int row_supported = 0;
+        for (int x = edge; x + band_width <= width - edge; x += band_step) {
+            int low = 255, high = 0, changed = 0, bad = 0;
+            for (int column = x; column < x + band_width; column++) {
+                size_t i = old_row + column, j = new_row + column;
+                int value = a[i];
+                if (value < low) low = value;
+                if (value > high) high = value;
+                changed += (mask[i] | mask[j]) != 0;
+                bad += abs(value - b[j]) > 10;
+            }
+            if (changed < 4 || high - low < 20 || bad * 8 > band_width) continue;
+            verified += band_width;
+            rejected += bad;
+            row_supported = 1;
+            if (x < leftmost) leftmost = x;
+            if (x + band_width > rightmost) rightmost = x + band_width;
+        }
+        if (!row_supported) continue;
+        int target_row = y + offset;
+        if (first < 0) first = target_row;
+        last = target_row;
+        supported++;
+        if (seam < 0 || abs(target_row - preferred) < abs(seam - preferred)) seam = target_row;
+    }
+    int overlap = end - start;
+    int required_span = overlap / 3 < 24 ? overlap / 3 : 24;
+    if (supported < 8 || last - first < required_span || rightmost - leftmost < width / 12) return 0;
+
+    result->status = 1;
+    result->offset = offset;
+    result->score = (float)rejected / (float)verified;
+    result->valid_pixels = verified;
+    result->bad_pixels = rejected;
+    result->candidates = candidates;
+    result->feature_rows = supported;
+    result->verified_seam = result->roi_y + seam + 1;
+    return 1;
+}
+
+/* Fractional browser scrolling can rasterize the same edge between two
+ * rows. Normalize either viewport to a nearby sampling phase, then use the
+ * same local evidence and pixel verification as for an integer translation. */
+static int match_fractional_rows(const uint8_t *a, const uint8_t *b, const uint8_t *mask,
+                                 int width, int height, int preferred, SevenScrollMatch *result) {
+    if (width < 48 || height < 32) return 0;
+    uint8_t *normalized = malloc((size_t)width * height);
+    if (!normalized) return 0;
+    SevenScrollMatch best = {0};
+    int ambiguous = 0;
+    for (int input = 0; input < 2; input++) {
+        const uint8_t *source = input == 0 ? a : b;
+        for (int direction = -1; direction <= 1; direction += 2) {
+            for (int y = 0; y < height; y++) {
+                int other = y + direction;
+                if (other < 0 || other >= height) other = y;
+                size_t index = (size_t)y * width, neighbor = (size_t)other * width;
+                for (int x = 0; x < width; x++)
+                    normalized[index + x] = (uint8_t)((3 * source[index + x] + source[neighbor + x] + 2) / 4);
+            }
+            SevenScrollMatch trial = *result;
+            if (!match_local_rows(input == 0 ? normalized : a, input == 1 ? normalized : b,
+                                  mask, width, height, preferred, &trial)) continue;
+            if (best.status == 1 && best.offset != trial.offset) { ambiguous = 1; break; }
+            if (best.status != 1 || trial.feature_rows > best.feature_rows) best = trial;
+        }
+        if (ambiguous) break;
+    }
+    free(normalized);
+    if (ambiguous || best.status != 1) return 0;
+    *result = best;
     return 1;
 }
 
@@ -216,7 +365,10 @@ static SevenScrollMatch match(const uint8_t *old,const uint8_t *next,int width,i
         memcpy(rb+(size_t)y*rw,b+(size_t)(y+y0)*w+x0,rw);
         memcpy(rm+(size_t)y*rw,mask+(size_t)(y+y0)*w+x0,rw);
     }
-    if (allow_short_overlap && match_stable_rows(ra, rb, rm, rw, rh, &result)) goto cleanup;
+    if (allow_short_overlap &&
+        (match_stable_rows(ra, rb, rm, rw, rh, &result) ||
+         match_local_rows(ra, rb, rm, rw, rh, height / 2 - y0, &result) ||
+         match_fractional_rows(ra, rb, rm, rw, rh, height / 2 - y0, &result))) goto cleanup;
     if (small_change) {result.status=0;result.score=0;goto cleanup;}
     sa=malloc(roi);sb=malloc(roi);sm=malloc(roi);
     candidates=malloc((size_t)(allow_short_overlap ? 2*rh : rh+1)*sizeof(Candidate));

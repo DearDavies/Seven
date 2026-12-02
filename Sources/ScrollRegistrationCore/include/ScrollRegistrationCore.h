@@ -9,6 +9,7 @@ typedef struct {
     int status; /* 0 small change, 1 matched, 2 rejected, 3 allocation failure */
     int offset, roi_x, roi_y, roi_width, roi_height;
     int candidates, stages, valid_pixels, bad_pixels, feature_rows;
+    int verified_seam; /* New viewport row plus one, or zero when not set. */
     float score;
     SevenScrollStage history[10]; /* <=7 stages for a <=512-wide ROI */
 } SevenScrollMatch;

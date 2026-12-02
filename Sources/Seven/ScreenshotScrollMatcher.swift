@@ -150,7 +150,8 @@ struct ScreenshotScrollMatcher {
             let overlapTop = bodyTop + max(0, -shift)
             let overlapBottom = bodyBottom - max(0, shift)
             // Choose a seam on verified shared body rows, away from fixed chrome on either viewport.
-            let seam = min(max(frame.height / 2, overlapTop), overlapBottom)
+            let preferredSeam = found.verified_seam == 0 ? frame.height / 2 : Int(found.verified_seam - 1)
+            let seam = min(max(preferredSeam, overlapTop), overlapBottom)
             let sourceTop = movingUp ? 0 : seam
             let count = movingUp ? seam : frame.height - seam
             let origin = next + sourceTop
