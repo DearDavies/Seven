@@ -23,6 +23,8 @@ enum ScreenshotToolbarPlacement {
             area.contains(frame) && frame.intersection(exclusion).isEmpty
         }
 
+        if fits(preferred) { return (main, preferred) }
+
         if stacksAtTop {
             let lift = max(0, aboveY + height + gap - main.minY)
             let raisedMain = main.offsetBy(dx: 0, dy: lift)
@@ -33,8 +35,6 @@ enum ScreenshotToolbarPlacement {
 
             let stackedInside = dimensions(y: min(insideY, main.minY - gap - height))
             if fits(stackedInside) { return (main, stackedInside) }
-        } else if fits(preferred) {
-            return (main, preferred)
         }
 
         // Use whatever vertical space remains around the full toolbar frame.

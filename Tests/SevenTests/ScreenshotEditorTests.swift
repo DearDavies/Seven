@@ -299,7 +299,23 @@ extension ScreenshotEditorTests {
         }
     }
 
-    func testWideScreenStacksDimensionsBelowToolbarEvenWhenBothFitOnOneRow() throws {
+    func testUpperToolbarKeepsStandardGapWhenDimensionsAreHorizontallyClear() {
+        let screen = CGRect(x: 0, y: 0, width: 960, height: 500)
+        let selection = CGRect(x: 40, y: 10, width: 840, height: 144)
+        let gap = Design.Space.s
+        let y = selection.maxY + gap
+        let dimensions = CGRect(x: selection.minX, y: y, width: 228, height: 24)
+
+        for height: CGFloat in [40, 88] {
+            let main = CGRect(x: 278, y: y, width: 602, height: height)
+            let placement = ScreenshotToolbarPlacement.resolve(main: main, dimensionsSize: dimensions.size,
+                selection: selection, screen: screen, gap: gap, stacksAtTop: true)
+            XCTAssertEqual(placement.main, main)
+            XCTAssertEqual(placement.dimensions, dimensions)
+        }
+    }
+
+    func testWideScreenStacksUpperToolbarsWhenTheirHorizontalAnchorsOverlap() throws {
         let screen = CGRect(x: -960, y: 100, width: 960, height: 400)
         let background = try XCTUnwrap(CGContext(data: nil, width: 960, height: 400, bitsPerComponent: 8,
             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
@@ -310,7 +326,7 @@ extension ScreenshotEditorTests {
             charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18))
 
         for height in [144, 390] {
-            let selection = CGRect(x: 40, y: 10, width: 840, height: CGFloat(height))
+            let selection = CGRect(x: 40, y: 10, width: 800, height: CGFloat(height))
             let context = FrozenSelectionContext(screenFrame: screen, localSelection: selection, image: background)
             let image = try XCTUnwrap(context.croppedImage(in: selection))
             let editor = ScreenshotEditorWindowController(image: image, context: .selection(context), preferences: .init())
@@ -323,6 +339,7 @@ extension ScreenshotEditorTests {
                 let selectionLeft = screen.minX + selection.minX
                 XCTAssertNotEqual(main.frame.minX, selectionLeft)
                 XCTAssertEqual(dimensions.frame.minX, selectionLeft)
+                XCTAssertGreaterThan(dimensions.frame.maxX, main.frame.minX)
                 XCTAssertEqual(dimensions.frame.maxY + gap, main.frame.minY)
                 if height == 144 {
                     XCTAssertEqual(dimensions.frame.minY, top + gap)
