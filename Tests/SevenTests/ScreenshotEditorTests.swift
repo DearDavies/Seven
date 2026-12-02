@@ -320,7 +320,9 @@ extension ScreenshotEditorTests {
             let top = screen.minY + selection.maxY
 
             func assertStacked() {
-                XCTAssertEqual(dimensions.frame.minX, main.frame.minX)
+                let selectionLeft = screen.minX + selection.minX
+                XCTAssertNotEqual(main.frame.minX, selectionLeft)
+                XCTAssertEqual(dimensions.frame.minX, selectionLeft)
                 XCTAssertEqual(dimensions.frame.maxY + gap, main.frame.minY)
                 if height == 144 {
                     XCTAssertEqual(dimensions.frame.minY, top + gap)
