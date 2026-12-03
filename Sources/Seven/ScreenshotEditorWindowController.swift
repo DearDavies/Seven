@@ -42,6 +42,7 @@ import AppKit
     private let textStyleMenu = SlidingSegmentedControl(frame: .zero)
     private let focusShape = SlidingSegmentedControl(frame: .zero)
     private let toolbarUI = ScreenshotEditorToolbar()
+    private let annotationOptions = NSStackView()
     private let imageTranslation = ScreenshotImageTranslation()
     private let imageTranslationMode = SlidingSegmentedControl(frame: .zero)
     private let imageTranslationOptions = NSStackView()
@@ -102,7 +103,11 @@ import AppKit
 
         let view = NSView()
         let toolbar = toolbarUI.primary
-        let options = toolbarUI.options
+        let options = annotationOptions
+        options.orientation = .horizontal
+        options.alignment = .centerY
+        options.spacing = toolbarUI.options.spacing
+        toolbarUI.options.addArrangedSubview(options)
         let root = NSStackView(views: [toolbarUI])
         root.orientation = .vertical; root.alignment = .leading; root.spacing = Design.Space.s
         root.translatesAutoresizingMaskIntoConstraints = false
@@ -575,8 +580,9 @@ import AppKit
             $0.needsDisplay = true
         }
         scrollButton.isEnabled = onScroll != nil
+        annotationOptions.isHidden = canvas.tool == nil
         updateImageTranslationControls()
-        toolbarUI.hasOptions = canvas.tool != nil || !imageTranslationOptions.isHidden
+        toolbarUI.hasOptions = !annotationOptions.isHidden || !imageTranslationOptions.isHidden
         guard let tool = canvas.tool else { fitToolbar(); return }
         widthControl.minValue = Double(tool.sizeRange.lowerBound)
         widthControl.maxValue = Double(tool.sizeRange.upperBound)
@@ -804,7 +810,8 @@ import AppKit
         imageTranslation.onChange = { [weak self] in
             guard let self else { return }
             self.canvas.translationPreview = self.imageTranslation.displayedImage
-            self.canvas.translationReview = self.imageTranslation.showsTranslation
+            self.canvas.allowsTranslationComparison = self.imageTranslation.showsTranslation || self.imageTranslation.result?.replacedCount == 0
+            self.canvas.translationReview = self.canvas.allowsTranslationComparison
                 ? self.imageTranslation.result.map { result in result.review.sorted().map { result.blocks[$0].rect } } ?? []
                 : []
             self.updateControls()
@@ -819,6 +826,7 @@ import AppKit
         imageTranslationMode.setLabel(L10n.text("imageTranslation.original"), forSegment: 0)
         imageTranslationMode.setLabel(L10n.text("imageTranslation.translated"), forSegment: 1)
         imageTranslationMode.setSelectedSegment(imageTranslation.showsTranslation ? 1 : 0, animated: false)
+        imageTranslationMode.setEnabled((imageTranslation.result?.replacedCount ?? 0) > 0, forSegment: 1)
         imageTranslationMode.setAccessibilityLabel(L10n.text("imageTranslation.action"))
         imageTranslationLanguage.isHidden = true
         imageTranslationRecovery.isHidden = true
@@ -836,7 +844,15 @@ import AppKit
             imageTranslationRecovery.isHidden = onOpenImageTranslationSettings == nil
             imageTranslationRecovery.title = L10n.text("imageTranslation.serviceSettings")
         case .ready(let result):
-            message = result.review.isEmpty ? nil : .key("imageTranslation.review", .count(result.review.count))
+            if result.replacedCount == 0 {
+                let key: String
+                if result.review.isEmpty { key = "imageTranslation.noChanges" }
+                else if result.blocks.contains(where: { $0.translation != nil }) { key = "imageTranslation.noReplacement" }
+                else { key = "imageTranslation.noUsableText" }
+                message = .key(key)
+            } else {
+                message = result.review.isEmpty ? nil : .key("imageTranslation.review", .count(result.review.count))
+            }
             imageTranslationLanguage.title = LanguageCatalog.name(result.target)
             imageTranslationLanguage.isHidden = false
             imageTranslationRecovery.isHidden = result.issue == nil
@@ -984,6 +1000,7 @@ import AppKit
     var translationPreview: NSImage? { didSet { needsDisplay = true } }
     var translationReview: [CGRect] = [] { didSet { needsDisplay = true } }
     var onTranslationBlockClick: ((CGPoint) -> Bool)?
+    var allowsTranslationComparison = false
     override func applyTheme(_ palette: ThemePalette) {
         super.applyTheme(palette)
         textView?.insertionPointColor = palette.accent
@@ -1186,8 +1203,17 @@ import AppKit
     override func draw(_ dirtyRect:NSRect){
         let radii = outputCornerRadii
         if radii.width > 0 { NSBezierPath(roundedRect: bounds, xRadius: radii.width, yRadius: radii.height).addClip() }
-        if let translationPreview {
-            translationPreview.draw(in: bounds)
+        if let translationPreview { translationPreview.draw(in: bounds) }
+        else { image.draw(at:.zero,from:.zero,operation:.sourceOver,fraction:1) }
+        if translationPreview == nil {
+            let strokes = document.visible
+            let editingIndex = textStroke.flatMap { text in strokes.firstIndex { $0.id == text.id } }
+            let content = editingIndex.map { Array(strokes.prefix($0 + 1)) } ?? strokes
+            for stroke in content { ScreenshotEditorRenderer.draw(stroke, base: image, effects: effects, effectOrigin: effectOrigin) }
+            if let textStroke { ScreenshotEditorTextRendering.drawBackdrop(textStroke) }
+            else if placingAnnotation, let preview = document.preview { ScreenshotEditorTextRendering.drawBackdrop(preview) }
+        }
+        if allowsTranslationComparison, tool == nil {
             theme.accent.setStroke()
             for rect in translationReview {
                 let outline = NSBezierPath(rect: ImageTranslationRenderer.pixelRect(rect, size: bounds.size))
@@ -1195,15 +1221,7 @@ import AppKit
                 outline.lineWidth = 1
                 outline.stroke()
             }
-            return
         }
-        image.draw(at:.zero,from:.zero,operation:.sourceOver,fraction:1)
-        let strokes = document.visible
-        let editingIndex = textStroke.flatMap { text in strokes.firstIndex { $0.id == text.id } }
-        let content = editingIndex.map { Array(strokes.prefix($0 + 1)) } ?? strokes
-        for stroke in content { ScreenshotEditorRenderer.draw(stroke, base: image, effects: effects, effectOrigin: effectOrigin) }
-        if let textStroke { ScreenshotEditorTextRendering.drawBackdrop(textStroke) }
-        else if placingAnnotation, let preview = document.preview { ScreenshotEditorTextRendering.drawBackdrop(preview) }
         if let selected,let stroke=document.visible.first(where:{$0.id==selected}), stroke.tool != .text {
             if stroke.tool != .line && stroke.tool != .arrow && stroke.tool != .pencil {
                 theme.accent.setStroke();let outline=NSBezierPath(rect:stroke.rect);outline.lineWidth=1;outline.stroke()
@@ -1220,8 +1238,10 @@ import AppKit
     override func mouseDown(with event:NSEvent){
         onInteraction?()
         let point = convert(event.locationInWindow, from: nil)
+        if allowsTranslationComparison, tool == nil, onTranslationBlockClick?(point) == true {
+            return
+        }
         if translationPreview != nil {
-            _ = onTranslationBlockClick?(point)
             return
         }
         let previousClick = lastEmptyClick

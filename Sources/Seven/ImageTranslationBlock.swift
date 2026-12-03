@@ -6,6 +6,7 @@ struct ImageTranslationBlock: Equatable, Sendable {
     let confidence: Float
     var translation: String?
     var needsReview = false
+    var lineHeight: CGFloat? = nil
 
     /// Merge soft wraps conservatively. A single label, table cell, or gutter must keep its own location.
     static func group(_ lines: [OCRTextLine]) -> [Self] {
@@ -32,7 +33,8 @@ struct ImageTranslationBlock: Equatable, Sendable {
             }
             blocks.append(Self(
                 original: text, rect: active.reduce(.null) { $0.union($1.boundingBox) },
-                confidence: active.map(\.confidence).min() ?? 0
+                confidence: active.map(\.confidence).min() ?? 0,
+                lineHeight: active.map(\.boundingBox.height).min()
             ))
             active.removeAll(keepingCapacity: true)
         }
@@ -49,11 +51,14 @@ struct ImageTranslationBlock: Equatable, Sendable {
         let a = upper.boundingBox, b = lower.boundingBox
         let height = max(a.height, b.height)
         let gap = a.minY - b.maxY
+        let closelyAligned = abs(a.minX - b.minX) <= height * 0.2
+        let isShortContinuation = b.width <= a.width * 0.7
+        let minimumHeightRatio: CGFloat = closelyAligned && isShortContinuation ? 0.62 : 0.78
         guard upper.text.count >= 22, lower.text.count >= 10,
               upper.confidence >= 0.45, lower.confidence >= 0.45,
               upper.text.last.map({ !".!?。！？:：".contains($0) }) == true,
               gap >= -height * 0.1, gap <= height * 0.62,
-              min(a.height, b.height) >= height * 0.78,
+              min(a.height, b.height) >= height * minimumHeightRatio,
               abs(a.minX - b.minX) <= height * 0.65,
               b.width <= a.width + height else { return false }
         let combined = a.union(b)

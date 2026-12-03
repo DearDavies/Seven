@@ -8,6 +8,7 @@ final class ScreenshotImageTranslation {
         let review: Set<Int>
         let target: String
         let issue: LocalizedMessage?
+        let replacedCount: Int
     }
 
     enum State {
@@ -30,7 +31,7 @@ final class ScreenshotImageTranslation {
     var isRunning: Bool { task != nil }
 
     func setShowsTranslation(_ visible: Bool) {
-        guard result != nil, showsTranslation != visible else { return }
+        guard let result, !visible || result.replacedCount > 0, showsTranslation != visible else { return }
         showsTranslation = visible
         onChange?()
     }
@@ -105,7 +106,8 @@ final class ScreenshotImageTranslation {
                 }
                 try Task.checkCancellation()
                 let result = Result(image: NSImage(cgImage: rendered.image, size: size), blocks: outcome.blocks,
-                                    review: rendered.review, target: outcome.target, issue: outcome.issue)
+                                    review: rendered.review, target: outcome.target, issue: outcome.issue,
+                                    replacedCount: rendered.replacedCount)
                 self?.finish(id, with: .ready(result))
             } catch is CancellationError {
                 self?.finish(id, with: .idle)
@@ -121,7 +123,7 @@ final class ScreenshotImageTranslation {
         generation = nil
         task = nil
         self.state = state
-        showsTranslation = result != nil
+        showsTranslation = (result?.replacedCount ?? 0) > 0
         onChange?()
     }
 }

@@ -732,3 +732,6 @@
 "imageTranslation.review" = "To review: %lld";
 "imageTranslation.serviceSettings" = "Translation Service Settings";
 "imageTranslation.retry" = "Retry";
+"imageTranslation.noChanges" = "No text to replace";
+"imageTranslation.noReplacement" = "Translation did not fit. Click a text block to read it.";
+"imageTranslation.noUsableText" = "No usable translation. Click a text block to review it.";

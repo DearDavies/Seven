@@ -732,3 +732,6 @@
 "imageTranslation.review" = "待核對：%lld";
 "imageTranslation.serviceSettings" = "翻譯服務設定";
 "imageTranslation.retry" = "重試";
+"imageTranslation.noChanges" = "圖上沒有需要替換的文字";
+"imageTranslation.noReplacement" = "譯文放不進原圖，點按文字查看";
+"imageTranslation.noUsableText" = "沒有可用的譯文，點按文字核對";

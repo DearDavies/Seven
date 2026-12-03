@@ -6,6 +6,7 @@ enum ImageTranslationRenderer {
     struct Output: Sendable {
         let image: CGImage
         let review: Set<Int>
+        let replacedCount: Int
     }
 
     static func render(_ image: CGImage, blocks: [ImageTranslationBlock]) throws -> Output {
@@ -17,6 +18,7 @@ enum ImageTranslationRenderer {
         let size = CGSize(width: image.width, height: image.height)
         context.draw(image, in: CGRect(origin: .zero, size: size))
         var review: Set<Int> = []
+        var replacedCount = 0
         let boxes = blocks.map { pixelRect($0.rect, size: size) }
         for (index, block) in blocks.enumerated() {
             try Task.checkCancellation()
@@ -30,7 +32,9 @@ enum ImageTranslationRenderer {
             guard !padded.isEmpty,
                   !neighbors.contains(where: { $0.element.intersects(box) }),
                   let background = sampler.background(around: padded, imageSize: size),
-                  let frame = fittedText(text, box: padded, originalHeight: box.height, color: background.textColor) else {
+                  let frame = fittedText(text, box: padded,
+                                         lineHeight: (block.lineHeight ?? block.rect.height) * size.height,
+                                         color: background.textColor) else {
                 review.insert(index)
                 continue
             }
@@ -40,11 +44,12 @@ enum ImageTranslationRenderer {
             context.textMatrix = .identity
             CTFrameDraw(frame, context)
             context.restoreGState()
+            replacedCount += 1
         }
         guard let output = context.makeImage() else {
             throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
         }
-        return Output(image: output, review: review)
+        return Output(image: output, review: review, replacedCount: replacedCount)
     }
 
     static func pixelRect(_ rect: CGRect, size: CGSize) -> CGRect {
@@ -59,8 +64,8 @@ enum ImageTranslationRenderer {
                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
     }
 
-    private static func fittedText(_ text: String, box: CGRect, originalHeight: CGFloat, color: CGColor) -> CTFrame? {
-        let firstSize = min(186, max(8, originalHeight * 0.92))
+    private static func fittedText(_ text: String, box: CGRect, lineHeight: CGFloat, color: CGColor) -> CTFrame? {
+        let firstSize = min(186, max(8, lineHeight * 0.92))
         let minimumSize = max(8, firstSize * 0.58)
         var fontSize = firstSize
         repeat {

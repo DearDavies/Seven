@@ -732,3 +732,6 @@
 "imageTranslation.review" = "要確認：%lld";
 "imageTranslation.serviceSettings" = "翻訳サービスの設定";
 "imageTranslation.retry" = "再試行";
+"imageTranslation.noChanges" = "置き換えるテキストはありません";
+"imageTranslation.noReplacement" = "訳文が収まりません。テキストをクリックして確認";
+"imageTranslation.noUsableText" = "利用できる訳文がありません。テキストをクリックして確認";

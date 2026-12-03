@@ -732,3 +732,6 @@
 "imageTranslation.review" = "Por revisar: %lld";
 "imageTranslation.serviceSettings" = "Ajustes de servicios de traducción";
 "imageTranslation.retry" = "Reintentar";
+"imageTranslation.noChanges" = "No hay texto que reemplazar";
+"imageTranslation.noReplacement" = "La traducción no cabe. Haz clic en un bloque para leerla.";
+"imageTranslation.noUsableText" = "No hay una traducción utilizable. Haz clic en un bloque para revisarlo.";

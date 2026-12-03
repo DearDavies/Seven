@@ -90,6 +90,73 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
     }
 
+    func testTwoLineChineseParagraphFitsAnEnglishTranslationAtItsOriginalPosition() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 1649, height: 391, bitsPerComponent: 8,
+            bytesPerRow: 1649 * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1649, height: 391))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 42, y: 291, width: 1450, height: 24))
+        context.fill(CGRect(x: 42, y: 250, width: 420, height: 24))
+        let image = try XCTUnwrap(context.makeImage())
+        let lines = [
+            OCRTextLine(text: "在设置里选择要使用的语言和服务，系统就可以在原图上翻译文字，并保留各段内容的相对位置。调整设置后",
+                        boundingBox: CGRect(x: 42.0 / 1649, y: 288.0 / 391, width: 1450.0 / 1649, height: 45.0 / 391)),
+            OCRTextLine(text: "，下次运行时会使用新的配置与顺序。",
+                        boundingBox: CGRect(x: 42.0 / 1649, y: 247.0 / 391, width: 420.0 / 1649, height: 30.0 / 391))
+        ]
+        var blocks = ImageTranslationBlock.group(lines)
+        XCTAssertEqual(blocks.count, 1)
+        XCTAssertEqual(try XCTUnwrap(blocks.first?.lineHeight), 30.0 / 391, accuracy: 0.0001)
+        blocks[0].translation = "Choose a language and a service in Settings. The app translates the text in place and preserves the position of each paragraph. The new settings take effect the next time you translate an image."
+        let result = try ImageTranslationRenderer.render(image, blocks: blocks)
+        XCTAssertTrue(result.review.isEmpty)
+        XCTAssertNotEqual(try pixel(in: result.image, x: 1480, y: 293), try pixel(in: image, x: 1480, y: 293))
+        XCTAssertEqual(try pixel(in: result.image, x: 1480, y: 220), try pixel(in: image, x: 1480, y: 220))
+    }
+
+    @MainActor func testTranslationFeedbackDoesNotExposeAnnotationControls() throws {
+        _ = NSApplication.shared
+        let screen = CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120)),
+            context: .centered(.init(screenFrame: screen, background: nil)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        defer { editor.close() }
+        editor.makeImageTranslationPlan = {
+            throw TranslationError.configuration(.key("imageTranslation.noService"))
+        }
+        editor.beginImageTranslation()
+        let toolbar = try XCTUnwrap(editor.window?.childWindows?.compactMap(\.contentView).first)
+        func hasVisibleColorWell(_ view: NSView) -> Bool {
+            guard !view.isHidden else { return false }
+            return view is NSColorWell || view.subviews.contains(where: hasVisibleColorWell)
+        }
+        XCTAssertFalse(hasVisibleColorWell(toolbar))
+    }
+
+    @MainActor func testUnplacedTranslationsKeepTheOriginalSelected() async throws {
+        let translator = RecordingOnlineTranslator(result: String(repeating: "A longer translated phrase ", count: 40))
+        let session = ScreenshotImageTranslation()
+        let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
+        let completed = expectation(description: "Translation completes with the original available for comparison")
+        session.onChange = {
+            if session.result != nil { completed.fulfill() }
+        }
+        session.start(image, plan: testPlan(translator), source: nil, target: nil,
+                      recognize: ImageTranslationRecognizer(lines: [line("Example", y: 0.6)]),
+                      translateApple: unexpectedApple)
+        await fulfillment(of: [completed], timeout: 4)
+        XCTAssertEqual(session.result?.review, [0])
+        XCTAssertNotNil(session.result?.blocks.first?.translation)
+        XCTAssertFalse(session.showsTranslation)
+        session.setShowsTranslation(true)
+        XCTAssertNil(session.displayedImage)
+        session.onChange = nil
+    }
+
     private func fixture() throws -> CGImage {
         let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 360, height: 240, bitsPerComponent: 8,
