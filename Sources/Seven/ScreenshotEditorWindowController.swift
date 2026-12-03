@@ -375,40 +375,45 @@ import AppKit
         guard let selectionOverlay else { return }
         sizeToolbar.update(size: selectionOverlay.pixelSize, ratio: selectionOverlay.aspectRatio, cornerRadius: canvas.outputCornerRadius)
     }
-    private func positionSizeToolbar() {
-        guard let overlay = selectionOverlay, let sizePanel, let window else { return }
-        let size = sizeToolbar.fittingSize
-        let width = size.width
-        if sizePanel.frame.size != size { sizePanel.setContentSize(size) }
-        sizeToolbar.layoutSubtreeIfNeeded()
-        let margin = Design.Space.s
-        let x = min(max(overlay.selection.minX, margin), max(margin, overlay.bounds.width - width - margin))
-        let above = overlay.selection.maxY + margin
-        let y = above + size.height <= overlay.bounds.height - margin ? above : overlay.selection.maxY - size.height - margin
-        let origin = CGPoint(x: window.frame.minX + x, y: window.frame.minY + min(max(y, margin), overlay.bounds.height - size.height - margin))
-        if sizePanel.frame.origin != origin { sizePanel.setFrameOrigin(origin) }
-    }
     private func positionToolbar() {
         if let shadow=previewShadow,let parent=canvas.superview {
             shadow.frame=parent.bounds;shadow.image=canvas.image;shadow.imageRect=canvas.frame;shadow.radius=canvas.outputCornerRadii.width;shadow.style=shadowStyle;shadow.needsDisplay=true
         }
-        positionSizeToolbar()
         guard let toolbarPanel, let window else { return }
         let selected = selectionOverlay?.selection ?? centeredOverlay?.selection ?? .zero
+        let screen = window.frame
         let bounds = window.contentView?.bounds ?? .zero
-        let height = toolbarPanel.frame.height
+        let size = toolbarPanel.frame.size
         let margin = Design.Space.s
+        let automaticX = min(max(selected.maxX - size.width, margin), max(margin, bounds.width - size.width - margin))
+        let below = selected.minY - size.height - margin
+        let stacksAtTop = below < margin
+        let automaticY = stacksAtTop ? min(selected.maxY + margin, bounds.height - size.height - margin) : below
+        let automatic = CGRect(origin: CGPoint(x: screen.minX + automaticX, y: screen.minY + max(margin, automaticY)), size: size)
+
+        var manual: CGRect?
         if let point = manualToolbarTopLeft {
-            let x = min(max(point.x, window.frame.minX + margin), max(window.frame.minX + margin, window.frame.maxX - toolbarPanel.frame.width - margin))
-            let y = min(max(point.y - height, window.frame.minY + margin), max(window.frame.minY + margin, window.frame.maxY - height - margin))
-            toolbarPanel.setFrameOrigin(CGPoint(x: x, y: y))
-            manualToolbarTopLeft = CGPoint(x: x, y: y + height)
+            let x = min(max(point.x, screen.minX + margin), max(screen.minX + margin, screen.maxX - size.width - margin))
+            let y = min(max(point.y - size.height, screen.minY + margin), max(screen.minY + margin, screen.maxY - size.height - margin))
+            manual = CGRect(origin: CGPoint(x: x, y: y), size: size)
+            manualToolbarTopLeft = CGPoint(x: x, y: y + size.height)
+        }
+
+        guard let sizePanel else {
+            toolbarPanel.setFrameOrigin(manual?.origin ?? automatic.origin)
             return
         }
-        let x = min(max(selected.maxX - toolbarPanel.frame.width, margin), max(margin, bounds.width - toolbarPanel.frame.width - margin))
-        let below = selected.minY - height - margin
-        let y = below >= margin ? below : min(selected.maxY + margin, bounds.height - height - margin)
-        toolbarPanel.setFrameOrigin(CGPoint(x: window.frame.minX + x, y: window.frame.minY + max(margin, y)))
+        let dimensionsSize = sizeToolbar.fittingSize
+        if sizePanel.frame.size != dimensionsSize { sizePanel.setContentSize(dimensionsSize) }
+        sizeToolbar.layoutSubtreeIfNeeded()
+        let placement = ScreenshotToolbarPlacement.resolve(main: automatic, dimensionsSize: dimensionsSize,
+            selection: selected.offsetBy(dx: screen.minX, dy: screen.minY), screen: screen,
+            gap: margin, stacksAtTop: stacksAtTop)
+        let main = manual.map {
+            ScreenshotToolbarPlacement.avoidingDimensions($0, dimensions: placement.dimensions, screen: screen, gap: margin)
+        } ?? placement.main
+        if toolbarPanel.frame.origin != main.origin { toolbarPanel.setFrameOrigin(main.origin) }
+        if sizePanel.frame.origin != placement.dimensions.origin { sizePanel.setFrameOrigin(placement.dimensions.origin) }
     }
     private func didExport(_ image:NSImage? = nil) {
         guard !editingFinished else{return}

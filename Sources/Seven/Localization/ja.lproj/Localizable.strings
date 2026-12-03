@@ -6,6 +6,7 @@
 "about.developmentUpdatesUnavailable" = "開発ビルドではアップデートの確認や自動更新は利用できません。";
 "about.updatesUnconfigured" = "このビルドにはアップデートの配信元が設定されていません。";
 "about.updateAvailable" = "新バージョンあり";
+"about.updateAvailableVersion" = "新バージョンあり · %@";
 "about.openGitHub" = "開く";
 "about.updateButton" = "更新ボタン";
 "about.whatsNew" = "新機能";
@@ -411,7 +412,7 @@
 "readSourceTextAloud" = "原文を読み上げる";
 "readTranslationAloud" = "訳文を読み上げる";
 "reasoningEffort" = "推論の度合い";
-"recognition" = "認識";
+"ocr.actionsAndFeedback" = "操作とフィードバック";
 "recognizeAgain" = "再認識";
 "recognizeText" = "テキストを認識";
 "recognizedTextEditable" = "認識したテキスト、編集可能";
@@ -540,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "言語メニューの上部に表示します。ドラッグで並べ替えられます。";
 "showsAShortcutCardInTheLower" = "範囲を選択中、左下にショートカットガイドを表示します。ポインタを近づけると非表示になります。";
 "silentOCR" = "サイレント OCR";
+"playSilentOCRCompletionSound" = "サイレント OCR の完了音";
 "simplifiedChinese" = "簡体字中国語";
 "skippedThisDictionaryLooksUpEnglishWords" = "スキップしました。この辞書は英単語やフレーズ専用です。";
 "slow" = "遅い";

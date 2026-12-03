@@ -3,6 +3,15 @@ import AppKit
 /// Both standalone region-selection entry points share on-device recognition; screenshot content is never stored or auto-translated.
 enum OCRMode:String,CaseIterable,Identifiable {
     case standard,silent
+
+    static let silentCompletionSoundKey = "ocr.silentCompletionSound.v1"
+    static let defaultSilentCompletionSound = true
+
+    func playsCompletionSound(in defaults: UserDefaults) -> Bool {
+        guard self == .silent else { return false }
+        return defaults.object(forKey: Self.silentCompletionSoundKey) as? Bool ?? Self.defaultSilentCompletionSound
+    }
+
     var id:Self {self}
     var titleMessage: LocalizedMessage { self == .standard ? "OCR" : .key("silentOCR") }
     var title: String { titleMessage.text }

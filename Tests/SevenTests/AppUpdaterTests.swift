@@ -132,7 +132,7 @@ final class AppUpdaterTests: XCTestCase {
             updater.checkForUpdates()
             XCTAssertEqual(backend.checks, 1)
 
-            backend.onChange?(.updateAvailable(true))
+            backend.onChange?(.availableVersion("2.4.0"))
             XCTAssertTrue(updater.showsUpdateShortcut)
             updater.installAvailableUpdate()
             XCTAssertEqual(backend.checks, 1)
@@ -148,7 +148,7 @@ final class AppUpdaterTests: XCTestCase {
             XCTAssertTrue(updater.showsUpdateShortcut)
             updater.installAvailableUpdate()
             XCTAssertEqual(backend.checks, 2)
-            backend.onChange?(.updateAvailable(false))
+            backend.onChange?(.availableVersion(nil))
             backend.allowChecks()
             XCTAssertFalse(updater.showsUpdateShortcut)
             XCTAssertFalse(updater.isChecking)
@@ -166,18 +166,27 @@ final class AppUpdaterTests: XCTestCase {
                 let item = try XCTUnwrap(menu.items.first { $0.title == L10n.text("about.updateAvailable") })
                 XCTAssertTrue(item.isHidden)
 
-                backend.onChange?(.updateAvailable(true))
+                backend.onChange?(.availableVersion("2.4.0"))
                 AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
                 XCTAssertFalse(item.isHidden)
+                XCTAssertEqual(item.title, "Update Available · 2.4.0")
                 let action = try XCTUnwrap(item.action)
                 XCTAssertTrue(NSApplication.shared.sendAction(action, to: item.target, from: item))
                 XCTAssertEqual(backend.checks, 1)
 
+                backend.onChange?(.availableVersion("2.5.0"))
                 AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
                 XCTAssertNil(item.action)
+                XCTAssertEqual(item.title, "Update Available · 2.5.0")
                 updater.updateButtonEnabled = false
                 AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
                 XCTAssertTrue(item.isHidden)
+
+                updater.updateButtonEnabled = true
+                backend.onChange?(.availableVersion(nil))
+                AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
+                XCTAssertTrue(item.isHidden)
+                XCTAssertEqual(item.title, "Update Available")
             }
         }
     }

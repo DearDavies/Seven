@@ -181,8 +181,6 @@ struct ThemePalette: Equatable {
     var sliderAccent: NSColor { accent }
     var captureCrosshair: NSColor { captureAccent.withAlphaComponent(0.5) }
     var captureMagnifierBorder: NSColor { captureAccent }
-    var pinCloseInk: NSColor { isSystem ? .black : self[.ink] }
-    var pinCloseFill: NSColor { isSystem ? .white : self[.surfaceRaised] }
     var menuSelectedText: NSColor { isSystem ? .selectedMenuItemTextColor : self[.onAccent] }
 
     /// Reads system semantic colors on each access, deriving secondary colors from their current values.

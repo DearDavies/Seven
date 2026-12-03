@@ -6,6 +6,7 @@
 "about.developmentUpdatesUnavailable" = "개발 빌드에서는 업데이트 확인과 자동 업데이트를 사용할 수 없습니다.";
 "about.updatesUnconfigured" = "이 빌드에는 업데이트 소스가 설정되어 있지 않습니다.";
 "about.updateAvailable" = "새 버전 발견";
+"about.updateAvailableVersion" = "새 버전 발견 · %@";
 "about.openGitHub" = "열기";
 "about.updateButton" = "업데이트 버튼";
 "about.whatsNew" = "새로운 소식";
@@ -411,7 +412,7 @@
 "readSourceTextAloud" = "원문 읽어주기";
 "readTranslationAloud" = "번역문 읽어주기";
 "reasoningEffort" = "추론 수준";
-"recognition" = "인식";
+"ocr.actionsAndFeedback" = "동작 및 피드백";
 "recognizeAgain" = "다시 인식";
 "recognizeText" = "텍스트 인식";
 "recognizedTextEditable" = "인식된 텍스트, 편집 가능";
@@ -540,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "언어 메뉴의 상단에 표시됩니다. 드래그하여 순서를 바꾸세요.";
 "showsAShortcutCardInTheLower" = "영역 선택 중 왼쪽 아래에 단축키 안내를 표시합니다. 포인터가 가까워지면 숨겨집니다.";
 "silentOCR" = "자동 복사 OCR";
+"playSilentOCRCompletionSound" = "자동 복사 OCR 완료음";
 "simplifiedChinese" = "중국어(간체)";
 "skippedThisDictionaryLooksUpEnglishWords" = "건너뛰었습니다. 이 사전은 영어 단어와 표현만 검색합니다.";
 "slow" = "느리게";

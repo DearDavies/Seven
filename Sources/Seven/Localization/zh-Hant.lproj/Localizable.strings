@@ -6,6 +6,7 @@
 "about.developmentUpdatesUnavailable" = "開發版本不支援自動更新或手動檢查。";
 "about.updatesUnconfigured" = "此版本尚未設定更新來源。";
 "about.updateAvailable" = "發現新版本";
+"about.updateAvailableVersion" = "發現新版本 · %@";
 "about.openGitHub" = "前往";
 "about.updateButton" = "更新按鈕";
 "about.whatsNew" = "更新內容";
@@ -411,7 +412,7 @@
 "readSourceTextAloud" = "朗讀原文";
 "readTranslationAloud" = "朗讀譯文";
 "reasoningEffort" = "思考程度";
-"recognition" = "辨識";
+"ocr.actionsAndFeedback" = "操作與回饋";
 "recognizeAgain" = "重新辨識";
 "recognizeText" = "文字辨識";
 "recognizedTextEditable" = "辨識文字，可編輯";
@@ -540,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "在所有語言選單中優先展示，拖曳調整順序。";
 "showsAShortcutCardInTheLower" = "框選時顯示左下角提示卡，滑鼠靠近時自動隱藏。";
 "silentOCR" = "靜默 OCR";
+"playSilentOCRCompletionSound" = "靜默 OCR 成功提示音";
 "simplifiedChinese" = "簡體中文";
 "skippedThisDictionaryLooksUpEnglishWords" = "僅用於英文單詞或片語，本次未執行。";
 "slow" = "慢";

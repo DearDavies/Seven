@@ -6,6 +6,7 @@
 "about.developmentUpdatesUnavailable" = "Update checks and automatic updates are unavailable in development builds.";
 "about.updatesUnconfigured" = "Updates are not configured for this build.";
 "about.updateAvailable" = "Update Available";
+"about.updateAvailableVersion" = "Update Available · %@";
 "about.openGitHub" = "Open";
 "about.updateButton" = "Update Button";
 "about.whatsNew" = "What's New";
@@ -411,7 +412,7 @@
 "readSourceTextAloud" = "Read Source Text Aloud";
 "readTranslationAloud" = "Read Translation Aloud";
 "reasoningEffort" = "Reasoning Effort";
-"recognition" = "Recognition";
+"ocr.actionsAndFeedback" = "Interaction and Feedback";
 "recognizeAgain" = "Recognize Again";
 "recognizeText" = "Recognize Text";
 "recognizedTextEditable" = "Recognized text, editable";
@@ -540,6 +541,7 @@
 "shownFirstInLanguageMenusDragTo" = "Shown first in language menus. Drag to reorder.";
 "showsAShortcutCardInTheLower" = "Shows a shortcut card in the lower-left corner while selecting an area. It hides when the pointer approaches.";
 "silentOCR" = "Silent OCR";
+"playSilentOCRCompletionSound" = "Silent OCR Completion Sound";
 "simplifiedChinese" = "Simplified Chinese";
 "skippedThisDictionaryLooksUpEnglishWords" = "Skipped. This dictionary looks up English words and phrases only.";
 "slow" = "Slow";

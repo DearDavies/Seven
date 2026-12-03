@@ -7,6 +7,8 @@ import AppKit
 
     static func refreshUpdateShortcut(in menu: NSMenu, updater: AppUpdater) {
         guard let update = menu.item(withTag: updateTag) else { return }
+        update.title = updater.availableVersion.map { L10n.format("about.updateAvailableVersion", $0) }
+            ?? L10n.text("about.updateAvailable")
         update.isHidden = !updater.showsUpdateShortcut
         update.action = updater.canCheckForUpdates ? #selector(AppDelegate.checkForSevenUpdates) : nil
         menu.item(withTag: updateSeparatorTag)?.isHidden = update.isHidden
@@ -21,6 +23,7 @@ import AppKit
     static func build(translation: [NSMenuItem], screenshots: [NSMenuItem], ocr: [NSMenuItem], settings: NSMenuItem, updater: AppUpdater, target: NSObject?) -> NSMenu {
         let menu = NSMenu()
         let update = NSMenuItem(title: L10n.text("about.updateAvailable"), action: nil, keyEquivalent: "")
+        update.image = Design.Icon.symbol("arrow.down.circle")
         update.target = target
         update.tag = updateTag
         menu.addItem(update)
