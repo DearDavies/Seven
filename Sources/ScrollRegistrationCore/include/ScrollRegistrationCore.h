@@ -17,6 +17,7 @@ typedef struct {
 SevenScrollMatch seven_scroll_match(const uint8_t *old_gray, const uint8_t *new_gray, int width, int height);
 /* Full-height viewport registration can verify a shorter overlap on a normal match failure. */
 SevenScrollMatch seven_scroll_match_viewport(const uint8_t *old_gray, const uint8_t *new_gray, int width, int height);
+/* Convert RGBA without upscaling. Invalid inputs leave the destination unchanged. */
 void seven_scroll_grayscale(const uint8_t *rgba, uint8_t *gray, int width, int target_width, int height);
 /* Bounded grayscale reference snapshots; same area reduction as the matcher. */
 void seven_scroll_reduce(const uint8_t *source, uint8_t *destination, int width, int target_width, int height);

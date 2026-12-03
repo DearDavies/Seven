@@ -42,6 +42,7 @@ private actor ScreenshotScrollProcessor {
         return .init(result: result, preview: preview, info: matcher?.matchInfo ?? .init())
     }
 
+    var isEmpty: Bool { matcher == nil }
     func finish() -> CGImage? { matcher?.image }
 }
 
@@ -578,8 +579,14 @@ private actor ScreenshotScrollProcessor {
                 await stream?.value
             }
             await inFlight?.value
+            let needsFinalCapture: Bool
+            if let buffer, !buffer.failed {
+                needsFinalCapture = await processor.isEmpty
+            } else {
+                needsFinalCapture = true
+            }
             guard let self, self.generation == token, !Task.isCancelled else { return }
-            if (buffer == nil || buffer?.failed == true || self.sequence == 0), let frame = self.capturedFrame() {
+            if needsFinalCapture, let frame = self.capturedFrame() {
                 self.sequence += 1
                 let frameID = self.sequence, started = ProcessInfo.processInfo.systemUptime
                 self.trace?.record(.sampleStarted,sequence:frameID,generation:token)

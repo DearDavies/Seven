@@ -461,6 +461,46 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(source.stops, 1)
     }
 
+    @MainActor func testFinishingAfterSharingCancellationAndResetCapturesTheStaticViewport() async throws {
+        _ = NSApplication.shared
+        let first = try frame(offset: 0).image
+        let next = try frame(offset: 8).image
+        let fresh = try frame(offset: 40, bright: true)
+        let finished = expectation(description: "The current viewport is delivered after reset")
+        let source = ScrollFrameSourceMock { buffer in
+            buffer.offer(.init(image: first, time: 1))
+            buffer.offer(.init(image: next, time: 2))
+        }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        var captures = 0
+        let controller = ScreenshotScrollWindowController(
+            rect: CGRect(x: screen.frame.midX - 50, y: screen.frame.midY - 40, width: 100, height: 80),
+            capture: { _, _ in captures += 1; return fresh.image },
+            captureBackground: { _, _ in nil }, events: ScrollEventMock(),
+            makeFrameSource: { _, _ in source }
+        ) { output in
+            let image = output.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            XCTAssertEqual(try? ScreenshotScrollFrame(image: XCTUnwrap(image)).pixels, fresh.pixels)
+            finished.fulfill()
+        }
+        defer { controller.close() }
+        controller.showWindow(nil)
+        let status = try statusLabel(in: controller)
+        let stitched = L10n.format("stitchedPxHigh", "88")
+        for _ in 0..<100 where status.stringValue != stitched {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(status.stringValue, stitched)
+
+        controller.setSharingServiceActive(true)
+        controller.setSharingServiceActive(false)
+        controller.resetCapture()
+        XCTAssertEqual(status.stringValue, L10n.text("captureResetStitchingWillStartFromThe"))
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("editImage"), to: controller, from: nil))
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(captures, 1)
+    }
+
     @MainActor func testStreamFallbackKeepsPointSizeWhenCompatibilityFrameHasDifferentResolution() async throws {
         _ = NSApplication.shared
         let streamed = try frame(offset: 0, height: 160, width: 200).image

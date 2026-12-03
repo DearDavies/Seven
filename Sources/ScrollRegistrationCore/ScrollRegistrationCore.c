@@ -326,6 +326,7 @@ static int match_fractional_rows(const uint8_t *a, const uint8_t *b, const uint8
 }
 
 void seven_scroll_grayscale(const uint8_t *rgba, uint8_t *gray, int width, int target_width, int height) {
+    if (!rgba || !gray || width <= 0 || target_width <= 0 || target_width > width || height <= 0) return;
     for (int y = 0; y < height; y++) {
         uint8_t row[width];
         for (int x = 0; x < width; x++, rgba += 4)
