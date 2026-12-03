@@ -522,6 +522,33 @@ extension PanelBehaviorTests {
         XCTAssertEqual(model.input, "Text from a screenshot")
     }
 
+    func testMaximumInputHeightEstimatesFewerLinesAtLargerTextSize() {
+        let height = Int(AutoGrowingTextHeightPolicy.defaultMaximum)
+        let smaller = SettingsView.approximateInputLineCount(maximumHeight: height, fontSize: 13)
+        let larger = SettingsView.approximateInputLineCount(maximumHeight: height, fontSize: 18)
+        XCTAssertGreaterThan(smaller, larger)
+    }
+
+    func testLargerFontKeepsInputViewportAtConfiguredHeightLimit() throws {
+        let model = try panelModel()
+        model.setInputMaximumHeight(180)
+        model.input = String(repeating: "An input line\n", count: 20)
+        let input = AppKitTranslationInputView(model: model)
+        let scroll = try XCTUnwrap(input.subviews.compactMap { $0 as? NSScrollView }.first)
+        let editor = try XCTUnwrap(scroll.documentView)
+        input.frame.size = NSSize(width: 500, height: input.preferredHeight)
+        input.layoutSubtreeIfNeeded()
+        let initialContentHeight = editor.frame.height
+        let limit = CGFloat(model.inputMaximumHeight)
+        XCTAssertEqual(scroll.contentSize.height, limit, accuracy: 0.5)
+
+        input.applyContentFontSize(18)
+        input.layoutSubtreeIfNeeded()
+        XCTAssertEqual(model.inputMaximumHeight, Int(limit))
+        XCTAssertEqual(scroll.contentSize.height, limit, accuracy: 0.5)
+        XCTAssertGreaterThan(editor.frame.height, initialContentHeight)
+    }
+
     func testModelRefreshPreservesInputMethodComposition() throws {
         let model = try panelModel()
         defer { model.cancel() }

@@ -46,7 +46,11 @@ extension SettingsView {
         }
     }
     private var approximateInputLineCount: Int {
-        let lineHeight = NSLayoutManager().defaultLineHeight(for: Design.Text.content.nsFont)
-        return max(1, Int(((CGFloat(model.inputMaximumHeight) - Design.Space.m * 2) / lineHeight).rounded()))
+        Self.approximateInputLineCount(maximumHeight: model.inputMaximumHeight, fontSize: CGFloat(contentFontSize.points))
+    }
+
+    static func approximateInputLineCount(maximumHeight: Int, fontSize: CGFloat) -> Int {
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: fontSize))
+        return max(1, Int(((CGFloat(maximumHeight) - Design.Space.m * 2) / lineHeight).rounded()))
     }
 }
