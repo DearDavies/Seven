@@ -412,7 +412,7 @@
 "readSourceTextAloud" = "原文を読み上げる";
 "readTranslationAloud" = "訳文を読み上げる";
 "reasoningEffort" = "推論の度合い";
-"recognition" = "認識";
+"ocr.actionsAndFeedback" = "操作とフィードバック";
 "recognizeAgain" = "再認識";
 "recognizeText" = "テキストを認識";
 "recognizedTextEditable" = "認識したテキスト、編集可能";

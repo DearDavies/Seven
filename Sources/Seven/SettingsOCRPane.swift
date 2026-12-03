@@ -3,7 +3,7 @@ import SwiftUI
 extension SettingsView {
     var ocrPane:some View {
         SettingsForm {
-            SettingsGroup(L10n.text("recognition")) {
+            SettingsGroup(L10n.text("ocr.actionsAndFeedback")) {
                 smartSelectionToggle($ocrSmartSelectionEnabled)
                 SettingsToggleRow(L10n.text("playSilentOCRCompletionSound"), isOn: $silentOCRCompletionSound)
             }

@@ -412,7 +412,7 @@
 "readSourceTextAloud" = "朗讀原文";
 "readTranslationAloud" = "朗讀譯文";
 "reasoningEffort" = "思考程度";
-"recognition" = "辨識";
+"ocr.actionsAndFeedback" = "操作與回饋";
 "recognizeAgain" = "重新辨識";
 "recognizeText" = "文字辨識";
 "recognizedTextEditable" = "辨識文字，可編輯";

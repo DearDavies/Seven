@@ -412,7 +412,7 @@
 "readSourceTextAloud" = "원문 읽어주기";
 "readTranslationAloud" = "번역문 읽어주기";
 "reasoningEffort" = "추론 수준";
-"recognition" = "인식";
+"ocr.actionsAndFeedback" = "동작 및 피드백";
 "recognizeAgain" = "다시 인식";
 "recognizeText" = "텍스트 인식";
 "recognizedTextEditable" = "인식된 텍스트, 편집 가능";

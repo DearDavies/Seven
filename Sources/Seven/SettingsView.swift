@@ -58,6 +58,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 #endif
         }
     }
+    private static let serviceIconTint = Color(red: 0.05, green: 0.54, blue: 0.73)
+
     var sidebarIcon: SettingsSidebarIcon {
         switch self {
         case .translation:
@@ -68,7 +70,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
                 symbolSize: Design.Settings.sidebarLargeSymbolSize
             )
         case .service:
-            return SettingsSidebarIcon("globe", tint: Color(red: 0.05, green: 0.54, blue: 0.73))
+            return SettingsSidebarIcon("globe", tint: Self.serviceIconTint)
         case .speech:
             return SettingsSidebarIcon("speaker.wave.2.fill", tint: Color(red: 0.57, green: 0.25, blue: 0.81))
         case .history:
@@ -81,7 +83,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .toolbar:
             return SettingsSidebarIcon("slider.horizontal.3", tint: Color(red: 0.07, green: 0.53, blue: 0.53))
         case .ocrService:
-            return SettingsSidebarIcon("server.rack", tint: Color(red: 0.31, green: 0.35, blue: 0.76))
+            return SettingsSidebarIcon("server.rack", tint: Self.serviceIconTint)
         case .ocr:
             return SettingsSidebarIcon("text.viewfinder", tint: Color(red: 0.80, green: 0.41, blue: 0.12))
         case .general: return SettingsSidebarIcon("gearshape.fill")
@@ -101,6 +103,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .pin: return L10n.text("settings.sidebar.pins")
         case .toolbar: return L10n.text("settings.sidebar.toolbar")
         case .ocr: return L10n.text("settings.sidebar.recognition")
+        case .ocrService: return L10n.text("service")
         case .general: return L10n.text("settings.sidebar.basics")
         case .about: return L10n.text("settings.sidebar.about")
         default: return title

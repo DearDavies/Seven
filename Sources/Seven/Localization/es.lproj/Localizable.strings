@@ -412,7 +412,7 @@
 "readSourceTextAloud" = "Leer el texto original";
 "readTranslationAloud" = "Leer la traducción en voz alta";
 "reasoningEffort" = "Nivel de razonamiento";
-"recognition" = "Reconocimiento";
+"ocr.actionsAndFeedback" = "Interacción y respuesta";
 "recognizeAgain" = "Volver a reconocer";
 "recognizeText" = "Reconocer texto";
 "recognizedTextEditable" = "Texto reconocido, editable";
