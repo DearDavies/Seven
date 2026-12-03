@@ -26,6 +26,19 @@ final class ScreenshotScrollRegistrationTests: XCTestCase {
         XCTAssertEqual(result.score,Float(result.bad_pixels)/Float(result.valid_pixels),accuracy:0.00001)
         XCTAssertLessThan(result.score,0.3)
     }
+    func testGrayscaleRejectsTargetWiderThanSourceWithoutWriting() {
+        let rgba: [UInt8] = [40, 40, 40, 255, 100, 100, 100, 255]
+        var gray = [UInt8](repeating: 253, count: 3)
+
+        rgba.withUnsafeBufferPointer { source in
+            gray.withUnsafeMutableBufferPointer { destination in
+                seven_scroll_grayscale(source.baseAddress, destination.baseAddress, 2, 3, 1)
+            }
+        }
+
+        XCTAssertEqual(gray, [253, 253, 253])
+    }
+
     func testWideImageKeepsOnePixelVerticalMotion() {
         let width=1024,height=100
         let base=pixels(width:512,height:height),next=pixels(width:512,height:height,offset:1)

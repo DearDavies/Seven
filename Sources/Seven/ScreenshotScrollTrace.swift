@@ -5,7 +5,7 @@ import CoreGraphics
 struct ScreenshotScrollTrace: Sendable {
     static let enabledKey = "screenshotScrollDiagnostics.v1"
     static let directory = URL(filePath: "/tmp/seven-scroll-diagnostics", directoryHint: .isDirectory)
-    enum Kind: String, Codable { case started, wheel, sampleStarted, sampleFinished, discarded, captureFailed, reset, finished, cancelled }
+    enum Kind: String, Codable { case started, wheel, frameReceived, streamFailed, previewPresented, sampleStarted, sampleFinished, discarded, captureFailed, reset, finished, cancelled }
     struct Entry: Codable, Sendable {
         let time: Double
         let kind: Kind
@@ -18,6 +18,7 @@ struct ScreenshotScrollTrace: Sendable {
         let wheelDeltaY: Double?
         let elapsedMS: Double?
         let match: ScreenshotScrollMatchInfo?
+        let droppedFrames: Int?
     }
     let fileURL: URL
     private let queue = DispatchQueue(label:"Seven.ScrollCaptureTrace")
@@ -37,9 +38,10 @@ struct ScreenshotScrollTrace: Sendable {
         try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:fileURL.fileSystemPath)
     }
     func record(_ kind:Kind,sequence:Int? = nil,generation:UUID? = nil,rect:CGRect? = nil,pixelWidth:Int? = nil,pixelHeight:Int? = nil,
-                scale:Double? = nil,wheelDeltaY:Double? = nil,elapsedMS:Double? = nil,match:ScreenshotScrollMatchInfo? = nil) {
-        let entry = Entry(time:ProcessInfo.processInfo.systemUptime,kind:kind,sequence:sequence,generation:generation,rect:rect,
-            pixelWidth:pixelWidth,pixelHeight:pixelHeight,scale:scale,wheelDeltaY:wheelDeltaY,elapsedMS:elapsedMS,match:match)
+                scale:Double? = nil,wheelDeltaY:Double? = nil,elapsedMS:Double? = nil,match:ScreenshotScrollMatchInfo? = nil,
+                droppedFrames:Int? = nil,timestamp:TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        let entry = Entry(time:timestamp,kind:kind,sequence:sequence,generation:generation,rect:rect,
+            pixelWidth:pixelWidth,pixelHeight:pixelHeight,scale:scale,wheelDeltaY:wheelDeltaY,elapsedMS:elapsedMS,match:match,droppedFrames:droppedFrames)
         guard var data = try? JSONEncoder().encode(entry) else { return }
         data.append(0x0a)
         let line = data,url = fileURL
