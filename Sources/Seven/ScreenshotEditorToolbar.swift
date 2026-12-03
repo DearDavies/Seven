@@ -144,7 +144,7 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
     override func draw(_ dirtyRect: NSRect) {
         if isEnabled {
             let fill: NSColor?
-            if isHighlighted { fill = palette.controlPressedFill }
+            if isHighlighted { fill = palette.toolbarPressedFill }
             else if state == .on { fill = palette.toolbarSelectionFill }
             else { fill = isHovering ? palette.toolbarHoverFill : nil }
             if let fill {
