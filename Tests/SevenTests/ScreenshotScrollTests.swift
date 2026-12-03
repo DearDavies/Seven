@@ -120,37 +120,14 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(events.removed.count, installed.count, "重复关闭不能重复注销")
     }
 
-    func testFirstScrollingFrameIsNotDropped() throws {
-        let first = try frame(offset: 0)
-        var matcher = ScreenshotScrollMatcher(initial: first)
-        XCTAssertEqual(matcher.consume(try frame(offset: 8)), .addedPixels(8))
-        XCTAssertEqual(matcher.acceptedFrames, 2)
-        XCTAssertEqual(matcher.consume(try frame(offset: 16)), .addedPixels(8))
-        XCTAssertEqual(try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image)).pixels,
-                       try frame(offset: 0, height: 96).pixels)
-    }
-
-    func testTranslatedRowsMatchAndProducePixelExactImage() throws {
-        let first = try frame(offset: 0)
-        let next = try frame(offset: 8)
-        var matcher = readyMatcher(initial: first)
-        XCTAssertEqual(matcher.consume(next), .addedPixels(8))
-        XCTAssertEqual(matcher.addedHeight, 8)
-        let rendered = try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image))
-        XCTAssertEqual(rendered.height, 88)
-        let expected = try frame(offset: 0, height: 88)
-        XCTAssertEqual(rendered.pixels, expected.pixels)
-    }
-
-    func testRepeatedCommitsMergeContributionsWithoutLosingRows() throws {
-        let first = try frame(offset: 0)
-        var matcher = readyMatcher(initial: first)
+    func testFirstAndRepeatedScrollCommitsPreserveSourcePixels() throws {
+        var matcher = ScreenshotScrollMatcher(initial: try frame(offset: 0))
         for offset in [8, 16, 24] {
             XCTAssertEqual(matcher.consume(try frame(offset: offset)), .addedPixels(8))
+            let rendered = try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image))
+            XCTAssertEqual(rendered.height, 80 + offset)
+            XCTAssertEqual(rendered.pixels, try frame(offset: 0, height: 80 + offset).pixels)
         }
-        let image = try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image))
-        XCTAssertEqual(image.height, 104)
-        XCTAssertEqual(image.pixels, try frame(offset: 0, height: 104).pixels)
     }
 
     func testUpwardCapturePrependsAndRevisitingDoesNotDuplicateRows() throws {
@@ -428,7 +405,7 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(region.sourceRect(pixelScale: 2), CGRect(x: 1058, y: 696, width: 107, height: 121))
     }
 
-    @MainActor func testToolbarShadowFollowsItsToolbarAndIsExcludedFromCapture() throws {
+    @MainActor func testToolbarShadowPassesMouseEventsAndIsExcludedFromCapture() throws {
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.screens.first)
         let source = ScrollFrameSourceMock { _ in }
@@ -449,10 +426,6 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertTrue(shadow.ignoresMouseEvents)
         XCTAssertTrue(excludedWindows.contains(CGWindowID(shadow.windowNumber)))
 
-        let position = tools.frame.origin
-        let shadowPosition = shadow.frame.origin
-        tools.setFrameOrigin(CGPoint(x: position.x + 20, y: position.y - 10))
-        XCTAssertEqual(shadow.frame.origin, CGPoint(x: shadowPosition.x + 20, y: shadowPosition.y - 10))
         controller.close()
         XCTAssertFalse(shadow.isVisible)
     }

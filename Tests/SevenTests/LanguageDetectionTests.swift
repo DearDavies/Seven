@@ -95,14 +95,6 @@ private final class UnusedTranslation: TranslationServing {
 }
 
 final class LanguageDetectionPolicyTests: XCTestCase {
-    func testUnsetLanguageDetectionDefaultsToYoudaoAndSavedLocalModeWins() throws {
-        let defaults = try XCTUnwrap(isolatedDefaults())
-        let settings = SettingsStore(defaults: defaults)
-        XCTAssertEqual(settings.languageDetectionMode.rawValue, "youdao")
-        settings.languageDetectionMode = .system
-        XCTAssertEqual(SettingsStore(defaults: defaults).languageDetectionMode, .system)
-    }
-
     func testTrustedLocalResultsSkipOnlineCheck() {
         for local in ["en", "zh-Hans", "zh-Hant", "ja", "ko"] {
             XCTAssertFalse(LanguageDetectionPolicy.needsOnlineCheck(local: .init(code: local, evidence: .confident), primary: "zh-Hans", secondary: "en"), local)

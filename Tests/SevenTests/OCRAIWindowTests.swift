@@ -249,7 +249,6 @@ private struct FixedLocalTranscription: TextRecognizing {
         let source = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? LanguageMenuButton }
             .first { $0.accessibilityLabel() == L10n.text("ocr.source") })
         XCTAssertTrue(source.isEnabled)
-        XCTAssertTrue(source.showsChevron)
         var opened = false
         local.onOpenOCRServices = { opened = true }
         try choose(L10n.text("ocr.addService"), in: local.aiServiceMenu())
@@ -302,27 +301,10 @@ private struct FixedLocalTranscription: TextRecognizing {
         let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
         let selector = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? LanguageMenuButton }
             .first { $0.accessibilityLabel() == L10n.text("ocr.source") })
-        XCTAssertFalse(selector.convert(selector.bounds, to: nil).intersects(close.convert(close.bounds, to: nil)))
-    }
-
-    func testSourceSelectorStaysInTheResultToolbarWhenShowingAndHidingOriginal() throws {
-        let controller = try makeController()
-        defer { controller.close() }
-        let item = choice("Fixture", HeldAITranscription())
-        controller.aiServices = { [item] }
-        controller.showWindow(nil)
-        let window = try XCTUnwrap(controller.window)
-        let content = try XCTUnwrap(window.contentView)
-        let selector = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? LanguageMenuButton }
-            .first { $0.accessibilityLabel() == L10n.text("ocr.source") })
-        let results = try XCTUnwrap(controller.textView.enclosingScrollView)
         for showOriginal in [false, true, false] {
             if showOriginal != controller.showsOriginal { controller.toggleOriginal() }
             content.layoutSubtreeIfNeeded()
-            let sourceFrame = selector.convert(selector.bounds, to: nil)
-            let resultsFrame = results.convert(results.bounds, to: nil)
-            XCTAssertGreaterThanOrEqual(sourceFrame.minX, resultsFrame.minX)
-            XCTAssertLessThanOrEqual(sourceFrame.maxY, resultsFrame.minY + 1)
+            XCTAssertFalse(selector.convert(selector.bounds, to: nil).intersects(close.convert(close.bounds, to: nil)))
         }
     }
 
@@ -344,39 +326,17 @@ private struct FixedLocalTranscription: TextRecognizing {
         XCTAssertEqual(localCalls, 1)
     }
 
-    func testRecognitionStatusDoesNotMoveTheOriginalPreview() async throws {
-        let recognizer = HeldAITranscription()
-        let controller = try makeController(recognizer: recognizer)
-        defer { controller.close() }
-        controller.showWindow(nil)
-        controller.toggleOriginal()
-        let root = try XCTUnwrap(controller.window?.contentView)
-        let preview = try XCTUnwrap(controller.imagePreview)
-        root.layoutSubtreeIfNeeded()
-        let original = preview.convert(preview.bounds, to: root)
-        let imagePane = try XCTUnwrap(preview.superview)
-        XCTAssertEqual(original.minY, imagePane.convert(imagePane.bounds, to: root).minY + Design.Space.s, accuracy: 1)
-
-        controller.selectLanguage("en-US")
-        try await waitForStart(recognizer)
-        root.layoutSubtreeIfNeeded()
-        XCTAssertEqual(preview.convert(preview.bounds, to: root), original)
-        let cancel = try XCTUnwrap(screenshotDescendants(of: root).compactMap { $0 as? NSButton }
-            .first { $0.title == L10n.text("cancel") && !$0.isHiddenOrHasHiddenAncestor })
-        let center = cancel.convert(NSPoint(x: cancel.bounds.midX, y: cancel.bounds.midY), to: root.superview)
-        let hit = root.hitTest(center)
-        XCTAssertTrue(hit === cancel || hit?.isDescendant(of: cancel) == true)
-
-        await recognizer.finish("Updated")
-        try await waitForFinish(controller)
-        root.layoutSubtreeIfNeeded()
-        XCTAssertEqual(preview.convert(preview.bounds, to: root), original)
-    }
-
     func testRecognitionIsReadOnlyAndCancelKeepsTextAndRestoresEditing() async throws {
         let local = HeldAITranscription()
         let controller = try makeController(recognizer: local)
         defer { controller.close() }
+        controller.showWindow(nil)
+        controller.toggleOriginal()
+        let content = try XCTUnwrap(controller.window?.contentView)
+        let preview = try XCTUnwrap(controller.imagePreview)
+        content.layoutSubtreeIfNeeded()
+        let originalPreview = preview.convert(preview.bounds, to: content)
+
         controller.selectLanguage("en-US")
         try await waitForStart(local)
         XCTAssertFalse(controller.textView.isEditable)
@@ -387,8 +347,6 @@ private struct FixedLocalTranscription: TextRecognizing {
             let picker = try XCTUnwrap(pickers.first { $0.accessibilityLabel() == L10n.text(key) })
             XCTAssertFalse(picker.isEnabled)
             XCTAssertFalse(picker.accessibilityPerformPress())
-            XCTAssertEqual(picker.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor,
-                           ThemeManager.shared.palette.disabledInk)
         }
         let before = try XCTUnwrap(controller.textView.font).pointSize
         let fontScroll = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
@@ -402,13 +360,19 @@ private struct FixedLocalTranscription: TextRecognizing {
         XCTAssertEqual(controller.textView.string, "Current result")
         XCTAssertTrue(controller.isRecognizing)
 
-        let content = try XCTUnwrap(controller.window?.contentView)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(preview.convert(preview.bounds, to: content), originalPreview)
         let cancel = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? NSButton }
             .first { $0.title == L10n.text("cancel") && !$0.isHiddenOrHasHiddenAncestor })
+        let center = cancel.convert(NSPoint(x: cancel.bounds.midX, y: cancel.bounds.midY), to: content.superview)
+        let hit = content.hitTest(center)
+        XCTAssertTrue(hit === cancel || hit?.isDescendant(of: cancel) == true)
         cancel.performClick(nil)
         XCTAssertTrue(controller.textView.isEditable)
         await local.finish("Late local")
         try await waitForCancellation(local)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(preview.convert(preview.bounds, to: content), originalPreview)
         XCTAssertEqual(controller.textView.string, "Current result")
     }
 

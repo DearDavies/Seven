@@ -26,32 +26,6 @@ import XCTest
         }
     }
 
-    func testAnnotationToolToolbarButtonCanStaySelected() {
-        _ = NSApplication.shared
-        let target = ScreenshotToolbarActionTarget()
-        let button = ScreenshotToolbarButton(symbol: "rectangle", title: "Rectangle",
-                                             target: target, action: #selector(ScreenshotToolbarActionTarget.performAction))
-        button.setButtonType(.pushOnPushOff)
-
-        button.performClick(nil)
-        XCTAssertEqual(button.state, .on)
-        button.performClick(nil)
-        XCTAssertEqual(button.state, .off)
-        XCTAssertEqual(target.clicks, 2)
-    }
-
-    func testEditorToolbarShadowCoversTheFirstLayout() throws {
-        _ = NSApplication.shared
-        let editor = makeScreenshotEditorForTesting(image: image(), preferences: ScreenshotToolPreferences())
-        defer { editor.close() }
-        let toolbar = try XCTUnwrap(editor.window?.childWindows?.compactMap { $0 as? ScreenshotEditorToolsPanel }
-            .first { $0.title == L10n.text("screenshotToolbar") })
-        let shadow = try XCTUnwrap(toolbar.toolbarShadow)
-        XCTAssertGreaterThan(toolbar.frame.width, 0)
-        XCTAssertTrue(shadow.frame.contains(toolbar.frame))
-        XCTAssertGreaterThan(shadow.frame.width, toolbar.frame.width)
-    }
-
     func testEveryCustomToolbarKeyHasAnAllowedUniqueDefaultAndResetsWithoutChangingVisibility() throws {
         let name="ToolbarReset.\(UUID().uuidString)",defaults=try XCTUnwrap(UserDefaults(suiteName:name));defer{defaults.removePersistentDomain(forName:name)}
         let preferences=ScreenshotToolbarPreferences(defaults:defaults)

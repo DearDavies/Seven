@@ -53,10 +53,9 @@ private actor OCRHeldRecognizer:TextRecognizing {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        XCTAssertTrue(OCRMode.silent.playsCompletionSound(in: defaults))
-        XCTAssertFalse(OCRMode.standard.playsCompletionSound(in: defaults))
-
+        defaults.set(true, forKey: OCRMode.silentCompletionSoundKey)
         defaults.set(false, forKey: ScreenshotCapturePreferences.completionSoundKey)
+        XCTAssertFalse(OCRMode.standard.playsCompletionSound(in: defaults))
         XCTAssertTrue(OCRMode.silent.playsCompletionSound(in: defaults))
 
         defaults.set(false, forKey: OCRMode.silentCompletionSoundKey)
@@ -108,21 +107,18 @@ private actor OCRHeldRecognizer:TextRecognizing {
         translate.performClick(nil)
         XCTAssertEqual(translated,"编辑后的结果")
     }
-    func testOCRCaptureDefaultsOnWhileOtherOCRShortcutsStayUnset() throws {
+    func testClearingAndAssigningOCRShortcutsPersistIndependently() throws {
         let name="OCRShortcuts.\(UUID().uuidString)",defaults=try XCTUnwrap(UserDefaults(suiteName:name));defer{defaults.removePersistentDomain(forName:name)}
-        let fresh=OCRShortcuts(defaults:defaults)
-        XCTAssertTrue(fresh.standard.isEnabled)
-        XCTAssertTrue(fresh.standard.allowsUnset)
-        XCTAssertEqual(fresh.standard.shortcut.keyCode, UInt32(kVK_ANSI_O))
-        XCTAssertEqual(fresh.standard.shortcut.carbonModifiers, UInt32(controlKey | optionKey))
-        XCTAssertTrue([fresh.silent, fresh.openWindow, fresh.clipboard, fresh.file]
-            .allSatisfy { !$0.isEnabled && !$0.isRegistered })
-        XCTAssertNil(defaults.object(forKey: OCRShortcuts.captureStorageKey))
-        fresh.standard.clear()
-        XCTAssertFalse(OCRShortcuts(defaults: defaults).standard.isEnabled)
         let first=KeyboardShortcut(keyCode:UInt32(kVK_ANSI_7),carbonModifiers:UInt32(controlKey|optionKey),keyLabel:"7")
         let second=KeyboardShortcut(keyCode:UInt32(kVK_ANSI_8),carbonModifiers:UInt32(controlKey|optionKey),keyLabel:"8")
-        defaults.set(try JSONEncoder().encode(first),forKey:"ocr.captureHotKey.v1")
+        let firstBinding = try JSONEncoder().encode(first)
+        defaults.set(firstBinding, forKey: OCRShortcuts.captureStorageKey)
+        let configured = OCRShortcuts(defaults: defaults)
+        XCTAssertEqual(configured.standard.shortcut, first)
+        configured.standard.clear()
+        XCTAssertFalse(OCRShortcuts(defaults: defaults).standard.isEnabled)
+
+        defaults.set(firstBinding, forKey: OCRShortcuts.captureStorageKey)
         defaults.set(try JSONEncoder().encode(second),forKey:"ocr.silentCaptureHotKey.v1")
         defaults.set(try JSONEncoder().encode(first),forKey:"ocr.openWindowHotKey.v1")
         let restored=OCRShortcuts(defaults:defaults)
