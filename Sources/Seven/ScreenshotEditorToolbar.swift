@@ -29,9 +29,14 @@ final class ScreenshotEditorToolbar: NSStackView {
     }
     required init?(coder: NSCoder) { nil }
 
+    func updateShadow() {
+        guard let panel = window as? ScreenshotEditorToolsPanel else { return }
+        let frames = arrangedSubviews.filter { !$0.isHidden }.map { convert($0.frame, to: nil) }
+        panel.updateToolbarShadow(frames: frames)
+    }
+
     private static func bar(containing content: NSStackView, compact: Bool = false) -> NSView {
-        let bar = ScreenshotToolbarSurface()
-        if compact { bar.cornerRadius = Design.ScreenshotEditor.sizeToolbarRadius }
+        let bar = ScreenshotToolbarSurface(cornerRadius: compact ? Design.ScreenshotEditor.sizeToolbarRadius : Design.ScreenshotEditor.toolbarRadius)
         bar.wantsLayer = true
         content.translatesAutoresizingMaskIntoConstraints = false
         bar.addSubview(content)
@@ -91,10 +96,12 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
     init(symbol: String, title: String, target: AnyObject?, action: Selector?) {
         super.init(frame: .zero)
+        cell = ScreenshotToolbarButtonCell(textCell: "")
         self.title = title
         image = Design.Icon.symbol(symbol, description: title)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: Design.ScreenshotEditor.toolbarSymbolSize, weight: .regular))
         imagePosition = .imageOnly
+        setButtonType(.momentaryPushIn)
         isBordered = false
         ThemeManager.shared.register(self)
         self.target = target
@@ -115,6 +122,18 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
         }
         super.draw(dirtyRect)
     }
+}
+
+private final class ScreenshotToolbarButtonCell: NSButtonCell {
+    private var retainsSelection = false
+
+    override func setButtonType(_ type: NSButton.ButtonType) {
+        super.setButtonType(type)
+        retainsSelection = type == .pushOnPushOff
+    }
+
+    // AppKit advances the cell state even for momentary buttons.
+    override var nextState: Int { retainsSelection ? super.nextState : NSControl.StateValue.off.rawValue }
 }
 
 final class ScreenshotToolbarDragButton: ScreenshotToolbarButton {
@@ -148,11 +167,26 @@ final class ScreenshotToolbarDragButton: ScreenshotToolbarButton {
     override func mouseUp(with event: NSEvent) { onDragEnded?(); NSCursor.arrow.set() }
 }
 
-private final class ScreenshotToolbarSurface: ThemedDrawingView {
-    var cornerRadius = Design.ScreenshotEditor.toolbarRadius
+final class ScreenshotToolbarSurface: ThemedDrawingView {
+    private let cornerRadius: CGFloat
+
+    init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { nil }
+
     override func draw(_ dirtyRect: NSRect) {
         theme.surfaceRaised.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+
+        let width = 1 / (window?.backingScaleFactor ?? 1)
+        let outlineBounds = bounds.insetBy(dx: width / 2, dy: width / 2)
+        let outlineRadius = max(0, cornerRadius - width / 2)
+        let outline = NSBezierPath(roundedRect: outlineBounds, xRadius: outlineRadius, yRadius: outlineRadius)
+        theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
+        outline.lineWidth = width
+        outline.stroke()
     }
 }
 
@@ -266,7 +300,73 @@ final class ScreenshotValueBubble: NSView {
 }
 
 final class ScreenshotEditorToolsPanel: NSPanel {
+    private(set) var toolbarShadow: NSPanel?
     override var canBecomeKey: Bool { true }
+
+    func installToolbarShadow() {
+        let shadow = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        shadow.isReleasedWhenClosed = false
+        shadow.isOpaque = false
+        shadow.backgroundColor = ThemePalette.clear
+        shadow.hasShadow = false
+        shadow.ignoresMouseEvents = true
+        shadow.hidesOnDeactivate = false
+        shadow.animationBehavior = .none
+        shadow.collectionBehavior = collectionBehavior
+        shadow.level = level
+        shadow.contentView = ScreenshotToolbarShadowView()
+        toolbarShadow = shadow
+        addChildWindow(shadow, ordered: .below)
+    }
+
+    func updateToolbarShadow(frames: [CGRect]) {
+        guard let toolbarShadow, let shadowView = toolbarShadow.contentView as? ScreenshotToolbarShadowView else { return }
+        let inset = Design.ScreenshotEditor.toolbarShadowInset
+        let shadowFrame = frame.insetBy(dx: -inset, dy: -inset)
+        if toolbarShadow.frame != shadowFrame { toolbarShadow.setFrame(shadowFrame, display: false) }
+        shadowView.barFrames = frames.map { convertToScreen($0).offsetBy(dx: -shadowFrame.minX, dy: -shadowFrame.minY) }
+    }
+
+    override func close() {
+        if let toolbarShadow {
+            removeChildWindow(toolbarShadow)
+            toolbarShadow.close()
+            self.toolbarShadow = nil
+        }
+        super.close()
+    }
+}
+
+private final class ScreenshotToolbarShadowView: NSView {
+    var barFrames: [CGRect] = [] {
+        didSet { if barFrames != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        ThemePalette.clear.setFill()
+        dirtyRect.fill(using: .copy)
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+
+        let body = CGMutablePath()
+        let radius = Design.ScreenshotEditor.toolbarRadius
+        for frame in barFrames {
+            body.addRoundedRect(in: frame, cornerWidth: radius, cornerHeight: radius)
+        }
+        let outside = CGMutablePath()
+        outside.addRect(bounds)
+        outside.addPath(body)
+
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.addPath(outside)
+        context.clip(using: .evenOdd)
+        let color = NSColor.black.withAlphaComponent(Design.ScreenshotEditor.toolbarShadowOpacity)
+        context.setShadow(offset: Design.ScreenshotEditor.toolbarShadowOffset,
+                          blur: Design.ScreenshotEditor.toolbarShadowBlur, color: color.cgColor)
+        context.setFillColor(NSColor.black.cgColor)
+        context.addPath(body)
+        context.fillPath()
+    }
 }
 
 private final class ScreenshotSliderCell: NSSliderCell {

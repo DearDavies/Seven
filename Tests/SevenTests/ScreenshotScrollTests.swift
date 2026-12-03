@@ -428,6 +428,35 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(region.sourceRect(pixelScale: 2), CGRect(x: 1058, y: 696, width: 107, height: 121))
     }
 
+    @MainActor func testToolbarShadowFollowsItsToolbarAndIsExcludedFromCapture() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let source = ScrollFrameSourceMock { _ in }
+        var excludedWindows: Set<CGWindowID> = []
+        let controller = ScreenshotScrollWindowController(
+            rect: CGRect(x: screen.frame.midX - 100, y: screen.frame.midY - 80, width: 200, height: 160),
+            capture: { _, _ in XCTFail("Unexpected compatibility capture"); return nil },
+            events: ScrollEventMock(), makeFrameSource: { _, windowIDs in
+                excludedWindows = windowIDs
+                return source
+            }, completed: { _ in XCTFail("The cancelled session must not deliver an image") }
+        )
+        defer { controller.close() }
+        controller.showWindow(nil)
+        let tools = try XCTUnwrap(controller.window?.childWindows?.compactMap { $0 as? ScreenshotEditorToolsPanel }
+            .first { $0.title == L10n.text("scrollingScreenshotToolbar") })
+        let shadow = try XCTUnwrap(tools.toolbarShadow)
+        XCTAssertTrue(shadow.ignoresMouseEvents)
+        XCTAssertTrue(excludedWindows.contains(CGWindowID(shadow.windowNumber)))
+
+        let position = tools.frame.origin
+        let shadowPosition = shadow.frame.origin
+        tools.setFrameOrigin(CGPoint(x: position.x + 20, y: position.y - 10))
+        XCTAssertEqual(shadow.frame.origin, CGPoint(x: shadowPosition.x + 20, y: shadowPosition.y - 10))
+        controller.close()
+        XCTAssertFalse(shadow.isVisible)
+    }
+
     @MainActor func testStreamFinishDrainsPendingFramesAndIncludesTheFinalViewport() async throws {
         _ = NSApplication.shared
         let first = try frame(offset: 0, height: 160).image

@@ -139,6 +139,7 @@ private actor ScreenshotScrollProcessor {
             panel.collectionBehavior = border.collectionBehavior
             border.addChildWindow(panel, ordered: .above)
         }
+        toolbarPanel.installToolbarShadow()
         for (symbol, title, action) in [
             ("square.and.pencil", L10n.text("editScrollingScreenshot"), #selector(editImage)), ("arrow.counterclockwise", L10n.text("resetScrollingScreenshot"), #selector(resetCapture)),
             ("text.viewfinder", L10n.text("recognizeText"), #selector(ocrImage)), ("square.and.arrow.down", L10n.text("saveScreenshot"), #selector(saveImage)),
@@ -179,7 +180,7 @@ private actor ScreenshotScrollProcessor {
         preview.setAccessibilityElement(true)
         preview.setAccessibilityRole(.image)
         preview.setAccessibilityLabel(L10n.text("fullStitchedScreenshot"))
-        let surface = ScreenshotScrollPreview(frame: .zero)
+        let surface = ScreenshotToolbarSurface(cornerRadius: 0)
         previewScroll.documentView = preview
         previewScroll.hasVerticalScroller = true; previewScroll.autohidesScrollers = true
         previewScroll.drawsBackground = false; OverlayScrollerPolicy.configure(previewScroll)
@@ -219,7 +220,8 @@ private actor ScreenshotScrollProcessor {
                 return event
             }
             if let captureRegion, let makeFrameSource, let window {
-                let exclusions = Set([window, toolbarPanel, statusPanel, previewPanel].map { CGWindowID(clamping: $0.windowNumber) })
+                let captureWindows = [window, toolbarPanel, statusPanel, previewPanel] + (toolbarPanel.childWindows ?? [])
+                let exclusions = Set(captureWindows.map { CGWindowID(clamping: $0.windowNumber) })
                 startStream(makeFrameSource(captureRegion, exclusions))
             } else {
                 scheduleNextSample(after: ScreenshotScrollPolicy.sampleInterval)
@@ -266,6 +268,8 @@ private actor ScreenshotScrollProcessor {
         }
         toolbar.fitVisibleContent(maximumOptionsWidth:previewScreen.width-Design.Space.s*2)
         toolbarPanel.setContentSize(toolbar.fittingSize)
+        toolbar.layoutSubtreeIfNeeded()
+        toolbar.updateShadow()
         toolbarPanel.setFrameOrigin(ScreenshotScrollLayout.clamped(toolbarPanel.frame.origin,size:toolbarPanel.frame.size,to:screenFrame))
         positionStatus();positionPreview()
     }
@@ -731,13 +735,6 @@ final class ScreenshotScrollBorder: ThemedDrawingView {
         corners.lineWidth = Design.ScreenshotCapture.cornerWidth;corners.stroke()
     }
 }
-final class ScreenshotScrollPreview: ThemedDrawingView {
-    override func draw(_ dirtyRect: NSRect) {
-        theme.surfaceRaised.setFill()
-        bounds.fill() // The image preview has square corners; do not reuse the toolbar's rounded chrome.
-    }
-}
-
 /// Normalized coordinates span the full stitched image; overlays scroll with the document and clip naturally via NSClipView.
 final class ScreenshotScrollPreviewImage: NSView, ThemeApplying {
     private var palette = ThemePalette.system

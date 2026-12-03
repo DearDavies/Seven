@@ -3,11 +3,55 @@ import Carbon
 import XCTest
 @testable import Seven
 
+@MainActor private final class ScreenshotToolbarActionTarget: NSObject {
+    private(set) var clicks = 0
+    @objc func performAction() { clicks += 1 }
+}
+
 @MainActor final class ScreenshotControlsTests:XCTestCase {
     private func image()->NSImage {NSImage(size:CGSize(width:160,height:120))}
     private func key(_ text:String,code:UInt16=0,flags:NSEvent.ModifierFlags=[] )throws->NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:0,context:nil,characters:text,charactersIgnoringModifiers:text,isARepeat:false,keyCode:code))
     }
+    func testOneShotToolbarButtonDispatchesEachClickWithoutStayingSelected() {
+        _ = NSApplication.shared
+        let target = ScreenshotToolbarActionTarget()
+        let button = ScreenshotToolbarButton(symbol: "square.and.arrow.up", title: "Share",
+                                             target: target, action: #selector(ScreenshotToolbarActionTarget.performAction))
+
+        for clicks in 1...2 {
+            button.performClick(nil)
+            XCTAssertEqual(target.clicks, clicks)
+            XCTAssertEqual(button.state, .off)
+        }
+    }
+
+    func testAnnotationToolToolbarButtonCanStaySelected() {
+        _ = NSApplication.shared
+        let target = ScreenshotToolbarActionTarget()
+        let button = ScreenshotToolbarButton(symbol: "rectangle", title: "Rectangle",
+                                             target: target, action: #selector(ScreenshotToolbarActionTarget.performAction))
+        button.setButtonType(.pushOnPushOff)
+
+        button.performClick(nil)
+        XCTAssertEqual(button.state, .on)
+        button.performClick(nil)
+        XCTAssertEqual(button.state, .off)
+        XCTAssertEqual(target.clicks, 2)
+    }
+
+    func testEditorToolbarShadowCoversTheFirstLayout() throws {
+        _ = NSApplication.shared
+        let editor = makeScreenshotEditorForTesting(image: image(), preferences: ScreenshotToolPreferences())
+        defer { editor.close() }
+        let toolbar = try XCTUnwrap(editor.window?.childWindows?.compactMap { $0 as? ScreenshotEditorToolsPanel }
+            .first { $0.title == L10n.text("screenshotToolbar") })
+        let shadow = try XCTUnwrap(toolbar.toolbarShadow)
+        XCTAssertGreaterThan(toolbar.frame.width, 0)
+        XCTAssertTrue(shadow.frame.contains(toolbar.frame))
+        XCTAssertGreaterThan(shadow.frame.width, toolbar.frame.width)
+    }
+
     func testEveryCustomToolbarKeyHasAnAllowedUniqueDefaultAndResetsWithoutChangingVisibility() throws {
         let name="ToolbarReset.\(UUID().uuidString)",defaults=try XCTUnwrap(UserDefaults(suiteName:name));defer{defaults.removePersistentDomain(forName:name)}
         let preferences=ScreenshotToolbarPreferences(defaults:defaults)
