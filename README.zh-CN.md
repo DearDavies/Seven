@@ -47,6 +47,24 @@
 - **AI 自定义提示词** —— 在翻译浮窗总结、改写或提取要点。结果可按 Markdown 排版，代码块可一键复制。
 - **历史和收藏** —— 按原文或译文搜索多服务记录，把常用结果单独收藏，并将当前集合导出为 JSON 或 Markdown。
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-selection-translate.gif" width="380" alt="划词翻译演示" /><br />
+      <sub><b>划词翻译</b> —— 在任意应用选中文本，快捷键即时翻译</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-translate.gif" width="380" alt="截图翻译演示" /><br />
+      <sub><b>截图翻译</b> —— 框选图片或图表中的文字，本机识别并翻译</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="Docs/assets/demo-translate-replace.gif" width="680" alt="翻译并替换演示" /><br />
+  <sub><b>翻译并替换</b> —— 在聊天或输入框用母语起草，一键原地替换为译文</sub>
+</p>
+
 ### 截图、标注与钉图
 
 - **区域、整窗与智能选区** —— 冻结屏幕后拖选区域或点选窗口，也可组合多个窗口、恢复上次选区或复制 HEX 色值。开启智能选区后可选取窗口里的控件。
@@ -54,15 +72,38 @@
 - **滚动长截图** —— 向上或向下滚动时实时拼接并预览。完成后可继续标注、复制、保存、分享、钉图或提取文字。
 - **悬浮钉图** —— 将截图、剪贴板图片或文字固定在其他窗口上方。可调整缩放和不透明度，也可在原处重新标注。做设计时，可以钉住参考图，边做边对照。
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-annotate.gif" width="400" alt="截图标注演示" /><br />
+      <sub><b>截图标注</b> —— 自由框选、无损标注并一键导出或复制</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-scrolling-capture.gif" width="400" alt="滚动长截图演示" /><br />
+      <sub><b>滚动长截图</b> —— 60fps 流畅采集与实时预览，轻松拼接长页面</sub>
+    </td>
+  </tr>
+</table>
+
 ### 在本机提取文字
 
 - **本机 OCR 与智能排版** —— Vision 在设备上识别文字。识别后可在原图中直接选择文字，在旁边编辑、整理段落、翻译或导出 TXT。想引用扫描件里的一段话，可以先对照原图校对，再复制到笔记里。
 - **静默 OCR 与图片导入** —— 将识别结果直接复制到剪贴板，或通过 Finder「打开方式」、拖放和剪贴板导入图片。也可直接导入本地图片进行标注。
 
+<p align="center">
+  <img src="Docs/assets/demo-ocr.gif" width="680" alt="OCR 提取文字演示" /><br />
+  <sub><b>OCR 提取文字</b> —— 框选任意区域提取正文，支持原图对照、智能排版与送译</sub>
+</p>
+
 ### 按自己的习惯设置
 
 - 在设置中调整常用语言、翻译服务顺序、全局快捷键和截图工具条。浮窗可跟随鼠标或记住位置，也可钉住。
 - 支持系统外观、浅色和深色主题、减弱动态效果以及六种界面语言（简中、繁中、英、日、韩、西）。
+
+<p align="center">
+  <img src="Docs/assets/demo-settings.gif" width="680" alt="设置与自定义演示" /><br />
+  <sub><b>设置与主题</b> —— 自由配置快捷键、翻译与 OCR 服务、工具条及主题外观</sub>
+</p>
 
 ## 下载
 

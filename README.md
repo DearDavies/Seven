@@ -47,6 +47,24 @@ Read a foreign-language document, reply in another language, or mark up a screen
 - **Custom AI prompts** — Summarize, rewrite, or pull out key points in the translation panel, with readable Markdown results and one-click code copying.
 - **History and favorites** — Search original text and translations across services, keep favorites in a separate collection, and export either collection as JSON or Markdown.
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-selection-translate.gif" width="380" alt="Selection translation demo" /><br />
+      <sub><b>Selection translation</b> — highlight text in any app and translate instantly</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-translate.gif" width="380" alt="Screenshot translation demo" /><br />
+      <sub><b>Screenshot translation</b> — capture unselectable text from images or charts</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="Docs/assets/demo-translate-replace.gif" width="680" alt="Translate and replace demo" /><br />
+  <sub><b>Translate &amp; Replace</b> — draft in your native language and replace it in place inside chat or input fields</sub>
+</p>
+
 ### Capture, annotate, and pin
 
 - **Regions, windows, and smart selection** — Freeze the screen to select an area or window, combine multiple windows, restore the last region, or copy a HEX color. Enable smart selection to pick controls inside windows.
@@ -54,15 +72,38 @@ Read a foreign-language document, reply in another language, or mark up a screen
 - **Scrolling capture** — Scroll up or down to stitch a long screenshot with a live preview. Annotate, copy, save, share, pin, or extract text from the result.
 - **Floating pins** — Keep a screenshot, clipboard image, or text above other windows. Adjust zoom and opacity or annotate the pin in place. Pin a reference image to keep it visible while you work on a design.
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-annotate.gif" width="400" alt="Screenshot annotation demo" /><br />
+      <sub><b>Capture &amp; annotate</b> — mark up regions with non-destructive tools and export cleanly</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-scrolling-capture.gif" width="400" alt="Scrolling capture demo" /><br />
+      <sub><b>Scrolling capture</b> — smooth 60fps stitching with live preview across long pages</sub>
+    </td>
+  </tr>
+</table>
+
 ### Extract text on your Mac
 
 - **On-device OCR and smart layout** — Apple Vision recognizes text on your Mac. Select text directly on the image and use the adjacent pane to edit, reflow paragraphs, translate, or export it as TXT. You can check a quote against a scanned page before copying it into your notes.
 - **Silent OCR and image import** — Copy recognition results straight to the clipboard, or send an image to OCR from Finder's Open With menu, drag and drop, or the clipboard. You can also open local images for annotation.
 
+<p align="center">
+  <img src="Docs/assets/demo-ocr.gif" width="680" alt="On-device OCR demo" /><br />
+  <sub><b>On-device OCR</b> — capture any region to extract, edit, reflow, or translate text</sub>
+</p>
+
 ### Make it yours
 
 - Set common languages, translation service order, global shortcuts, and screenshot toolbar actions. The translation panel can follow the pointer, remember its position, or stay pinned.
 - Choose from system, light, and dark appearances, with Reduce Motion support and six interface languages (English, Simplified Chinese, Traditional Chinese, Japanese, Korean, and Spanish).
+
+<p align="center">
+  <img src="Docs/assets/demo-settings.gif" width="680" alt="Settings and customization demo" /><br />
+  <sub><b>Settings &amp; themes</b> — configure shortcuts, services, toolbars, and appearance</sub>
+</p>
 
 ## Download
 
