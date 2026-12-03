@@ -238,6 +238,8 @@
 "followLatestTranslation" = "최신 번역문 따라가기";
 "followPointer" = "포인터 따라가기";
 "followSystem" = "시스템 설정 따르기";
+"contentFontSize" = "본문 글자 크기";
+"pointSizeValue" = "%1$@ pt";
 "fontSize" = "글꼴 크기";
 "fontSizePt" = "글꼴 크기: %1$@ pt";
 "forExampleGpt4oMini" = "예: gpt-4o-mini";

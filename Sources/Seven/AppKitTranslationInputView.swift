@@ -16,6 +16,7 @@ final class AppKitTranslationInputView: LayerBackedView, NSTextViewDelegate, The
     private var counterHeightConstraint: NSLayoutConstraint!
     private var maximumHeight: CGFloat
     private var appliesModelText = false
+    private var deferredContentFontSize: CGFloat?
     private var synchronizedInput = ""
 
     func refreshInterfaceLanguage() {
@@ -50,7 +51,11 @@ final class AppKitTranslationInputView: LayerBackedView, NSTextViewDelegate, The
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
         textView.delegate = self
-        textView.onCompositionFinished = { [weak self] in self?.publishCommittedInput() }
+        textView.onCompositionFinished = { [weak self] in
+            guard let self else { return }
+            if let size = self.deferredContentFontSize { self.applyContentFontSize(size) }
+            self.publishCommittedInput()
+        }
         textView.onEditingLayoutChange = { [weak self] in self?.onEditingLayoutChange?() }
         textView.maximumVisibleHeight = maximumHeight
         textView.drawsBackground = false
@@ -156,6 +161,19 @@ final class AppKitTranslationInputView: LayerBackedView, NSTextViewDelegate, The
 
     func finishViewportLayout() {
         textView.revealDeferredInsertionPoint()
+    }
+
+    func applyContentFontSize(_ size: CGFloat) {
+        if textView.hasMarkedText() {
+            deferredContentFontSize = size
+            return
+        }
+        deferredContentFontSize = nil
+        let wasApplyingModelText = appliesModelText
+        appliesModelText = true
+        textView.applyContentFont(.systemFont(ofSize: size))
+        appliesModelText = wasApplyingModelText
+        _ = updateGeometry(animated: false)
     }
 
     @discardableResult

@@ -238,6 +238,8 @@
 "followLatestTranslation" = "跟隨最新譯文";
 "followPointer" = "跟隨滑鼠";
 "followSystem" = "跟隨系統";
+"contentFontSize" = "正文字號";
+"pointSizeValue" = "%1$@ pt";
 "fontSize" = "字號";
 "fontSizePt" = "字號：%1$@ pt";
 "forExampleGpt4oMini" = "例如：gpt-4o-mini";

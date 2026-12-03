@@ -238,6 +238,8 @@
 "followLatestTranslation" = "Seguir la última traducción";
 "followPointer" = "Seguir el puntero";
 "followSystem" = "Según el sistema";
+"contentFontSize" = "Tamaño del texto";
+"pointSizeValue" = "%1$@ pt";
 "fontSize" = "Tamaño de letra";
 "fontSizePt" = "Tamaño de letra: %1$@ pt";
 "forExampleGpt4oMini" = "Por ejemplo: gpt-4o-mini";

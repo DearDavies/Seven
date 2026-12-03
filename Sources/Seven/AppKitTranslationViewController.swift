@@ -11,6 +11,8 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
     /// Bottom margin from the last section to the window edge, matching the side margins.
     private static let bottomInset = Design.Space.l
     private let model: TranslationModel
+    private let contentFontSize: ContentFontSize?
+    private var contentPointSize = Design.Text.content.size
     private let scrollView = UserActivityScrollView()
     private let documentView = FlippedView()
     private let rootStack = NSStackView()
@@ -24,6 +26,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
     private var currentProviderOrder: [TranslationProviderID] = []
     private var modelCancellable: AnyCancellable?
     private var speechCancellable: AnyCancellable?
+    private var contentFontCancellable: AnyCancellable?
     private var appleBridgeHost: NSView?
     private var reloadWorkItem: DispatchWorkItem?
     private var lastReloadTime: CFTimeInterval = 0
@@ -39,7 +42,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
     private var dirtyProviders = Set<TranslationProviderID>()
     private let followButton = SymbolButton(symbol: "arrow.down.to.line", label: L10n.text("followLatestTranslation"))
     private var followsStreamingOutput = false
-    private var markdownReadingAnchor: (() -> CGFloat?)?
+    private var readingAnchor: (() -> CGFloat?)?
     private var previousLoading = false
     private var previousInput = ""
 
@@ -47,8 +50,9 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
     private(set) var preferredPanelHeight: CGFloat = 440
     private let followButtonSize: CGFloat = 30
 
-    init(model: TranslationModel) {
+    init(model: TranslationModel, contentFontSize: ContentFontSize? = nil) {
         self.model = model
+        self.contentFontSize = contentFontSize
         self.inputView = AppKitTranslationInputView(model: model)
         self.languageBar = AppKitLanguageBar(model: model)
         self.issueView = AppKitGlobalIssueView(model: model)
@@ -79,7 +83,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
         root.addSubview(followButton)
         layoutTransition.onFrame = { [weak self] in self?.commitCurrentLayoutFrame() }
         scrollView.onUserScroll = { [weak self] isAtBottom in
-            self?.markdownReadingAnchor = nil
+            self?.readingAnchor = nil
             self?.followsStreamingOutput = isAtBottom
             self?.updateFollowButton()
         }
@@ -152,6 +156,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
         ThemeManager.shared.register(self)
         installAppleTranslationBridge()
         reloadFromModel(animated: false)
+        contentFontCancellable = contentFontSize?.$points.sink { [weak self] in self?.applyContentFontSize(CGFloat($0)) }
     }
 
     func applyTheme(_ palette: ThemePalette) {
@@ -230,7 +235,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
         let previousHeights = managedHeightConstraints().map { ($0, $0.constant) }
         if model.input != previousInput || (model.isLoading && !previousLoading) {
             followsStreamingOutput = false
-            markdownReadingAnchor = nil
+            readingAnchor = nil
         }
         previousInput = model.input
         previousLoading = model.isLoading
@@ -302,23 +307,37 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
     private func card(for provider: TranslationProviderID) -> AppKitServiceCardView {
         if let card = serviceCards[provider] { return card }
         let card = AppKitServiceCardView(model: model, provider: provider)
+        card.applyContentFontSize(contentPointSize)
         card.onPreferredHeightChange = { [weak self] _, animated in
             self?.componentHeightChanged(animated: animated)
         }
         card.onVisibleTextChange = { [weak self] in self?.renderedContentChanged(provider) }
-        card.onMarkdownReflow = { [weak self] in self?.captureMarkdownReadingAnchor() }
+        card.onMarkdownReflow = { [weak self] in self?.captureReadingAnchor() }
         serviceCards[provider] = card
         return card
     }
 
-    private func captureMarkdownReadingAnchor() {
-        guard markdownReadingAnchor == nil, !followsStreamingOutput, !isCommittingLayout else { return }
+    private func applyContentFontSize(_ size: CGFloat) {
+        guard size != contentPointSize else { return }
+        contentPointSize = size
+        captureReadingAnchor()
+        let previous = managedHeightConstraints().map { ($0, $0.constant) }
+        isApplyingModel = true
+        inputView.applyContentFontSize(size)
+        for card in serviceCards.values { card.applyContentFontSize(size) }
+        updateServiceContainerHeight()
+        isApplyingModel = false
+        performUnifiedLayout(animated: false, previousHeights: previous)
+    }
+
+    private func captureReadingAnchor() {
+        guard readingAnchor == nil, !followsStreamingOutput, !isCommittingLayout else { return }
         let y = scrollView.contentView.bounds.minY
         for provider in currentProviderOrder {
             guard let card = serviceCards[provider], card.superview != nil else { continue }
             let rect = documentView.convert(card.bounds, from: card)
             if rect.minY <= y, y < rect.maxY {
-                markdownReadingAnchor = card.readingAnchor(at: y, in: documentView)
+                readingAnchor = card.readingAnchor(at: y, in: documentView)
                 return
             }
         }
@@ -351,7 +370,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
             self.dirtyProviders.removeAll()
             for provider in dirty { self.serviceCards[provider]?.updateVisibleBodyHeight() }
             self.isApplyingModel = false
-            if self.markdownReadingAnchor != nil || previous.contains(where: { abs($0.0.constant - $0.1) > 0.01 }) {
+            if self.readingAnchor != nil || previous.contains(where: { abs($0.0.constant - $0.1) > 0.01 }) {
                 self.performUnifiedLayout(animated: self.view.window?.isVisible == true,
                                           previousHeights: previous, duration: Design.Motion.follow)
             } else {
@@ -388,7 +407,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
             constraint.constant = previous
             return (constraint, target)
         }
-        let seconds = animated && markdownReadingAnchor == nil
+        let seconds = animated && readingAnchor == nil
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? duration : 0
         layoutTransition.update(changes: changes + targets, duration: seconds) { [weak self] in
             self?.inputView.finishViewportLayout()
@@ -401,8 +420,8 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
         isCommittingLayout = true
         defer { isCommittingLayout = false }
         let previousOrigin = scrollView.contentView.bounds.origin
-        let readingAnchor = markdownReadingAnchor
-        markdownReadingAnchor = nil
+        let anchor = readingAnchor
+        readingAnchor = nil
         let cards = currentProviderOrder.compactMap { serviceCards[$0] }
         serviceContainerHeightConstraint.constant = cards.reduce(
             CGFloat(max(0, cards.count - 1)) * serviceStack.spacing
@@ -440,7 +459,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
             scrollToBottom()
         } else {
             let origin = NSPoint(x: previousOrigin.x, y: min(
-                max(0, readingAnchor?() ?? previousOrigin.y), max(0, documentView.frame.height - scrollView.contentSize.height)
+                max(0, anchor?() ?? previousOrigin.y), max(0, documentView.frame.height - scrollView.contentSize.height)
             ))
             if scrollView.contentView.bounds.origin != origin {
                 scrollView.contentView.scroll(to: origin)
@@ -490,7 +509,7 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
         renderedLayoutWorkItem = nil
         dirtyProviders.removeAll()
         followsStreamingOutput = false
-        markdownReadingAnchor = nil
+        readingAnchor = nil
         structuralTransactionActive = true
         pendingReload = false
         model.beginClearTransition()

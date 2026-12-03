@@ -287,6 +287,22 @@ private struct FixedLocalTranscription: TextRecognizing {
         let reopened = ScreenshotOCRWindowController(result: seed, defaults: defaults)
         defer { reopened.close() }
         XCTAssertEqual(reopened.textView.font?.pointSize, largeSize)
+
+        for _ in 0..<5 {
+            window.sendEvent(try XCTUnwrap(NSEvent(cgEvent: scroll)))
+        }
+        XCTAssertEqual(controller.textView.font?.pointSize, 18)
+    }
+
+    func testLegacyOCRFontUsesNearestSharedSettingUntilChanged() throws {
+        let suite = "OCRFontTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(28, forKey: "ocr.fontSize.v1")
+        let preference = ContentFontSize(defaults: defaults)
+        XCTAssertEqual(preference.points, 18)
+        preference.adjust(by: -1)
+        XCTAssertEqual(ContentFontSize(defaults: defaults).points, 17)
     }
 
     func testToolbarSourceSelectorLeavesNativeCloseControlReachable() throws {

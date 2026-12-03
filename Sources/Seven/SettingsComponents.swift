@@ -968,13 +968,27 @@ struct SettingsSliderRow: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let valueLabel: String
+    var step: Double? = nil
+
+    @ViewBuilder private var slider: some View {
+        if let step {
+            Slider(value: $value, in: range, step: step)
+        } else {
+            Slider(value: $value, in: range)
+        }
+    }
+
     var body: some View {
         LabeledContent {
             HStack(spacing: Design.Space.m) {
-                Slider(value: $value, in: range)
+                slider
                     .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
                     .frame(width: Design.Settings.sliderWidth)
-                Text(valueLabel).monospacedDigit().frame(width: Design.Settings.valueWidth, alignment: .trailing)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(valueLabel)
+                Text(valueLabel).monospacedDigit()
+                    .frame(width: Design.Settings.valueWidth, alignment: .trailing)
+                    .accessibilityHidden(true)
             }
         } label: { Text(title).font(Design.Settings.rowFont) }
     }

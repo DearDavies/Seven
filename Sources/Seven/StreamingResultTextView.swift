@@ -249,6 +249,13 @@ final class StreamingResultTextView: NSTextView {
         startTimerIfNeeded()
     }
 
+    func applyPlainTextFont(_ font: NSFont) {
+        pending.addAttribute(.font, value: font, range: NSRange(location: 0, length: pending.length))
+        if let storage = textStorage, storage.length > 0 {
+            storage.addAttribute(.font, value: font, range: NSRange(location: 0, length: storage.length))
+        }
+    }
+
     private func startTimerIfNeeded() {
         guard !renderingSuspended, revealTimer == nil, pendingOffset < pending.length else { return }
         isRevealing = true

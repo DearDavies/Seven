@@ -238,6 +238,8 @@
 "followLatestTranslation" = "Follow Latest Translation";
 "followPointer" = "Follow Pointer";
 "followSystem" = "Follow System";
+"contentFontSize" = "Body Font Size";
+"pointSizeValue" = "%1$@ pt";
 "fontSize" = "Font Size";
 "fontSizePt" = "Font Size: %1$@ pt";
 "forExampleGpt4oMini" = "For example: gpt-4o-mini";

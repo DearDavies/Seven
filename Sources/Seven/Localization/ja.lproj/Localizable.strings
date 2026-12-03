@@ -238,6 +238,8 @@
 "followLatestTranslation" = "最新の訳文に追従";
 "followPointer" = "ポインタに追従";
 "followSystem" = "システムに合わせる";
+"contentFontSize" = "本文の文字サイズ";
+"pointSizeValue" = "%1$@ pt";
 "fontSize" = "フォントサイズ";
 "fontSizePt" = "フォントサイズ：%1$@ pt";
 "forExampleGpt4oMini" = "例：gpt-4o-mini";

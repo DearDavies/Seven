@@ -18,6 +18,13 @@ extension SettingsView {
                 ), options: AppearanceMode.allCases.map { ($0, $0.title) })
                 SettingsThemePickerRow(variant: .light, manager: themeManager)
                 SettingsThemePickerRow(variant: .dark, manager: themeManager)
+                SettingsSliderRow(
+                    title: L10n.text("contentFontSize"),
+                    value: $contentFontSize.sliderValue,
+                    range: ContentFontSize.range,
+                    valueLabel: L10n.format("pointSizeValue", String(Int(contentFontSize.points))),
+                    step: 1
+                )
                 SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
                     get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }
                 ), explanation: launchAtLogin.message)
