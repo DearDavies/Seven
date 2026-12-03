@@ -183,7 +183,7 @@ for localization in "$project_dir/Sources/Seven/Localization/"*.lproj; do
   cp -R "$localization" "$app/Contents/Resources/"
 done
 cp "$compiled_assets/Assets.car" "$compiled_assets/AppIcon.icns" "$app/Contents/Resources/"
-cp "$project_dir/Sources/Seven/Art/Shiba.usdz" "$app/Contents/Resources/"
+cp "$project_dir/Sources/Seven/Art/Shiba.usdz" "$project_dir/Sources/Seven/Art/OCRCompletion.mp3" "$app/Contents/Resources/"
 # Distribute the statically linked Markdown parser's license and copyright notice with the app.
 licenses="$app/Contents/Resources/Licenses"
 mkdir -p "$licenses"

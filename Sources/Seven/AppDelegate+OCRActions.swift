@@ -1,8 +1,11 @@
 import AppKit
 
 extension AppDelegate {
-    // macOS displays the system Glass sound as Crystal in Sound settings.
-    private static let silentOCRCompletionSound = NSSound(contentsOfFile: "/System/Library/Sounds/Glass.aiff", byReference: true)
+    private static let silentOCRCompletionSound: NSSound? = {
+        let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
+        guard let url = bundle.url(forResource: "OCRCompletion", withExtension: "mp3") else { return nil }
+        return NSSound(contentsOf: url, byReference: true)
+    }()
 
     @objc func captureOCR() { startOCR(.standard) }
     func startOCR(_ mode:OCRMode) {

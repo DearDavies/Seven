@@ -19,7 +19,7 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "Markdown", package: "swift-markdown")
             ],
-            resources: [.process("Localization"), .copy("Art/Shiba.usdz")],
+            resources: [.process("Localization"), .copy("Art/Shiba.usdz"), .copy("Art/OCRCompletion.mp3")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "SevenTests", dependencies: ["Seven"])
