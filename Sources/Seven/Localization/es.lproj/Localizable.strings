@@ -35,6 +35,7 @@
 "apiFormat" = "Formato de API";
 "app.quit" = "Salir";
 "appearance" = "Apariencia";
+"colorMode" = "Modo de color";
 "appleTranslation" = "Traducción de Apple";
 "appleTranslationIsCurrentlyUnavailable" = "La traducción de Apple no está disponible en este momento.";
 "appleTranslationResult" = "Resultado de Traducción de Apple";
@@ -238,6 +239,10 @@
 "followLatestTranslation" = "Seguir la última traducción";
 "followPointer" = "Seguir el puntero";
 "followSystem" = "Según el sistema";
+"contentFontSize" = "Tamaño del texto";
+"contentFontSizeDescription" = "Mantén pulsada ⌘ y desplázate en la ventana de traducción o en la de OCR para ajustar el texto.";
+"maximumInputHeightDescription" = "El número de líneas mostrado se actualiza automáticamente al cambiar el tamaño del texto.";
+"pointSizeValue" = "%1$@ pt";
 "fontSize" = "Tamaño de letra";
 "fontSizePt" = "Tamaño de letra: %1$@ pt";
 "forExampleGpt4oMini" = "Por ejemplo: gpt-4o-mini";
@@ -314,6 +319,7 @@
 "maximum" = "Máximo";
 "maximumInputHeight" = "Altura máxima de la entrada";
 "maximumWindowHeight" = "Altura máxima de la ventana";
+"maximumWindowHeightDescription" = "Limita la altura de la ventana de traducción a un porcentaje de la altura disponible de la pantalla.";
 "medium" = "Medio";
 "mergeLineBreaks" = "Combinar saltos de línea";
 "minimal" = "Mínimo";
@@ -481,7 +487,6 @@
 "secondsCurrent" = "%1$@ s (actual)";
 "selectAll" = "Seleccionar todo";
 "selectAnAreaToRecognizeAndCopy" = "Selecciona un área para reconocer y copiar el texto sin abrir una ventana de resultados.";
-"selectAnAreaToRecognizeTextOn" = "Selecciona un área para reconocer el texto en este Mac y abrir la ventana de resultados.";
 "selectAnEntry" = "Selecciona una entrada";
 "selectFullScreen" = "Seleccionar toda la pantalla";
 "selectionShortcuts" = "Atajos de selección";

@@ -35,6 +35,7 @@
 "apiFormat" = "API 形式";
 "app.quit" = "終了";
 "appearance" = "外観";
+"colorMode" = "カラーモード";
 "appleTranslation" = "Apple 翻訳";
 "appleTranslationIsCurrentlyUnavailable" = "Apple 翻訳は現在利用できません。";
 "appleTranslationResult" = "Apple 翻訳の結果";
@@ -238,6 +239,10 @@
 "followLatestTranslation" = "最新の訳文に追従";
 "followPointer" = "ポインタに追従";
 "followSystem" = "システムに合わせる";
+"contentFontSize" = "本文の文字サイズ";
+"contentFontSizeDescription" = "翻訳ウインドウまたは OCR ウインドウで ⌘ を押しながらスクロールすると、文字サイズを調整できます。";
+"maximumInputHeightDescription" = "文字サイズを変えると、行数の目安も自動で変わります。";
+"pointSizeValue" = "%1$@ pt";
 "fontSize" = "フォントサイズ";
 "fontSizePt" = "フォントサイズ：%1$@ pt";
 "forExampleGpt4oMini" = "例：gpt-4o-mini";
@@ -314,6 +319,7 @@
 "maximum" = "最大";
 "maximumInputHeight" = "入力欄の高さの上限";
 "maximumWindowHeight" = "ウィンドウの高さの上限";
+"maximumWindowHeightDescription" = "画面の使用可能な高さに対する割合で、翻訳ウインドウの高さの上限を設定します。";
 "medium" = "中";
 "mergeLineBreaks" = "改行をまとめる";
 "minimal" = "最小";
@@ -481,7 +487,6 @@
 "secondsCurrent" = "%1$@ 秒（現在）";
 "selectAll" = "すべてを選択";
 "selectAnAreaToRecognizeAndCopy" = "範囲を選ぶと、結果ウィンドウを開かずにテキストを認識してコピーします。";
-"selectAnAreaToRecognizeTextOn" = "範囲を選ぶと、この Mac でテキストを認識して結果ウィンドウを開きます。";
 "selectAnEntry" = "項目を選択";
 "selectFullScreen" = "画面全体を選択";
 "selectionShortcuts" = "範囲選択のショートカット";

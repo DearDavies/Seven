@@ -224,8 +224,7 @@ enum Design {
         static let windowWidth: CGFloat = 820
         static let minimumHeight: CGFloat = 560
         static let maximumHeight: CGFloat = 900
-        static let sliderWidth: CGFloat = 180
-        static let valueWidth: CGFloat = 120
+        static let sliderWidth: CGFloat = 168
     }
 
     /// Visual metrics for the screenshot dimming mask and selection border.
@@ -326,8 +325,6 @@ enum Design {
     enum OCR {
         /// Time a failed task remains readable in the floating status overlay.
         static let failureFeedbackDuration: Duration = .seconds(5)
-        static let minimumFontSize: CGFloat = 11
-        static let maximumFontSize: CGFloat = 32
         static let windowSize = NSSize(width: 760, height: 560)
         static let comparisonSize = NSSize(width: 1040, height: 680)
         // Both views share the same minimum window size to fit both panes and margins without resizing the window frame on switch.

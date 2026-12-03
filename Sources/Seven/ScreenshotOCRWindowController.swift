@@ -40,6 +40,7 @@ import UniformTypeIdentifiers
     }
     private var serviceObserver: AnyCancellable?
     private var languageObserver: AnyCancellable?
+    private var contentFontObserver: AnyCancellable?
     private var availableServices: [OCRAIService] = []
     private(set) var isPinned = false
     let textView = OCRResultTextView()
@@ -112,6 +113,7 @@ import UniformTypeIdentifiers
          recognizer: (any TextRecognizing)? = nil,
          recognizerFactory: (@Sendable (String) -> any TextRecognizing)? = nil,
          defaults: UserDefaults? = .standard,
+         contentFontSize: ContentFontSize? = nil,
          supportedLanguages: [String]? = nil, copy: ((String) -> Bool)? = nil,
          failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration) {
         self.failureFeedbackDuration = failureFeedbackDuration
@@ -125,7 +127,8 @@ import UniformTypeIdentifiers
         let saved = defaults?.string(forKey: OCRRecognitionLanguages.preferenceKey) ?? LanguageCatalog.automatic
         language = self.supportedLanguages.contains(saved) ? saved : LanguageCatalog.automatic
         self.copy = copy ?? { text in NSPasteboard.general.clearContents(); return NSPasteboard.general.setString(text, forType: .string) }
-        let window = OCRResultPanel(contentRect: NSRect(origin: .zero, size: showsOriginal ? Design.OCR.comparisonSize : Design.OCR.windowSize),
+        let contentFontSize = contentFontSize ?? ContentFontSize(defaults: defaults)
+        let window = ContentFontPanel(contentRect: NSRect(origin: .zero, size: showsOriginal ? Design.OCR.comparisonSize : Design.OCR.windowSize),
                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = L10n.text("recognizeText"); window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -135,11 +138,12 @@ import UniformTypeIdentifiers
         window.minSize = Design.OCR.minimumSize
         window.standardWindowButton(.zoomButton)?.isHidden = true
         super.init(window: window)
-        window.onFontScroll = { [weak self] steps in self?.adjustFontSize(by: steps) }
+        window.onFontScroll = contentFontSize.adjust(by:)
         imagePreview?.setPresentationActive(false)
         imagePreview?.onMenuTrackingChange = { [weak self] tracking in self?.menuTracking = tracking }
         imagePreview?.recognitionLanguage = language
         buildContent(window)
+        contentFontObserver = contentFontSize.$points.sink { [weak self] in self?.applyContentFontSize($0) }
         ThemeManager.shared.register(self)
         window.delegate = self; restoreGeometry()
         if let layoutSource {
@@ -169,8 +173,6 @@ import UniformTypeIdentifiers
     private func buildContent(_ window: NSWindow) {
         let scroll = NSScrollView(); scroll.documentView = textView; scroll.hasVerticalScroller = true
         scroll.drawsBackground = false; OverlayScrollerPolicy.configure(scroll)
-        let storedSize = defaults?.object(forKey: OCRWindowPreferences.fontSize) as? NSNumber
-        textView.font = resultFont(at: storedSize.map { CGFloat($0.doubleValue) } ?? Design.Text.content.nsFont.pointSize)
         textView.drawsBackground = false; textView.isRichText = false; textView.allowsUndo = true
         // OCR and manual corrections must retain literal punctuation and whitespace.
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -672,27 +674,11 @@ import UniformTypeIdentifiers
         !isRecognizing && textView.string.contains { !$0.isWhitespace }
     }
 
-    private func resultFont(at size: CGFloat) -> NSFont {
-        let base = Design.Text.content.nsFont
-        guard size.isFinite else { return base }
-        let clamped = min(max(size, Design.OCR.minimumFontSize), Design.OCR.maximumFontSize)
-        return NSFontManager.shared.convert(base, toSize: clamped)
-    }
-
-    private func adjustFontSize(by steps: Int) {
-        let current = textView.font?.pointSize ?? Design.Text.content.nsFont.pointSize
-        let font = resultFont(at: current + CGFloat(steps))
-        guard font.pointSize != current else { return }
-        let undo = textView.undoManager
-        let selectedRanges = textView.selectedRanges
+    private func applyContentFontSize(_ points: Double) {
         let wasReplacingText = replacingText
         replacingText = true
-        undo?.disableUndoRegistration()
-        textView.font = font
-        textView.selectedRanges = selectedRanges
-        undo?.enableUndoRegistration()
+        textView.applyContentFont(.systemFont(ofSize: CGFloat(points)))
         replacingText = wasReplacingText
-        defaults?.set(Double(font.pointSize), forKey: OCRWindowPreferences.fontSize)
     }
 
     private func statusTextColor(in palette: ThemePalette) -> NSColor {
@@ -745,7 +731,7 @@ import UniformTypeIdentifiers
         compressedImage = nil
         layoutSource = nil
         localResults.removeAll(); aiResults.removeAll(); displayedAI = nil
-        serviceObserver = nil; languageObserver = nil
+        serviceObserver = nil; languageObserver = nil; contentFontObserver = nil
         textView.string = ""
         textView.undoManager?.removeAllActions()
         progressKey = nil
@@ -825,34 +811,6 @@ private final class OCRCancelButton: NSButton {
     }
 }
 
-private final class OCRResultPanel: NSPanel {
-    var onFontScroll: ((Int) -> Void)?
-    private var accumulatedScroll: CGFloat = 0
-
-    override func sendEvent(_ event: NSEvent) {
-        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        guard event.type == .scrollWheel, modifiers == .command, let onFontScroll else {
-            if event.type == .scrollWheel { accumulatedScroll = 0 }
-            super.sendEvent(event)
-            return
-        }
-        guard event.momentumPhase.isEmpty else { return }
-        if !event.hasPreciseScrollingDeltas {
-            if event.scrollingDeltaY != 0 { onFontScroll(event.scrollingDeltaY > 0 ? 1 : -1) }
-            return
-        }
-        if event.phase.contains(.began) { accumulatedScroll = 0 }
-        accumulatedScroll += event.scrollingDeltaY
-        let stepDistance: CGFloat = 12
-        let steps = Int(accumulatedScroll / stepDistance)
-        if steps != 0 {
-            accumulatedScroll -= CGFloat(steps) * stepDistance
-            onFontScroll(steps)
-        }
-        if !event.phase.intersection([.ended, .cancelled]).isEmpty { accumulatedScroll = 0 }
-    }
-}
-
 private final class OCRMenuItem: NSMenuItem {
     private let handler: () -> Void
     init(title: String, handler: @escaping () -> Void) {
@@ -905,7 +863,6 @@ final class OCRResultTextView: NSTextView {
 
 /// Persists display preferences; never saves images or recognized text.
 enum OCRWindowPreferences {
-    static let fontSize = "ocr.fontSize.v1"
     static let showOriginal = "ocr.showOriginal.v1"
     static let frame = "ocr.windowFrame.v1"
     // Used only for reading legacy window geometry.

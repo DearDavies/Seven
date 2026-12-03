@@ -15,7 +15,7 @@ enum OCRMode:String,CaseIterable,Identifiable {
     var id:Self {self}
     var titleMessage: LocalizedMessage { self == .standard ? "OCR" : .key("silentOCR") }
     var title: String { titleMessage.text }
-    var explanation:String {self == .standard ? L10n.text("selectAnAreaToRecognizeTextOn"):L10n.text("selectAnAreaToRecognizeAndCopy")}
+    var explanation: String? { self == .silent ? L10n.text("selectAnAreaToRecognizeAndCopy") : nil }
 }
 
 enum OCRFailure:LocalizedError,Equatable {

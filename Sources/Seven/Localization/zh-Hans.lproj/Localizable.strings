@@ -34,7 +34,8 @@
 "anotherAppInterceptedThatShortcutTryA" = "刚才的组合被其他应用拦截了，请换一个";
 "apiFormat" = "接口格式";
 "app.quit" = "退出";
-"appearance" = "颜色模式";
+"appearance" = "外观";
+"colorMode" = "颜色模式";
 "appleTranslation" = "Apple 翻译";
 "appleTranslationIsCurrentlyUnavailable" = "Apple 翻译当前不可用。";
 "appleTranslationResult" = "Apple 翻译结果";
@@ -238,6 +239,10 @@
 "followLatestTranslation" = "跟随最新译文";
 "followPointer" = "跟随鼠标";
 "followSystem" = "跟随系统";
+"contentFontSize" = "正文字号";
+"contentFontSizeDescription" = "在翻译浮窗或 OCR 窗口中按住 ⌘ 滚动，可调整字号。";
+"maximumInputHeightDescription" = "设置的行数会根据字体的大小变化而自动改变";
+"pointSizeValue" = "%1$@ pt";
 "fontSize" = "字号";
 "fontSizePt" = "字号：%1$@ pt";
 "forExampleGpt4oMini" = "例如：gpt-4o-mini";
@@ -314,6 +319,7 @@
 "maximum" = "最高";
 "maximumInputHeight" = "输入框最大高度";
 "maximumWindowHeight" = "最大窗口高度";
+"maximumWindowHeightDescription" = "按屏幕可用高度的百分比设置翻译浮窗的高度上限。";
 "medium" = "中";
 "mergeLineBreaks" = "合并换行";
 "minimal" = "极少";
@@ -481,7 +487,6 @@
 "secondsCurrent" = "%1$@ 秒（当前）";
 "selectAll" = "全选";
 "selectAnAreaToRecognizeAndCopy" = "框选后识别并复制文字，不显示结果窗口。";
-"selectAnAreaToRecognizeTextOn" = "框选后在本机识别文字，打开结果窗口。";
 "selectAnEntry" = "选择一条记录";
 "selectFullScreen" = "选择全屏";
 "selectionShortcuts" = "选区提示";

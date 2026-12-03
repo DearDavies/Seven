@@ -968,13 +968,46 @@ struct SettingsSliderRow: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let valueLabel: String
+    var step: Double? = nil
+    var explanation: String? = nil
+    var accessibilityValueLabel: String? = nil
+    var widestValueLabel: String? = nil
+
+    @ViewBuilder private var slider: some View {
+        if let step {
+            Slider(value: $value, in: range, step: step)
+        } else {
+            Slider(value: $value, in: range)
+        }
+    }
+
     var body: some View {
+        if let explanation {
+            VStack(alignment: .leading, spacing: Design.Space.xs) {
+                sliderRow
+                SettingsNote(text: explanation, multiline: true)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            sliderRow
+        }
+    }
+
+    private var sliderRow: some View {
         LabeledContent {
-            HStack(spacing: Design.Space.m) {
-                Slider(value: $value, in: range)
+            HStack(spacing: Design.Space.s) {
+                slider
                     .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
                     .frame(width: Design.Settings.sliderWidth)
-                Text(valueLabel).monospacedDigit().frame(width: Design.Settings.valueWidth, alignment: .trailing)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(accessibilityValueLabel ?? valueLabel)
+                ZStack(alignment: .trailing) {
+                    if let widestValueLabel { Text(widestValueLabel).hidden() }
+                    Text(valueLabel)
+                }
+                .monospacedDigit()
+                .fixedSize()
+                .accessibilityHidden(true)
             }
         } label: { Text(title).font(Design.Settings.rowFont) }
     }

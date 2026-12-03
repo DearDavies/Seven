@@ -11,7 +11,7 @@ extension AppDelegate {
     @discardableResult
     internal func setupTranslationPanel() -> TranslationPanel {
         if let panel { return panel }
-        let panel = TranslationPanel(model: model)
+        let panel = TranslationPanel(model: model, contentFontSize: .shared)
         self.panel = panel
         panel.title = "Seven"
         panel.titleVisibility = .hidden
@@ -33,7 +33,7 @@ extension AppDelegate {
         if let screen = NSScreen.main {
             model.updatePanelScreenHeight(screen.visibleFrame.height)
         }
-        let translationViewController = AppKitTranslationViewController(model: model)
+        let translationViewController = AppKitTranslationViewController(model: model, contentFontSize: .shared)
         translationViewController.onPreferredPanelHeightChange = { [weak self] height in
             guard height.isFinite, height > 0 else { return }
             self?.preferredPanelHeight = height

@@ -41,14 +41,14 @@ extension AppDelegate {
         }
     }
     func showScreenshotOCR(_ image: NSImage, level: NSWindow.Level? = nil) {
-        let controller = ScreenshotOCRWindowController(image: image)
+        let controller = ScreenshotOCRWindowController(image: image, contentFontSize: .shared)
         presentOCR(controller,level:level)
     }
     func showRecognizedOCR(_ result:RecognizedOCRText, image: NSImage) {
-        presentOCR(ScreenshotOCRWindowController(image: image, result: result))
+        presentOCR(ScreenshotOCRWindowController(image: image, result: result, contentFontSize: .shared))
     }
     @objc func openOCRWindow() {
-        let controller = ocrWindowController ?? ScreenshotOCRWindowController()
+        let controller = ocrWindowController ?? ScreenshotOCRWindowController(contentFontSize: .shared)
         presentOCR(controller)
     }
     private func presentOCR(_ controller:ScreenshotOCRWindowController,level:NSWindow.Level? = nil) {

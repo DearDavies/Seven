@@ -182,6 +182,11 @@ final class AppKitServiceCardView: LayerBackedView, ThemeApplying {
         needsLayout = true
     }
 
+    func applyContentFontSize(_ size: CGFloat) {
+        bodyView.applyContentFontSize(size)
+        updateVisibleBodyHeight()
+    }
+
     private func updateProgress() {
         let running = lastResult?.phase.isRunning == true || bodyView.isRevealing
         progress.alphaValue = running ? 1 : 0

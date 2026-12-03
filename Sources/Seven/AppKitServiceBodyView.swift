@@ -22,6 +22,7 @@ final class AppKitServiceBodyView: FlippedView, NSTextViewDelegate, ThemeApplyin
 
     private let model: TranslationModel
     private let textView = StreamingResultTextView()
+    private var contentFont = Design.Text.content.nsFont
     private let actions = NSStackView()
     private var result: TranslationServiceResult?
     private var renderedPlainText = ""
@@ -107,6 +108,24 @@ final class AppKitServiceBodyView: FlippedView, NSTextViewDelegate, ThemeApplyin
 
     required init?(coder: NSCoder) { nil }
 
+    func applyContentFontSize(_ size: CGFloat) {
+        guard size != contentFont.pointSize else { return }
+        contentFont = .systemFont(ofSize: size)
+        if isShowingRichMarkdown {
+            markdownNeedsRestyle = true
+            if !renderingSuspended, let (snapshot, parsed) = lastMarkdown {
+                displayMarkdown(snapshot, parsed: parsed)
+            }
+        } else if rendersPlainTranslation {
+            textView.applyPlainTextFont(contentFont)
+        } else if !renderingSuspended, let result, result.dictionaryEntry != nil {
+            dictionaryTerms.removeAll()
+            pronunciationLocations.removeAll()
+            textView.replace(with: attributedText(for: result), preservingSelection: true)
+        }
+        textMeasurementDirty = true
+    }
+
     func invalidateLocalizedActions() {
         actionSignature = ""
         textView.refreshMarkdownCodeLabels()
@@ -185,7 +204,7 @@ final class AppKitServiceBodyView: FlippedView, NSTextViewDelegate, ThemeApplyin
             let seedLength = batches && source.length > limit
                 ? NSMaxRange(source.rangeOfComposedCharacterSequence(at: limit - 1)) : source.length
             let seed = source.substring(to: seedLength)
-            replaceMarkdownText(styled(seed, font: Design.Text.content.nsFont, color: .ink, lineSpacing: 6))
+            replaceMarkdownText(styled(seed, font: contentFont, color: .ink, lineSpacing: 6))
             isShowingRichMarkdown = false
             rendersPlainTranslation = true
             renderedPlainText = seed
@@ -196,7 +215,7 @@ final class AppKitServiceBodyView: FlippedView, NSTextViewDelegate, ThemeApplyin
         if !continues { textView.replace(with: NSAttributedString(string: "")) }
         let suffix = source.substring(from: previousCount)
         if !suffix.isEmpty {
-            textView.append(styled(suffix, font: Design.Text.content.nsFont, color: .ink, lineSpacing: 6),
+            textView.append(styled(suffix, font: contentFont, color: .ink, lineSpacing: 6),
                             progressively: progressively, batches: batches)
         }
         rendersPlainTranslation = true
@@ -242,7 +261,8 @@ final class AppKitServiceBodyView: FlippedView, NSTextViewDelegate, ThemeApplyin
 
     private func renderMarkdown(_ document: ResultMarkdownDocument, width: CGFloat?) {
         renderedMarkdownWidth = width
-        let text = ResultMarkdownRenderer(palette: palette).render(document, availableWidth: width)
+        let text = ResultMarkdownRenderer(palette: palette, contentSize: contentFont.pointSize)
+            .render(document, availableWidth: width)
         replaceMarkdownText(text, markdown: true)
     }
 
@@ -442,7 +462,7 @@ final class AppKitServiceBodyView: FlippedView, NSTextViewDelegate, ThemeApplyin
             }
             return styled(
                 result.text,
-                font: Design.Text.content.nsFont,
+                font: contentFont,
                 color: .ink,
                 lineSpacing: 6
             )
@@ -459,7 +479,7 @@ final class AppKitServiceBodyView: FlippedView, NSTextViewDelegate, ThemeApplyin
         value.addAttribute(StreamingResultTextView.arrowCursorAttribute, value: true, range: NSRange(location: 0, length: value.length))
         if provider == .youdao, !translatedText.isEmpty, translatedText != entry.formattedText {
             beginParagraph(in: value, spacing: Design.Space.xs)
-            append(translatedText, to: value, font: Design.Text.content.nsFont)
+            append(translatedText, to: value, font: contentFont)
         }
         if provider != .youdao || model.youdaoShowsPronunciations {
             if provider == .youdao {
@@ -509,14 +529,14 @@ final class AppKitServiceBodyView: FlippedView, NSTextViewDelegate, ThemeApplyin
                     let indent = (parts.prefix as NSString).size(withAttributes: [.font: Design.Text.dictionaryAuxiliary.nsFont]).width + Design.Space.s
                     let start = value.length
                     append(parts.prefix + "\t", to: value, font: Design.Text.dictionaryAuxiliary.nsFont, color: .inkSecondary)
-                    append(parts.meaning, to: value, font: Design.Text.content.nsFont)
+                    append(parts.meaning, to: value, font: contentFont)
                     let paragraph = NSMutableParagraphStyle()
                     paragraph.headIndent = indent
                     paragraph.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
                     paragraph.lineSpacing = Design.Space.xs
                     value.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: start, length: value.length - start))
                 } else {
-                    append(block.text, to: value, font: Design.Text.content.nsFont)
+                    append(block.text, to: value, font: contentFont)
                 }
             }
             if !entry.forms.isEmpty {

@@ -181,6 +181,7 @@ struct SettingsView: View {
     @State var recordingInputShortcut = false
     @State var recordingReplacementShortcut = false
     var themeManager = ThemeManager.shared
+    @ObservedObject var contentFontSize = ContentFontSize.shared
     @State var panelPlacement = PanelPlacementMode.stored()
     @State var recordingShortcut = false
     @State var recordingScreenshotShortcut = false

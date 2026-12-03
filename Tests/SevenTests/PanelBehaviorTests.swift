@@ -522,6 +522,33 @@ extension PanelBehaviorTests {
         XCTAssertEqual(model.input, "Text from a screenshot")
     }
 
+    func testMaximumInputHeightEstimatesFewerLinesAtLargerTextSize() {
+        let height = Int(AutoGrowingTextHeightPolicy.defaultMaximum)
+        let smaller = SettingsView.approximateInputLineCount(maximumHeight: height, fontSize: 13)
+        let larger = SettingsView.approximateInputLineCount(maximumHeight: height, fontSize: 18)
+        XCTAssertGreaterThan(smaller, larger)
+    }
+
+    func testLargerFontKeepsInputViewportAtConfiguredHeightLimit() throws {
+        let model = try panelModel()
+        model.setInputMaximumHeight(180)
+        model.input = String(repeating: "An input line\n", count: 20)
+        let input = AppKitTranslationInputView(model: model)
+        let scroll = try XCTUnwrap(input.subviews.compactMap { $0 as? NSScrollView }.first)
+        let editor = try XCTUnwrap(scroll.documentView)
+        input.frame.size = NSSize(width: 500, height: input.preferredHeight)
+        input.layoutSubtreeIfNeeded()
+        let initialContentHeight = editor.frame.height
+        let limit = CGFloat(model.inputMaximumHeight)
+        XCTAssertEqual(scroll.contentSize.height, limit, accuracy: 0.5)
+
+        input.applyContentFontSize(18)
+        input.layoutSubtreeIfNeeded()
+        XCTAssertEqual(model.inputMaximumHeight, Int(limit))
+        XCTAssertEqual(scroll.contentSize.height, limit, accuracy: 0.5)
+        XCTAssertGreaterThan(editor.frame.height, initialContentHeight)
+    }
+
     func testModelRefreshPreservesInputMethodComposition() throws {
         let model = try panelModel()
         defer { model.cancel() }
@@ -537,15 +564,18 @@ extension PanelBehaviorTests {
         let markedRange = editor.markedRange()
         let markedText = editor.string
 
+        input.applyContentFontSize(18)
         _ = input.applyModel(animated: false)
         XCTAssertTrue(editor.hasMarkedText())
         XCTAssertEqual(editor.markedRange(), markedRange)
         XCTAssertEqual(editor.string, markedText)
+        XCTAssertEqual(editor.font?.pointSize, 16)
         XCTAssertEqual(model.input, "原文")
 
         editor.insertText("测试", replacementRange: automaticRange)
         XCTAssertFalse(editor.hasMarkedText())
         XCTAssertEqual(model.input, "原文测试")
+        XCTAssertEqual(editor.font?.pointSize, 18)
     }
 
     func testStreamingTextRevealsUnicodeInOrderWithoutSplittingCharacters() async {
@@ -579,6 +609,7 @@ extension PanelBehaviorTests {
         result.text = combined
         body.apply(result)
         body.renderingSuspended = true
+        body.applyContentFontSize(18)
         let before = text.string
         body.renderingSuspended = false
         result.phase = .success
@@ -595,6 +626,64 @@ extension PanelBehaviorTests {
         await fulfillment(of: [finished], timeout: 2)
         XCTAssertEqual(Array(text.string.utf16), Array(complete.utf16))
         XCTAssertFalse(body.isRevealing)
+        let storage = try XCTUnwrap(text.textStorage)
+        storage.enumerateAttribute(.font, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+            XCTAssertEqual((value as? NSFont)?.pointSize, 18)
+        }
+    }
+
+    func testContentFontSettingAndCommandWheelSyncTranslationAndOCR() throws {
+        let preference = ContentFontSize(defaults: nil)
+        let model = try panelModel()
+        model.input = "Source text"
+        model.serviceResults = [panelResult(text: "Translated text", phase: .success)]
+        let panel = TranslationPanel(model: model, contentFontSize: preference)
+        let controller = AppKitTranslationViewController(model: model, contentFontSize: preference)
+        panel.contentViewController = controller
+        let ocr = ScreenshotOCRWindowController(result: .init(text: "Recognized text", averageConfidence: 1),
+                                                defaults: nil, contentFontSize: preference)
+        defer { panel.close(); ocr.close() }
+
+        let views = screenshotDescendants(of: controller.view)
+        let editor = try XCTUnwrap(views.compactMap { $0 as? NSTextView }.first { $0.string == "Source text" })
+        let result = try XCTUnwrap(views.compactMap { $0 as? StreamingResultTextView }
+            .first { $0.string == "Translated text" })
+        let ocrPanel = try XCTUnwrap(ocr.window)
+        let selection = NSRange(location: 0, length: 6)
+        editor.setSelectedRange(selection)
+        result.setSelectedRange(selection)
+
+        func assertFontSize(_ size: CGFloat, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(preference.sliderValue, Double(size), file: file, line: line)
+            XCTAssertEqual(editor.font?.pointSize, size, file: file, line: line)
+            let font = result.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+            XCTAssertEqual(font?.pointSize, size, file: file, line: line)
+            XCTAssertEqual(ocr.textView.font?.pointSize, size, file: file, line: line)
+        }
+
+        preference.sliderValue = 13
+        assertFontSize(13)
+        func scroll(_ window: NSWindow, by amount: Int32, units: CGScrollEventUnit = .line,
+                    flags: CGEventFlags = .maskCommand) throws {
+            let event = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1,
+                                             wheel1: amount, wheel2: 0, wheel3: 0))
+            event.flags = flags
+            window.sendEvent(try XCTUnwrap(NSEvent(cgEvent: event)))
+        }
+        try scroll(panel, by: 1)
+        assertFontSize(14)
+
+        try scroll(ocrPanel, by: -1, flags: [.maskCommand, .maskShift])
+        assertFontSize(14)
+        try scroll(ocrPanel, by: -5, units: .pixel)
+        assertFontSize(14)
+        try scroll(ocrPanel, by: -7, units: .pixel)
+        assertFontSize(13)
+        try scroll(ocrPanel, by: -1)
+        assertFontSize(13)
+        XCTAssertEqual(model.input, "Source text")
+        XCTAssertEqual(editor.selectedRange(), selection)
+        XCTAssertEqual(result.selectedRange(), selection)
     }
 
     func testOnlyUserScrollToBottomEnablesFollowAndReadingEarlierPausesIt() async throws {
@@ -828,7 +917,8 @@ extension PanelBehaviorTests {
         let raw = (0..<60).map { "# Heading number \($0)\n\nBody number \($0)\n\n" }.joined()
         let result = markdownPanelResult(id: model.addService(.custom), text: raw, phase: .success)
         model.serviceResults = [result]
-        let controller = AppKitTranslationViewController(model: model)
+        let preference = ContentFontSize(defaults: nil)
+        let controller = AppKitTranslationViewController(model: model, contentFontSize: preference)
         controller.view.frame = CGRect(x: 0, y: 0, width: 570, height: 400)
         controller.view.layoutSubtreeIfNeeded()
         controller.refreshWindowLayout(animated: false)
@@ -864,6 +954,16 @@ extension PanelBehaviorTests {
         let moved = try XCTUnwrap(topOfLine(line))
         XCTAssertNotEqual(moved, initial)
         XCTAssertEqual(scroll.contentView.bounds.minY, moved + 2, accuracy: 2)
+
+        preference.sliderValue = 18
+        let storage = try XCTUnwrap(view.textStorage)
+        let bodyRange = try XCTUnwrap(storage.string.range(of: "Body number 21"))
+        let body = NSRange(bodyRange, in: storage.string)
+        let font = storage.attribute(.font, at: body.location, effectiveRange: nil) as? NSFont
+        XCTAssertEqual(font?.pointSize, 18)
+        let resized = try XCTUnwrap(topOfLine(line))
+        XCTAssertNotEqual(resized, moved)
+        XCTAssertEqual(scroll.contentView.bounds.minY, resized + 2, accuracy: 2)
     }
 
     private func markdownPanelResult(id: TranslationProviderID, text: String, phase: TranslationResultPhase) -> TranslationServiceResult {
