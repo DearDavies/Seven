@@ -353,6 +353,11 @@ enum Design {
         static let toolbarSymbolSize: CGFloat = 17
         static let toolbarButtonRadius: CGFloat = 8
         static let toolbarRadius: CGFloat = 14
+        static let toolbarBorderOpacity: CGFloat = 0.65
+        static let toolbarShadowInset: CGFloat = 20
+        static let toolbarShadowBlur: CGFloat = 9
+        static let toolbarShadowOffset = CGSize(width: 0, height: -3)
+        static let toolbarShadowOpacity: CGFloat = 0.16
         static let toolbarItemSpacing: CGFloat = 4
         static let toolbarBarInset: CGFloat = 6
         static let toolbarOptionsSpacing: CGFloat = 12

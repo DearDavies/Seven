@@ -123,6 +123,7 @@ import AppKit
         tools.hasShadow = false
         tools.level = NSWindow.Level(rawValue: window.level.rawValue + 1)
         tools.contentView = view
+        tools.installToolbarShadow()
         toolbarPanel = tools
         window.addChildWindow(tools, ordered: .above)
         if case .selection = context {
@@ -320,6 +321,8 @@ import AppKit
         updateControls()
         view.layoutSubtreeIfNeeded()
         tools.setContentSize(view.fittingSize)
+        view.layoutSubtreeIfNeeded()
+        toolbarUI.updateShadow()
         positionToolbar()
         window.makeFirstResponder(canvas)
     }
@@ -364,6 +367,7 @@ import AppKit
         content.layoutSubtreeIfNeeded()
         toolbarPanel.setContentSize(stack.fittingSize)
         content.layoutSubtreeIfNeeded()
+        toolbarUI.updateShadow()
         positionToolbar()
     }
     private func dragToolbar(by delta: CGSize) {
