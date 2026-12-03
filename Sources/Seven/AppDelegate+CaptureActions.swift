@@ -111,8 +111,7 @@ extension AppDelegate {
     }
 
     internal func startScreenshotTranslation() {
-        guard !frozenScreenshotCapture.isCapturing, scrollCapture == nil,
-              !screenshotEditors.contains(where: { $0.window?.isVisible == true }) else { return }
+        guard canOpenImageEntry else { return }
         inputReplacement.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()

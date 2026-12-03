@@ -945,29 +945,35 @@ import AppKit
               let block = result.blocks.first(where: { ImageTranslationRenderer.pixelRect($0.rect, size: canvas.bounds.size).contains(point) })
         else { return false }
         imageTranslationPopover?.close()
-        let labels = [
+        let pairs = [
             (L10n.text("imageTranslation.originalText"), block.original),
             (L10n.text("imageTranslation.translatedText"), block.translation ?? L10n.text("imageTranslation.untranslated"))
-        ].flatMap { title, text -> [NSView] in
-            let heading = NSTextField(labelWithString: title)
-            heading.textColor = .secondaryLabelColor
-            let value = NSTextField(wrappingLabelWithString: text)
-            value.isSelectable = true
-            value.preferredMaxLayoutWidth = 270
-            value.maximumNumberOfLines = 8
-            return [heading, value]
+        ]
+        let text = NSMutableAttributedString()
+        for (index, pair) in pairs.enumerated() {
+            text.append(NSAttributedString(string: (index == 0 ? "" : "\n\n") + pair.0 + "\n", attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor
+            ]))
+            text.append(NSAttributedString(string: pair.1, attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.labelColor
+            ]))
         }
-        let stack = NSStackView(views: labels)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = Design.Space.s
-        stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        let scrollingView = NSTextView.scrollableTextView()
+        guard let textView = scrollingView.documentView as? NSTextView else { return false }
+        scrollingView.drawsBackground = false
+        textView.drawsBackground = false
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.textContainerInset = NSSize(width: 10, height: 10)
+        textView.textStorage?.setAttributedString(text)
         let viewController = NSViewController()
-        viewController.view = stack
+        viewController.view = scrollingView
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = viewController
-        popover.contentSize = stack.fittingSize
+        let textSize = text.boundingRect(with: NSSize(width: 258, height: CGFloat.greatestFiniteMagnitude),
+                                         options: [.usesLineFragmentOrigin, .usesFontLeading]).size
+        popover.contentSize = NSSize(width: 290, height: min(280, max(92, ceil(textSize.height) + 32)))
         imageTranslationPopover = popover
         popover.show(relativeTo: ImageTranslationRenderer.pixelRect(block.rect, size: canvas.bounds.size), of: canvas, preferredEdge: .maxY)
         return true

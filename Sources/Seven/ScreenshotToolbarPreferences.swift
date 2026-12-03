@@ -117,8 +117,17 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         }
     }
     func item(_ action:ScreenshotToolbarAction)->Item {
-        var value=items[action.rawValue] ?? Item(visible:true,key:action.defaultKey)
-        if action.acceptsKey {value.key=value.key ?? action.defaultKey}else{value.key=nil}
+        var value = items[action.rawValue] ?? Item(visible: true, key: nil)
+        if action.acceptsKey {
+            let implicit = action.defaultKey
+            if action == .imageTranslation, value.key == nil,
+               ScreenshotToolbarAction.allCases.contains(where: {
+                   $0 != action && !$0.contexts.isDisjoint(with: action.contexts) && items[$0.rawValue]?.key == implicit
+               }) {
+                return value
+            }
+            value.key = value.key ?? implicit
+        } else { value.key = nil }
         return value
     }
     func setVisible(_ value:Bool,for action:ScreenshotToolbarAction) { var valueItem=item(action);valueItem.visible=value;items[action.rawValue]=valueItem;persist() }
