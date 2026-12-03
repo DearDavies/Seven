@@ -1,11 +1,11 @@
 import AppKit
 
 extension AppDelegate {
-    private static let silentOCRCompletionSound: NSSound? = {
-        let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
-        guard let url = bundle.url(forResource: "OCRCompletion", withExtension: "mp3") else { return nil }
-        return NSSound(contentsOf: url, byReference: true)
-    }()
+    private static let silentOCRCompletionSound = NSSound(
+        contentsOf: URL(filePath: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Shutter.aif",
+                        directoryHint: .notDirectory),
+        byReference: true
+    )
 
     @objc func captureOCR() { startOCR(.standard) }
     func startOCR(_ mode:OCRMode) {
