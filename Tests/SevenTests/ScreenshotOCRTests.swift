@@ -24,37 +24,30 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         return image
     }
 
-    func testProgrammaticCloseCancelsRecognitionAndIgnoresLateMockResult() async throws {
+    func testClosingOCRWindowCancelsRecognitionAndDiscardsItsLateResult() async throws {
         _ = NSApplication.shared
-        let recognizer = HeldScreenshotRecognizer()
-        let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer)
-        for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
-        let started = await recognizer.started
-        XCTAssertTrue(started)
-        controller.close()
-        await recognizer.release()
-        for _ in 0..<100 where !(await recognizer.returnedWhileCancelled) { try await Task.sleep(for: .milliseconds(5)) }
-        let cancelled = await recognizer.returnedWhileCancelled
-        XCTAssertTrue(cancelled)
-        XCTAssertEqual(controller.textView.string, "")
-    }
+        for closeNatively in [false, true] {
+            let recognizer = HeldScreenshotRecognizer()
+            let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil)
+            defer { controller.close() }
+            if closeNatively { controller.showWindow(nil) }
+            for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
+            let started = await recognizer.started
+            XCTAssertTrue(started, "native close: \(closeNatively)")
 
-    func testNativeCloseCancelsRecognitionAndDiscardsItsLateResult() async throws {
-        let recognizer = HeldScreenshotRecognizer()
-        let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil)
-        controller.showWindow(nil)
-        let window = try XCTUnwrap(controller.window)
-        for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
-        let started = await recognizer.started
-        XCTAssertTrue(started)
-        window.performClose(nil)
-        await recognizer.release()
-        for _ in 0..<100 where !(await recognizer.returnedWhileCancelled) { try await Task.sleep(for: .milliseconds(5)) }
-        let cancelled = await recognizer.returnedWhileCancelled
-        XCTAssertTrue(cancelled)
-        XCTAssertFalse(controller.isRecognizing)
-        XCTAssertEqual(controller.textView.string, "")
-        XCTAssertNil(controller.imagePreview?.image)
+            if closeNatively {
+                try XCTUnwrap(controller.window).performClose(nil)
+            } else {
+                controller.close()
+            }
+            await recognizer.release()
+            for _ in 0..<100 where !(await recognizer.returnedWhileCancelled) { try await Task.sleep(for: .milliseconds(5)) }
+            let cancelled = await recognizer.returnedWhileCancelled
+            XCTAssertTrue(cancelled, "native close: \(closeNatively)")
+            XCTAssertFalse(controller.isRecognizing)
+            XCTAssertEqual(controller.textView.string, "")
+            XCTAssertNil(controller.imagePreview?.image)
+        }
     }
 
     func testCloseButtonClearsAppDelegateSessionAndReopensBlankUnpinnedWindow() throws {

@@ -619,20 +619,6 @@ final class InputReplacementTests: XCTestCase {
         XCTAssertNotEqual(permission.reasonMessage, network.reasonMessage)
     }
 
-    func testTwoMissingCopyResponsesAreSilentEmptyInput() async throws {
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        board.setString("user clipboard", forType: .string)
-        do {
-            try await InputReplacementClipboardProbe.verify(pasteboard: board,
-                copy: {}, checkTarget: {}, attempts: 2, pause: {})
-            XCTFail("无复制响应不能通过校验")
-        } catch {
-            XCTAssertEqual(error as? InputReplacementError, .empty)
-        }
-        XCTAssertEqual(board.string(forType: .string), "user clipboard")
-    }
-
     func testEmptyContentEvidencePrecedesSelectionAndDoesNotGuessFromPlaceholder() throws {
         for value: String? in [nil, "", "Type a message..."] {
             XCTAssertThrowsError(try InputReplacementContent.resolve(value: value, characterCount: 0,

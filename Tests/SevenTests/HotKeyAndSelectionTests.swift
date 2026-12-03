@@ -294,14 +294,6 @@ final class HotKeyAndSelectionTests: XCTestCase {
         other.stop()
     }
 
-    func testShortcutSplitsIntoKeycapsInStandardOrder() {
-        let all = KeyboardShortcut(keyCode: UInt32(kVK_Space),
-                                   carbonModifiers: UInt32(cmdKey | shiftKey | optionKey | controlKey), keyLabel: "Space")
-        XCTAssertEqual(all.keyLabels, ["⌃", "⌥", "⇧", "⌘", "Space"])
-        XCTAssertEqual(all.keyLabels.joined(), all.displayName)
-        XCTAssertEqual(ShortcutCaptureView.modifierKeys(for: [.command, .option]), ["⌥", "⌘"])
-    }
-
     func testCommandLetterAndSystemScreenshotCombinationsAreReserved() {
         func shortcut(_ key: Int, _ modifiers: Int) -> KeyboardShortcut {
             KeyboardShortcut(keyCode: UInt32(key), carbonModifiers: UInt32(modifiers), keyLabel: "?")

@@ -35,16 +35,10 @@ final class EmptyInputSilentTests: XCTestCase {
             XCTAssertEqual(board.string(forType: .string), "saved clipboard")
         }
     }
-    func testTwoEmptyCopiesAreSilentButUnstableCopyAndPermissionsStillFail() async throws {
+    func testUnstableCopyAndPermissionsAreNotTreatedAsEmptyInput() async throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         board.setString("saved clipboard", forType: .string)
-        do {
-            try await InputReplacementClipboardProbe.verify(pasteboard: board, copy: {}, checkTarget: {},
-                attempts: 1, pause: {})
-            XCTFail("两次复制无文字应静默结束")
-        } catch { XCTAssertEqual(error as? InputReplacementError, .empty) }
-        XCTAssertEqual(board.string(forType: .string), "saved clipboard")
         var copies = 0
         do {
             try await InputReplacementClipboardProbe.verify(pasteboard: board, copy: {

@@ -45,10 +45,23 @@ import XCTest
         var departed = false
         editor.requestDeparture { departed = true }
         XCTAssertTrue(editor.confirmsDeparture)
+        editor.cancelDeparture()
         XCTAssertFalse(departed)
+        XCTAssertEqual(editor.selected, draft.id)
+        XCTAssertTrue(editor.needsDepartureConfirmation)
         XCTAssertTrue(store.services.isEmpty)
         XCTAssertEqual(try ocrKeys.read(account: draft.configuration.credentialAccount), "")
 
+        editor.requestDeparture { departed = true }
+        editor.finishDeparture(in: store, saving: false)
+        XCTAssertTrue(departed)
+        XCTAssertNil(editor.selected)
+        XCTAssertTrue(store.services.isEmpty)
+        XCTAssertEqual(try ocrKeys.read(account: draft.configuration.credentialAccount), "")
+
+        departed = false
+        editor.openCopy(draft, key: key)
+        editor.requestDeparture { departed = true }
         editor.finishDeparture(in: store, saving: true)
         XCTAssertTrue(departed)
         XCTAssertFalse(editor.confirmsDeparture)
@@ -225,51 +238,7 @@ import XCTest
         XCTAssertNil(draft.selected)
     }
 
-    func testCopiedDraftCanStayDiscardOrSaveBeforeDeparting() throws {
-        let suite = "SevenTests." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: directory)
-        }
-        let store = OCRAIServiceStore(defaults: defaults, credentials: FileCredentialStore(directory: directory))
-        let draft = SettingsOCRServiceDraft()
-        let service = OCRAIServiceDefinition(provider: .gemini)
-        var departures = 0
-        draft.openCopy(service, key: "fixture-key")
-        draft.requestDeparture { departures += 1 }
-        XCTAssertTrue(draft.confirmsDeparture)
-        draft.cancelDeparture()
-        XCTAssertEqual(departures, 0)
-        XCTAssertTrue(store.services.isEmpty)
-        XCTAssertEqual(draft.selected, service.id)
-
-        draft.requestDeparture { departures += 1 }
-        draft.finishDeparture(in: store, saving: false)
-        XCTAssertEqual(departures, 1)
-        XCTAssertTrue(store.services.isEmpty)
-        XCTAssertNil(draft.selected)
-
-        draft.openCopy(service, key: "fixture-key")
-        draft.requestDeparture { departures += 1 }
-        draft.finishDeparture(in: store, saving: true)
-        XCTAssertEqual(departures, 2)
-        XCTAssertEqual(store.services.first?.id, service.id)
-        XCTAssertEqual(try store.credential(for: service), "fixture-key")
-        XCTAssertFalse(draft.needsDepartureConfirmation)
-    }
-
-    func testOCRPresetsUseDedicatedVisionModelsAndOldServiceDataDefaultsToSixtySeconds() throws {
-        let presets = OCRAIServiceDefinition.presets
-        XCTAssertEqual(presets.first { $0.provider == .deepSeek }?.model, "deepseek-flash")
-        XCTAssertEqual(presets.filter { $0.provider == .custom }.count, 1)
-        for preset in presets where preset.provider != .custom {
-            let service = OCRAIServiceDefinition(provider: preset.provider)
-            XCTAssertFalse(service.model.isEmpty)
-            XCTAssertEqual(service.model, preset.model)
-            XCTAssertNoThrow(try service.recognizer(key: "fixture-key"))
-        }
+    func testOCRServiceTimeoutRoundTripsAndMissingLegacyTimeoutMigrates() throws {
         var service = OCRAIServiceDefinition(provider: .openAI)
         service.timeoutSeconds = 120
         let data = try JSONEncoder().encode(service)

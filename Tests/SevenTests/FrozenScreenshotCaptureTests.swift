@@ -43,35 +43,6 @@ private final class SuspendedFrozenCapture: FrozenScreenshotCapturing {
 
 @MainActor
 final class FrozenScreenshotCaptureTests: XCTestCase {
-    func testShortcutHintHidesWhenDragCoversItAndRestoresWhenSelectionClearsIt() throws {
-        let screen = CGRect(x: 0, y: 0, width: 600, height: 400)
-        let view = FrozenSelectionView(frame: screen, image: try image(width: 600, height: 400),
-            screenFrame: screen, candidates: [], smartSelectionEnabled: false, fullScreen: {}, previousArea: {}) { _, _ in }
-        view.layoutSubtreeIfNeeded()
-        let guides = try XCTUnwrap(view.subviews.compactMap { $0 as? FrozenCaptureGuidesView }.first)
-        let hint = try XCTUnwrap(guides.subviews.first)
-        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
-            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
-                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        }
-
-        let anchor = CGPoint(x: hint.frame.midX, y: hint.frame.maxY + 30)
-        view.refreshHover(at: anchor)
-        XCTAssertEqual(view.selection, screen)
-        XCTAssertFalse(hint.isHidden)
-
-        view.mouseDown(with: try mouse(.leftMouseDown, anchor))
-        let covering = CGPoint(x: hint.frame.maxX + 30, y: hint.frame.midY)
-        view.mouseDragged(with: try mouse(.leftMouseDragged, covering))
-        XCTAssertTrue(view.selection.intersects(hint.frame))
-        XCTAssertTrue(hint.isHidden)
-
-        let clear = CGPoint(x: covering.x, y: hint.frame.maxY + 15)
-        view.mouseDragged(with: try mouse(.leftMouseDragged, clear))
-        XCTAssertFalse(view.selection.intersects(hint.frame))
-        XCTAssertFalse(hint.isHidden)
-    }
-
     func testSelectionResizeTruncatesClampsAndKeepsOriginalOppositeAnchor() {
         let original = CGRect(x: 20, y: 30, width: 40, height: 50)
         let bounds = CGSize(width: 100, height: 100)

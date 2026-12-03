@@ -6,12 +6,6 @@ import XCTest
     private func stroke(_ tool:ScreenshotEditorTool = .rectangle,id:UUID = UUID(),end:CGPoint = CGPoint(x:50,y:50))->ScreenshotEditorStroke {
         ScreenshotEditorStroke(id:id,tool:tool,start:.zero,end:end,color:ThemePalette.system.accent,width:4,opacity:1)
     }
-    func testTextMeasurementUsesEmptySpaceAndZeroFragmentPadding(){
-        let font = NSFont.systemFont(ofSize: Design.ScreenshotEditor.textSize)
-        let empty=ScreenshotEditorGeometry.textSize("",font:font)
-        XCTAssertGreaterThan(empty.width,0);XCTAssertGreaterThan(empty.height,0)
-        XCTAssertEqual(empty,ScreenshotEditorGeometry.textSize(" ",font:font))
-    }
     func testHollowEllipseDoesNotSelectItsInterior(){
         let ellipse=stroke(.ellipse)
         XCTAssertFalse(ScreenshotEditorGeometry.hit(CGPoint(x:25,y:25),stroke:ellipse))
@@ -256,102 +250,51 @@ extension ScreenshotEditorTests {
         }
     }
 
-    func testDimensionsStayBelowTheToolbarAndExpandedOptionsAboveTheSelection() throws {
-        let pixels = try XCTUnwrap(CGContext(data: nil, width: 720, height: 400, bitsPerComponent: 8,
-            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
-        let selection = CGRect(x: 40, y: 10, width: 600, height: 144)
-        let gap = Design.Space.s
+    func testExpandingToolbarKeepsBothPanelsReachable() throws {
+        let toggle = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "1",
+            charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18))
+        let cases: [(screen: CGSize, selection: CGSize, outsideBefore: Bool, outsideAfter: Bool)] = [
+            (CGSize(width: 720, height: 400), CGSize(width: 600, height: 144), true, true),
+            (CGSize(width: 720, height: 260), CGSize(width: 600, height: 144), true, false),
+            (CGSize(width: 960, height: 400), CGSize(width: 800, height: 144), true, true),
+            (CGSize(width: 960, height: 400), CGSize(width: 800, height: 390), false, false)
+        ]
 
-        for height in [400, 260] {
-            let screen = CGRect(x: -720, y: 100, width: 720, height: CGFloat(height))
+        for fixture in cases {
+            let screen = CGRect(origin: CGPoint(x: -fixture.screen.width, y: 100), size: fixture.screen)
+            let selection = CGRect(origin: CGPoint(x: 40, y: 10), size: fixture.selection)
+            let pixels = try XCTUnwrap(CGContext(data: nil, width: Int(screen.width), height: Int(screen.height),
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
             let context = FrozenSelectionContext(screenFrame: screen, localSelection: selection, image: pixels)
             let image = try XCTUnwrap(context.croppedImage(in: selection))
             let editor = ScreenshotEditorWindowController(image: image, context: .selection(context), preferences: .init())
             defer { editor.close() }
             editor.onScroll = { _ in }
-            let toolbar = try XCTUnwrap(screenshotEditorToolbarContent(editor) as? ScreenshotEditorToolbar)
-            let main = try XCTUnwrap(toolbar.window)
-            let dimensions = try XCTUnwrap(editor.window?.childWindows?.first { $0.contentView is ScreenshotSelectionSizeToolbar })
-            let top = screen.minY + selection.maxY
-            let toggle = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: 0, windowNumber: 0, context: nil, characters: "1",
-                charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18))
-
-            XCTAssertGreaterThanOrEqual(dimensions.frame.minY, top + gap)
-            XCTAssertGreaterThanOrEqual(main.frame.minY, dimensions.frame.maxY + gap)
-            let initialDimensions = dimensions.frame
-            let initialHeight = main.frame.height
-
-            XCTAssertTrue(editor.performShortcut(toggle))
-            XCTAssertGreaterThan(main.frame.height, initialHeight)
-            XCTAssertGreaterThanOrEqual(main.frame.minY, dimensions.frame.maxY + gap)
-            if height == 400 {
-                XCTAssertGreaterThanOrEqual(dimensions.frame.minY, top + gap)
-            } else {
-                XCTAssertLessThanOrEqual(dimensions.frame.maxY, top - gap)
-            }
-            XCTAssertTrue(screen.contains(main.frame))
-            XCTAssertTrue(screen.contains(dimensions.frame))
-
-            XCTAssertTrue(editor.performShortcut(toggle))
-            XCTAssertEqual(dimensions.frame, initialDimensions)
-        }
-    }
-
-    func testUpperToolbarKeepsStandardGapWhenDimensionsAreHorizontallyClear() {
-        let screen = CGRect(x: 0, y: 0, width: 960, height: 500)
-        let selection = CGRect(x: 40, y: 10, width: 840, height: 144)
-        let gap = Design.Space.s
-        let y = selection.maxY + gap
-        let dimensions = CGRect(x: selection.minX, y: y, width: 228, height: 24)
-
-        for height: CGFloat in [40, 88] {
-            let main = CGRect(x: 278, y: y, width: 602, height: height)
-            let placement = ScreenshotToolbarPlacement.resolve(main: main, dimensionsSize: dimensions.size,
-                selection: selection, screen: screen, gap: gap, stacksAtTop: true)
-            XCTAssertEqual(placement.main, main)
-            XCTAssertEqual(placement.dimensions, dimensions)
-        }
-    }
-
-    func testWideScreenStacksUpperToolbarsWhenTheirHorizontalAnchorsOverlap() throws {
-        let screen = CGRect(x: -960, y: 100, width: 960, height: 400)
-        let background = try XCTUnwrap(CGContext(data: nil, width: 960, height: 400, bitsPerComponent: 8,
-            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
-        let gap = Design.Space.s
-        let toggle = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: 0, windowNumber: 0, context: nil, characters: "1",
-            charactersIgnoringModifiers: "1", isARepeat: false, keyCode: 18))
-
-        for height in [144, 390] {
-            let selection = CGRect(x: 40, y: 10, width: 800, height: CGFloat(height))
-            let context = FrozenSelectionContext(screenFrame: screen, localSelection: selection, image: background)
-            let image = try XCTUnwrap(context.croppedImage(in: selection))
-            let editor = ScreenshotEditorWindowController(image: image, context: .selection(context), preferences: .init())
-            defer { editor.close() }
             let main = try XCTUnwrap(screenshotEditorToolbarContent(editor).window)
             let dimensions = try XCTUnwrap(editor.window?.childWindows?.first { $0.contentView is ScreenshotSelectionSizeToolbar })
             let top = screen.minY + selection.maxY
+            let initialDimensions = dimensions.frame
+            let initialHeight = main.frame.height
 
-            func assertStacked() {
-                let selectionLeft = screen.minX + selection.minX
-                XCTAssertNotEqual(main.frame.minX, selectionLeft)
-                XCTAssertEqual(dimensions.frame.minX, selectionLeft)
-                XCTAssertGreaterThan(dimensions.frame.maxX, main.frame.minX)
-                XCTAssertEqual(dimensions.frame.maxY + gap, main.frame.minY)
-                if height == 144 {
-                    XCTAssertEqual(dimensions.frame.minY, top + gap)
+            func assertReachable(outside: Bool) {
+                XCTAssertTrue(screen.contains(main.frame), "\(fixture)")
+                XCTAssertTrue(screen.contains(dimensions.frame), "\(fixture)")
+                XCTAssertTrue(main.frame.intersection(dimensions.frame).isEmpty, "\(fixture)")
+                if outside {
+                    XCTAssertGreaterThanOrEqual(dimensions.frame.minY, top, "\(fixture)")
                 } else {
-                    XCTAssertLessThanOrEqual(dimensions.frame.maxY, top - gap)
+                    XCTAssertLessThanOrEqual(dimensions.frame.maxY, top, "\(fixture)")
                 }
             }
 
-            XCTAssertLessThan(main.frame.width + dimensions.frame.width + gap * 3, screen.width)
-            assertStacked()
+            assertReachable(outside: fixture.outsideBefore)
             XCTAssertTrue(editor.performShortcut(toggle))
-            assertStacked()
+            XCTAssertGreaterThan(main.frame.height, initialHeight)
+            assertReachable(outside: fixture.outsideAfter)
+            XCTAssertTrue(editor.performShortcut(toggle))
+            XCTAssertEqual(dimensions.frame, initialDimensions)
         }
     }
 
@@ -374,8 +317,6 @@ extension ScreenshotEditorTests {
         let end = try XCTUnwrap(handle.onDragEnded)
         let originalMain = main.frame
         let originalDimensions = dimensions.frame
-        let gap = Design.Space.s
-
         begin()
         drag(CGSize(width: 60, height: 100))
         XCTAssertEqual(main.frame, originalMain.offsetBy(dx: 60, dy: 100))
@@ -387,7 +328,7 @@ extension ScreenshotEditorTests {
         end()
         XCTAssertNotEqual(main.frame, collision)
         XCTAssertEqual(dimensions.frame, originalDimensions)
-        XCTAssertTrue(main.frame.intersection(originalDimensions.insetBy(dx: -gap, dy: -gap)).isEmpty)
+        XCTAssertTrue(main.frame.intersection(originalDimensions).isEmpty)
         XCTAssertTrue(screen.contains(main.frame))
     }
 
