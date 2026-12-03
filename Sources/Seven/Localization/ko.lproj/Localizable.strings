@@ -35,6 +35,7 @@
 "apiFormat" = "API 형식";
 "app.quit" = "종료";
 "appearance" = "모양";
+"colorMode" = "색상 모드";
 "appleTranslation" = "Apple 번역";
 "appleTranslationIsCurrentlyUnavailable" = "현재 Apple 번역을 사용할 수 없습니다.";
 "appleTranslationResult" = "Apple 번역 결과";
@@ -318,6 +319,7 @@
 "maximum" = "최대";
 "maximumInputHeight" = "입력란 최대 높이";
 "maximumWindowHeight" = "윈도우 최대 높이";
+"maximumWindowHeightDescription" = "사용 가능한 화면 높이를 기준으로 번역 창의 최대 높이를 백분율로 설정합니다.";
 "medium" = "중간";
 "mergeLineBreaks" = "줄바꿈 합치기";
 "minimal" = "최소";

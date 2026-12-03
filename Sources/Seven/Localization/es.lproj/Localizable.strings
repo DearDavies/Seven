@@ -35,6 +35,7 @@
 "apiFormat" = "Formato de API";
 "app.quit" = "Salir";
 "appearance" = "Apariencia";
+"colorMode" = "Modo de color";
 "appleTranslation" = "Traducción de Apple";
 "appleTranslationIsCurrentlyUnavailable" = "La traducción de Apple no está disponible en este momento.";
 "appleTranslationResult" = "Resultado de Traducción de Apple";
@@ -318,6 +319,7 @@
 "maximum" = "Máximo";
 "maximumInputHeight" = "Altura máxima de la entrada";
 "maximumWindowHeight" = "Altura máxima de la ventana";
+"maximumWindowHeightDescription" = "Limita la altura de la ventana de traducción a un porcentaje de la altura disponible de la pantalla.";
 "medium" = "Medio";
 "mergeLineBreaks" = "Combinar saltos de línea";
 "minimal" = "Mínimo";

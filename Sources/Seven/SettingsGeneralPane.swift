@@ -23,8 +23,8 @@ extension SettingsView {
                     }
                 }
             }
-            SettingsGroup {
-                SettingsSegmentedRow(title: L10n.text("appearance"), selection: Binding(
+            SettingsGroup(L10n.text("appearance")) {
+                SettingsSegmentedRow(title: L10n.text("colorMode"), selection: Binding(
                     get: { themeManager.appearanceMode },
                     set: { themeManager.selectAppearanceMode($0) }
                 ), options: AppearanceMode.allCases.map { ($0, $0.title) })

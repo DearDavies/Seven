@@ -35,6 +35,7 @@
 "apiFormat" = "API Format";
 "app.quit" = "Quit";
 "appearance" = "Appearance";
+"colorMode" = "Color Mode";
 "appleTranslation" = "Apple Translation";
 "appleTranslationIsCurrentlyUnavailable" = "Apple Translation is currently unavailable.";
 "appleTranslationResult" = "Apple Translation result";
@@ -318,6 +319,7 @@
 "maximum" = "Maximum";
 "maximumInputHeight" = "Maximum Input Height";
 "maximumWindowHeight" = "Maximum Window Height";
+"maximumWindowHeightDescription" = "Limit the translation window to a percentage of the available screen height.";
 "medium" = "Medium";
 "mergeLineBreaks" = "Merge Line Breaks";
 "minimal" = "Minimal";

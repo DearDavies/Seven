@@ -971,6 +971,7 @@ struct SettingsSliderRow: View {
     var step: Double? = nil
     var explanation: String? = nil
     var accessibilityValueLabel: String? = nil
+    var widestValueLabel: String? = nil
 
     @ViewBuilder private var slider: some View {
         if let step {
@@ -1000,10 +1001,13 @@ struct SettingsSliderRow: View {
                     .frame(width: Design.Settings.sliderWidth)
                     .accessibilityLabel(title)
                     .accessibilityValue(accessibilityValueLabel ?? valueLabel)
-                Text(valueLabel).monospacedDigit()
-                    .fixedSize()
-                    .frame(minWidth: Design.Settings.sliderValueMinimumWidth, alignment: .leading)
-                    .accessibilityHidden(true)
+                ZStack(alignment: .trailing) {
+                    if let widestValueLabel { Text(widestValueLabel).hidden() }
+                    Text(valueLabel)
+                }
+                .monospacedDigit()
+                .fixedSize()
+                .accessibilityHidden(true)
             }
         } label: { Text(title).font(Design.Settings.rowFont) }
     }

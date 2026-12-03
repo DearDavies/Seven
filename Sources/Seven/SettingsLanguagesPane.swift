@@ -42,7 +42,8 @@ extension SettingsView {
                     ),
                     range: Double(TranslationWindowLayoutPreferences.minimumInputMaximumHeight)...Double(TranslationWindowLayoutPreferences.maximumInputMaximumHeight),
                     valueLabel: L10n.format("approximateLineCount", Int64(approximateInputLineCount)),
-                    explanation: L10n.text("maximumInputHeightDescription")
+                    explanation: L10n.text("maximumInputHeightDescription"),
+                    widestValueLabel: L10n.format("approximateLineCount", Int64(maximumApproximateInputLineCount))
                 )
                 .help(L10n.text("theInputGrowsWithYourTextIt"))
                 SettingsSliderRow(
@@ -53,6 +54,7 @@ extension SettingsView {
                     ),
                     range: TranslationWindowLayoutPreferences.minimumWindowHeightRatio...TranslationWindowLayoutPreferences.maximumWindowHeightRatio,
                     valueLabel: model.maximumWindowHeightRatio.formatted(.percent.precision(.fractionLength(0)).locale(L10n.locale)),
+                    explanation: L10n.text("maximumWindowHeightDescription"),
                     accessibilityValueLabel: L10n.format("ofScreenHeight", String(Int((model.maximumWindowHeightRatio * 100).rounded())))
                 )
             }
@@ -60,6 +62,13 @@ extension SettingsView {
     }
     private var approximateInputLineCount: Int {
         Self.approximateInputLineCount(maximumHeight: model.inputMaximumHeight, fontSize: CGFloat(contentFontSize.points))
+    }
+
+    private var maximumApproximateInputLineCount: Int {
+        Self.approximateInputLineCount(
+            maximumHeight: TranslationWindowLayoutPreferences.maximumInputMaximumHeight,
+            fontSize: CGFloat(ContentFontSize.range.lowerBound)
+        )
     }
 
     static func approximateInputLineCount(maximumHeight: Int, fontSize: CGFloat) -> Int {

@@ -35,6 +35,7 @@
 "apiFormat" = "API 形式";
 "app.quit" = "終了";
 "appearance" = "外観";
+"colorMode" = "カラーモード";
 "appleTranslation" = "Apple 翻訳";
 "appleTranslationIsCurrentlyUnavailable" = "Apple 翻訳は現在利用できません。";
 "appleTranslationResult" = "Apple 翻訳の結果";
@@ -318,6 +319,7 @@
 "maximum" = "最大";
 "maximumInputHeight" = "入力欄の高さの上限";
 "maximumWindowHeight" = "ウィンドウの高さの上限";
+"maximumWindowHeightDescription" = "画面の使用可能な高さに対する割合で、翻訳ウインドウの高さの上限を設定します。";
 "medium" = "中";
 "mergeLineBreaks" = "改行をまとめる";
 "minimal" = "最小";

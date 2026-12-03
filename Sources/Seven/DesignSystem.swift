@@ -225,7 +225,6 @@ enum Design {
         static let minimumHeight: CGFloat = 560
         static let maximumHeight: CGFloat = 900
         static let sliderWidth: CGFloat = 168
-        static let sliderValueMinimumWidth: CGFloat = 52
     }
 
     /// Visual metrics for the screenshot dimming mask and selection border.

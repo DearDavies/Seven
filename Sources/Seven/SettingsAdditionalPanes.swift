@@ -22,7 +22,8 @@ extension SettingsView {
             SettingsGroup(L10n.text("shadow"),description:L10n.text("copiesAndSavedImagesIncludeTheShadow")) {
                 SettingsToggleRow(L10n.text("showShadow"),isOn:$screenshotShadowEnabled)
                 if screenshotShadowEnabled {
-                    SettingsSliderRow(title:L10n.text("intensity"),value:$screenshotShadowOpacity,range:0...1,valueLabel:"\(Int(screenshotShadowOpacity*100))%")
+                    SettingsSliderRow(title: L10n.text("intensity"), value: $screenshotShadowOpacity, range: 0...1,
+                                      valueLabel: "\(Int(screenshotShadowOpacity * 100))%", widestValueLabel: "100%")
                     SettingsShadowColorRow(title:L10n.text("color"),hex:$screenshotShadowColor)
                 }
             }
@@ -64,7 +65,8 @@ extension SettingsView {
             SettingsGroup(L10n.text("defaultShadow"),description:L10n.text("changesOnlyOnScreenAppearanceCopiesAnd")) {
                 SettingsToggleRow(L10n.text("showShadow"),isOn:$pinShadowEnabled)
                 if pinShadowEnabled {
-                    SettingsSliderRow(title:L10n.text("intensity"),value:$pinShadowOpacity,range:0...1,valueLabel:"\(Int(pinShadowOpacity*100))%")
+                    SettingsSliderRow(title: L10n.text("intensity"), value: $pinShadowOpacity, range: 0...1,
+                                      valueLabel: "\(Int(pinShadowOpacity * 100))%", widestValueLabel: "100%")
                     SettingsShadowColorRow(title:L10n.text("color"),hex:$pinShadowColor)
                 }
             }
