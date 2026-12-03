@@ -173,7 +173,8 @@ struct ThemePalette: Equatable {
     var segmentSelectedFill: NSColor { self[.segmentSelectedFill] }
     var screenshotSizeFieldFill: NSColor { isSystem ? segmentFill : surfaceInset }
     var disabledInk: NSColor { isSystem ? .disabledControlTextColor : self[.inkMuted] }
-    var toolbarSelectionFill: NSColor { isSystem ? scaled(.controlAccentColor, by: 0.14, name: "SevenToolbarSelection") : self[.controlPressedFill] }
+    var toolbarSelectionFill: NSColor { scaled(accent, by: 0.14, name: "SevenToolbarSelection") }
+    var toolbarHoverFill: NSColor { scaled(controlHoverFill, by: 0.6, name: "SevenToolbarHover") }
     var annotationHandle: NSColor { isSystem ? .white : surfaceRaised }
     var highlighterCursorOuter: NSColor { isSystem ? .white : onAccent }
     var highlighterCursorInner: NSColor { isSystem ? .black : accentFill }

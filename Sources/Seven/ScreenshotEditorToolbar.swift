@@ -78,6 +78,8 @@ final class ScreenshotEditorToolbar: NSStackView {
 
 class ScreenshotToolbarButton: NSButton, ThemeApplying {
     private var palette = ThemePalette.system
+    private var hoverTrackingArea: NSTrackingArea?
+    private var isHovering = false { didSet { if isHovering != oldValue { needsDisplay = true } } }
     var isDragHandle = false { didSet { updateTint() } }
 
     override var state: NSControl.StateValue { didSet { updateTint() } }
@@ -115,10 +117,41 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
     }
     required init?(coder: NSCoder) { nil }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let tracking = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect, .enabledDuringMouseDrag],
+                                      owner: self)
+        addTrackingArea(tracking)
+        hoverTrackingArea = tracking
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { isHovering = false }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        isHovering = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        isHovering = false
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        if state == .on {
-            palette.toolbarSelectionFill.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: Design.ScreenshotEditor.toolbarButtonRadius, yRadius: Design.ScreenshotEditor.toolbarButtonRadius).fill()
+        if isEnabled {
+            let fill: NSColor?
+            if isHighlighted { fill = palette.controlPressedFill }
+            else if state == .on { fill = palette.toolbarSelectionFill }
+            else { fill = isHovering ? palette.toolbarHoverFill : nil }
+            if let fill {
+                fill.setFill()
+                let radius = Design.ScreenshotEditor.toolbarButtonRadius
+                NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+            }
         }
         super.draw(dirtyRect)
     }
@@ -156,6 +189,7 @@ final class ScreenshotToolbarDragButton: ScreenshotToolbarButton {
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
         origin = window.convertPoint(toScreen: event.locationInWindow)
+        highlight(true)
         onDragBegan?(); NSCursor.closedHand.set()
     }
     override func mouseDragged(with event: NSEvent) {
@@ -164,7 +198,10 @@ final class ScreenshotToolbarDragButton: ScreenshotToolbarButton {
         NSCursor.closedHand.set()
         onDrag?(CGSize(width: point.x - origin.x, height: point.y - origin.y))
     }
-    override func mouseUp(with event: NSEvent) { onDragEnded?(); NSCursor.arrow.set() }
+    override func mouseUp(with event: NSEvent) {
+        highlight(false)
+        onDragEnded?(); NSCursor.arrow.set()
+    }
 }
 
 final class ScreenshotToolbarSurface: ThemedDrawingView {
