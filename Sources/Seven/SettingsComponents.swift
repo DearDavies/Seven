@@ -969,6 +969,7 @@ struct SettingsSliderRow: View {
     let range: ClosedRange<Double>
     let valueLabel: String
     var step: Double? = nil
+    var explanation: String? = nil
 
     @ViewBuilder private var slider: some View {
         if let step {
@@ -979,6 +980,18 @@ struct SettingsSliderRow: View {
     }
 
     var body: some View {
+        if let explanation {
+            VStack(alignment: .leading, spacing: Design.Space.xs) {
+                sliderRow
+                SettingsNote(text: explanation, multiline: true)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            sliderRow
+        }
+    }
+
+    private var sliderRow: some View {
         LabeledContent {
             HStack(spacing: Design.Space.m) {
                 slider

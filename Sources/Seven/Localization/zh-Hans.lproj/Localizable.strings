@@ -239,6 +239,8 @@
 "followPointer" = "跟随鼠标";
 "followSystem" = "跟随系统";
 "contentFontSize" = "正文字号";
+"contentFontSizeDescription" = "在翻译浮窗或 OCR 窗口中按住 ⌘ 滚动，可调整字号。";
+"maximumInputHeightDescription" = "这里设置的是高度上限，行数按当前字号估算。";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "字号";
 "fontSizePt" = "字号：%1$@ pt";

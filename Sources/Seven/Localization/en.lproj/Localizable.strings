@@ -239,6 +239,8 @@
 "followPointer" = "Follow Pointer";
 "followSystem" = "Follow System";
 "contentFontSize" = "Body Font Size";
+"contentFontSizeDescription" = "Hold ⌘ and scroll in the translation or OCR window to adjust the font size.";
+"maximumInputHeightDescription" = "This sets the height limit. The line count is estimated at the current font size.";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "Font Size";
 "fontSizePt" = "Font Size: %1$@ pt";

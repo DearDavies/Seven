@@ -239,6 +239,8 @@
 "followPointer" = "Seguir el puntero";
 "followSystem" = "Según el sistema";
 "contentFontSize" = "Tamaño del texto";
+"contentFontSizeDescription" = "Mantén pulsada ⌘ y desplázate en la ventana de traducción o en la de OCR para ajustar el texto.";
+"maximumInputHeightDescription" = "Aquí se fija el límite de altura. El número de líneas se calcula con el tamaño de texto actual.";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "Tamaño de letra";
 "fontSizePt" = "Tamaño de letra: %1$@ pt";

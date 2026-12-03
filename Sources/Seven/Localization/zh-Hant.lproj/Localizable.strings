@@ -239,6 +239,8 @@
 "followPointer" = "跟隨滑鼠";
 "followSystem" = "跟隨系統";
 "contentFontSize" = "正文字號";
+"contentFontSizeDescription" = "在翻譯浮窗或 OCR 視窗中按住 ⌘ 捲動，即可調整字號。";
+"maximumInputHeightDescription" = "這裡設定的是高度上限，行數依目前字號估算。";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "字號";
 "fontSizePt" = "字號：%1$@ pt";

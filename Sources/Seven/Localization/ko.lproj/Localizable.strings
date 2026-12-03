@@ -239,6 +239,8 @@
 "followPointer" = "포인터 따라가기";
 "followSystem" = "시스템 설정 따르기";
 "contentFontSize" = "본문 글자 크기";
+"contentFontSizeDescription" = "번역 창이나 OCR 창에서 ⌘를 누른 채 스크롤하면 글자 크기를 조절할 수 있습니다.";
+"maximumInputHeightDescription" = "입력란의 최대 높이를 설정합니다. 줄 수는 현재 글자 크기를 기준으로 한 추정치입니다.";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "글꼴 크기";
 "fontSizePt" = "글꼴 크기: %1$@ pt";

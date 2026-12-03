@@ -34,9 +34,16 @@ extension SettingsView {
                 SettingsSegmentedRow(title: L10n.text("windowPosition"), selection: Binding(get: { panelPlacement }, set: { panelPlacement=$0; $0.save() }),
                                      options: PanelPlacementMode.allCases.map { ($0, $0.title) })
                 .help(L10n.text("rememberLastPositionReturnsTheWindowTo"))
-                SettingsSliderRow(title: L10n.text("maximumInputHeight"), value: Binding(
-                    get: { Double(model.inputMaximumHeight) }, set: { model.setInputMaximumHeight(Int($0.rounded())) }
-                ), range: Double(TranslationWindowLayoutPreferences.minimumInputMaximumHeight)...Double(TranslationWindowLayoutPreferences.maximumInputMaximumHeight), valueLabel: L10n.format("approximateLineCount", Int64(approximateInputLineCount)))
+                SettingsSliderRow(
+                    title: L10n.text("maximumInputHeight"),
+                    value: Binding(
+                        get: { Double(model.inputMaximumHeight) },
+                        set: { model.setInputMaximumHeight(Int($0.rounded())) }
+                    ),
+                    range: Double(TranslationWindowLayoutPreferences.minimumInputMaximumHeight)...Double(TranslationWindowLayoutPreferences.maximumInputMaximumHeight),
+                    valueLabel: L10n.format("approximateLineCount", Int64(approximateInputLineCount)),
+                    explanation: L10n.text("maximumInputHeightDescription")
+                )
                 .help(L10n.text("theInputGrowsWithYourTextIt"))
                 SettingsSliderRow(title: L10n.text("maximumWindowHeight"), value: Binding(
                     get: { model.maximumWindowHeightRatio }, set: { model.setMaximumWindowHeightRatio($0) }
