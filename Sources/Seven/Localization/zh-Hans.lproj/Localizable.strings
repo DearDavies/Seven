@@ -240,7 +240,7 @@
 "followSystem" = "跟随系统";
 "contentFontSize" = "正文字号";
 "contentFontSizeDescription" = "在翻译浮窗或 OCR 窗口中按住 ⌘ 滚动，可调整字号。";
-"maximumInputHeightDescription" = "这里设置的是高度上限，行数按当前字号估算。";
+"maximumInputHeightDescription" = "设置的行数会根据字体的大小变化而自动改变";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "字号";
 "fontSizePt" = "字号：%1$@ pt";
@@ -485,7 +485,6 @@
 "secondsCurrent" = "%1$@ 秒（当前）";
 "selectAll" = "全选";
 "selectAnAreaToRecognizeAndCopy" = "框选后识别并复制文字，不显示结果窗口。";
-"selectAnAreaToRecognizeTextOn" = "框选后在本机识别文字，打开结果窗口。";
 "selectAnEntry" = "选择一条记录";
 "selectFullScreen" = "选择全屏";
 "selectionShortcuts" = "选区提示";

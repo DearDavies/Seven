@@ -970,6 +970,7 @@ struct SettingsSliderRow: View {
     let valueLabel: String
     var step: Double? = nil
     var explanation: String? = nil
+    var accessibilityValueLabel: String? = nil
 
     @ViewBuilder private var slider: some View {
         if let step {
@@ -993,14 +994,15 @@ struct SettingsSliderRow: View {
 
     private var sliderRow: some View {
         LabeledContent {
-            HStack(spacing: Design.Space.m) {
+            HStack(spacing: Design.Space.s) {
                 slider
                     .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
                     .frame(width: Design.Settings.sliderWidth)
                     .accessibilityLabel(title)
-                    .accessibilityValue(valueLabel)
+                    .accessibilityValue(accessibilityValueLabel ?? valueLabel)
                 Text(valueLabel).monospacedDigit()
-                    .frame(width: Design.Settings.valueWidth, alignment: .trailing)
+                    .fixedSize()
+                    .frame(minWidth: Design.Settings.sliderValueMinimumWidth, alignment: .leading)
                     .accessibilityHidden(true)
             }
         } label: { Text(title).font(Design.Settings.rowFont) }

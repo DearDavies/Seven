@@ -240,7 +240,7 @@
 "followSystem" = "시스템 설정 따르기";
 "contentFontSize" = "본문 글자 크기";
 "contentFontSizeDescription" = "번역 창이나 OCR 창에서 ⌘를 누른 채 스크롤하면 글자 크기를 조절할 수 있습니다.";
-"maximumInputHeightDescription" = "입력란의 최대 높이를 설정합니다. 줄 수는 현재 글자 크기를 기준으로 한 추정치입니다.";
+"maximumInputHeightDescription" = "글자 크기가 바뀌면 표시되는 줄 수가 자동으로 변경됩니다.";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "글꼴 크기";
 "fontSizePt" = "글꼴 크기: %1$@ pt";
@@ -485,7 +485,6 @@
 "secondsCurrent" = "%1$@초(현재)";
 "selectAll" = "모두 선택";
 "selectAnAreaToRecognizeAndCopy" = "영역을 선택하면 결과 윈도우를 열지 않고 텍스트를 인식해 복사합니다.";
-"selectAnAreaToRecognizeTextOn" = "영역을 선택하면 이 Mac에서 텍스트를 인식하고 결과 윈도우를 엽니다.";
 "selectAnEntry" = "항목 선택";
 "selectFullScreen" = "전체 화면 선택";
 "selectionShortcuts" = "영역 선택 단축키";

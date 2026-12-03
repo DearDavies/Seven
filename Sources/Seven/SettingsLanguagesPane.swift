@@ -45,10 +45,16 @@ extension SettingsView {
                     explanation: L10n.text("maximumInputHeightDescription")
                 )
                 .help(L10n.text("theInputGrowsWithYourTextIt"))
-                SettingsSliderRow(title: L10n.text("maximumWindowHeight"), value: Binding(
-                    get: { model.maximumWindowHeightRatio }, set: { model.setMaximumWindowHeightRatio($0) }
-                ), range: TranslationWindowLayoutPreferences.minimumWindowHeightRatio...TranslationWindowLayoutPreferences.maximumWindowHeightRatio,
-                                  valueLabel: L10n.format("ofScreenHeight", String(describing: Int((model.maximumWindowHeightRatio * 100).rounded()))))
+                SettingsSliderRow(
+                    title: L10n.text("maximumWindowHeight"),
+                    value: Binding(
+                        get: { model.maximumWindowHeightRatio },
+                        set: { model.setMaximumWindowHeightRatio($0) }
+                    ),
+                    range: TranslationWindowLayoutPreferences.minimumWindowHeightRatio...TranslationWindowLayoutPreferences.maximumWindowHeightRatio,
+                    valueLabel: model.maximumWindowHeightRatio.formatted(.percent.precision(.fractionLength(0)).locale(L10n.locale)),
+                    accessibilityValueLabel: L10n.format("ofScreenHeight", String(Int((model.maximumWindowHeightRatio * 100).rounded())))
+                )
             }
         }
     }

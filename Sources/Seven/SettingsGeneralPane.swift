@@ -12,6 +12,18 @@ extension SettingsView {
                         Text(language.title).tag(language)
                     }
                 }
+                VStack(alignment: .leading, spacing: Design.Space.xs) {
+                    SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
+                        get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }
+                    ), explanation: launchAtLogin.message)
+                    if launchAtLogin.state == .requiresApproval {
+                        SettingsButtonRow(L10n.text("loginItems")) {
+                            Button(L10n.text("openLoginItemsSettings")) { launchAtLogin.openSystemSettings() }
+                        }
+                    }
+                }
+            }
+            SettingsGroup {
                 SettingsSegmentedRow(title: L10n.text("appearance"), selection: Binding(
                     get: { themeManager.appearanceMode },
                     set: { themeManager.selectAppearanceMode($0) }
@@ -33,16 +45,6 @@ extension SettingsView {
                 }
                 SettingsPermissionRow(title: L10n.text("screenRecording"), granted: screenCaptureTrusted) {
                     PermissionGuide.shared.authorize(.screenRecording)
-                }
-                VStack(alignment: .leading, spacing: Design.Space.xs) {
-                    SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
-                        get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }
-                    ), explanation: launchAtLogin.message)
-                    if launchAtLogin.state == .requiresApproval {
-                        SettingsButtonRow(L10n.text("loginItems")) {
-                            Button(L10n.text("openLoginItemsSettings")) { launchAtLogin.openSystemSettings() }
-                        }
-                    }
                 }
             }
         }

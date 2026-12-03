@@ -240,7 +240,7 @@
 "followSystem" = "システムに合わせる";
 "contentFontSize" = "本文の文字サイズ";
 "contentFontSizeDescription" = "翻訳ウインドウまたは OCR ウインドウで ⌘ を押しながらスクロールすると、文字サイズを調整できます。";
-"maximumInputHeightDescription" = "ここで高さの上限を設定します。行数は現在の文字サイズでの目安です。";
+"maximumInputHeightDescription" = "文字サイズを変えると、行数の目安も自動で変わります。";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "フォントサイズ";
 "fontSizePt" = "フォントサイズ：%1$@ pt";
@@ -485,7 +485,6 @@
 "secondsCurrent" = "%1$@ 秒（現在）";
 "selectAll" = "すべてを選択";
 "selectAnAreaToRecognizeAndCopy" = "範囲を選ぶと、結果ウィンドウを開かずにテキストを認識してコピーします。";
-"selectAnAreaToRecognizeTextOn" = "範囲を選ぶと、この Mac でテキストを認識して結果ウィンドウを開きます。";
 "selectAnEntry" = "項目を選択";
 "selectFullScreen" = "画面全体を選択";
 "selectionShortcuts" = "範囲選択のショートカット";

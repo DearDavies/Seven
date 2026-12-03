@@ -240,7 +240,7 @@
 "followSystem" = "Follow System";
 "contentFontSize" = "Body Font Size";
 "contentFontSizeDescription" = "Hold ⌘ and scroll in the translation or OCR window to adjust the font size.";
-"maximumInputHeightDescription" = "This sets the height limit. The line count is estimated at the current font size.";
+"maximumInputHeightDescription" = "The line count updates automatically when the font size changes.";
 "pointSizeValue" = "%1$@ pt";
 "fontSize" = "Font Size";
 "fontSizePt" = "Font Size: %1$@ pt";
@@ -485,7 +485,6 @@
 "secondsCurrent" = "%1$@ seconds (current)";
 "selectAll" = "Select All";
 "selectAnAreaToRecognizeAndCopy" = "Select an area to recognize and copy text without opening a results window.";
-"selectAnAreaToRecognizeTextOn" = "Select an area to recognize text on this Mac and open the results window.";
 "selectAnEntry" = "Select an entry";
 "selectFullScreen" = "Select Full Screen";
 "selectionShortcuts" = "Selection Shortcuts";
