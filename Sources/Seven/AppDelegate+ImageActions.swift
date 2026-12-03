@@ -2,7 +2,8 @@ import AppKit
 
 extension AppDelegate {
     var canOpenImageEntry: Bool {
-        !frozenScreenshotCapture.isCapturing && scrollCapture == nil && !screenshotEditors.contains { $0.window?.isVisible == true }
+        !frozenScreenshotCapture.isCapturing && scrollCapture == nil
+            && !screenshotEditors.contains { $0.window?.isVisible == true || $0.isAwaitingImageTranslationSettings }
     }
     @objc func openLocalImage() { chooseImage(forOCR: false) }
     @objc func openLocalImageOCR() { chooseImage(forOCR: true) }
@@ -18,6 +19,11 @@ extension AppDelegate {
     }
     @objc func openClipboardImage() { openClipboard(forOCR: false) }
     @objc func clipboardOCR() { openClipboard(forOCR: true) }
+    @objc func translateClipboardImage() {
+        guard canOpenImageEntry else { return }
+        do { presentImportedImage(try ImageImport.clipboard(.general), forOCR: false, translateImage: true) }
+        catch { showImageImportError(error as? ImageImportError ?? .unreadable) }
+    }
     private func openClipboard(forOCR: Bool) {
         guard canOpenImageEntry else { return }
         do { presentImportedImage(try ImageImport.clipboard(.general), forOCR: forOCR) }
@@ -29,7 +35,7 @@ extension AppDelegate {
         do { presentImportedImage(try ImageImport.file(url), forOCR: forOCR) }
         catch { showImageImportError(error as? ImageImportError ?? .unreadable) }
     }
-    private func presentImportedImage(_ image: NSImage, forOCR: Bool) {
+    func presentImportedImage(_ image: NSImage, forOCR: Bool, translateImage: Bool = false) {
         inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
         if forOCR { showScreenshotOCR(image); return }
         ocrWindowController?.hide()
@@ -37,6 +43,7 @@ extension AppDelegate {
         let context = ScreenshotCenteredEditorContext(screenFrame: screen.frame, background: nil)
         let editor = ScreenshotEditorWindowController(image: image, context: .centered(context))
         configureScreenshotEditor(editor); presentScreenshotEditor(editor)
+        if translateImage { editor.beginImageTranslation() }
     }
     private func showImageImportError(_ error: ImageImportError) {
         NSApp.activate(ignoringOtherApps: true)

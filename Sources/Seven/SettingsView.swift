@@ -143,6 +143,7 @@ struct SettingsView: View {
     @ObservedObject var inputHotKeyManager: HotKeyManager
     @ObservedObject var hotKeyManager: HotKeyManager
     @ObservedObject var screenshotHotKeyManager: HotKeyManager
+    @ObservedObject var imageTranslationHotKeyManager: HotKeyManager
     @ObservedObject var pinVisibilityHotKeyManager: HotKeyManager
     @ObservedObject var clipboardPinHotKeyManager: HotKeyManager
     @ObservedObject var regionCaptureHotKeyManager:HotKeyManager
@@ -184,6 +185,7 @@ struct SettingsView: View {
     @State var panelPlacement = PanelPlacementMode.stored()
     @State var recordingShortcut = false
     @State var recordingScreenshotShortcut = false
+    @State var recordingImageTranslationShortcut = false
     @AppStorage(ScreenshotShadowPreferences.captureEnabled) var screenshotShadowEnabled=false
     @AppStorage(ScreenshotShadowPreferences.captureOpacity) var screenshotShadowOpacity=Design.ScreenshotShadow.defaultOpacity
     @AppStorage(ScreenshotShadowPreferences.captureColor) var screenshotShadowColor="000000"
@@ -231,7 +233,7 @@ struct SettingsView: View {
 #endif
     @State var screenCaptureTrusted = CGPreflightScreenCaptureAccess()
 
-    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers }
+    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers }
 
     var body: some View { ThemedContent(content: navigation, manager: themeManager) }
 

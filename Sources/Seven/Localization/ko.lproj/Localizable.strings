@@ -710,3 +710,25 @@
 "ocr.currentSource" = "현재 출처 · %1$@";
 "ocr.source" = "인식 출처";
 "ocr.recognizingWith" = "%1$@(으)로 인식 중…";
+
+"imageTranslation.action" = "이미지 내 번역";
+"imageTranslation.clipboard" = "클립보드 이미지 번역";
+"imageTranslation.noService" = "번역 서비스 목록에 서비스를 추가하세요.";
+"imageTranslation.disabledService" = "첫 번째 서비스인 %@이(가) 비활성화되어 있습니다. 활성화하거나 순서를 바꾸세요.";
+"imageTranslation.dictionaryService" = "첫 번째 서비스가 사전입니다. 번역 서비스를 맨 위로 옮기세요.";
+"imageTranslation.appleUnavailable" = "이 macOS 버전에서는 Apple 번역을 사용할 수 없습니다. 서비스 순서를 바꾸세요.";
+"imageTranslation.failed" = "이미지를 번역하지 못했습니다. 다시 시도하세요.";
+"imageTranslation.renderFailed" = "번역된 이미지를 만들지 못했습니다.";
+"imageTranslation.original" = "원본";
+"imageTranslation.translated" = "번역 이미지";
+"imageTranslation.originalText" = "원문";
+"imageTranslation.translatedText" = "번역문";
+"imageTranslation.untranslated" = "이 부분은 번역되지 않았습니다.";
+"imageTranslation.copyTranslated" = "번역 이미지 복사";
+"imageTranslation.copyOriginal" = "원본 이미지 복사";
+"imageTranslation.recognizing" = "이미지의 텍스트 인식 중…";
+"imageTranslation.progress" = "번역 중 %lld/%lld";
+"imageTranslation.preparing" = "번역 이미지 생성 중…";
+"imageTranslation.review" = "확인 필요: %lld";
+"imageTranslation.serviceSettings" = "번역 서비스 설정";
+"imageTranslation.retry" = "다시 시도";

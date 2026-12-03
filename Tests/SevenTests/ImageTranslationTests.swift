@@ -1,0 +1,172 @@
+import AppKit
+import XCTest
+@testable import Seven
+
+final class ImageTranslationTests: XCTestCase {
+    @MainActor func testUsesLiteralFirstServiceAndSnapshotsItBeforeReordering() async throws {
+        let name = "ImageTranslationTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let google = RecordingOnlineTranslator(result: "谷歌")
+        let youdao = RecordingOnlineTranslator(result: "有道")
+        let model = TranslationModel(youdaoService: youdao, googleService: google,
+                                     credentials: EmptyImageTranslationCredentials(), settings: SettingsStore(defaults: defaults))
+        model.serviceInstances = [ServiceInstance(provider: .google, enabled: false), ServiceInstance(provider: .youdao)]
+        XCTAssertThrowsError(try model.imageTranslationPlan()) { error in
+            XCTAssertEqual((error as? TranslationError)?.issue,
+                           .key("imageTranslation.disabledService", .text(ServiceProvider.google.title)))
+        }
+        model.serviceInstances[0].enabled = true
+        let plan = try model.imageTranslationPlan()
+        model.serviceInstances.reverse()
+        XCTAssertEqual(try model.imageTranslationPlan().service, .youdao)
+        let outcome = try await plan.translate([line("Network settings", y: 0.7)],
+            target: "zh-Hans", source: "en", apple: unexpectedApple, progress: { _, _ in })
+        XCTAssertEqual(outcome.blocks.first?.translation, "谷歌")
+        let googleCalls = await google.calls
+        let youdaoCalls = await youdao.calls
+        XCTAssertEqual(googleCalls, ["Network settings"])
+        XCTAssertEqual(youdaoCalls, [])
+        XCTAssertTrue(model.serviceResults.isEmpty)
+    }
+
+    @MainActor func testRequestsOnlyConfidentTextAndKeepsFailureAtItsOwnCoordinates() async throws {
+        let recorder = RecordingOnlineTranslator(result: "网络设置", failOn: "Connect now")
+        let plan = testPlan(recorder)
+        let outcome = try await plan.translate([
+            line("Network settings", y: 0.85),
+            line("Connect now", y: 0.65),
+            line("Network settings", y: 0.45),
+            line("1920 × 1080", y: 0.25),
+            line("Unclear", y: 0.05, confidence: 0.2)
+        ], apple: unexpectedApple, progress: { _, _ in })
+        XCTAssertEqual(outcome.blocks.map(\.translation), ["网络设置", nil, "网络设置", nil, nil])
+        XCTAssertEqual(outcome.blocks.map(\.needsReview), [false, true, false, false, true])
+        XCTAssertEqual(outcome.blocks[1].rect.minY, 0.65, accuracy: 0.0001)
+        let calls = await recorder.calls
+        XCTAssertEqual(calls.sorted(), ["Connect now", "Network settings"])
+    }
+
+    @MainActor func testRedactedTextIsExcludedAndCancellationCannotPublishALateImage() async throws {
+        let translator = PausedOnlineTranslator()
+        let started = expectation(description: "An unredacted block reaches the service")
+        await translator.observeNextCall(started)
+        let session = ScreenshotImageTranslation()
+        let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
+        let plan = testPlan(translator)
+        session.start(image, plan: plan, source: nil, target: nil,
+                      redactions: [CGRect(x: 0, y: 0.7, width: 1, height: 0.2)],
+                      recognize: ImageTranslationRecognizer(lines: [
+                        line("Example hidden text", y: 0.7), line("Visible label", y: 0.3)
+                      ]), translateApple: unexpectedApple)
+        await fulfillment(of: [started], timeout: 3)
+        session.reset()
+        await translator.resume()
+        let calls = await translator.calls
+        XCTAssertEqual(calls, ["Visible label"])
+        XCTAssertNil(session.displayedImage)
+        XCTAssertFalse(session.isRunning)
+        guard case .idle = session.state else { return XCTFail("Cancelled session must remain idle") }
+    }
+
+    func testRasterChangesOnlyTheTranslatedRegionAndKeepsOriginalPixelsOutsideIt() throws {
+        let input = try fixture()
+        let block = ImageTranslationBlock(original: "Text", rect: CGRect(x: 0.15, y: 0.45, width: 0.55, height: 0.22),
+                                          confidence: 1, translation: "Translated")
+        let result = try ImageTranslationRenderer.render(input, blocks: [block])
+        XCTAssertEqual(result.image.width, input.width)
+        XCTAssertEqual(result.image.height, input.height)
+        XCTAssertTrue(result.review.isEmpty)
+        XCTAssertEqual(try pixel(in: result.image, x: 2, y: 2), try pixel(in: input, x: 2, y: 2))
+        XCTAssertNotEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
+    }
+
+    func testOverlongTranslationLeavesOriginalVisibleAndFlagsReview() throws {
+        let input = try fixture()
+        let block = ImageTranslationBlock(original: "Text", rect: CGRect(x: 0.15, y: 0.45, width: 0.55, height: 0.22),
+                                          confidence: 1, translation: String(repeating: "Very long translation ", count: 30))
+        let result = try ImageTranslationRenderer.render(input, blocks: [block])
+        XCTAssertEqual(result.review, [0])
+        XCTAssertEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
+    }
+
+    private func fixture() throws -> CGImage {
+        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 360, height: 240, bitsPerComponent: 8,
+            bytesPerRow: 1_440, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 30, y: 40, width: 300, height: 160))
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 80, y: 135, width: 120, height: 18))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func pixel(in image: CGImage, x: Int, y: Int) throws -> [UInt8] {
+        let cg = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: image.height - 1 - y, width: 1, height: 1)))
+        let data = try XCTUnwrap(cg.dataProvider?.data) as Data
+        return Array(data.prefix(4))
+    }
+
+    private func line(_ text: String, y: CGFloat, confidence: Float = 1) -> OCRTextLine {
+        OCRTextLine(text: text, boundingBox: CGRect(x: 0.1, y: y, width: 0.55, height: 0.08), confidence: confidence)
+    }
+
+    private func testPlan(_ translator: any OnlineTranslationServing) -> ImageTranslationPlan {
+        ImageTranslationPlan(service: .google, serviceName: "Google", engine: .text { text, source, target in
+            try await translator.translate(.init(text: text, source: source, target: target)).text
+        }, source: "en", target: "zh-Hans", primary: "zh-Hans", secondary: "en")
+    }
+
+    @MainActor private func unexpectedApple(_ texts: [String], _ source: String, _ target: String) async throws -> [String] {
+        XCTFail("The first service is an online text translator")
+        return []
+    }
+}
+
+private struct EmptyImageTranslationCredentials: CredentialStoring {
+    func read(account: String) throws -> String { "" }
+    func save(_ value: String, account: String) throws {}
+}
+
+private actor RecordingOnlineTranslator: OnlineTranslationServing {
+    let result: String
+    let failOn: String?
+    private(set) var calls: [String] = []
+
+    init(result: String, failOn: String? = nil) {
+        self.result = result
+        self.failOn = failOn
+    }
+
+    func translate(_ request: OnlineTranslationRequest) async throws -> OnlineTranslationOutput {
+        calls.append(request.text)
+        if request.text == failOn { throw TranslationError.empty }
+        return .init(text: result, dictionaryEntry: nil)
+    }
+}
+
+private actor PausedOnlineTranslator: OnlineTranslationServing {
+    private var started: XCTestExpectation?
+    private var continuation: CheckedContinuation<Void, Never>?
+    private(set) var calls: [String] = []
+
+    func observeNextCall(_ expectation: XCTestExpectation) { started = expectation }
+    func resume() { continuation?.resume(); continuation = nil }
+
+    func translate(_ request: OnlineTranslationRequest) async throws -> OnlineTranslationOutput {
+        calls.append(request.text)
+        await withCheckedContinuation {
+            continuation = $0
+            started?.fulfill()
+        }
+        return .init(text: "已翻译", dictionaryEntry: nil)
+    }
+}
+
+private struct ImageTranslationRecognizer: TextRecognizing {
+    let lines: [OCRTextLine]
+
+    func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
+        RecognizedOCRText(text: lines.map(\.text).joined(separator: "\n"), averageConfidence: 1, lines: lines)
+    }
+}

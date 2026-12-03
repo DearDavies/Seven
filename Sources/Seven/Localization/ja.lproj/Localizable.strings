@@ -710,3 +710,25 @@
 "ocr.currentSource" = "現在のソース · %1$@";
 "ocr.source" = "認識元";
 "ocr.recognizingWith" = "%1$@で認識中…";
+
+"imageTranslation.action" = "画像内翻訳";
+"imageTranslation.clipboard" = "クリップボードの画像を翻訳";
+"imageTranslation.noService" = "翻訳サービスのリストにサービスを追加してください。";
+"imageTranslation.disabledService" = "先頭のサービス「%@」は無効です。有効にするか、順序を変更してください。";
+"imageTranslation.dictionaryService" = "先頭のサービスは辞書です。翻訳サービスを先頭に移動してください。";
+"imageTranslation.appleUnavailable" = "このバージョンのmacOSではApple翻訳を利用できません。サービスの順序を変更してください。";
+"imageTranslation.failed" = "画像を翻訳できませんでした。もう一度お試しください。";
+"imageTranslation.renderFailed" = "翻訳画像を作成できませんでした。";
+"imageTranslation.original" = "元の画像";
+"imageTranslation.translated" = "翻訳画像";
+"imageTranslation.originalText" = "原文";
+"imageTranslation.translatedText" = "訳文";
+"imageTranslation.untranslated" = "この部分は翻訳されていません。";
+"imageTranslation.copyTranslated" = "翻訳画像をコピー";
+"imageTranslation.copyOriginal" = "元の画像をコピー";
+"imageTranslation.recognizing" = "画像内のテキストを認識中…";
+"imageTranslation.progress" = "翻訳中 %lld/%lld";
+"imageTranslation.preparing" = "翻訳画像を作成中…";
+"imageTranslation.review" = "要確認：%lld";
+"imageTranslation.serviceSettings" = "翻訳サービスの設定";
+"imageTranslation.retry" = "再試行";

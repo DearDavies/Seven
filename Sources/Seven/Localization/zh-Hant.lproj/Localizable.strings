@@ -710,3 +710,25 @@
 "ocr.currentSource" = "目前來源 · %1$@";
 "ocr.source" = "辨識來源";
 "ocr.recognizingWith" = "正在使用 %1$@ 辨識⋯";
+
+"imageTranslation.action" = "原圖翻譯";
+"imageTranslation.clipboard" = "翻譯剪貼簿圖片";
+"imageTranslation.noService" = "請在翻譯服務列表中加入服務。";
+"imageTranslation.disabledService" = "列表第一項「%@」已停用。請啟用它或調整順序。";
+"imageTranslation.dictionaryService" = "列表第一項是字典。請將翻譯服務移到首位。";
+"imageTranslation.appleUnavailable" = "目前的 macOS 版本無法使用 Apple 翻譯。請調整服務順序。";
+"imageTranslation.failed" = "原圖翻譯失敗，請重試。";
+"imageTranslation.renderFailed" = "無法產生這張譯圖。";
+"imageTranslation.original" = "原圖";
+"imageTranslation.translated" = "譯圖";
+"imageTranslation.originalText" = "原文";
+"imageTranslation.translatedText" = "譯文";
+"imageTranslation.untranslated" = "這部分尚未翻譯。";
+"imageTranslation.copyTranslated" = "複製譯圖";
+"imageTranslation.copyOriginal" = "複製原圖";
+"imageTranslation.recognizing" = "正在辨識圖片文字…";
+"imageTranslation.progress" = "正在翻譯 %lld/%lld";
+"imageTranslation.preparing" = "正在產生譯圖…";
+"imageTranslation.review" = "待核對：%lld";
+"imageTranslation.serviceSettings" = "翻譯服務設定";
+"imageTranslation.retry" = "重試";

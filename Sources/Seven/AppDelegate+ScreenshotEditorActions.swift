@@ -9,6 +9,11 @@ extension AppDelegate {
         }
         editor.onPin = { [weak self] image in self?.showScreenshotPin(image) }
         editor.onOCR = { [weak self] image in self?.showScreenshotOCR(image) }
+        editor.makeImageTranslationPlan = { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try self.model.imageTranslationPlan()
+        }
+        editor.onOpenImageTranslationSettings = { [weak self] in self?.showImageTranslationServiceSettings() }
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
             editor.onScroll = { [weak editor, weak self] _ in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
@@ -66,6 +71,10 @@ extension AppDelegate {
         controller.onOpenImage = { [weak self] in self?.openLocalImageOCR() }
         controller.onOpenFiles = { [weak self] urls in self?.openImageFiles(urls) }
         controller.onOpenOCRServices = { [weak self] in self?.showOCRServiceSettings() }
+        controller.onTranslateImage = { [weak self] image in
+            guard let self, self.canOpenImageEntry else { return }
+            self.presentImportedImage(image, forOCR: false, translateImage: true)
+        }
         controller.aiServices = { OCRAIServiceStore.shared.menuServices() }
         controller.observeAIServiceChanges(OCRAIServiceStore.shared.changes)
         controller.onTranslate = { [weak self] text in

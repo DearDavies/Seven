@@ -3,6 +3,8 @@ import AppKit
 @MainActor final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelegate {
     var onPin: ((NSImage)->Void)?
     var onOCR: ((NSImage)->Void)?
+    var makeImageTranslationPlan: (() throws -> ImageTranslationPlan)? { didSet { updateControls() } }
+    var onOpenImageTranslationSettings: (() -> NSWindow?)?
     var onScroll: ((NSImage)->Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
     var onPinUpdate: ((NSImage,ScreenshotEditorDocument)->Void)?
@@ -32,6 +34,7 @@ import AppKit
     private var manualToolbarTopLeft: CGPoint?
     private var colorPanelObservers: [NSObjectProtocol] = []
     var captureRect: CGRect? { selectionOverlay?.globalSelection }
+    var isAwaitingImageTranslationSettings: Bool { imageTranslationSettingsObserver != nil }
     private let canvas: ScreenshotEditorCanvas
     private var toolButtons: [NSButton] = []
     private let widthControl = ScreenshotValueSlider(value: 3, min: 1, max: 40)
@@ -39,6 +42,17 @@ import AppKit
     private let textStyleMenu = SlidingSegmentedControl(frame: .zero)
     private let focusShape = SlidingSegmentedControl(frame: .zero)
     private let toolbarUI = ScreenshotEditorToolbar()
+    private let imageTranslation = ScreenshotImageTranslation()
+    private let imageTranslationMode = SlidingSegmentedControl(frame: .zero)
+    private let imageTranslationOptions = NSStackView()
+    private let imageTranslationStatus = NSTextField(labelWithString: "")
+    private let imageTranslationLanguage = NSButton()
+    private let imageTranslationRecovery = NSButton()
+    private var imageTranslationSource: (image: NSImage, strokes: [ScreenshotEditorStroke], cornerRadius: CGFloat)?
+    private var imageTranslationTarget: String?
+    private var imageTranslationPopover: NSPopover?
+    private var imageTranslationSettingsObserver: NSObjectProtocol?
+    private var appleImageTranslationHost: AnyObject?
     private let colorWell = ColorSelectionWell(frame: .zero)
     private let scrollButton = ScreenshotToolbarButton(symbol: "rectangle.arrowtriangle.2.outward", title: L10n.text("scrollingScreenshot"), target: nil, action: nil)
     private let shapeMode = SlidingSegmentedControl(frame: .zero)
@@ -265,14 +279,20 @@ import AppKit
         }
         actionButtons[.undo]=undoButton; actionButtons[.redo]=redoButton
         toolbarUI.addDivider()
-        for (symbol, title, action) in [("text.viewfinder", L10n.text("recognizeText"), #selector(ocrImage)), ("rectangle.arrowtriangle.2.outward", L10n.text("scrollingScreenshot"), #selector(scrollImage)), ("square.and.arrow.down", L10n.text("saveScreenshot"), #selector(saveImage)), ("square.and.arrow.up", L10n.text("share"), #selector(shareImage(_:))), ("pin", L10n.text("pinImage"), #selector(pinImage)), ("xmark", L10n.text("cancelScreenshot"), #selector(cancelEditing)), ("checkmark", L10n.text("copy"), #selector(copyImage))] {
-            let button = action == #selector(scrollImage) ? scrollButton : ScreenshotToolbarButton(symbol: symbol, title: title, target: self, action: action)
+        let operations: [(ScreenshotToolbarAction, Selector)] = [
+            (.ocr, #selector(ocrImage)), (.imageTranslation, #selector(startOrCancelImageTranslation)),
+            (.scroll, #selector(scrollImage)), (.save, #selector(saveImage)), (.share, #selector(shareImage(_:))),
+            (.pin, #selector(pinImage)), (.cancel, #selector(cancelEditing)), (.copy, #selector(copyImage))
+        ]
+        for (kind, action) in operations {
+            let button = kind == .scroll ? scrollButton : ScreenshotToolbarButton(symbol: kind.symbol, title: kind.title, target: self, action: action)
             button.target = self; button.action = action
             toolbar.addArrangedSubview(button)
-            let kind:ScreenshotToolbarAction = action == #selector(ocrImage) ? .ocr:action == #selector(scrollImage) ? .scroll:action == #selector(saveImage) ? .save:action == #selector(shareImage(_:)) ? .share:action == #selector(pinImage) ? .pin:action == #selector(cancelEditing) ? .cancel:.copy
+            if kind == .imageTranslation { toolbar.addArrangedSubview(imageTranslationMode) }
             if kind == .copy && isPinEditing { button.action = #selector(updatePin) }
             actionButtons[kind]=button
         }
+        configureImageTranslationControls()
         dragButton.onDragBegan = { [weak self] in
             guard let self, let panel = self.toolbarPanel else { return }
             self.dismissColorPanel()
@@ -292,7 +312,10 @@ import AppKit
             }
             return consumed ? nil:event
         }
-        canvas.onChange={ [weak self] in self?.updateControls() }
+        canvas.onChange={ [weak self] in
+            self?.invalidateImageTranslationIfEdited()
+            self?.updateControls()
+        }
         canvas.onInteraction = { [weak self] in self?.dismissColorPanel() }
         selectionOverlay?.onInteraction = { [weak self] in self?.dismissColorPanel() }
         canvas.onCancel = { [weak self] in self?.close() }
@@ -306,7 +329,11 @@ import AppKit
             }
             return true
         }
-        selectionOverlay?.onSelectionChanged = { [weak self] in self?.refreshSelectionSize(); self?.positionToolbar() }
+        selectionOverlay?.onSelectionChanged = { [weak self] in
+            self?.invalidateImageTranslationIfEdited()
+            self?.refreshSelectionSize()
+            self?.positionToolbar()
+        }
         sizeToolbar.onWidthChange = { [weak self] value in self?.selectionOverlay?.setPixelSize(width: value); self?.refreshSelectionSize(); self?.positionToolbar() }
         sizeToolbar.onHeightChange = { [weak self] value in self?.selectionOverlay?.setPixelSize(height: value); self?.refreshSelectionSize(); self?.positionToolbar() }
         sizeToolbar.onRatioChange = { [weak self] ratio in self?.selectionOverlay?.setAspectRatio(ratio); self?.refreshSelectionSize(); self?.positionToolbar() }
@@ -314,6 +341,7 @@ import AppKit
             guard let self else { return }
             self.preferences.outputCornerRadius = radius
             self.canvas.outputCornerRadius = radius
+            self.invalidateImageTranslationIfEdited()
             self.selectionOverlay?.refreshCornerAppearance()
             self.refreshSelectionSize()
         }
@@ -342,6 +370,13 @@ import AppKit
     func windowWillClose(_ notification: Notification) { finishEditingWindows() }
     private func finishEditingWindows() {
         guard !editingFinished else{return};editingFinished=true
+        imageTranslation.onChange = nil
+        imageTranslation.reset()
+        imageTranslationPopover?.close()
+        if let imageTranslationSettingsObserver {
+            NotificationCenter.default.removeObserver(imageTranslationSettingsObserver)
+        }
+        imageTranslationSettingsObserver = nil
         canvas.endParameterChange(); canvas.commitText()
         canvas.cancelHighlighterRecognition()
         if let keyboardMonitor {NSEvent.removeMonitor(keyboardMonitor);self.keyboardMonitor=nil}
@@ -449,6 +484,7 @@ import AppKit
         case .undo:if canvas.document.canUndo {undo()}
         case .redo:if canvas.document.canRedo {redo()}
         case .ocr:ocrImage()
+        case .imageTranslation:startOrCancelImageTranslation()
         case .scroll:scrollImage()
         case .save:saveImage()
         case .pin:pinImage()
@@ -519,6 +555,10 @@ import AppKit
             let title: String
             if action == .copy && isPinEditing { title = L10n.text("capture.applyChanges") }
             else if action == .cancel { title = L10n.text("cancelScreenshot") }
+            else if action == .copy && imageTranslation.result != nil {
+                title = L10n.text(imageTranslation.showsTranslation ? "imageTranslation.copyTranslated" : "imageTranslation.copyOriginal")
+            }
+            else if action == .imageTranslation && imageTranslation.isRunning { title = L10n.text("cancel") }
             else { title = action.title }
             let hint = toolbarPreferences.hint(action)
             if button.title != title {
@@ -535,7 +575,8 @@ import AppKit
             $0.needsDisplay = true
         }
         scrollButton.isEnabled = onScroll != nil
-        toolbarUI.hasOptions = canvas.tool != nil
+        updateImageTranslationControls()
+        toolbarUI.hasOptions = canvas.tool != nil || !imageTranslationOptions.isHidden
         guard let tool = canvas.tool else { fitToolbar(); return }
         widthControl.minValue = Double(tool.sizeRange.lowerBound)
         widthControl.maxValue = Double(tool.sizeRange.upperBound)
@@ -584,6 +625,7 @@ import AppKit
         fitToolbar()
     }
     @objc private func selectTool(_ sender: NSButton) {
+        imageTranslation.setShowsTranslation(false)
         dismissColorPanel()
         guard let chosen = ScreenshotEditorTool(rawValue: sender.tag) else { return }
         canvas.commitText()
@@ -709,7 +751,11 @@ import AppKit
     @objc private func undo(){dismissColorPanel();canvas.undoEdit();saveToolOptions();updateControls()}
     @objc private func redo(){dismissColorPanel();canvas.redoEdit();saveToolOptions();updateControls()}
     private func flatOutput()->NSImage{dismissColorPanel();canvas.commitText();return canvas.renderedImage()}
-    private func output()->NSImage{let image=flatOutput();return isPinEditing ? image:ScreenshotShadowRendering.image(image,style:shadowStyle)}
+    private func output() -> NSImage {
+        let image = flatOutput()
+        guard !isPinEditing, !imageTranslation.showsTranslation else { return image }
+        return ScreenshotShadowRendering.image(image, style: shadowStyle)
+    }
     /// Shares export semantics with the capture bar: finalize stitching first, then invoke the standard screenshot export path.
     func performScrollAction(_ action: ScreenshotScrollAction) {
         switch action {
@@ -734,9 +780,204 @@ import AppKit
     @objc private func pinImage(){if let onPin {let image=flatOutput();onPin(image);didExport(image)}}
     @objc private func ocrImage(){if let onOCR {let image=flatOutput();onOCR(image);didExport(image)}}
     @objc private func scrollImage(){onScroll?(output())}
+
+    private func configureImageTranslationControls() {
+        imageTranslationMode.segmentCount = 2
+        imageTranslationMode.trackingMode = .selectOne
+        imageTranslationMode.target = self
+        imageTranslationMode.action = #selector(changeImageTranslationMode)
+        imageTranslationMode.controlSize = .small
+        imageTranslationOptions.spacing = Design.Space.s
+        imageTranslationStatus.lineBreakMode = .byTruncatingTail
+        imageTranslationStatus.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
+        imageTranslationStatus.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        imageTranslationLanguage.bezelStyle = .inline
+        imageTranslationLanguage.target = self
+        imageTranslationLanguage.action = #selector(showImageTranslationLanguages(_:))
+        imageTranslationRecovery.bezelStyle = .inline
+        imageTranslationRecovery.target = self
+        imageTranslationRecovery.action = #selector(recoverImageTranslation)
+        for control in [imageTranslationStatus, imageTranslationLanguage, imageTranslationRecovery] as [NSView] {
+            imageTranslationOptions.addArrangedSubview(control)
+        }
+        toolbarUI.options.addArrangedSubview(imageTranslationOptions)
+        imageTranslation.onChange = { [weak self] in
+            guard let self else { return }
+            self.canvas.translationPreview = self.imageTranslation.displayedImage
+            self.canvas.translationReview = self.imageTranslation.showsTranslation
+                ? self.imageTranslation.result.map { result in result.review.sorted().map { result.blocks[$0].rect } } ?? []
+                : []
+            self.updateControls()
+        }
+        canvas.onTranslationBlockClick = { [weak self] point in self?.showImageTranslationComparison(at: point) ?? false }
+    }
+
+    private func updateImageTranslationControls() {
+        let available = makeImageTranslationPlan != nil && !isPinEditing
+        actionButtons[.imageTranslation]?.isHidden = !available || !toolbarPreferences.item(.imageTranslation).visible || imageTranslation.result != nil
+        imageTranslationMode.isHidden = !available || imageTranslation.result == nil
+        imageTranslationMode.setLabel(L10n.text("imageTranslation.original"), forSegment: 0)
+        imageTranslationMode.setLabel(L10n.text("imageTranslation.translated"), forSegment: 1)
+        imageTranslationMode.setSelectedSegment(imageTranslation.showsTranslation ? 1 : 0, animated: false)
+        imageTranslationMode.setAccessibilityLabel(L10n.text("imageTranslation.action"))
+        imageTranslationLanguage.isHidden = true
+        imageTranslationRecovery.isHidden = true
+        let palette = ThemeManager.shared.palette
+        imageTranslationStatus.textColor = palette.inkSecondary
+        let message: LocalizedMessage?
+        switch imageTranslation.state {
+        case .idle: message = nil
+        case .recognizing: message = .key("imageTranslation.recognizing")
+        case .translating(let count, let total):
+            message = total > 0 ? .key("imageTranslation.progress", .count(count), .count(total)) : .key("imageTranslation.preparing")
+        case .failed(let issue):
+            message = issue
+            imageTranslationStatus.textColor = palette.error
+            imageTranslationRecovery.isHidden = onOpenImageTranslationSettings == nil
+            imageTranslationRecovery.title = L10n.text("imageTranslation.serviceSettings")
+        case .ready(let result):
+            message = result.review.isEmpty ? nil : .key("imageTranslation.review", .count(result.review.count))
+            imageTranslationLanguage.title = LanguageCatalog.name(result.target)
+            imageTranslationLanguage.isHidden = false
+            imageTranslationRecovery.isHidden = result.issue == nil
+            imageTranslationRecovery.title = L10n.text("imageTranslation.retry")
+        }
+        imageTranslationStatus.stringValue = message?.text ?? ""
+        imageTranslationStatus.toolTip = message?.text
+        imageTranslationStatus.isHidden = message == nil
+        imageTranslationOptions.isHidden = !available || canvas.tool != nil || (message == nil && imageTranslation.result == nil)
+    }
+
+    func beginImageTranslation() {
+        guard let makeImageTranslationPlan, !isPinEditing, !editingFinished, !imageTranslation.isRunning else { return }
+        do {
+            let plan = try makeImageTranslationPlan()
+            dismissColorPanel()
+            canvas.endParameterChange()
+            canvas.commitText()
+            canvas.selected = nil
+            canvas.tool = nil
+            imageTranslationPopover?.close()
+            invalidateImageTranslationIfEdited()
+            imageTranslationSource = (canvas.image, canvas.document.visible, canvas.outputCornerRadius)
+            let size = canvas.bounds.size
+            let redactions = canvas.document.visible.filter { $0.tool == .mosaic }.map { stroke in
+                let rect = stroke.rect
+                return CGRect(x: rect.minX / size.width, y: rect.minY / size.height,
+                              width: rect.width / size.width, height: rect.height / size.height)
+            }
+            imageTranslation.start(
+                canvas.untranslatedImage(), plan: plan, source: nil, target: imageTranslationTarget,
+                redactions: redactions,
+                recognize: ScreenshotImageTextRecognizer(prioritizesQRCode: false)
+            ) { [weak self] texts, source, target in
+                guard let self, let view = self.window?.contentView, #available(macOS 15, *) else {
+                    throw CancellationError()
+                }
+                let host = self.appleImageTranslationHost as? ImageAppleTranslationHost ?? ImageAppleTranslationHost()
+                self.appleImageTranslationHost = host
+                return try await host.translate(texts: texts, source: source, target: target, in: view)
+            }
+        } catch { imageTranslation.fail(error) }
+    }
+
+    private func invalidateImageTranslationIfEdited() {
+        guard let source = imageTranslationSource,
+              source.image !== canvas.image || source.strokes != canvas.document.visible || source.cornerRadius != canvas.outputCornerRadius else { return }
+        imageTranslationSource = nil
+        imageTranslationPopover?.close()
+        imageTranslation.reset()
+    }
+
+    @objc private func startOrCancelImageTranslation() {
+        if imageTranslation.isRunning { imageTranslation.cancel() }
+        else if imageTranslation.result != nil { imageTranslation.setShowsTranslation(!imageTranslation.showsTranslation) }
+        else { beginImageTranslation() }
+    }
+
+    @objc private func changeImageTranslationMode() {
+        imageTranslationPopover?.close()
+        if imageTranslationMode.selectedSegment == 1 {
+            canvas.commitText()
+            canvas.selected = nil
+            canvas.tool = nil
+        }
+        imageTranslation.setShowsTranslation(imageTranslationMode.selectedSegment == 1)
+    }
+
+    @objc private func showImageTranslationLanguages(_ sender: NSButton) {
+        let menu = NSMenu()
+        for code in [LanguageCatalog.automatic] + LanguageCatalog.codes {
+            let item = NSMenuItem(title: LanguageCatalog.name(code), action: #selector(setImageTranslationTarget(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = code
+            item.state = code == (imageTranslationTarget ?? imageTranslation.result?.target) ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.maxY), in: sender)
+    }
+
+    @objc private func setImageTranslationTarget(_ item: NSMenuItem) {
+        guard let code = item.representedObject as? String, imageTranslationTarget != code else { return }
+        imageTranslationTarget = code
+        beginImageTranslation()
+    }
+
+    @objc private func recoverImageTranslation() {
+        if imageTranslation.result != nil { beginImageTranslation(); return }
+        guard imageTranslationSettingsObserver == nil, let settings = onOpenImageTranslationSettings?() else { return }
+        toolbarPanel?.orderOut(nil)
+        sizePanel?.orderOut(nil)
+        window?.orderOut(nil)
+        imageTranslationSettingsObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: settings, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let observer = self.imageTranslationSettingsObserver { NotificationCenter.default.removeObserver(observer) }
+                self.imageTranslationSettingsObserver = nil
+                self.showWindow(nil)
+            }
+        }
+    }
+
+    private func showImageTranslationComparison(at point: CGPoint) -> Bool {
+        guard let result = imageTranslation.result,
+              let block = result.blocks.first(where: { ImageTranslationRenderer.pixelRect($0.rect, size: canvas.bounds.size).contains(point) })
+        else { return false }
+        imageTranslationPopover?.close()
+        let labels = [
+            (L10n.text("imageTranslation.originalText"), block.original),
+            (L10n.text("imageTranslation.translatedText"), block.translation ?? L10n.text("imageTranslation.untranslated"))
+        ].flatMap { title, text -> [NSView] in
+            let heading = NSTextField(labelWithString: title)
+            heading.textColor = .secondaryLabelColor
+            let value = NSTextField(wrappingLabelWithString: text)
+            value.isSelectable = true
+            value.preferredMaxLayoutWidth = 270
+            value.maximumNumberOfLines = 8
+            return [heading, value]
+        }
+        let stack = NSStackView(views: labels)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = Design.Space.s
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        let viewController = NSViewController()
+        viewController.view = stack
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = viewController
+        popover.contentSize = stack.fittingSize
+        imageTranslationPopover = popover
+        popover.show(relativeTo: ImageTranslationRenderer.pixelRect(block.rect, size: canvas.bounds.size), of: canvas, preferredEdge: .maxY)
+        return true
+    }
 }
 
 @MainActor final class ScreenshotEditorCanvas:ThemedDrawingView,NSTextViewDelegate {
+    var translationPreview: NSImage? { didSet { needsDisplay = true } }
+    var translationReview: [CGRect] = [] { didSet { needsDisplay = true } }
+    var onTranslationBlockClick: ((CGPoint) -> Bool)?
     override func applyTheme(_ palette: ThemePalette) {
         super.applyTheme(palette)
         textView?.insertionPointColor = palette.accent
@@ -900,6 +1141,9 @@ import AppKit
         sharedEffects = true
     }
     func renderedImage() -> NSImage {
+        translationPreview ?? untranslatedImage()
+    }
+    func untranslatedImage() -> NSImage {
         ScreenshotEditorRenderer.image(base: image, strokes: document.visible, effects: effects, effectOrigin: effectOrigin, cornerRadiusPixels: outputCornerRadius)
     }
     func replaceImage(_ image: NSImage, rebasing delta: CGPoint) {
@@ -936,6 +1180,17 @@ import AppKit
     override func draw(_ dirtyRect:NSRect){
         let radii = outputCornerRadii
         if radii.width > 0 { NSBezierPath(roundedRect: bounds, xRadius: radii.width, yRadius: radii.height).addClip() }
+        if let translationPreview {
+            translationPreview.draw(in: bounds)
+            theme.accent.setStroke()
+            for rect in translationReview {
+                let outline = NSBezierPath(rect: ImageTranslationRenderer.pixelRect(rect, size: bounds.size))
+                outline.setLineDash([2, 2], count: 2, phase: 0)
+                outline.lineWidth = 1
+                outline.stroke()
+            }
+            return
+        }
         image.draw(at:.zero,from:.zero,operation:.sourceOver,fraction:1)
         let strokes = document.visible
         let editingIndex = textStroke.flatMap { text in strokes.firstIndex { $0.id == text.id } }
@@ -959,6 +1214,10 @@ import AppKit
     override func mouseDown(with event:NSEvent){
         onInteraction?()
         let point = convert(event.locationInWindow, from: nil)
+        if translationPreview != nil {
+            _ = onTranslationBlockClick?(point)
+            return
+        }
         let previousClick = lastEmptyClick
         lastEmptyClick = nil; emptyClickDown = nil
         if bounds.contains(point), textView == nil, !placingAnnotation, tool != .text,

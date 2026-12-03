@@ -7,15 +7,18 @@ import os
 struct ScreenshotImageTextRecognizer: TextRecognizing {
     private static let diagnostics = Logger(subsystem: "com.crissun.seven", category: "ocr")
     var language: String = LanguageCatalog.automatic
+    var prioritizesQRCode = true
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         try Task.checkCancellation()
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
-            let input = CIImage(cgImage: image)
-            let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(), options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-            let codes = detector?.features(in: input).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
-            try Task.checkCancellation()
-            if !codes.isEmpty { return RecognizedOCRText(text: codes.joined(separator: "\n"), averageConfidence: 1) }
+            if prioritizesQRCode {
+                let input = CIImage(cgImage: image)
+                let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(), options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+                let codes = detector?.features(in: input).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
+                try Task.checkCancellation()
+                if !codes.isEmpty { return RecognizedOCRText(text: codes.joined(separator: "\n"), averageConfidence: 1) }
+            }
             let started = ProcessInfo.processInfo.systemUptime
             let strategy = try OCRVerticalTiling.strategy(for: image)
             let slices = OCRVerticalTiling.slices(for: strategy, height: image.height)
