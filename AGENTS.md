@@ -2,7 +2,7 @@
 
 ## 项目概况
 
-Seven 是原生 macOS 效率套件，融合 AI 翻译、屏幕截图与本机 OCR，采用 Swift Package，支持 macOS 14 及以上版本。Sparkle 2 是应用更新依赖，SwiftPM 使用仓库锁定的版本。功能说明与配置方式见 [README](README.md) 与 [中文说明](README.zh-CN.md)。
+Seven 是原生 macOS 效率套件，融合 AI 翻译、屏幕截图与本机 OCR，采用 Swift Package，支持 macOS 14 及以上版本。Sparkle 2 是应用更新依赖，SwiftPM 使用仓库锁定的版本。功能说明与配置方式见多语言 README（[English](README.md)、[简体中文](README.zh-CN.md)、[繁體中文](README.zh-TW.md)、[日本語](README.ja.md)、[한국어](README.ko.md)、[Español](README.es.md)）；修改用户可见功能、安装方式或链接时需同步全部 6 份 README。
 
 ## 开发任务与必读文档
 
