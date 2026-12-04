@@ -1,8 +1,11 @@
+import AppKit
 import SwiftUI
 
 extension SettingsView {
     var servicePane: some View {
-        SettingsServicePage(explanation: L10n.text("enabledServicesAppearInResultsDragTo")) {
+        SettingsServicePage {
+            serviceGuideHeader
+        } sidebar: {
             serviceList
         } detail: {
             serviceDetail
@@ -32,5 +35,43 @@ extension SettingsView {
             Button(L10n.text("deleteService"), role: .destructive) { deleteSelectedService() }
             Button(L10n.text("cancel"), role: .cancel) { }
         }
+    }
+
+    private var serviceGuideHeader: some View {
+        let explanation = L10n.text("enabledServicesAppearInResultsDragTo")
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Design.Space.m) {
+                SettingsNote(text: explanation).fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                SettingsFreeModelsButton()
+            }
+            VStack(alignment: .trailing, spacing: Design.Space.xs) {
+                SettingsFreeModelsButton()
+                SettingsNote(text: explanation, multiline: true)
+            }
+        }
+    }
+}
+
+private struct SettingsFreeModelsButton: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let title = L10n.text("freeModelsGuide")
+        Button {
+            NSWorkspace.shared.open(FreeModelsGuide.url(for: L10n.language))
+        } label: {
+            let label = Label(title, systemImage: "arrow.up.right")
+            if theme.isSystem {
+                label
+            } else {
+                label.foregroundStyle(theme.swiftUI.onAccent)
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .tint(theme.swiftUI.accentFill)
+        .help(title)
+        .fixedSize()
     }
 }

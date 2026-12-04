@@ -159,7 +159,6 @@ struct SettingsView: View {
     let diagnostics: DiagnosticLogging
     @ObservedObject var updater: AppUpdater
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
-    let freeModelsAccessory: SettingsFreeModelsAccessory
 
     @ObservedObject var interfaceLanguage = InterfaceLanguageState.shared
     @State private var selection: SettingsSection = .translation
@@ -379,11 +378,6 @@ struct SettingsView: View {
 
     private var detailContent: some View {
         let title = selection.title
-        let guide = SettingsFreeModelsAccessory.Presentation(
-            isVisible: selection == .service,
-            title: L10n.text("freeModelsGuide"),
-            palette: themeManager.palette
-        )
         // Transparent title bar does not obscure scrolled content, and the detail area clips to its own bounds.
         return detail.clipped().themeDetailSurface().navigationTitle(title)
             .settingsOverlayScrollbars()
@@ -393,9 +387,6 @@ struct SettingsView: View {
                 } else {
                     pageTitleItem(title)
                 }
-            }
-            .onChange(of: guide, initial: true) { _, presentation in
-                freeModelsAccessory.apply(presentation)
             }
     }
 

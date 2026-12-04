@@ -41,7 +41,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             window.contentMinSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.minimumHeight)
             window.contentMaxSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.maximumHeight)
             window.setFrameAutosaveName("SevenSettingsWindowV2")
-            let freeModelsAccessory = SettingsFreeModelsAccessory()
             window.contentView = NSHostingView(rootView: SettingsView(
                 model: model,
                 replacementHotKeyManager: replacementHotKeyManager,
@@ -62,10 +61,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 dictionaryManager: dictionaryManager,
                 diagnostics: diagnostics,
                 updater: updater,
-                sectionRequests: sectionRequests,
-                freeModelsAccessory: freeModelsAccessory
+                sectionRequests: sectionRequests
             ))
-            window.addTitlebarAccessoryViewController(freeModelsAccessory)
             window.center()
             return window
         }
