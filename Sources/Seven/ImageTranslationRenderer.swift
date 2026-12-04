@@ -118,9 +118,10 @@ enum ImageTranslationRenderer {
             let original = boxes[index]
             let margin = min(2, original.height * 0.12)
             let obstacles = boxes.enumerated().compactMap { $0.offset == index ? nil : $0.element } + placed
-            let padded = original.insetBy(dx: -margin, dy: -margin).integral.intersection(bounds)
+            let textBounds = block.sourceLines.count <= 1 ? sampler.excludingLeadingGraphic(in: original, imageSize: size) : original
+            let padded = textBounds.insetBy(dx: -margin, dy: -margin).integral.intersection(bounds)
             let lineHeight = (block.lineHeight ?? block.rect.height) * size.height
-            let preferred = obstacles.contains(where: { $0.intersects(padded) }) ? original : padded
+            let preferred = obstacles.contains(where: { $0.intersects(padded) }) ? textBounds : padded
             guard let box = resolveMinorOverlap(preferred, obstacles: obstacles, lineHeight: lineHeight),
                   let background = sampler.background(around: box, imageSize: size),
                   let fit = placement(of: text, in: box, lineHeight: lineHeight, sourceGap: lineGap(block, size: size), bounds: bounds,
@@ -299,6 +300,51 @@ enum ImageTranslationRenderer {
                 }
             }
             return true
+        }
+
+        /// Separate a graphic that extends outside a single-line OCR box from glyphs on a flat backdrop.
+        func excludingLeadingGraphic(in rect: CGRect, imageSize: CGSize) -> CGRect {
+            guard rect.height >= 12, rect.width >= rect.height * 3 else { return rect }
+            let dx = imageSize.width / CGFloat(width)
+            let dy = imageSize.height / CGFloat(height)
+            let leading = rect.minX + dx / 2
+            let outside = max(2 * dx, rect.height * 0.08)
+            let probes: [CGFloat] = [0.15, 0.32, 0.5, 0.68, 0.85]
+            let backdrop = probes.compactMap { sample(rect.maxX + outside, rect.minY + rect.height * $0, imageSize: imageSize) }
+            guard let base = dominant(backdrop, tolerance: 0.045),
+                  backdrop.filter({ $0.distance(from: base) <= 0.045 }).count >= 4 else { return rect }
+
+            func hasInk(_ x: CGFloat, _ y: CGFloat) -> Bool {
+                sample(x, y, imageSize: imageSize).map { $0.distance(from: base) >= 0.3 } ?? false
+            }
+            let rows = stride(from: rect.minY + dy / 2, to: rect.maxY, by: dy)
+            guard rows.contains(where: { hasInk(leading, $0) && hasInk(rect.minX - outside, $0) }) else { return rect }
+
+            let limit = rect.minX + min(rect.width / 3, rect.height * 1.45)
+            let gapWidth = max(4 * dx, rect.height * 0.2)
+            let beyondRow = max(dy * 1.5, rect.height * 0.04)
+            var crossesRowEdge = false
+            var gapStart: CGFloat?
+            for x in stride(from: leading, to: limit, by: dx) {
+                let isClear = rows.allSatisfy { y in
+                    sample(x, y, imageSize: imageSize).map { $0.distance(from: base) <= 0.065 } ?? false
+                }
+                if isClear {
+                    if gapStart == nil { gapStart = x }
+                    continue
+                }
+                if let start = gapStart, x - start >= 2 * dx, crossesRowEdge {
+                    guard x - start >= gapWidth,
+                          rows.contains(where: { hasInk(x, $0) || hasInk(x + dx, $0) }) else { return rect }
+                    let left = x - dx
+                    return CGRect(x: left, y: rect.minY, width: rect.maxX - left, height: rect.height)
+                }
+                gapStart = nil
+                crossesRowEdge = crossesRowEdge
+                    || (hasInk(x, rect.minY + dy / 2) && hasInk(x, rect.minY - beyondRow))
+                    || (hasInk(x, rect.maxY - dy / 2) && hasInk(x, rect.maxY + beyondRow))
+            }
+            return rect
         }
 
         func background(around rect: CGRect, imageSize: CGSize) -> Background? {

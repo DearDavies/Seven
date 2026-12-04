@@ -142,6 +142,40 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(try pixel(in: result.image, x: 204, y: 134), try pixel(in: original, x: 204, y: 144))
     }
 
+    @MainActor func testTitleReplacementPreservesAttachedLogoAndErasesTheEntireTitle() throws {
+        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 400, height: 240, bitsPerComponent: 8,
+            bytesPerRow: 1600, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 0.04, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 240))
+        context.setFillColor(CGColor(gray: 0.96, alpha: 1))
+        context.move(to: CGPoint(x: 36, y: 140))
+        context.addLine(to: CGPoint(x: 63, y: 174))
+        context.addLine(to: CGPoint(x: 91, y: 155))
+        context.addLine(to: CGPoint(x: 91, y: 122))
+        context.addLine(to: CGPoint(x: 63, y: 99))
+        context.addLine(to: CGPoint(x: 36, y: 117))
+        context.closePath()
+        context.fillPath()
+        for x in stride(from: 111, through: 306, by: 15) {
+            context.fill(CGRect(x: x, y: 119, width: 10, height: 34))
+        }
+        let original = try XCTUnwrap(context.makeImage())
+        let title = ImageTranslationBlock(original: "T PRODUCT TITLE",
+            rect: CGRect(x: 49.0 / 400, y: 111.0 / 240, width: 270.0 / 400, height: 52.0 / 240),
+            confidence: 1, translation: "标题")
+        let result = try ImageTranslationRenderer.render(original, blocks: [title])
+        XCTAssertEqual(result.replacedCount, 1)
+        let glyphBackdrop = try pixel(in: original, x: 325, y: 132)
+        XCTAssertEqual(try pixel(in: result.image, x: 306, y: 132), glyphBackdrop)
+        let logoRect = CGRect(x: 36, y: 240 - 175, width: 56, height: 77)
+        let oldLogo = try XCTUnwrap(original.cropping(to: logoRect))
+        let newLogo = try XCTUnwrap(result.image.cropping(to: logoRect))
+        let size = CGSize(width: logoRect.width, height: logoRect.height)
+        XCTAssertEqual(ScreenshotSaving.data(NSImage(cgImage: newLogo, size: size), format: .png),
+                       ScreenshotSaving.data(NSImage(cgImage: oldLogo, size: size), format: .png))
+    }
+
     @MainActor func testProviderDroppingPlaceholdersCannotRewriteALinkOrAccount() async throws {
         var calls: [String] = []
         let plan = ImageTranslationPlan(service: .google, serviceName: "Test", engine: .text { text, _, _ in
