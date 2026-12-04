@@ -738,3 +738,9 @@
 "imageTranslation.uncertainRecognition" = "這段文字辨識不清晰。";
 "imageTranslation.blockTranslationFailed" = "這段文字翻譯失敗。%@";
 "imageTranslation.cannotPlaceTranslation" = "這段譯文無法放回原位，可在這裡讀完整譯文。";
+"imageTranslation.more" = "更多操作";
+"imageTranslation.recognitionService" = "辨識服務";
+"imageTranslation.translationService" = "翻譯服務";
+"imageTranslation.firstService" = "使用列表第一項";
+"imageTranslation.useRecognitionService" = "改用「%@」辨識？";
+"imageTranslation.recognitionUpload" = "本機定位到的文字區域將傳送至 %@，已遮蔽區域不會傳送。";

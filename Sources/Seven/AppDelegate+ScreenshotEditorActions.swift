@@ -13,7 +13,16 @@ extension AppDelegate {
             guard let self else { throw CancellationError() }
             return try self.model.imageTranslationPlan()
         }
+        editor.imageTranslationServices = { [weak self] in self?.model.serviceInstances ?? [] }
+        editor.makeAlternateImageTranslationPlan = { [weak self] id in
+            guard let self else { throw CancellationError() }
+            return try self.model.imageTranslationPlan(using: id)
+        }
+        editor.imageRecognitionServices = { OCRAIServiceStore.shared.menuServices() }
         editor.onOpenImageTranslationSettings = { [weak self] in self?.showImageTranslationServiceSettings() }
+        editor.onOpenImageRecognitionSettings = { [weak self] in
+            self?.showImageTranslationServiceSettings(forOCR: true)
+        }
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
             editor.onScroll = { [weak editor, weak self] _ in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }

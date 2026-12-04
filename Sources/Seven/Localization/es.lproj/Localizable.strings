@@ -738,3 +738,9 @@
 "imageTranslation.uncertainRecognition" = "No se pudo reconocer este texto con fiabilidad.";
 "imageTranslation.blockTranslationFailed" = "No se pudo traducir este texto. %@";
 "imageTranslation.cannotPlaceTranslation" = "No se pudo colocar la traducción en la imagen. Puedes leerla aquí.";
+"imageTranslation.more" = "Más acciones";
+"imageTranslation.recognitionService" = "Servicio de reconocimiento";
+"imageTranslation.translationService" = "Servicio de traducción";
+"imageTranslation.firstService" = "Usar el primer servicio de la lista";
+"imageTranslation.useRecognitionService" = "¿Usar %@ para el reconocimiento?";
+"imageTranslation.recognitionUpload" = "Las zonas de texto detectadas en este Mac se enviarán a %@. Las zonas ocultas se excluirán.";

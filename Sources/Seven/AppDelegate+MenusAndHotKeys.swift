@@ -157,8 +157,8 @@ extension AppDelegate {
     @objc func quitSeven() { NSApp.terminate(nil) }
     @objc func showSettings() { presentSettings() }
     func showOCRServiceSettings() { presentSettings(section: .ocrService) }
-    func showImageTranslationServiceSettings() -> NSWindow? {
-        presentSettings(section: .service)
+    func showImageTranslationServiceSettings(forOCR: Bool = false) -> NSWindow? {
+        presentSettings(section: forOCR ? .ocrService : .service)
         return settingsWindowController.window
     }
     @objc func showAbout() { presentSettings(section: .about) }

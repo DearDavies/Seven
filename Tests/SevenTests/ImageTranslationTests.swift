@@ -30,6 +30,18 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(model.serviceResults.isEmpty)
     }
 
+    @MainActor func testExplicitServiceChoiceDoesNotChangeTheDefaultOrder() throws {
+        let name = "ImageTranslationTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = TranslationModel(credentials: EmptyImageTranslationCredentials(), settings: SettingsStore(defaults: defaults))
+        model.serviceInstances = [ServiceInstance(provider: .google), ServiceInstance(provider: .youdao)]
+        XCTAssertEqual(try model.imageTranslationPlan(using: .youdao).service, .youdao)
+        XCTAssertEqual(try model.imageTranslationPlan().service, .google)
+        model.serviceInstances.removeLast()
+        XCTAssertThrowsError(try model.imageTranslationPlan(using: .youdao))
+    }
+
     @MainActor func testRequestsOnlyConfidentTextAndKeepsFailureAtItsOwnCoordinates() async throws {
         let recorder = RecordingOnlineTranslator(result: "网络设置", failOn: "Connect now")
         let plan = testPlan(recorder)
@@ -139,12 +151,8 @@ final class ImageTranslationTests: XCTestCase {
             timestamp: 0, windowNumber: 0, context: nil, characters: "1", charactersIgnoringModifiers: "1",
             isARepeat: false, keyCode: 18))
         XCTAssertFalse(editor.performShortcut(annotationKey), "Translation mode should not select an annotation tool")
-        func findEditButton(_ view: NSView) -> NSButton? {
-            guard !view.isHidden else { return nil }
-            if let button = view as? NSButton, button.title == L10n.text("editImage") { return button }
-            return view.subviews.lazy.compactMap(findEditButton).first
-        }
-        try XCTUnwrap(findEditButton(toolbar)).performClick(nil)
+        let edit = try XCTUnwrap(editor.imageTranslationMenu().items.first { $0.title == L10n.text("editImage") })
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(edit.action), to: edit.target, from: edit))
         XCTAssertTrue(editor.performShortcut(annotationKey), "Returning to the editor should restore annotation commands")
     }
 
@@ -164,8 +172,13 @@ final class ImageTranslationTests: XCTestCase {
         }
         let views = visibleViews(toolbar)
         XCTAssertTrue(views.contains { $0 is NSProgressIndicator })
-        let language = views.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == L10n.text("targetLanguage") }
-        XCTAssertTrue(language?.isEnabled == true)
+        let more = views.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == L10n.text("imageTranslation.more") }
+        XCTAssertTrue(more?.isEnabled == true)
+        let languages = try XCTUnwrap(editor.imageTranslationMenu().items.first { $0.title.hasPrefix(L10n.text("targetLanguage")) }?.submenu)
+        let japanese = try XCTUnwrap(languages.items.first { $0.representedObject as? String == "ja" })
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(japanese.action), to: japanese.target, from: japanese))
+        let updated = try XCTUnwrap(editor.imageTranslationMenu().items.first { $0.title.hasPrefix(L10n.text("targetLanguage")) }?.submenu)
+        XCTAssertEqual(updated.items.first(where: { $0.representedObject as? String == "ja" })?.state, .on)
     }
 
     @MainActor func testUnplacedTranslationsKeepTheOriginalSelected() async throws {
@@ -210,6 +223,24 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(sawCompositing)
     }
 
+    func testRegionalAIRecognitionSendsOnlyUnredactedCropsAndKeepsCoordinates() async throws {
+        let remote = ImageTranslationCropRecorder()
+        let visible = line("Visible", y: 0.3)
+        let hidden = line("Hidden", y: 0.7)
+        let recognizer = ImageTranslationRegionRecognizer(
+            local: ImageTranslationRecognizer(lines: [visible, hidden]),
+            remote: remote,
+            redactions: [CGRect(x: 0, y: 0.7, width: 1, height: 0.2)]
+        )
+        let result = try await recognizer.recognizeText(in: fixture())
+        XCTAssertEqual(result.lines, [OCRTextLine(text: "Corrected text", boundingBox: visible.boundingBox)])
+        let dimensions = await remote.cropSizes
+        XCTAssertEqual(dimensions.count, 1)
+        let size = try XCTUnwrap(dimensions.first)
+        XCTAssertEqual(size.width, 198, accuracy: 1)
+        XCTAssertEqual(size.height, 19.2, accuracy: 2)
+    }
+
     private func fixture() throws -> CGImage {
         let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 360, height: 240, bitsPerComponent: 8,
@@ -246,6 +277,15 @@ final class ImageTranslationTests: XCTestCase {
 private struct EmptyImageTranslationCredentials: CredentialStoring {
     func read(account: String) throws -> String { "" }
     func save(_ value: String, account: String) throws {}
+}
+
+private actor ImageTranslationCropRecorder: TextRecognizing {
+    private(set) var cropSizes: [CGSize] = []
+
+    func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
+        cropSizes.append(CGSize(width: image.width, height: image.height))
+        return RecognizedOCRText(text: "Corrected text", averageConfidence: 1)
+    }
 }
 
 private actor RecordingOnlineTranslator: OnlineTranslationServing {

@@ -1,8 +1,16 @@
 import Foundation
 
 extension TranslationModel {
-    func imageTranslationPlan() throws -> ImageTranslationPlan {
-        guard let first = serviceInstances.first else {
+    func imageTranslationPlan(using choice: TranslationProviderID? = nil) throws -> ImageTranslationPlan {
+        let selected = if let choice {
+            serviceInstances.first { $0.id == choice }
+        } else {
+            serviceInstances.first
+        }
+        guard let first = selected else {
+            if choice != nil {
+                throw TranslationError.configuration(.key("thisServiceIsNoLongerAvailableSelect"))
+            }
             throw TranslationError.configuration(.key("imageTranslation.noService"))
         }
         guard first.enabled else {

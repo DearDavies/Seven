@@ -23,6 +23,7 @@ final class ScreenshotImageTranslation {
     private(set) var showsTranslation = false
     private(set) var effectiveTargetLanguage: String?
     private var requestedTarget: String?
+    private var updatedPlan: ImageTranslationPlan?
     private var task: Task<Void, Never>?
     private var generation: UUID?
     private var recognition: [OCRTextLine]?
@@ -31,10 +32,17 @@ final class ScreenshotImageTranslation {
     var result: Result? { if case .ready(let result) = state { return result }; return nil }
     var displayedImage: NSImage? { showsTranslation ? result?.image : nil }
     var isRunning: Bool { task != nil }
+    var hasRecognition: Bool { recognition != nil }
 
     func setPendingTarget(_ target: String) -> Bool {
         guard case .recognizing = state, isRunning else { return false }
         requestedTarget = target
+        return true
+    }
+
+    func setPendingPlan(_ plan: ImageTranslationPlan) -> Bool {
+        guard case .recognizing = state, isRunning else { return false }
+        updatedPlan = plan
         return true
     }
 
@@ -57,6 +65,7 @@ final class ScreenshotImageTranslation {
         generation = nil
         task?.cancel()
         task = nil
+        updatedPlan = nil
         if case .ready = state { return }
         state = .idle
         effectiveTargetLanguage = nil
@@ -99,7 +108,9 @@ final class ScreenshotImageTranslation {
                 try Task.checkCancellation()
                 guard self?.generation == id else { return }
                 self?.recognition = lines
-                let outcome = try await plan.translate(lines, target: self?.requestedTarget, source: source, apple: translateApple) { target in
+                let activePlan = self?.updatedPlan ?? plan
+                self?.updatedPlan = nil
+                let outcome = try await activePlan.translate(lines, target: self?.requestedTarget, source: source, apple: translateApple) { target in
                     guard let self, self.generation == id else { return }
                     self.effectiveTargetLanguage = target
                     self.state = .translating

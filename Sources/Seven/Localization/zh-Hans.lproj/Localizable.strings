@@ -738,3 +738,9 @@
 "imageTranslation.uncertainRecognition" = "这段文字识别不清晰。";
 "imageTranslation.blockTranslationFailed" = "这段文字翻译失败。%@";
 "imageTranslation.cannotPlaceTranslation" = "这段译文无法放回原位，可在这里读完整译文。";
+"imageTranslation.more" = "更多操作";
+"imageTranslation.recognitionService" = "识别服务";
+"imageTranslation.translationService" = "翻译服务";
+"imageTranslation.firstService" = "使用列表第一项";
+"imageTranslation.useRecognitionService" = "改用「%@」识别？";
+"imageTranslation.recognitionUpload" = "本机定位到的文字区域将发送至 %@，已打码区域不发送。";
