@@ -4,6 +4,7 @@ enum ImageTranslationTextPolicy {
     private static let literal = #"(?:https?://[^\s<>，。]+|(?<![\w@])[@][A-Za-z0-9_]{1,32}\b|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?<![\w.])(?:[A-Za-z0-9-]+\.)+(?:[a-z]{2,}|[0-9]{1,5})\b|\b\d{1,3}:\d{2}(?::\d{2})?\b|\bAI\b)"#
     private static let accountRow = #"^(?:(?:[A-Z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)?|[\p{Han}]{1,12})(?:\s+(?:[A-Z][A-Za-z0-9_-]*|[\p{Han}]{1,12})){0,4}\s*)?@[A-Za-z0-9_]{1,32}(?:\s*[·•‧∙⋅|]\s*)?\s*$"#
     private static let control = #"^(?:[Cc]{2}|\d+(?:[.,]\d+)?[KMBT]|\d{1,3}:\d{2}(?::\d{2})?(?:\s*/\s*\d{1,3}:\d{2}(?::\d{2})?)?(?:\s*[A-Za-z])?)$"#
+    private static let iconAndCount = #"^[ilIıƖ|│┃╎\s]{1,9}\s+\d+(?:[.,]\d+)?[KkMmBbTt]$"#
 
     static func relativeTimeRange(in text: String) -> Range<String.Index>? {
         guard let range = text.range(of: #"\d+\s*(?:sec(?:ond)?s?|min(?:ute)?s?|hr?s?|hours?|days?|[smhdw])\.?\s*(?:ago)?\s*$"#,
@@ -15,7 +16,8 @@ enum ImageTranslationTextPolicy {
 
     static func preservesWholeBlock(_ text: String) -> Bool {
         if text.range(of: accountRow, options: .regularExpression) != nil ||
-            text.range(of: control, options: .regularExpression) != nil { return true }
+            text.range(of: control, options: .regularExpression) != nil ||
+            text.range(of: iconAndCount, options: .regularExpression) != nil { return true }
         return !prepare(text).hasTranslatableText
     }
 

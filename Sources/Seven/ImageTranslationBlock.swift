@@ -76,12 +76,16 @@ struct ImageTranslationBlock: Equatable, Sendable {
         let minimumHeightRatio: CGFloat = closelyAligned && isShortContinuation ? 0.62 : 0.78
         let unspacedContinuation = upper.text.count >= 8 && lower.text.count >= 4 && closelyAligned
             && upper.text.last.map(hasUnspacedScript) == true && lower.text.first.map(hasUnspacedScript) == true
+        let commaContinuation = closelyAligned && upper.text.count >= 36 && lower.text.count >= 12
+            && b.width <= a.width * 0.95 && upper.text.last.map { ",，".contains($0) } == true
+            && ImageTranslationRecognitionQuality.canTranslate(upper.text, confidence: upper.confidence)
+            && ImageTranslationRecognitionQuality.canTranslate(lower.text, confidence: lower.confidence)
         guard (upper.text.count >= 22 && lower.text.count >= 10) || unspacedContinuation,
-              upper.confidence >= ImageTranslationRecognitionQuality.reviewThreshold,
-              lower.confidence >= ImageTranslationRecognitionQuality.reviewThreshold,
+              commaContinuation || (upper.confidence >= ImageTranslationRecognitionQuality.reviewThreshold
+                  && lower.confidence >= ImageTranslationRecognitionQuality.reviewThreshold),
               !OCRResultLayout.preservesPhysicalLine(upper.text), !OCRResultLayout.preservesPhysicalLine(lower.text),
               upper.text.last.map({ !".!?。！？:：".contains($0) }) == true,
-              gap >= -height * 0.1, gap <= height * 0.62,
+              gap >= -height * 0.1, gap <= height * (commaContinuation ? 0.95 : 0.62),
               min(a.height, b.height) >= height * minimumHeightRatio,
               abs(a.minX - b.minX) <= height * 0.65,
               b.width <= a.width + height else { return false }

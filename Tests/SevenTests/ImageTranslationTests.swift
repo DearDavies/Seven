@@ -84,6 +84,65 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(outcome.blocks.map(\.translation), [nil, "15 小时前", nil, nil])
     }
 
+    @MainActor func testAnalyticsIconMisreadAsLettersDoesNotSendTheCount() async throws {
+        let translator = RecordingOnlineTranslator(result: "打开面板")
+        let outcome = try await testPlan(translator).translate([
+            line("lll 516K", y: 0.86),
+            line("IıI 515K", y: 0.65),
+            line("ili 516K", y: 0.54),
+            line("Open the panel", y: 0.44)
+        ], apple: unexpectedApple)
+        let sent = await translator.calls
+        XCTAssertEqual(sent, ["Open the panel"])
+        XCTAssertEqual(outcome.blocks.map(\.translation), [nil, nil, nil, "打开面板"])
+        XCTAssertTrue(outcome.blocks.allSatisfy { $0.issue == nil })
+    }
+
+    func testCommaWrappedBodyKeepsContextAcrossALargerLineGap() {
+        let lines = [
+            OCRTextLine(text: "Pixel knows who does what, works with the right people, takes initiative,",
+                        boundingBox: CGRect(x: 0.12, y: 0.73, width: 0.76, height: 0.027)),
+            OCRTextLine(text: "hires other Pixels and delegates work.",
+                        boundingBox: CGRect(x: 0.12, y: 0.682, width: 0.40, height: 0.026), confidence: 0.35)
+        ]
+        let blocks = ImageTranslationBlock.group(lines)
+        XCTAssertEqual(blocks.count, 1)
+        XCTAssertEqual(blocks.first?.sourceLines.map(\.text), lines.map(\.text))
+    }
+
+    func testSmallOCRBoxOverlapKeepsNeighborAndPlacesBodyInline() throws {
+        let input = try fixture()
+        let body = ImageTranslationBlock(original: "Body", rect: CGRect(x: 0.16, y: 0.53, width: 0.65, height: 0.13),
+                                         confidence: 1, translation: "这是一段正文")
+        let following = ImageTranslationBlock(original: "Next", rect: CGRect(x: 0.16, y: 0.43, width: 0.65, height: 0.108),
+                                              confidence: 1)
+        let result = try ImageTranslationRenderer.render(input, blocks: [body, following])
+        XCTAssertEqual(result.replacedCount, 1)
+        XCTAssertTrue(result.notes.isEmpty)
+        XCTAssertEqual(try pixel(in: result.image, x: 120, y: 125), try pixel(in: input, x: 120, y: 125))
+    }
+
+    func testWhitePlayerInkIsErasedWithoutPaintingOverThePanelEdge() throws {
+        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 360, height: 240, bitsPerComponent: 8,
+            bytesPerRow: 1440, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 0.63, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 360, height: 240))
+        context.setFillColor(CGColor(gray: 0.11, alpha: 1))
+        context.fill(CGRect(x: 65, y: 116, width: 160, height: 41))
+        context.setFillColor(CGColor(gray: 0.99, alpha: 1))
+        for x in stride(from: 96, through: 204, by: 6) {
+            context.fill(CGRect(x: x, y: 130, width: 2, height: 8))
+        }
+        let original = try XCTUnwrap(context.makeImage())
+        let action = ImageTranslationBlock(original: "Watch again", rect: CGRect(x: 0.24, y: 0.51, width: 0.47, height: 0.10),
+                                           confidence: 1, translation: "重播")
+        let result = try ImageTranslationRenderer.render(original, blocks: [action])
+        XCTAssertEqual(result.replacedCount, 1)
+        XCTAssertEqual(try pixel(in: result.image, x: 230, y: 134), try pixel(in: original, x: 230, y: 134))
+        XCTAssertEqual(try pixel(in: result.image, x: 204, y: 134), try pixel(in: original, x: 204, y: 144))
+    }
+
     @MainActor func testProviderDroppingPlaceholdersCannotRewriteALinkOrAccount() async throws {
         var calls: [String] = []
         let plan = ImageTranslationPlan(service: .google, serviceName: "Test", engine: .text { text, _, _ in

@@ -36,7 +36,16 @@ struct ImageTranslationPlan {
         var blocks = ImageTranslationBlock.group(lines)
         guard !blocks.isEmpty else { throw ScreenshotTranslationError.noText }
         let fixedSource = sourceOverride ?? source
-        let wholeText = blocks.map(\.original).joined(separator: "\n")
+        let timecodes = blocks.filter { ImageTranslationTextPolicy.isPlayerTimecode($0.original) }.map(\.rect)
+        let eligible = blocks.indices.filter { index in
+            let block = blocks[index]
+            guard block.original.unicodeScalars.contains(where: CharacterSet.letters.contains),
+                  !ImageTranslationTextPolicy.preservesWholeBlock(block.original) else { return false }
+            return !ImageTranslationTextPolicy.isShortPlayerGlyph(block.original)
+                || !timecodes.contains { abs($0.midY - block.rect.midY) <= max($0.height, block.rect.height) * 0.45
+                    && abs($0.midX - block.rect.midX) <= 0.32 }
+        }
+        let wholeText = eligible.map { blocks[$0].original }.joined(separator: "\n")
         let preferredSource = detected(wholeText) ?? LanguageCatalog.automatic
         let imageSource = fixedSource == LanguageCatalog.automatic ? preferredSource : fixedSource
         let target = LanguageRouting.resolvedTarget(
@@ -45,14 +54,8 @@ struct ImageTranslationPlan {
         willTranslate(target)
         var locations: [Work: [Int]] = [:]
         var work: [Work] = []
-        let timecodes = blocks.filter { ImageTranslationTextPolicy.isPlayerTimecode($0.original) }.map(\.rect)
-        for index in blocks.indices {
+        for index in eligible {
             let block = blocks[index]
-            guard block.original.unicodeScalars.contains(where: CharacterSet.letters.contains) else { continue }
-            guard !ImageTranslationTextPolicy.preservesWholeBlock(block.original) else { continue }
-            if ImageTranslationTextPolicy.isShortPlayerGlyph(block.original),
-               timecodes.contains(where: { abs($0.midY - block.rect.midY) <= max($0.height, block.rect.height) * 0.45
-                   && abs($0.midX - block.rect.midX) <= 0.32 }) { continue }
             guard ImageTranslationRecognitionQuality.canTranslate(block.original, confidence: block.confidence) else {
                 blocks[index].issue = .uncertainRecognition
                 continue
