@@ -59,8 +59,7 @@ enum ImageTranslationRenderer {
                 context.restoreGState()
             }
             context.clip(to: fit.box)
-            context.textMatrix = .identity
-            CTFrameDraw(fit.frame, context)
+            fit.text.draw(in: context)
             context.restoreGState()
             placed.append(fit.box)
         }
@@ -116,9 +115,9 @@ enum ImageTranslationRenderer {
     }
 
     private static func placement(of text: String, in box: CGRect, lineHeight: CGFloat, bounds: CGRect,
-                                  obstacles: [CGRect], background: Background, sampler: Sampler) -> (box: CGRect, frame: CTFrame)? {
-        if let frame = fittedText(text, box: box, lineHeight: lineHeight, color: background.textColor) {
-            return (box, frame)
+                                  obstacles: [CGRect], background: Background, sampler: Sampler) -> (box: CGRect, text: ImageTranslationTextFit)? {
+        if let fit = ImageTranslationTextFit.fit(text, in: box, sourceLineHeight: lineHeight, color: background.textColor) {
+            return (box, fit)
         }
         guard background.start.distance(from: background.end) <= 0.025 else { return nil }
         let extraWidth = min(box.width, lineHeight * 8)
@@ -131,8 +130,8 @@ enum ImageTranslationRenderer {
             guard !strip.isNull, !strip.isEmpty, !obstacles.contains(where: { $0.intersects(strip) }),
                   sampler.matches(background.start, in: strip, imageSize: bounds.size) else { continue }
             let candidate = box.union(strip)
-            if let frame = fittedText(text, box: candidate, lineHeight: lineHeight, color: background.textColor) {
-                return (candidate, frame)
+            if let fit = ImageTranslationTextFit.fit(text, in: candidate, sourceLineHeight: lineHeight, color: background.textColor) {
+                return (candidate, fit)
             }
         }
         return nil
@@ -168,34 +167,6 @@ enum ImageTranslationRenderer {
         return CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                          bytesPerRow: width * 4, space: colors,
                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
-    }
-
-    private static func fittedText(_ text: String, box: CGRect, lineHeight: CGFloat, color: CGColor) -> CTFrame? {
-        let firstSize = min(186, max(8, lineHeight * 0.92))
-        let minimumSize = max(8, firstSize * 0.58)
-        var fontSize = firstSize
-        repeat {
-            let font = CTFontCreateUIFontForLanguage(.system, fontSize, nil)
-                ?? CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
-            let attributes: [NSAttributedString.Key: Any] = [
-                .init(kCTFontAttributeName as String): font,
-                .init(kCTForegroundColorAttributeName as String): color
-            ]
-            let attributed = NSAttributedString(string: text, attributes: attributes)
-            let framesetter = CTFramesetterCreateWithAttributedString(attributed)
-            let textBox = box.insetBy(dx: min(1, box.width * 0.025), dy: 0)
-            let bounds = CGSize(width: textBox.width, height: textBox.height)
-            let suggested = CTFramesetterSuggestFrameSizeWithConstraints(
-                framesetter, CFRange(location: 0, length: 0), nil, bounds, nil
-            )
-            let centered = textBox.offsetBy(dx: 0, dy: -(box.height - min(box.height, suggested.height)) * 0.5)
-            let path = CGPath(rect: centered, transform: nil)
-            let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0), path, nil)
-            if CTFrameGetVisibleStringRange(frame).length == attributed.length { return frame }
-            let smallerSize = max(minimumSize, fontSize * 0.86)
-            if smallerSize == fontSize { return nil }
-            fontSize = smallerSize
-        } while true
     }
 
     private struct RGB {

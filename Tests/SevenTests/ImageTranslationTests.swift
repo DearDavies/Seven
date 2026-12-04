@@ -119,6 +119,21 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(result.image.height, input.height)
     }
 
+    func testTightLabelShrinksInsideItsBoxWithoutCoveringNeighboringText() throws {
+        let source = try fixture()
+        let label = ImageTranslationBlock(original: "设置",
+            rect: CGRect(x: 0.21, y: 0.56, width: 0.1, height: 0.07), confidence: 1,
+            translation: "Open network preferences")
+        let right = ImageTranslationBlock(original: "2026",
+            rect: CGRect(x: 0.33, y: 0.56, width: 0.2, height: 0.07), confidence: 1)
+        let below = ImageTranslationBlock(original: "1920",
+            rect: CGRect(x: 0.21, y: 0.48, width: 0.1, height: 0.06), confidence: 1)
+        let output = try ImageTranslationRenderer.render(source, blocks: [label, right, below])
+        XCTAssertEqual(output.replacedCount, 1)
+        XCTAssertTrue(output.notes.isEmpty)
+        XCTAssertEqual(try pixel(in: output.image, x: 150, y: 143), try pixel(in: source, x: 150, y: 143))
+    }
+
     func testTwoLineChineseParagraphFitsAnEnglishTranslationAtItsOriginalPosition() throws {
         let context = try XCTUnwrap(CGContext(data: nil, width: 1649, height: 391, bitsPerComponent: 8,
             bytesPerRow: 1649 * 4, space: CGColorSpaceCreateDeviceRGB(),

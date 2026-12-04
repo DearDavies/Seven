@@ -1,0 +1,86 @@
+import CoreGraphics
+import CoreText
+import Foundation
+
+/// Shapes and measures the entire translation before the renderer erases any source pixels.
+struct ImageTranslationTextFit {
+    private struct Row {
+        let line: CTLine
+        let baseline: CGPoint
+    }
+
+    private let rows: [Row]
+
+    func draw(in context: CGContext) {
+        context.textMatrix = .identity
+        for row in rows {
+            context.textPosition = row.baseline
+            CTLineDraw(row.line, context)
+        }
+    }
+
+    static func fit(_ text: String, in box: CGRect, sourceLineHeight: CGFloat, color: CGColor) -> Self? {
+        let inset = min(1, box.width * 0.025)
+        let area = box.insetBy(dx: inset, dy: min(0.5, box.height * 0.03))
+        guard !area.isEmpty, !text.isEmpty else { return nil }
+        let maximum = min(186, max(4, sourceLineHeight * 0.92))
+        let minimum = min(maximum, min(8, max(4, maximum * 0.3)))
+        let length = text.utf16.count
+
+        func measure(_ size: CGFloat) -> Self? {
+            let font = CTFontCreateUIFontForLanguage(.system, size, nil)
+                ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+            let text = NSAttributedString(string: text, attributes: [
+                .init(kCTFontAttributeName as String): font,
+                .init(kCTForegroundColorAttributeName as String): color
+            ])
+            let typesetter = CTTypesetterCreateWithAttributedString(text)
+            return layout(typesetter, length: length, area: area, size: size)
+        }
+
+        if let fullSize = measure(maximum) { return fullSize }
+        guard var best = measure(minimum) else { return nil }
+        var low = minimum
+        var high = maximum
+        while high - low > 0.2 {
+            let candidate = (low + high) / 2
+            if let fit = measure(candidate) {
+                low = candidate
+                best = fit
+            } else {
+                high = candidate
+            }
+        }
+        return best
+    }
+
+    private static func layout(_ typesetter: CTTypesetter, length: Int, area: CGRect, size: CGFloat) -> Self? {
+        var start = 0
+        var rows: [Row] = []
+        var bottom: CGFloat = 0
+        repeat {
+            let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(area.width))
+            let fittedCount = count > 0 ? count : CTTypesetterSuggestClusterBreak(typesetter, start, Double(area.width))
+            guard fittedCount > 0, fittedCount <= length - start else { return nil }
+            let line = CTTypesetterCreateLine(typesetter, CFRange(location: start, length: fittedCount))
+            let glyphs = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            let visible = !glyphs.isEmpty && !glyphs.isNull
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil) - CTLineGetTrailingWhitespaceWidth(line))
+            let left = visible ? min(0, glyphs.minX) : 0
+            let right = visible ? glyphs.maxX : advance
+            let top = visible ? glyphs.maxY : ascent
+            let low = visible ? glyphs.minY : -descent
+            guard right - left <= area.width else { return nil }
+            let baseline = rows.isEmpty ? -top : bottom - max(size * 0.14, 0.45) - top
+            bottom = baseline + low
+            guard -bottom <= area.height else { return nil }
+            rows.append(Row(line: line, baseline: CGPoint(x: area.minX - left, y: baseline)))
+            start += fittedCount
+        } while start < length
+
+        let offset = area.minY + (area.height - bottom) / 2
+        return Self(rows: rows.map { Row(line: $0.line, baseline: CGPoint(x: $0.baseline.x, y: $0.baseline.y + offset)) })
+    }
+}
