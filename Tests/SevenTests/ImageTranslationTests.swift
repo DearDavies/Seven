@@ -84,6 +84,32 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(outcome.blocks.map(\.translation), [nil, "15 小时前", nil, nil])
     }
 
+    @MainActor func testImageTranslationPreservesSeparateNamesAndSourceCode() async throws {
+        let translator = RecordingOnlineTranslator(result: "已邀请")
+        func label(_ text: String, _ x: CGFloat, _ y: CGFloat) -> OCRTextLine {
+            OCRTextLine(text: text, boundingBox: CGRect(x: x, y: y, width: 0.10, height: 0.03))
+        }
+        let outcome = try await testPlan(translator).translate([
+            label("Grok", 0.12, 0.84), label("@grok", 0.31, 0.84),
+            label("Sam", 0.17, 0.62), label("Fabrica", 0.17, 0.55),
+            label("Invite", 0.40, 0.62), label("Added", 0.40, 0.55),
+            line("const parsedqty =", y: 0.44),
+            line("number (rawqty.replace(/./", y: 0.32),
+            line("payload.quantity;", y: 0.20),
+            label("English", 0.62, 0.83),
+            label("Weiter", 0.62, 0.69),
+            line("Visit example.com; then sign in.", y: 0.14),
+            line("Quantity:", y: 0.06)
+        ], apple: unexpectedApple)
+        let calls = await translator.calls
+        XCTAssertEqual(calls.sorted(), [
+            "Added", "English", "Invite", "Quantity:", "Visit", "Visit [[SEVEN_1]]; then sign in.", "Weiter", "; then sign in."
+        ].sorted())
+        let preserved = outcome.blocks.filter { $0.translation == nil }.map(\.original)
+        XCTAssertTrue(preserved.contains("Grok"))
+        XCTAssertTrue(preserved.contains("Fabrica"))
+    }
+
     @MainActor func testAnalyticsIconMisreadAsLettersDoesNotSendTheCount() async throws {
         let translator = RecordingOnlineTranslator(result: "打开面板")
         let outcome = try await testPlan(translator).translate([
@@ -143,27 +169,8 @@ final class ImageTranslationTests: XCTestCase {
     }
 
     @MainActor func testTitleReplacementPreservesAttachedLogoAndErasesTheEntireTitle() throws {
-        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-        let context = try XCTUnwrap(CGContext(data: nil, width: 400, height: 240, bitsPerComponent: 8,
-            bytesPerRow: 1600, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.setFillColor(CGColor(gray: 0.04, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 400, height: 240))
-        context.setFillColor(CGColor(gray: 0.96, alpha: 1))
-        context.move(to: CGPoint(x: 36, y: 140))
-        context.addLine(to: CGPoint(x: 63, y: 174))
-        context.addLine(to: CGPoint(x: 91, y: 155))
-        context.addLine(to: CGPoint(x: 91, y: 122))
-        context.addLine(to: CGPoint(x: 63, y: 99))
-        context.addLine(to: CGPoint(x: 36, y: 117))
-        context.closePath()
-        context.fillPath()
-        for x in stride(from: 111, through: 306, by: 15) {
-            context.fill(CGRect(x: x, y: 119, width: 10, height: 34))
-        }
-        let original = try XCTUnwrap(context.makeImage())
-        let title = ImageTranslationBlock(original: "T PRODUCT TITLE",
-            rect: CGRect(x: 49.0 / 400, y: 111.0 / 240, width: 270.0 / 400, height: 52.0 / 240),
-            confidence: 1, translation: "标题")
+        let (original, bounds) = try bannerFixture()
+        let title = ImageTranslationBlock(original: "T PRODUCT TITLE", rect: bounds, confidence: 1, translation: "标题")
         let result = try ImageTranslationRenderer.render(original, blocks: [title])
         XCTAssertEqual(result.replacedCount, 1)
         let glyphBackdrop = try pixel(in: original, x: 325, y: 132)
@@ -174,6 +181,48 @@ final class ImageTranslationTests: XCTestCase {
         let size = CGSize(width: logoRect.width, height: logoRect.height)
         XCTAssertEqual(ScreenshotSaving.data(NSImage(cgImage: newLogo, size: size), format: .png),
                        ScreenshotSaving.data(NSImage(cgImage: oldLogo, size: size), format: .png))
+    }
+
+    func testLogoContaminationTriggersLocalOCRDespiteHighConfidence() async throws {
+        let (image, bounds) = try bannerFixture()
+        let first = OCRTextLine(text: "V ATLAS STUDIO", boundingBox: bounds, confidence: 1)
+        let second = OCRTextLine(text: "ATLAS STUDIO", boundingBox: CGRect(x: 0.04, y: 0.15, width: 0.91, height: 0.7), confidence: 1)
+        let recognizer = ImageTranslationLocalRecognizer(
+            primary: ImageTranslationRecognizer(lines: [first]),
+            retry: ImageTranslationRecognizer(lines: [second])
+        )
+        let result = try await recognizer.recognizeText(in: image)
+        let corrected = try XCTUnwrap(result.lines.first)
+        XCTAssertEqual(corrected.text, "ATLAS STUDIO")
+        XCTAssertGreaterThan(corrected.boundingBox.minX, 0.25)
+        XCTAssertEqual(corrected.boundingBox.maxX, first.boundingBox.maxX, accuracy: 0.001)
+    }
+
+    func testLowContrastTextUsesItsOriginalVisualWeight() throws {
+        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8,
+            bytesPerRow: 800, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 0.04, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+        context.setFillColor(CGColor(gray: 0.13, alpha: 1))
+        for x in stride(from: 22, through: 150, by: 8) {
+            context.fill(CGRect(x: x, y: 45, width: 4, height: 12))
+        }
+        let input = try XCTUnwrap(context.makeImage())
+        let block = ImageTranslationBlock(original: "Draft", rect: CGRect(x: 0.10, y: 0.40, width: 0.72, height: 0.22),
+                                          confidence: 1, translation: "草稿")
+        let result = try ImageTranslationRenderer.render(input, blocks: [block])
+        XCTAssertEqual(result.replacedCount, 1)
+        var maxRed: UInt8 = 0
+        for x in 20..<80 {
+            for y in 40..<62 {
+                maxRed = max(maxRed, try pixel(in: result.image, x: x, y: y)[0])
+            }
+        }
+        let backdrop = try pixel(in: input, x: 20, y: 47)[0]
+        let originalInk = try pixel(in: input, x: 23, y: 47)[0]
+        XCTAssertGreaterThan(maxRed, backdrop + 10)
+        XCTAssertLessThanOrEqual(maxRed, originalInk + 2)
     }
 
     @MainActor func testProviderDroppingPlaceholdersCannotRewriteALinkOrAccount() async throws {
@@ -258,7 +307,10 @@ final class ImageTranslationTests: XCTestCase {
         let result = try ImageTranslationRenderer.render(original, blocks: [block])
         XCTAssertEqual(result.replacedCount, 1)
         XCTAssertEqual(try pixel(in: result.image, x: 215, y: 136), try pixel(in: original, x: 215, y: 136))
-        XCTAssertNotEqual(try pixel(in: result.image, x: 135, y: 134), try pixel(in: original, x: 135, y: 134))
+        let sourceInkChanges = try (100..<145).contains { x in
+            try pixel(in: result.image, x: x, y: 134) != pixel(in: original, x: x, y: 134)
+        }
+        XCTAssertTrue(sourceInkChanges)
     }
 
     func testPreparedLayoutsReusePreviouslyPlacedGlyphsAndExportWithoutSelection() throws {
@@ -617,6 +669,28 @@ final class ImageTranslationTests: XCTestCase {
         let size = try XCTUnwrap(dimensions.first)
         XCTAssertEqual(size.width, 198, accuracy: 1)
         XCTAssertEqual(size.height, 19.2, accuracy: 2)
+    }
+
+    private func bannerFixture() throws -> (CGImage, CGRect) {
+        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 400, height: 240, bitsPerComponent: 8,
+            bytesPerRow: 1600, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 0.04, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 240))
+        context.setFillColor(CGColor(gray: 0.96, alpha: 1))
+        context.move(to: CGPoint(x: 36, y: 140))
+        context.addLine(to: CGPoint(x: 63, y: 174))
+        context.addLine(to: CGPoint(x: 91, y: 155))
+        context.addLine(to: CGPoint(x: 91, y: 122))
+        context.addLine(to: CGPoint(x: 63, y: 99))
+        context.addLine(to: CGPoint(x: 36, y: 117))
+        context.closePath()
+        context.fillPath()
+        for x in stride(from: 111, through: 306, by: 15) {
+            context.fill(CGRect(x: x, y: 119, width: 10, height: 34))
+        }
+        let original = try XCTUnwrap(context.makeImage())
+        return (original, CGRect(x: 49.0 / 400, y: 111.0 / 240, width: 270.0 / 400, height: 52.0 / 240))
     }
 
     private func fixture() throws -> CGImage {

@@ -37,10 +37,15 @@ struct ImageTranslationPlan {
         guard !blocks.isEmpty else { throw ScreenshotTranslationError.noText }
         let fixedSource = sourceOverride ?? source
         let timecodes = blocks.filter { ImageTranslationTextPolicy.isPlayerTimecode($0.original) }.map(\.rect)
+        let handles = blocks.filter { $0.original.hasPrefix("@") && ImageTranslationTextPolicy.preservesWholeBlock($0.original) }
+        let memberActions = blocks.filter { ["invite", "invited", "added"].contains($0.original.lowercased()) }
         let eligible = blocks.indices.filter { index in
             let block = blocks[index]
             guard block.original.unicodeScalars.contains(where: CharacterSet.letters.contains),
-                  !ImageTranslationTextPolicy.preservesWholeBlock(block.original) else { return false }
+                  !ImageTranslationTextPolicy.preservesWholeBlock(block.original),
+                  !handles.contains(where: { Self.isDisplayName(block, nextTo: $0) }),
+                  !(memberActions.contains(where: { Self.isNextToMemberAction(block.rect, $0.rect) })
+                    && ImageTranslationTextPolicy.isIsolatedProperName(block.original)) else { return false }
             return !ImageTranslationTextPolicy.isShortPlayerGlyph(block.original)
                 || !timecodes.contains { abs($0.midY - block.rect.midY) <= max($0.height, block.rect.height) * 0.45
                     && abs($0.midX - block.rect.midX) <= 0.32 }
@@ -162,6 +167,20 @@ struct ImageTranslationPlan {
         }
         try Task.checkCancellation()
         return Outcome(blocks: blocks, issue: firstIssue)
+    }
+
+    private static func isDisplayName(_ block: ImageTranslationBlock, nextTo handle: ImageTranslationBlock) -> Bool {
+        let height = max(block.rect.height, handle.rect.height)
+        let gap = handle.rect.minX - block.rect.maxX
+        guard gap >= -height * 0.25, gap <= height * 4,
+              abs(handle.rect.midY - block.rect.midY) <= height * 0.45 else { return false }
+        return block.original.caseInsensitiveCompare(String(handle.original.dropFirst())) == .orderedSame
+    }
+
+    private static func isNextToMemberAction(_ name: CGRect, _ action: CGRect) -> Bool {
+        let height = max(name.height, action.height)
+        let gap = action.minX - name.maxX
+        return gap >= 0 && gap <= height * 8 && abs(action.midY - name.midY) <= height * 0.95
     }
 
     private var isApple: Bool { if case .apple = engine { return true }; return false }

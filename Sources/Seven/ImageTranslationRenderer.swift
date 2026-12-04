@@ -205,6 +205,14 @@ enum ImageTranslationRenderer {
                width: rect.width * size.width, height: rect.height * size.height)
     }
 
+    static func textBoundsExcludingLeadingGraphics(in image: CGImage, boxes: [CGRect]) -> [CGRect] {
+        guard boxes.contains(where: { $0.height >= 12 && $0.width >= $0.height * 3 }),
+              let colors = CGColorSpace(name: CGColorSpace.sRGB),
+              let sampler = Sampler(image, colors: colors) else { return boxes }
+        let size = CGSize(width: image.width, height: image.height)
+        return boxes.map { sampler.excludingLeadingGraphic(in: $0, imageSize: size) }
+    }
+
     private static func bitmap(width: Int, height: Int, colors: CGColorSpace) -> CGContext? {
         guard width > 0, height > 0, width <= 64_000_000 / height else { return nil }
         return CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
@@ -217,7 +225,7 @@ enum ImageTranslationRenderer {
         var g: CGFloat
         var b: CGFloat
 
-        var color: CGColor { CGColor(red: r, green: g, blue: b, alpha: 1) }
+        var color: CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: 1) }
         var brightness: CGFloat { 0.2126 * r + 0.7152 * g + 0.0722 * b }
         func distance(from other: Self) -> CGFloat { max(abs(r - other.r), abs(g - other.g), abs(b - other.b)) }
         static func average(_ samples: [Self]) -> Self? {
@@ -369,6 +377,7 @@ enum ImageTranslationRenderer {
             let offsetsX = (0..<32).map { (CGFloat($0) + 0.5) / 32 }
             let offsetsY = (0..<12).map { (CGFloat($0) + 0.5) / 12 }
             var contrasting: [RGB] = []
+            var faintInk: [RGB] = []
             var strokeColors: [RGB] = []
             let reach = min(6, max(2, rect.height * 0.18))
             for y in offsetsY {
@@ -376,14 +385,19 @@ enum ImageTranslationRenderer {
                     let point = CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
                     guard let pixel = sample(point.x, point.y, imageSize: imageSize) else { continue }
                     let background = base.color(at: point, in: rect)
-                    guard abs(pixel.brightness - background.brightness) >= 0.18 else { continue }
+                    let contrast = abs(pixel.brightness - background.brightness)
+                    guard contrast >= 0.18 else {
+                        if uniform && contrast >= 0.035 { faintInk.append(pixel) }
+                        continue
+                    }
                     contrasting.append(pixel)
                     if !uniform && isStroke(pixel, at: point, reach: reach, imageSize: imageSize) {
                         strokeColors.append(pixel)
                     }
                 }
             }
-            let inkSamples = strokeColors.count >= 4 ? strokeColors : contrasting
+            let regularInk = strokeColors.count >= 4 ? strokeColors : contrasting
+            let inkSamples = regularInk.count >= 4 ? regularInk : faintInk
             let ink = inkSamples.count >= 4 ? dominant(inkSamples, tolerance: 0.09) : nil
             return Background(start: base.start, end: base.end, horizontal: horizontal, ink: ink, isUniform: uniform)
         }

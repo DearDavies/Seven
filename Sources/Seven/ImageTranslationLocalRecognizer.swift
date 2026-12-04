@@ -15,7 +15,7 @@ enum ImageTranslationRecognitionQuality {
     }
 }
 
-/// Double-check a bounded number of uncertain lines locally while retaining their original geometry.
+/// Double-check uncertain text or a line that crosses into an adjacent graphic.
 struct ImageTranslationLocalRecognizer: TextRecognizing {
     var primary: any TextRecognizing = ScreenshotImageTextRecognizer(prioritizesQRCode: false)
     var retry: any TextRecognizing = ScreenshotImageTextRecognizer(prioritizesQRCode: false, usesLanguageCorrection: true)
@@ -23,19 +23,32 @@ struct ImageTranslationLocalRecognizer: TextRecognizing {
 
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         let first = try await primary.recognizeText(in: image)
+        try Task.checkCancellation()
         var lines = first.lines
-        let candidates = lines.indices.lazy.filter {
-            lines[$0].confidence < ImageTranslationRecognitionQuality.reviewThreshold
-                && lines[$0].text.unicodeScalars.contains(where: CharacterSet.letters.contains)
-        }.prefix(12)
-        for index in Array(candidates) {
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let boxes = lines.map { ImageTranslationRenderer.pixelRect($0.boundingBox, size: bounds.size) }
+        let textBoxes = ImageTranslationRenderer.textBoundsExcludingLeadingGraphics(in: image, boxes: boxes)
+        let separated = lines.indices.filter { textBoxes[$0] != boxes[$0] }
+        let uncertain = lines.indices.lazy.filter { index in
+            let line = lines[index]
+            return textBoxes[index] == boxes[index]
+                && line.confidence < ImageTranslationRecognitionQuality.reviewThreshold
+                && line.text.unicodeScalars.contains(where: CharacterSet.letters.contains)
+        }
+        for index in (separated + uncertain.prefix(12)).prefix(12) {
             try Task.checkCancellation()
             let line = lines[index]
-            let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-            let box = CGRect(x: line.boundingBox.minX * bounds.width, y: (1 - line.boundingBox.maxY) * bounds.height,
-                             width: line.boundingBox.width * bounds.width, height: line.boundingBox.height * bounds.height)
+            guard !redactions.contains(where: { $0.intersects(line.boundingBox) }) else { continue }
+            let textBox = textBoxes[index]
+            let excludesGraphic = textBox != boxes[index]
+            let box = CGRect(x: textBox.minX, y: bounds.height - textBox.maxY, width: textBox.width, height: textBox.height)
             let margin = max(2, min(12, box.height * 0.18))
-            let region = box.insetBy(dx: -margin, dy: -margin).integral.intersection(bounds)
+            var padded = box.insetBy(dx: -margin, dy: -margin)
+            if excludesGraphic {
+                padded.size.width = padded.maxX - box.minX
+                padded.origin.x = box.minX
+            }
+            let region = padded.integral.intersection(bounds)
             guard !region.isNull, !region.isEmpty, region.width * region.height <= 350_000 else { continue }
             let normalized = CGRect(x: region.minX / bounds.width, y: 1 - region.maxY / bounds.height,
                                     width: region.width / bounds.width, height: region.height / bounds.height)
@@ -62,11 +75,17 @@ struct ImageTranslationLocalRecognizer: TextRecognizing {
                 let shared = box.intersection(location)
                 guard shared.width >= box.width * 0.62, shared.height >= box.height * 0.4,
                       abs(location.midY - box.midY) <= box.height * 0.35 else { return false }
-                return candidate.confidence >= 0.6
-                    || ImageTranslationRecognitionQuality.comparableText(candidate.text) == firstText
+                let text = ImageTranslationRecognitionQuality.comparableText(candidate.text)
+                if excludesGraphic {
+                    // A crop with an isolated leading graphic can only remove a short prefix.
+                    return candidate.confidence >= 0.6 && firstText.hasSuffix(text) && firstText.count - text.count <= 3
+                }
+                return candidate.confidence >= 0.6 || text == firstText
             }.max(by: { $0.confidence < $1.confidence })
             if let matched {
-                lines[index] = OCRTextLine(text: matched.text, boundingBox: line.boundingBox,
+                let trimmed = CGRect(x: textBox.minX / bounds.width, y: line.boundingBox.minY,
+                                     width: textBox.width / bounds.width, height: line.boundingBox.height)
+                lines[index] = OCRTextLine(text: matched.text, boundingBox: excludesGraphic ? trimmed : line.boundingBox,
                                            confidence: max(line.confidence, matched.confidence))
             }
         }

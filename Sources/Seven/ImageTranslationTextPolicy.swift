@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 enum ImageTranslationTextPolicy {
     private static let literal = #"(?:https?://[^\s<>，。]+|(?<![\w@])[@][A-Za-z0-9_]{1,32}\b|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?<![\w.])(?:[A-Za-z0-9-]+\.)+(?:[a-z]{2,}|[0-9]{1,5})\b|\b\d{1,3}:\d{2}(?::\d{2})?\b|\bAI\b)"#
@@ -17,8 +18,27 @@ enum ImageTranslationTextPolicy {
     static func preservesWholeBlock(_ text: String) -> Bool {
         if text.range(of: accountRow, options: .regularExpression) != nil ||
             text.range(of: control, options: .regularExpression) != nil ||
-            text.range(of: iconAndCount, options: .regularExpression) != nil { return true }
+            text.range(of: iconAndCount, options: .regularExpression) != nil || isSourceCode(text) { return true }
         return !prepare(text).hasTranslatableText
+    }
+
+    private static let sourceCode = [
+        #"^\s*(?:const\s+\w+|(?:var|let)\s+\w+\s*=)"#,
+        #"^\s*(?:[A-Za-z_]\w*\s*\(\s*)?[A-Za-z_]\w*\.[A-Za-z_]\w*\s*(?:\([^)]*(?:\)\s*;?|$)\s*$|;\s*$)"#,
+        #"^\s*[A-Za-z_]\w*\s*(?:=\s*$|\(\s*[{])"#
+    ].joined(separator: "|")
+
+    static func isSourceCode(_ text: String) -> Bool {
+        text.range(of: sourceCode, options: .regularExpression) != nil
+    }
+
+    static func isIsolatedProperName(_ text: String) -> Bool {
+        guard text.range(of: #"^[A-Z][a-z]{1,23}$"#, options: .regularExpression) != nil else { return false }
+        let tagger = NLTagger(tagSchemes: [.nameType])
+        tagger.string = text
+        tagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
+        let tag = tagger.tag(at: text.startIndex, unit: .word, scheme: .nameType).0
+        return tag == .personalName || tag == .placeName
     }
 
     static func isPlayerTimecode(_ text: String) -> Bool {

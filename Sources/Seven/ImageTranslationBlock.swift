@@ -84,6 +84,7 @@ struct ImageTranslationBlock: Equatable, Sendable {
               commaContinuation || (upper.confidence >= ImageTranslationRecognitionQuality.reviewThreshold
                   && lower.confidence >= ImageTranslationRecognitionQuality.reviewThreshold),
               !OCRResultLayout.preservesPhysicalLine(upper.text), !OCRResultLayout.preservesPhysicalLine(lower.text),
+              !ImageTranslationTextPolicy.isSourceCode(upper.text), !ImageTranslationTextPolicy.isSourceCode(lower.text),
               upper.text.last.map({ !".!?。！？:：".contains($0) }) == true,
               gap >= -height * 0.1, gap <= height * (commaContinuation ? 0.95 : 0.62),
               min(a.height, b.height) >= height * minimumHeightRatio,
