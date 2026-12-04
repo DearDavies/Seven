@@ -729,6 +729,10 @@
 "imageTranslation.serviceSettings" = "Ajustes de servicios de traducción";
 "imageTranslation.translateTo" = "Traducir a %@";
 "imageTranslation.more" = "Más acciones";
-"imageTranslation.recognitionService" = "Servicio de reconocimiento";
+"imageTranslation.unsupportedSource" = "%@ no puede traducir desde %@";
+"imageTranslation.unsupportedTarget" = "%@ no puede traducir a %@";
+"imageTranslation.unsupportedPair" = "%@ no puede traducir de %@ a %@";
+"imageTranslation.sourceUnknown" = "No se pudo detectar el idioma de origen";
+"imageTranslation.noText" = "No se encontró texto en la imagen";
 "imageTranslation.translationService" = "Servicio de traducción";
 "imageTranslation.firstService" = "Usar el primer servicio de la lista";

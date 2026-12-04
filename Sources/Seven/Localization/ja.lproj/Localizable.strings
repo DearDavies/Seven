@@ -729,6 +729,10 @@
 "imageTranslation.serviceSettings" = "翻訳サービスの設定";
 "imageTranslation.translateTo" = "翻訳先：%@";
 "imageTranslation.more" = "その他の操作";
-"imageTranslation.recognitionService" = "認識サービス";
+"imageTranslation.unsupportedSource" = "%@ は %@ からの翻訳に対応していません";
+"imageTranslation.unsupportedTarget" = "%@ は %@ への翻訳に対応していません";
+"imageTranslation.unsupportedPair" = "%@ は %@ から %@ への翻訳に対応していません";
+"imageTranslation.sourceUnknown" = "画像の言語を判定できませんでした";
+"imageTranslation.noText" = "画像から文字を検出できませんでした";
 "imageTranslation.translationService" = "翻訳サービス";
 "imageTranslation.firstService" = "リストの先頭を使う";

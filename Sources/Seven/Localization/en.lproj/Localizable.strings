@@ -729,6 +729,10 @@
 "imageTranslation.serviceSettings" = "Translation Service Settings";
 "imageTranslation.translateTo" = "Translate to %@";
 "imageTranslation.more" = "More Actions";
-"imageTranslation.recognitionService" = "Recognition Service";
+"imageTranslation.unsupportedSource" = "%@ can’t translate from %@";
+"imageTranslation.unsupportedTarget" = "%@ can’t translate to %@";
+"imageTranslation.unsupportedPair" = "%@ can’t translate from %@ to %@";
+"imageTranslation.sourceUnknown" = "Couldn’t detect the source language";
+"imageTranslation.noText" = "No text found in the image";
 "imageTranslation.translationService" = "Translation Service";
 "imageTranslation.firstService" = "Use First Service in List";

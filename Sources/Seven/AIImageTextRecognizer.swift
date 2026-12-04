@@ -20,8 +20,6 @@ import UniformTypeIdentifiers
     let host: String
     var identity: RequestIdentity? = nil
     let makeRecognizer: () throws -> any TextRecognizing
-
-    var destination: String { identity?.endpoint ?? host }
 }
 
 /// Sends only the explicitly selected image to the configured endpoint.

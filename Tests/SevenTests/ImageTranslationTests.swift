@@ -59,6 +59,46 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(calls.sorted(), ["Connect now", "Network settings"])
     }
 
+    @MainActor func testImageTranslationDistinguishesUnsupportedSourceAndTargetLanguages() async throws {
+        let plan = ImageTranslationPlan(service: .youdao, serviceName: "Youdao", engine: .text { _, _, _ in
+            XCTFail("Unsupported languages must be caught before sending a request")
+            return ""
+        }, source: "en", target: "zh-Hans", primary: "zh-Hans", secondary: "en")
+        let lines = [line("Network settings", y: 0.6)]
+        let unsupportedTarget = try await plan.translate(lines, target: "sw", apple: unexpectedApple)
+        let unsupportedSource = try await plan.translate(lines, source: "sw", apple: unexpectedApple)
+        let unsupportedPair = try await plan.translate(lines, target: "pt", apple: unexpectedApple)
+        XCTAssertEqual(unsupportedTarget.issue, .key("imageTranslation.unsupportedTarget", .text("Youdao"), .language("sw")))
+        XCTAssertEqual(unsupportedSource.issue, .key("imageTranslation.unsupportedSource", .text("Youdao"), .language("sw")))
+        XCTAssertEqual(unsupportedPair.issue, .key("imageTranslation.unsupportedPair", .text("Youdao"), .language("en"), .language("pt")))
+    }
+
+    @MainActor func testAppleTranslatesASingleShortLabelWithASupportedSourceCandidate() async throws {
+        let plan = ImageTranslationPlan(service: .appleTranslation, serviceName: "Apple", engine: .apple(InstalledImageTranslationLanguages()),
+            source: LanguageCatalog.automatic, target: "zh-Hans", primary: "zh-Hans", secondary: "en")
+        let outcome = try await plan.translate([line("Open", y: 0.5)]) { texts, source, target in
+            XCTAssertEqual(texts, ["Open"])
+            XCTAssertEqual(source, "en")
+            XCTAssertEqual(target, "zh-Hans")
+            return ["打开"]
+        }
+        XCTAssertEqual(outcome.blocks.first?.translation, "打开")
+        XCTAssertNil(outcome.issue)
+    }
+
+    @MainActor func testAmbiguousShortBlockUsesTheImageLanguage() async throws {
+        let plan = ImageTranslationPlan(service: .youdao, serviceName: "Youdao", engine: .text { _, source, _ in
+            XCTAssertEqual(source, "en")
+            return "示例"
+        }, source: LanguageCatalog.automatic, target: "zh-Hans", primary: "zh-Hans", secondary: "fr")
+        let outcome = try await plan.translate([
+            line("Read this document carefully before changing the network preferences on your computer.", y: 0.72),
+            line("OK", y: 0.4)
+        ], apple: unexpectedApple)
+        XCTAssertEqual(outcome.blocks.compactMap(\.translation).count, 2)
+        XCTAssertNil(outcome.issue)
+    }
+
     @MainActor func testLowVisionScoreDoesNotSkipAReadableChineseStatusLine() async throws {
         let translator = RecordingOnlineTranslator(result: "Took 6 minutes 24 seconds")
         let plan = testPlan(translator)
@@ -577,103 +617,6 @@ final class ImageTranslationTests: XCTestCase {
 
     }
 
-    @MainActor func testOnlineRecognitionIsTemporaryAndNewEditorUsesLocalOCR() async throws {
-        _ = NSApplication.shared
-        let suite = "ImageTranslationTests-" + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let remote = ImageTranslationCropRecorder()
-        let service = OCRAIService(name: "OCR Test", host: "ocr.example.com", makeRecognizer: { remote })
-        let translator = RecordingOnlineTranslator(result: "已确认")
-        func makeEditor() throws -> ScreenshotEditorWindowController {
-            let editor = ScreenshotEditorWindowController(
-                image: NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120)),
-                context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
-                preferences: ScreenshotToolPreferences(defaults: defaults)
-            )
-            editor.imageRecognitionServices = { [service] }
-            editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Confirm settings", y: 0.6)])
-            editor.makeImageTranslationPlan = { self.testPlan(translator) }
-            editor.showWindow(nil)
-            return editor
-        }
-
-        let first = try makeEditor()
-        defer { first.close() }
-        first.beginImageTranslation()
-        let recognition = try XCTUnwrap(first.imageTranslationMenu().items.first {
-            $0.title.hasPrefix(L10n.text("imageTranslation.recognitionService"))
-        }?.submenu)
-        let item = try XCTUnwrap(recognition.items.first { $0.title == service.name })
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
-        if let window = first.window, let sheet = window.attachedSheet {
-            window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
-            return XCTFail("Selecting online OCR should start without a confirmation sheet")
-        }
-        for _ in 0..<100 {
-            if toolbarButton("saveScreenshot", in: first)?.isEnabled == true { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let callsAfterSelection = await remote.cropSizes.count
-        XCTAssertEqual(callsAfterSelection, 1)
-        first.close()
-
-        let second = try makeEditor()
-        defer { second.close() }
-        second.beginImageTranslation()
-        for _ in 0..<100 {
-            if toolbarButton("saveScreenshot", in: second)?.isEnabled == true { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let count = await remote.cropSizes.count
-        let lastText = await translator.calls.last
-        XCTAssertEqual(count, 1)
-        XCTAssertEqual(lastText, "Confirm settings")
-    }
-
-    @MainActor func testSelectedOCRDoesNotSendToAnEditedDestinationUntilReselected() async throws {
-        _ = NSApplication.shared
-        let firstRemote = ImageTranslationCropRecorder()
-        let editedRemote = ImageTranslationCropRecorder()
-        let original = OCRAIService(name: "OCR Test", host: "ocr.example.com", makeRecognizer: { firstRemote })
-        let edited = OCRAIService(id: original.id, name: original.name, host: "other.example.com", makeRecognizer: { editedRemote })
-        let editor = ScreenshotEditorWindowController(
-            image: NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120)),
-            context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
-            preferences: .init()
-        )
-        defer { editor.close() }
-        let translator = RecordingOnlineTranslator(result: "已确认")
-        editor.makeImageTranslationPlan = { self.testPlan(translator) }
-        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Network settings", y: 0.6)])
-        func selectOCR() throws {
-            let menu = try XCTUnwrap(editor.imageTranslationMenu().items.first {
-                $0.title.hasPrefix(L10n.text("imageTranslation.recognitionService"))
-            }?.submenu)
-            let item = try XCTUnwrap(menu.items.first { $0.title == original.name })
-            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
-        }
-        editor.imageRecognitionServices = { [original] }
-        try selectOCR()
-        for _ in 0..<100 {
-            if toolbarButton("saveScreenshot", in: editor)?.isEnabled == true { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-
-        editor.imageRecognitionServices = { [edited] }
-        try XCTUnwrap(toolbarButton("imageTranslation.rerun", in: editor)).performClick(nil)
-        try await Task.sleep(for: .milliseconds(150))
-        let callsBeforeSelection = await editedRemote.cropSizes.count
-        XCTAssertEqual(callsBeforeSelection, 0)
-        try selectOCR()
-        for _ in 0..<100 {
-            if await editedRemote.cropSizes.count > callsBeforeSelection { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let callsAfterSelection = await editedRemote.cropSizes.count
-        XCTAssertEqual(callsAfterSelection, 1)
-    }
-
     @MainActor func testImageTranslationKeepsExplicitTranslatorAcrossEditorsAndRestoresListDefault() async throws {
         _ = NSApplication.shared
         let suite = "ImageTranslationTests-" + UUID().uuidString
@@ -831,7 +774,7 @@ final class ImageTranslationTests: XCTestCase {
 
     }
 
-    @MainActor func testSelectingTheCurrentOCRSourceAndRunButtonEachRestartRecognition() async throws {
+    @MainActor func testRunButtonRestartsLocalRecognition() async throws {
         _ = NSApplication.shared
         let editor = ScreenshotEditorWindowController(
             image: NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120)),
@@ -847,31 +790,14 @@ final class ImageTranslationTests: XCTestCase {
             if toolbarButton("saveScreenshot", in: editor)?.isEnabled == true { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        let recognition = try XCTUnwrap(editor.imageTranslationMenu().items.first {
-            $0.title.hasPrefix(L10n.text("imageTranslation.recognitionService"))
-        }?.submenu)
-        let local = try XCTUnwrap(recognition.items.first)
-        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Apply changes", y: 0.6)])
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(local.action), to: local.target, from: local))
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("New content", y: 0.6)])
+        try XCTUnwrap(toolbarButton("imageTranslation.rerun", in: editor)).performClick(nil)
         for _ in 0..<100 {
             if await translator.calls.count >= 2 { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        let calls = await translator.calls
-        XCTAssertEqual(calls, ["Confirm settings", "Apply changes"])
-        for _ in 0..<100 {
-            if toolbarButton("imageTranslation.rerun", in: editor) != nil { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("New content", y: 0.6)])
-        try XCTUnwrap(toolbarButton("imageTranslation.rerun", in: editor)).performClick(nil)
-        for _ in 0..<100 {
-            if await translator.calls.count >= 3 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
         let rerunCalls = await translator.calls
-        XCTAssertEqual(rerunCalls, ["Confirm settings", "Apply changes", "New content"])
-
+        XCTAssertEqual(rerunCalls, ["Confirm settings", "New content"])
     }
 
     @MainActor func testLongTranslationKeepsOriginalSizedExportWithoutMarkers() async throws {
@@ -1028,24 +954,6 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(sawCompositing)
     }
 
-    func testRegionalAIRecognitionSendsOnlyUnredactedCropsAndKeepsCoordinates() async throws {
-        let remote = ImageTranslationCropRecorder()
-        let visible = line("Visible", y: 0.3)
-        let hidden = line("Hidden", y: 0.7)
-        let recognizer = ImageTranslationRegionRecognizer(
-            local: ImageTranslationRecognizer(lines: [visible, hidden]),
-            remote: remote,
-            redactions: [CGRect(x: 0, y: 0.7, width: 1, height: 0.2)]
-        )
-        let result = try await recognizer.recognizeText(in: fixture())
-        XCTAssertEqual(result.lines, [OCRTextLine(text: "Corrected text", boundingBox: visible.boundingBox)])
-        let dimensions = await remote.cropSizes
-        XCTAssertEqual(dimensions.count, 1)
-        let size = try XCTUnwrap(dimensions.first)
-        XCTAssertEqual(size.width, 198, accuracy: 1)
-        XCTAssertEqual(size.height, 19.2, accuracy: 2)
-    }
-
     private func bannerFixture() throws -> (CGImage, CGRect) {
         let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 400, height: 240, bitsPerComponent: 8,
@@ -1138,15 +1046,6 @@ private actor LocalReviewRecorder: TextRecognizing {
     }
 }
 
-private actor ImageTranslationCropRecorder: TextRecognizing {
-    private(set) var cropSizes: [CGSize] = []
-
-    func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
-        cropSizes.append(CGSize(width: image.width, height: image.height))
-        return RecognizedOCRText(text: "Corrected text", averageConfidence: 1)
-    }
-}
-
 private actor RecordingOnlineTranslator: OnlineTranslationServing {
     let result: String
     let failOn: String?
@@ -1190,4 +1089,8 @@ private struct ImageTranslationRecognizer: TextRecognizing {
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         RecognizedOCRText(text: lines.map(\.text).joined(separator: "\n"), averageConfidence: 1, lines: lines)
     }
+}
+
+private struct InstalledImageTranslationLanguages: AppleTranslationAvailabilityChecking {
+    func availability(source: String, target: String) async -> AppleTranslationAvailability { .installed }
 }

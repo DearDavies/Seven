@@ -50,9 +50,15 @@ struct ImageTranslationPlan {
                 || !timecodes.contains { abs($0.midY - block.rect.midY) <= max($0.height, block.rect.height) * 0.45
                     && abs($0.midX - block.rect.midX) <= 0.32 }
         }
-        let wholeText = eligible.map { blocks[$0].original }.joined(separator: "\n")
-        let preferredSource = detected(wholeText) ?? LanguageCatalog.automatic
-        let imageSource = fixedSource == LanguageCatalog.automatic ? preferredSource : fixedSource
+        let readable = eligible.map { blocks[$0] }.filter {
+            ImageTranslationRecognitionQuality.canTranslate($0.original, confidence: $0.confidence)
+        }
+        let wholeText = readable.map(\.original).joined(separator: "\n")
+        let prose = readable.filter { $0.original.unicodeScalars.filter(CharacterSet.letters.contains).count >= 12 }
+            .map(\.original).joined(separator: "\n")
+        let languageSample = prose.isEmpty ? wholeText : prose
+        let imageDetection = LanguageCatalog.localDetection(for: languageSample, primary: primary, secondary: secondary)
+        let imageSource = fixedSource == LanguageCatalog.automatic ? (imageDetection.code ?? fixedSource) : fixedSource
         let target = LanguageRouting.resolvedTarget(
             for: wholeText, source: imageSource, target: override ?? self.target, primary: primary, secondary: secondary
         )
@@ -66,11 +72,9 @@ struct ImageTranslationPlan {
                 continue
             }
             let blockSource = fixedSource == LanguageCatalog.automatic
-                ? (detected(block.original) ?? imageSource) : fixedSource
+                ? recognizedSource(for: block.original, imageDetection: imageDetection, languageSample: languageSample) : fixedSource
             guard blockSource != target else { continue }
-            let from = blockSource == LanguageCatalog.automatic && isApple
-                ? (target == primary ? secondary : primary) : blockSource
-            let item = Work(text: block.original, source: from)
+            let item = Work(text: block.original, source: blockSource)
             if locations[item] == nil { work.append(item) }
             locations[item, default: []].append(index)
         }
@@ -134,9 +138,13 @@ struct ImageTranslationPlan {
                 let entries = groups[source, default: []]
                 do {
                     try validate(source: source, target: target)
+                    guard source != LanguageCatalog.automatic else {
+                        throw TranslationError.unsupportedLanguage(.key("imageTranslation.sourceUnknown"))
+                    }
                     switch await availability.availability(source: source, target: target) {
                     case .installed: break
-                    case .unsupported: throw unsupported(source)
+                    case .unsupported:
+                        throw unsupportedPair(source: source, target: target)
                     case .requiresDownload(let languages):
                         throw TranslationError.configuration(.key("downloadTheLanguagePacksToUseApple", .languages(languages.isEmpty ? [source, target] : languages)))
                     }
@@ -183,23 +191,46 @@ struct ImageTranslationPlan {
         return gap >= 0 && gap <= height * 8 && abs(action.midY - name.midY) <= height * 0.95
     }
 
-    private var isApple: Bool { if case .apple = engine { return true }; return false }
-
-    private func detected(_ text: String) -> String? {
-        LanguageRouting.detectedLanguage(for: text, primary: primary, secondary: secondary)
+    private func recognizedSource(for text: String, imageDetection: LocalLanguageDetection,
+                                  languageSample: String) -> String {
+        let detection = LanguageCatalog.localDetection(for: text, primary: primary, secondary: secondary)
+        if detection.evidence == .confident, let code = detection.code { return code }
+        if imageDetection.evidence == .confident, let code = imageDetection.code {
+            let latin = #"\p{Latin}"#
+            let nonLatinLetter = #"(?=\p{L})[^\p{Latin}]"#
+            let sameLatinScript = text.range(of: nonLatinLetter, options: .regularExpression) == nil
+                && languageSample.range(of: latin, options: .regularExpression) != nil
+                && languageSample.range(of: nonLatinLetter, options: .regularExpression) == nil
+            if detection.code == code || sameLatinScript { return code }
+        }
+        // Apple needs an explicit source even for a single short label.
+        if case .apple = engine, let code = detection.code, code == imageDetection.code,
+           ServiceLanguageSupport.unsupportedLanguage(service, source: code, target: LanguageCatalog.automatic) == nil {
+            return code
+        }
+        return LanguageCatalog.automatic
     }
 
     private func validate(source: String, target: String) throws {
-        if let code = ServiceLanguageSupport.unsupportedLanguage(service, source: source, target: target) {
-            throw unsupported(code)
+        guard ServiceLanguageSupport.unsupportedLanguage(service, source: source, target: target) != nil else { return }
+        let auto = LanguageCatalog.automatic
+        if ServiceLanguageSupport.unsupportedLanguage(service, source: auto, target: target) != nil {
+            throw TranslationError.unsupportedLanguage(.key("imageTranslation.unsupportedTarget", .text(serviceName), .language(target)))
         }
+        if ServiceLanguageSupport.unsupportedLanguage(service, source: source, target: auto) != nil {
+            throw TranslationError.unsupportedLanguage(.key("imageTranslation.unsupportedSource", .text(serviceName), .language(source)))
+        }
+        throw unsupportedPair(source: source, target: target)
     }
 
-    private func unsupported(_ code: String) -> TranslationError {
-        .unsupportedLanguage(.key("translation.unsupportedLanguage", .text(serviceName), .language(code)))
+    private func unsupportedPair(source: String, target: String) -> TranslationError {
+        .unsupportedLanguage(.key("imageTranslation.unsupportedPair", .text(serviceName), .language(source), .language(target)))
     }
 
     static func issue(for error: Error) -> LocalizedMessage {
-        (error as? LocalizableIssue)?.issue ?? .key("imageTranslation.failed")
+        if let error = error as? ScreenshotTranslationError, error == .noText {
+            return .key("imageTranslation.noText")
+        }
+        return (error as? LocalizableIssue)?.issue ?? .key("imageTranslation.failed")
     }
 }

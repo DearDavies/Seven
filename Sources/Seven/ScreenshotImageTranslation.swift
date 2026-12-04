@@ -46,7 +46,6 @@ final class ScreenshotImageTranslation {
         return partialLayout
     }
     var isRunning: Bool { task != nil }
-    var hasRecognition: Bool { recognition != nil }
 
     func setPendingTarget(_ target: String) -> Bool {
         guard case .recognizing = state, isRunning else { return false }

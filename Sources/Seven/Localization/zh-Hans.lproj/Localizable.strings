@@ -729,6 +729,10 @@
 "imageTranslation.serviceSettings" = "翻译服务设置";
 "imageTranslation.translateTo" = "译为%@";
 "imageTranslation.more" = "更多操作";
-"imageTranslation.recognitionService" = "识别服务";
+"imageTranslation.unsupportedSource" = "%@不支持从%@翻译";
+"imageTranslation.unsupportedTarget" = "%@不支持翻译成%@";
+"imageTranslation.unsupportedPair" = "%@不支持%@到%@的翻译";
+"imageTranslation.sourceUnknown" = "未能确定原图语言";
+"imageTranslation.noText" = "图中未识别到文字";
 "imageTranslation.translationService" = "翻译服务";
 "imageTranslation.firstService" = "使用列表第一项";
