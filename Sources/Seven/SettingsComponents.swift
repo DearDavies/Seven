@@ -1476,15 +1476,15 @@ struct SettingsListActions: NSViewRepresentable {
 }
 
 /// Shared layout for service panes: description, equal-height list and detail panels, and a bottom-aligned action bar.
-struct SettingsServicePage<Sidebar: View, Detail: View, Footer: View>: View {
+struct SettingsServicePage<HeaderAction: View, Sidebar: View, Detail: View, Footer: View>: View {
+    @ViewBuilder var headerAction: HeaderAction
     let explanation: String
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
     @ViewBuilder var footer: Footer
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsNote(text: explanation)
-                .padding(.bottom, Design.Space.m)
+            header.padding(.bottom, Design.Space.m)
             HStack(alignment: .top, spacing: Design.Space.l) {
                 SettingsPanel { sidebar }.frame(width: Design.Settings.secondaryListWidth)
                 SettingsPanel { detail }
@@ -1498,12 +1498,40 @@ struct SettingsServicePage<Sidebar: View, Detail: View, Footer: View>: View {
         .padding(.top, Design.Space.xs)
         .padding(.bottom, Design.Space.l)
     }
+
+    @ViewBuilder private var header: some View {
+        if HeaderAction.self == EmptyView.self {
+            SettingsNote(text: explanation)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Design.Space.m) {
+                    SettingsNote(text: explanation).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    headerAction.fixedSize()
+                }
+                VStack(alignment: .trailing, spacing: Design.Space.xs) {
+                    headerAction
+                    SettingsNote(text: explanation, multiline: true)
+                }
+            }
+        }
+    }
 }
 
-extension SettingsServicePage where Footer == EmptyView {
+extension SettingsServicePage where HeaderAction == EmptyView {
+    init(
+        explanation: String,
+        @ViewBuilder sidebar: () -> Sidebar,
+        @ViewBuilder detail: () -> Detail,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.init(headerAction: { EmptyView() }, explanation: explanation, sidebar: sidebar, detail: detail, footer: footer)
+    }
+}
+
+extension SettingsServicePage where HeaderAction == EmptyView, Footer == EmptyView {
     init(explanation: String, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) {
-        self.explanation = explanation
-        self.sidebar = sidebar(); self.detail = detail(); self.footer = EmptyView()
+        self.init(explanation: explanation, sidebar: sidebar, detail: detail, footer: { EmptyView() })
     }
 }
 

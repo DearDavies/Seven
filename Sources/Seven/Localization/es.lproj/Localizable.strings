@@ -201,6 +201,7 @@
 "enableAServiceInTranslationMode" = "Activa un servicio en modo de traducción";
 "enableAndExpandAServiceInTranslation" = "Activa y expande un servicio en modo de traducción.";
 "enabledServicesAppearInResultsDragTo" = "Los servicios activos se muestran en los resultados. Arrastra para reordenarlos.";
+"freeModelsGuide" = "Modelos gratuitos";
 "english" = "Inglés";
 "englishAccent" = "Acento del inglés";
 "englishChineseDictionary" = "Diccionario inglés-chino";
