@@ -493,6 +493,7 @@
 "service" = "서비스";
 "service.apiUnsupported" = "이 서비스는 선택한 API를 지원하지 않습니다. 주소와 API 형식을 확인하세요.";
 "service.httpError" = "서비스에서 HTTP %1$@ 응답을 반환했습니다. 잠시 후 다시 시도하세요.";
+"service.googleAccessRestricted" = "Google에서 액세스를 제한했습니다. 다른 네트워크나 프록시 서버로 전환하세요.";
 "service.legacyDefaultName" = "내 번역 서비스";
 "service.prompt.example" = "이 글을 더 자연스럽게 다듬어 주세요.";
 "service.prompt.help" = "AI에게 원하는 작업을 적으세요. Seven이 원문을 자동으로 첨부합니다.";

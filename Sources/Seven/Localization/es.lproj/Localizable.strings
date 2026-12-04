@@ -493,6 +493,7 @@
 "service" = "Servicio";
 "service.apiUnsupported" = "El servicio no admite la API elegida. Comprueba la dirección y el formato de API.";
 "service.httpError" = "El servicio devolvió HTTP %1$@. Inténtalo más tarde.";
+"service.googleAccessRestricted" = "Google ha restringido el acceso. Cambia de red o de servidor proxy.";
 "service.legacyDefaultName" = "Mi servicio de traducción";
 "service.prompt.example" = "Revisa este texto para que suene más natural.";
 "service.prompt.help" = "Dile a la IA qué quieres que haga. Seven incluye el texto original automáticamente.";

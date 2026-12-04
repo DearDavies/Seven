@@ -139,6 +139,7 @@ struct TranslationRequest: Sendable {
 enum TranslationError: LocalizableIssue, Equatable {
     case configuration(LocalizedMessage)
     case http(Int)
+    case googleAccessRestricted
     case malformed
     case endpointUnsupported
     case modelUnavailable
@@ -155,6 +156,7 @@ enum TranslationError: LocalizableIssue, Equatable {
         case .http(404): return .key("couldNotFindTheEndpointOrModel")
         case .http(429): return .key("tooManyRequestsOrInsufficientQuotaTry")
         case .http(let code): return .key("service.httpError", .text(String(describing: code)))
+        case .googleAccessRestricted: return .key("service.googleAccessRestricted")
         case .endpointUnsupported: return .key("service.apiUnsupported")
         case .modelUnavailable: return .key("theModelIsUnavailableChooseAnotherModel")
         case .malformed: return .key("theServiceDidNotReturnACompatible")

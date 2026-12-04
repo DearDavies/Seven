@@ -1,6 +1,7 @@
 import CommonCrypto
 import CryptoKit
 import Foundation
+import os
 
 struct OnlineTranslationRequest: Equatable, Sendable {
     let text: String
@@ -66,16 +67,88 @@ private func mapNetworkError(_ error: Error, serviceName: LocalizedMessage.Argum
     return TranslationError.transport(.key("service.unreachable", serviceName))
 }
 
-final class GoogleTranslationService: OnlineTranslationServing, @unchecked Sendable {
-    static let endpoint = URL(string: "https://translate.google.com/translate_a/single")!
+/// Owns the reusable connection pool for one Google Translate client.
+final class GoogleTranslationSession: Sendable {
+    private let current = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
+    private let makeSession: @Sendable () -> URLSession
 
-    private let session: URLSession
-
-    init(session: URLSession? = nil) {
-        self.session = session ?? onlineTranslationSession()
+    init(makeSession: @escaping @Sendable () -> URLSession) {
+        self.makeSession = makeSession
     }
 
-    deinit { session.invalidateAndCancel() }
+    deinit { current.withLock { $0 }?.invalidateAndCancel() }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let (data, response) = try await load(request)
+        if (response as? HTTPURLResponse)?.statusCode == 302 {
+            return try await load(request)
+        }
+        return (data, response)
+    }
+
+    private func load(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        let activeTask = OSAllocatedUnfairLock<URLSessionDataTask?>(initialState: nil)
+        let result: (Data, URLResponse) = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let started = activeTask.withLock { task in
+                    guard !Task.isCancelled else { return false }
+                    task = start(request, continuation: continuation)
+                    return true
+                }
+                if !started { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            activeTask.withLock { $0 }?.cancel()
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
+    private func start(
+        _ request: URLRequest,
+        continuation: CheckedContinuation<(Data, URLResponse), Error>
+    ) -> URLSessionDataTask {
+        // Start the task before releasing the pool lock so a concurrent 302 cannot invalidate
+        // the session between selecting it and submitting the task.
+        current.withLock { current in
+            let session = current ?? makeSession()
+            current = session
+            let task = session.dataTask(with: request) { data, response, error in
+                if (response as? HTTPURLResponse)?.statusCode == 302 {
+                    self.discard(session)
+                }
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let data, let response {
+                    continuation.resume(returning: (data, response))
+                } else {
+                    continuation.resume(throwing: TranslationError.malformed)
+                }
+            }
+            task.resume()
+            return task
+        }
+    }
+
+    private func discard(_ session: URLSession) {
+        current.withLock { current in
+            // Another request may already have retired this session and opened a new one.
+            guard current === session else { return }
+            current = nil
+            // Existing tasks can finish, but all new requests must use a different connection pool.
+            session.finishTasksAndInvalidate()
+        }
+    }
+}
+
+final class GoogleTranslationService: OnlineTranslationServing {
+    static let endpoint = URL(string: "https://translate.google.com/translate_a/single")!
+
+    private let session: GoogleTranslationSession
+
+    init(sessionFactory: @escaping @Sendable () -> URLSession = { onlineTranslationSession() }) {
+        session = GoogleTranslationSession(makeSession: sessionFactory)
+    }
 
     func translate(_ input: OnlineTranslationRequest) async throws -> OnlineTranslationOutput {
         do {
@@ -121,6 +194,12 @@ final class GoogleTranslationService: OnlineTranslationServing, @unchecked Senda
     }
 
     static func parse(_ data: Data, response: URLResponse) throws -> String {
+        if let response = response as? HTTPURLResponse, response.statusCode == 302,
+           let location = response.value(forHTTPHeaderField: "Location"),
+           let redirect = URL(string: location, relativeTo: response.url),
+           redirect.path(percentEncoded: false).hasPrefix("/sorry/") {
+            throw TranslationError.googleAccessRestricted
+        }
         try validateHTTPResponse(response)
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sentences = object["sentences"] as? [[String: Any]] else {

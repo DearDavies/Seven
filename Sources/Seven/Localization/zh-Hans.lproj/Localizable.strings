@@ -493,6 +493,7 @@
 "service" = "服务";
 "service.apiUnsupported" = "服务不支持当前接口。请确认地址与接口格式。";
 "service.httpError" = "服务返回 HTTP %1$@，请稍后重试。";
+"service.googleAccessRestricted" = "触发 Google 访问限制，请切换网络节点";
 "service.legacyDefaultName" = "我的翻译服务";
 "service.prompt.example" = "帮我润色这段话，让表达更自然。";
 "service.prompt.help" = "直接写你想让 AI 做什么，Seven 会自动附上原文。";

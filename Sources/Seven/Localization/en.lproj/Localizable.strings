@@ -493,6 +493,7 @@
 "service" = "Service";
 "service.apiUnsupported" = "This service does not support the selected API. Check the address and API format.";
 "service.httpError" = "The service returned HTTP %1$@. Try again later.";
+"service.googleAccessRestricted" = "Google has restricted access. Switch to a different network or proxy server.";
 "service.legacyDefaultName" = "My Translation Service";
 "service.prompt.example" = "Polish this text so it sounds more natural.";
 "service.prompt.help" = "Tell the AI what to do. Seven includes the original text automatically.";

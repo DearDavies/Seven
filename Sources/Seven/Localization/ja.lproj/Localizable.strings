@@ -493,6 +493,7 @@
 "service" = "サービス";
 "service.apiUnsupported" = "このサービスは選択した API に対応していません。アドレスと API 形式を確認してください。";
 "service.httpError" = "サービスが HTTP %1$@ を返しました。しばらくしてから再試行してください。";
+"service.googleAccessRestricted" = "Google によるアクセス制限がかかりました。別のネットワークまたはプロキシサーバーに切り替えてください。";
 "service.legacyDefaultName" = "マイ翻訳サービス";
 "service.prompt.example" = "この文章をより自然な表現に整えてください。";
 "service.prompt.help" = "AI にしてほしいことを書いてください。Seven が原文を自動で添えます。";

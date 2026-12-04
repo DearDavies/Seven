@@ -493,6 +493,7 @@
 "service" = "服務";
 "service.apiUnsupported" = "服務不支援目前介面。請確認位址與API 格式。";
 "service.httpError" = "服務傳回 HTTP %1$@，請稍後重試。";
+"service.googleAccessRestricted" = "觸發 Google 存取限制，請切換網路節點";
 "service.legacyDefaultName" = "我的翻譯服務";
 "service.prompt.example" = "幫我潤飾這段話，讓表達更自然。";
 "service.prompt.help" = "直接寫下你想讓 AI 做什麼，Seven 會自動附上原文。";
