@@ -12,9 +12,17 @@ final class DocumentationIntegrityTests: XCTestCase {
             .filter { $0.lowercased().hasSuffix(".md") }
             .sorted()
             .map { docs.appendingPathComponent($0) }
+        let readmes = [
+            "README.md",
+            "README.zh-CN.md",
+            "README.zh-TW.md",
+            "README.ja.md",
+            "README.ko.md",
+            "README.es.md"
+        ].map { root.appendingPathComponent($0) }
         var routes = Set<String>()
 
-        for file in [entry, root.appendingPathComponent("README.md"), root.appendingPathComponent("README.zh-CN.md")] + documents {
+        for file in [entry] + readmes + documents {
             let source = try String(contentsOf: file, encoding: .utf8)
             let markdown = try AttributedString(markdown: source, baseURL: file)
             for run in markdown.runs {
@@ -26,6 +34,20 @@ final class DocumentationIntegrityTests: XCTestCase {
                                   "\(file.lastPathComponent) 中的目标不存在：\(link.relativeString)")
                     if file == entry { routes.insert(path) }
                 }
+            }
+            // Also validate relative HTML href/src/srcset targets (e.g., language switchers and demo media).
+            let htmlPattern = try NSRegularExpression(pattern: #"\b(?:href|src|srcset)="([^"]+)""#)
+            let nsSource = source as NSString
+            for match in htmlPattern.matches(in: source, range: NSRange(location: 0, length: nsSource.length)) {
+                let target = nsSource.substring(with: match.range(at: 1))
+                if target.hasPrefix("http://") || target.hasPrefix("https://") || target.hasPrefix("#") || target.hasPrefix("mailto:") {
+                    continue
+                }
+                let resolved = URL(fileURLWithPath: target, relativeTo: file.deletingLastPathComponent()).standardizedFileURL.path
+                XCTAssertTrue(resolved.hasPrefix(root.path + "/") || resolved == root.path,
+                              "\(file.lastPathComponent) HTML link escapes repository: \(target)")
+                XCTAssertTrue(files.fileExists(atPath: resolved),
+                              "\(file.lastPathComponent) HTML link target missing: \(target)")
             }
         }
 
