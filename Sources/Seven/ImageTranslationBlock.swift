@@ -4,13 +4,6 @@ struct ImageTranslationBlock: Equatable, Sendable {
     enum Issue: Equatable, Sendable {
         case uncertainRecognition
         case translationFailed(LocalizedMessage)
-
-        var message: LocalizedMessage {
-            switch self {
-            case .uncertainRecognition: return .key("imageTranslation.uncertainRecognition")
-            case .translationFailed(let cause): return .key("imageTranslation.blockTranslationFailed", .message(cause))
-            }
-        }
     }
 
     let original: String

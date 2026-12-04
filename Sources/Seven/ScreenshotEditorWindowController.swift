@@ -61,13 +61,14 @@ import AppKit
     private var isImageTranslationActive = false
     private let imageTranslationMode = SlidingSegmentedControl(frame: .zero)
     private let imageTranslationStatus = NSTextField(labelWithString: "")
-    private let imageTranslationProgress = NSProgressIndicator()
-    private lazy var imageTranslationBusyWidth = imageTranslationStatus.widthAnchor.constraint(equalToConstant: 1)
+    private let imageTranslationProgress = ScreenshotToolbarProgressIndicator()
+    private let imageTranslationRun = ScreenshotToolbarButton(symbol: "arrow.clockwise", title: "", target: nil, action: nil)
+    private var imageTranslationRunImage: NSImage?
     private let imageTranslationMore = ScreenshotToolbarButton(symbol: "ellipsis", title: "", target: nil, action: nil)
     private let imageTranslationRecovery = NSButton()
-    private let imageTranslationRun = NSButton()
     private var imageTranslationActions: [(button: ScreenshotToolbarButton, titleKey: String)] = []
     private var imageTranslationCopyButton: ScreenshotToolbarButton?
+    private var imageTranslationSaveButton: ScreenshotToolbarButton?
     private struct ImageTranslationSource: Equatable {
         let image: NSImage
         let strokes: [ScreenshotEditorStroke]
@@ -79,8 +80,10 @@ import AppKit
     }
     private var imageTranslationSource: ImageTranslationSource?
     private var imageTranslationTarget: String?
-    private var imageTranslationServiceChoice: TranslationProviderID?
-    private var imageRecognitionServiceChoice: OCRAIService?
+    private var imageTranslationSelectionTask: Task<Void, Never>?
+    private var imageTranslationSelectionChanged = false
+    private var imageTranslationResizeKeys: Set<UInt16> = []
+    private var isUsingOnlineImageRecognition = false
     private var imageTranslationDefaultTarget = LanguageCatalog.automatic
     private var imageTranslationPopover: NSPopover?
     private var imageTranslationSettingsObserver: NSObjectProtocol?
@@ -340,9 +343,11 @@ import AppKit
         colorPanelObservers.append(NotificationCenter.default.addObserver(forName:ScreenshotToolbarPreferences.changed,object:self.toolbarPreferences,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {self?.applyToolbarPreferences()}
         })
-        keyboardMonitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+        keyboardMonitor=NSEvent.addLocalMonitorForEvents(matching:[.keyDown, .keyUp]) { [weak self] event in
             let consumed = MainActor.assumeIsolated {
-                guard let self, let owner = event.window else { return false }
+                guard let self else { return false }
+                if event.type == .keyUp { return self.finishImageTranslationResizeKey(event.keyCode) }
+                guard let owner = event.window else { return false }
                 guard owner === self.window || owner === self.toolbarPanel,
                       !(owner.firstResponder is NSTextView),!(owner.firstResponder is NSTextField) else{return false}
                 return self.performShortcut(event)
@@ -368,10 +373,11 @@ import AppKit
             return true
         }
         selectionOverlay?.onSelectionChanged = { [weak self] in
-            self?.invalidateImageTranslationIfEdited()
+            self?.imageTranslationSelectionDidChange()
             self?.refreshSelectionSize()
             self?.positionToolbar()
         }
+        selectionOverlay?.onSelectionDragEnded = { [weak self] in self?.translateUpdatedSelection() }
         sizeToolbar.onWidthChange = { [weak self] value in self?.selectionOverlay?.setPixelSize(width: value); self?.refreshSelectionSize(); self?.positionToolbar() }
         sizeToolbar.onHeightChange = { [weak self] value in self?.selectionOverlay?.setPixelSize(height: value); self?.refreshSelectionSize(); self?.positionToolbar() }
         sizeToolbar.onRatioChange = { [weak self] ratio in self?.selectionOverlay?.setAspectRatio(ratio); self?.refreshSelectionSize(); self?.positionToolbar() }
@@ -407,8 +413,14 @@ import AppKit
         super.close()
     }
     func windowWillClose(_ notification: Notification) { finishEditingWindows() }
+    func windowDidResignKey(_ notification: Notification) {
+        guard !imageTranslationResizeKeys.isEmpty else { return }
+        imageTranslationResizeKeys.removeAll()
+        translateUpdatedSelection()
+    }
     private func finishEditingWindows() {
         guard !editingFinished else{return};editingFinished=true
+        imageTranslationSelectionTask?.cancel()
         imageTranslation.onChange = nil
         imageTranslation.reset()
         imageTranslationPopover?.close()
@@ -857,31 +869,39 @@ import AppKit
         imageTranslationProgress.controlSize = .small
         imageTranslationProgress.isDisplayedWhenStopped = false
         imageTranslationProgress.isHidden = true
-        imageTranslationProgress.widthAnchor.constraint(equalToConstant: 16).isActive = true
-        imageTranslationProgress.heightAnchor.constraint(equalToConstant: 16).isActive = true
+        imageTranslationProgress.setAccessibilityElement(false)
+        imageTranslationProgress.translatesAutoresizingMaskIntoConstraints = false
+        imageTranslationRun.addSubview(imageTranslationProgress)
+        NSLayoutConstraint.activate([
+            imageTranslationProgress.centerXAnchor.constraint(equalTo: imageTranslationRun.centerXAnchor),
+            imageTranslationProgress.centerYAnchor.constraint(equalTo: imageTranslationRun.centerYAnchor),
+            imageTranslationProgress.widthAnchor.constraint(equalToConstant: 16),
+            imageTranslationProgress.heightAnchor.constraint(equalToConstant: 16)
+        ])
+        imageTranslationRunImage = imageTranslationRun.image
         imageTranslationMore.target = self
         imageTranslationMore.action = #selector(showImageTranslationMenu(_:))
         imageTranslationRecovery.bezelStyle = .inline
         imageTranslationRecovery.target = self
         imageTranslationRecovery.action = #selector(recoverImageTranslation)
-        imageTranslationRun.bezelStyle = .inline
         imageTranslationRun.target = self
-        imageTranslationRun.action = #selector(startOrCancelImageTranslation)
-        for control in [imageTranslationMode, imageTranslationProgress, imageTranslationStatus,
-                        imageTranslationRun, imageTranslationRecovery] as [NSView] {
-            bar.addArrangedSubview(control)
-        }
+        imageTranslationRun.action = #selector(rerunOrCancelImageTranslation)
+        bar.addArrangedSubview(imageTranslationMode)
+        bar.setCustomSpacing(Design.Space.s, after: imageTranslationMode)
+        bar.addArrangedSubview(imageTranslationRun)
+        bar.setCustomSpacing(Design.Space.s, after: imageTranslationRun)
         imageTranslationCopyButton = addAction("doc.on.doc", "imageTranslation.copyTranslated", #selector(copyImage))
-        _ = addAction("square.and.pencil", "editImage", #selector(leaveImageTranslation))
+        imageTranslationSaveButton = addAction("square.and.arrow.down", "saveScreenshot", #selector(saveImage))
+        let edit = addAction("square.and.pencil", "editImage", #selector(leaveImageTranslation))
+        bar.setCustomSpacing(Design.Space.s, after: edit)
         bar.addArrangedSubview(imageTranslationMore)
         _ = addAction("xmark", "cancelScreenshot", #selector(cancelEditing))
+        bar.addArrangedSubview(imageTranslationStatus)
+        bar.addArrangedSubview(imageTranslationRecovery)
         imageTranslation.onChange = { [weak self] in
             guard let self else { return }
             self.canvas.translationLayout = self.imageTranslation.displayedLayout
-            self.canvas.allowsTranslationComparison = self.imageTranslation.showsTranslation || self.imageTranslation.result?.hasTranslation == false
-            self.canvas.translationReview = self.canvas.allowsTranslationComparison
-                ? self.imageTranslation.result.map { result in result.issues.keys.sorted().map { result.blocks[$0].rect } } ?? []
-                : []
+            self.canvas.allowsTranslationComparison = self.imageTranslation.showsTranslation
             self.updateControls()
         }
         canvas.onTranslationBlockClick = { [weak self] point in self?.showImageTranslationComparison(at: point) ?? false }
@@ -902,22 +922,22 @@ import AppKit
             if busy { imageTranslationProgress.startAnimation(nil) }
             else { imageTranslationProgress.stopAnimation(nil) }
         }
-        imageTranslationBusyWidth.isActive = busy
         guard isImageTranslationActive else { return }
         let hasResult = imageTranslation.result != nil
-        imageTranslationMode.isHidden = !hasResult
+        imageTranslationRun.image = busy ? nil : imageTranslationRunImage
+        imageTranslationRun.updateLocalizedLabel(L10n.text(busy ? "cancel" : "imageTranslation.rerun"))
+        imageTranslationRun.isEnabled = selectionOverlay?.isDraggingSelection != true
         for item in imageTranslationActions {
             let key = item.titleKey == "imageTranslation.copyTranslated" && !imageTranslation.showsTranslation
                 ? "imageTranslation.copyOriginal" : item.titleKey
             item.button.updateLocalizedLabel(L10n.text(key))
         }
-        imageTranslationCopyButton?.isHidden = !hasResult
         imageTranslationCopyButton?.isEnabled = hasResult
-        imageTranslationRun.title = L10n.text(imageTranslation.isRunning ? "cancelTranslation2" : "imageTranslation.action")
-        imageTranslationRun.isHidden = hasResult
+        imageTranslationSaveButton?.isEnabled = hasResult
         imageTranslationMode.setLabel(L10n.text("imageTranslation.original"), forSegment: 0)
         imageTranslationMode.setLabel(L10n.text("imageTranslation.translated"), forSegment: 1)
         imageTranslationMode.setSelectedSegment(imageTranslation.showsTranslation ? 1 : 0, animated: false)
+        imageTranslationMode.setEnabled(hasResult, forSegment: 0)
         imageTranslationMode.setEnabled(imageTranslation.result?.hasTranslation == true, forSegment: 1)
         imageTranslationMode.setAccessibilityLabel(L10n.text("imageTranslation.action"))
         imageTranslationMore.updateLocalizedLabel(L10n.text("imageTranslation.more"))
@@ -926,37 +946,42 @@ import AppKit
         imageTranslationStatus.textColor = palette.inkSecondary
         let message: LocalizedMessage?
         switch imageTranslation.state {
-        case .idle: message = nil
-        case .recognizing: message = .key("imageTranslation.recognizing")
-        case .translating: message = .key("imageTranslation.translating")
-        case .compositing: message = .key("imageTranslation.preparing")
+        case .idle, .recognizing, .translating, .compositing, .ready:
+            message = nil
         case .failed(let issue):
             message = issue
             imageTranslationStatus.textColor = palette.error
-            let isRecognitionFailure = imageRecognitionServiceChoice != nil && !imageTranslation.hasRecognition
+            let isRecognitionFailure = isUsingOnlineImageRecognition && !imageTranslation.hasRecognition
             imageTranslationRecovery.isHidden = isRecognitionFailure
                 ? onOpenImageRecognitionSettings == nil : onOpenImageTranslationSettings == nil
             imageTranslationRecovery.title = L10n.text(isRecognitionFailure ? "ocr.servicesTitle" : "imageTranslation.serviceSettings")
-        case .ready(let result):
-            if !result.hasTranslation {
-                message = .key(result.issues.isEmpty ? "imageTranslation.noChanges" : "imageTranslation.noReplacement")
-            } else {
-                message = nil
-            }
         }
         imageTranslationStatus.stringValue = message?.text ?? ""
         imageTranslationStatus.toolTip = message?.text
         imageTranslationStatus.isHidden = message == nil
-        if busy, let font = imageTranslationStatus.font {
-            let labels = ["imageTranslation.recognizing", "imageTranslation.translating", "imageTranslation.preparing"]
-            let width = labels.map { (L10n.text($0) as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-            imageTranslationBusyWidth.constant = min(260, ceil(width) + 4)
+    }
+
+    private func selectedImageTranslationPlan() throws -> ImageTranslationPlan {
+        if let id = preferences.imageTranslationService {
+            guard let makeAlternateImageTranslationPlan else {
+                throw TranslationError.configuration(.key("thisServiceIsNoLongerAvailableSelect"))
+            }
+            return try makeAlternateImageTranslationPlan(id)
         }
+        guard let makeImageTranslationPlan else {
+            throw TranslationError.configuration(.key("imageTranslation.noService"))
+        }
+        return try makeImageTranslationPlan()
     }
 
     @objc func beginImageTranslation() {
-        guard let makeImageTranslationPlan, !isPinEditing, !editingFinished, !imageTranslation.isRunning else { return }
+        guard makeImageTranslationPlan != nil, !isPinEditing, !editingFinished, !imageTranslation.isRunning,
+              selectionOverlay?.isDraggingSelection != true else { return }
+        imageTranslationSelectionChanged = false
+        imageTranslationSelectionTask?.cancel()
+        imageTranslationSelectionTask = nil
         isImageTranslationActive = true
+        isUsingOnlineImageRecognition = false
         dismissColorPanel()
         canvas.endParameterChange()
         canvas.commitText()
@@ -964,12 +989,7 @@ import AppKit
         canvas.tool = nil
         imageTranslationPopover?.close()
         do {
-            let plan: ImageTranslationPlan
-            if let id = imageTranslationServiceChoice, let makeAlternateImageTranslationPlan {
-                plan = try makeAlternateImageTranslationPlan(id)
-            } else {
-                plan = try makeImageTranslationPlan()
-            }
+            let plan = try selectedImageTranslationPlan()
             imageTranslationDefaultTarget = plan.target
             invalidateImageTranslationIfEdited()
             imageTranslationSource = currentImageTranslationSource
@@ -981,7 +1001,13 @@ import AppKit
             }
             let local = imageTranslationLocalRecognizer
             let recognizer: any TextRecognizing
-            if let service = imageRecognitionServiceChoice, !imageTranslation.hasRecognition {
+            if let choice = preferences.imageRecognitionService, !imageTranslation.hasRecognition {
+                isUsingOnlineImageRecognition = true
+                guard let service = imageRecognitionServices().first(where: {
+                    $0.id == choice.id && $0.destinationFingerprint == choice.destinationFingerprint
+                }) else {
+                    throw TranslationError.configuration(.key("ocr.serviceChanged"))
+                }
                 recognizer = ImageTranslationRegionRecognizer(local: local, remote: try service.makeRecognizer(), redactions: redactions)
             } else {
                 recognizer = ImageTranslationLocalRecognizer(primary: local, redactions: redactions)
@@ -1010,9 +1036,44 @@ import AppKit
     private func invalidateImageTranslationIfEdited() {
         guard let source = imageTranslationSource, source != currentImageTranslationSource else { return }
         imageTranslationSource = nil
-        imageRecognitionServiceChoice = nil
         imageTranslationPopover?.close()
         imageTranslation.reset()
+    }
+
+    private func imageTranslationSelectionDidChange() {
+        invalidateImageTranslationIfEdited()
+        guard isImageTranslationActive else { return }
+        imageTranslationSelectionChanged = true
+        imageTranslationSelectionTask?.cancel()
+        updateControls()
+        guard selectionOverlay?.isDraggingSelection != true, imageTranslationResizeKeys.isEmpty else { return }
+        imageTranslationSelectionTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled else { return }
+            self?.translateUpdatedSelection()
+        }
+    }
+
+    @discardableResult func finishImageTranslationResizeKey(_ keyCode: UInt16) -> Bool {
+        guard imageTranslationResizeKeys.remove(keyCode) != nil else { return false }
+        if imageTranslationResizeKeys.isEmpty { translateUpdatedSelection() }
+        return true
+    }
+
+    private func translateUpdatedSelection() {
+        guard imageTranslationSelectionChanged, isImageTranslationActive, imageTranslationResizeKeys.isEmpty else {
+            if isImageTranslationActive { updateControls() }
+            return
+        }
+        beginImageTranslation()
+    }
+
+    @objc private func rerunOrCancelImageTranslation() {
+        if imageTranslation.isRunning {
+            imageTranslation.cancel()
+        } else {
+            restartImageRecognition()
+        }
     }
 
     @objc private func startOrCancelImageTranslation() {
@@ -1038,9 +1099,12 @@ import AppKit
             return
         }
         isImageTranslationActive = false
+        imageTranslationSelectionTask?.cancel()
+        imageTranslationSelectionTask = nil
+        imageTranslationSelectionChanged = false
+        imageTranslationResizeKeys.removeAll()
         imageTranslationPopover?.close()
         imageTranslationSource = nil
-        imageRecognitionServiceChoice = nil
         imageTranslation.reset()
         window?.makeFirstResponder(canvas)
     }
@@ -1048,6 +1112,17 @@ import AppKit
     private func performImageTranslationShortcut(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
         if flags.isEmpty, event.keyCode == 53 { cancelEditing(); return true }
+        if flags == .shift, let selectionOverlay, !selectionOverlay.isDraggingSelection,
+           (123...126).contains(event.keyCode) {
+            let size = selectionOverlay.pixelSize
+            imageTranslationResizeKeys.insert(event.keyCode)
+            if event.keyCode <= 124 {
+                selectionOverlay.setPixelSize(width: Int(size.width) + (event.keyCode == 123 ? -1 : 1))
+            } else {
+                selectionOverlay.setPixelSize(height: Int(size.height) + (event.keyCode == 125 ? -1 : 1))
+            }
+            return true
+        }
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
            let text = canvas.selectedTranslationText, !text.isEmpty {
             if !event.isARepeat { translatedTextWriter(text) }
@@ -1092,10 +1167,6 @@ import AppKit
 
     func imageTranslationMenu() -> NSMenu {
         let menu = NSMenu()
-        if imageTranslation.result != nil {
-            menu.addItem(translationMenuItem(L10n.text("saveScreenshot"), action: #selector(saveImage)))
-            menu.addItem(.separator())
-        }
         let languages = NSMenu()
         for code in [LanguageCatalog.automatic] + LanguageCatalog.codes {
             languages.addItem(translationMenuItem(LanguageCatalog.name(code), action: #selector(setImageTranslationTarget(_:)),
@@ -1105,44 +1176,43 @@ import AppKit
         menu.addItem(translationSubmenu("targetLanguage", value: LanguageCatalog.name(target), menu: languages))
 
         let recognition = NSMenu()
+        let recognitionServices = imageRecognitionServices()
+        let recognitionChoice = preferences.imageRecognitionService
         recognition.addItem(translationMenuItem(L10n.text("ocr.localResult"), action: #selector(setImageRecognitionService(_:)),
-                                                checked: imageRecognitionServiceChoice == nil))
-        for service in imageRecognitionServices() {
+                                                checked: recognitionChoice == nil))
+        for service in recognitionServices {
             recognition.addItem(translationMenuItem(service.name, action: #selector(setImageRecognitionService(_:)), value: service,
-                                                    checked: imageRecognitionServiceChoice?.id == service.id))
+                                                    checked: recognitionChoice?.id == service.id
+                                                        && recognitionChoice?.destinationFingerprint == service.destinationFingerprint))
         }
         if onOpenImageRecognitionSettings != nil {
             recognition.addItem(.separator())
             recognition.addItem(translationMenuItem(L10n.text("ocr.servicesTitle"), action: #selector(openImageRecognitionSettings)))
         }
-        menu.addItem(translationSubmenu("imageTranslation.recognitionService",
-                                        value: imageRecognitionServiceChoice?.name ?? L10n.text("ocr.localResult"), menu: recognition))
+        let recognitionName = if let recognitionChoice {
+            recognitionServices.first {
+                $0.id == recognitionChoice.id && $0.destinationFingerprint == recognitionChoice.destinationFingerprint
+            }?.name ?? L10n.text("notConfigured")
+        } else { L10n.text("ocr.localResult") }
+        menu.addItem(translationSubmenu("imageTranslation.recognitionService", value: recognitionName, menu: recognition))
 
         let translation = NSMenu()
         let services = imageTranslationServices()
+        let translationChoice = preferences.imageTranslationService
         translation.addItem(translationMenuItem(L10n.text("imageTranslation.firstService"), action: #selector(setImageTranslationService(_:)),
-                                                checked: imageTranslationServiceChoice == nil))
+                                                checked: translationChoice == nil))
         for service in services where service.enabled && service.provider != .dictionary {
             translation.addItem(translationMenuItem(service.displayName, action: #selector(setImageTranslationService(_:)),
-                                                    value: service.id, checked: imageTranslationServiceChoice == service.id))
+                                                    value: service.id, checked: translationChoice == service.id))
         }
         if onOpenImageTranslationSettings != nil {
             translation.addItem(.separator())
             translation.addItem(translationMenuItem(L10n.text("imageTranslation.serviceSettings"), action: #selector(openImageTranslationSettings)))
         }
-        let activeService = imageTranslationServiceChoice.flatMap { id in services.first { $0.id == id } } ?? services.first
+        let activeService = if let translationChoice { services.first { $0.id == translationChoice } } else { services.first }
         menu.addItem(translationSubmenu("imageTranslation.translationService",
                                         value: activeService?.displayName ?? L10n.text("notConfigured"), menu: translation))
 
-        if let result = imageTranslation.result, !result.issues.isEmpty {
-            let notice = NSMenuItem(title: L10n.format("imageTranslation.remainingOriginal", Int64(result.issues.count)),
-                                    action: nil, keyEquivalent: "")
-            menu.addItem(.separator())
-            menu.addItem(notice)
-            if result.issue != nil {
-                menu.addItem(translationMenuItem(L10n.text("imageTranslation.retry"), action: #selector(beginImageTranslation)))
-            }
-        }
         return menu
     }
 
@@ -1156,11 +1226,18 @@ import AppKit
 
     private func translationSubmenu(_ titleKey: String, value: String, menu: NSMenu) -> NSMenuItem {
         let title = L10n.text(titleKey)
-        let item = NSMenuItem(title: "\(title)    \(value)", action: nil, keyEquivalent: "")
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.tabStops = [NSTextTab(textAlignment: .right, location: 220)]
-        let label = NSMutableAttributedString(string: "\(title)\t", attributes: [.paragraphStyle: paragraph])
-        label.append(NSAttributedString(string: value, attributes: [.paragraphStyle: paragraph, .foregroundColor: NSColor.secondaryLabelColor]))
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let font = NSFont.menuFont(ofSize: 0)
+        var shortValue = String(value.prefix(80))
+        while (shortValue as NSString).size(withAttributes: [.font: font]).width > 100, !shortValue.isEmpty {
+            shortValue.removeLast()
+        }
+        if shortValue != value {
+            shortValue += "…"
+            item.toolTip = value
+        }
+        let label = NSMutableAttributedString(string: title + "\u{2002}")
+        label.append(NSAttributedString(string: shortValue, attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
         item.attributedTitle = label
         item.submenu = menu
         return item
@@ -1168,16 +1245,12 @@ import AppKit
 
     @objc private func setImageTranslationService(_ item: NSMenuItem) {
         let choice = item.representedObject as? TranslationProviderID
-        guard choice != imageTranslationServiceChoice else { return }
-        imageTranslationServiceChoice = choice
+        guard choice != preferences.imageTranslationService else { return }
+        preferences.imageTranslationService = choice
         if case .recognizing = imageTranslation.state {
             do {
-                let plan = if let choice, let makeAlternateImageTranslationPlan {
-                    try makeAlternateImageTranslationPlan(choice)
-                } else {
-                    try makeImageTranslationPlan?()
-                }
-                if let plan, imageTranslation.setPendingPlan(plan) {
+                let plan = try selectedImageTranslationPlan()
+                if imageTranslation.setPendingPlan(plan) {
                     imageTranslationDefaultTarget = plan.target
                     updateControls()
                     return
@@ -1192,32 +1265,16 @@ import AppKit
     }
 
     @objc private func setImageRecognitionService(_ item: NSMenuItem) {
-        guard !editingFinished, let window, window.attachedSheet == nil else { return }
-        guard let choice = item.representedObject as? OCRAIService else {
-            restartImageRecognition(using: nil)
+        guard !editingFinished else { return }
+        let choice = item.representedObject as? OCRAIService
+        if let choice, !imageRecognitionServices().contains(where: {
+            $0.id == choice.id && $0.identity == choice.identity && $0.host == choice.host
+        }) {
+            showImageRecognitionNotice("ocr.serviceChanged")
             return
         }
-        let requestedSource = currentImageTranslationSource
-        let alert = NSAlert()
-        alert.messageText = L10n.format("imageTranslation.useRecognitionService", choice.name)
-        alert.informativeText = L10n.format("imageTranslation.recognitionUpload", choice.host)
-        alert.addButton(withTitle: L10n.text("recognizeText"))
-        alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
-        alert.window.level = NSWindow.Level(rawValue: window.level.rawValue + 2)
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self, !self.editingFinished, response == .alertFirstButtonReturn else { return }
-            guard self.currentImageTranslationSource == requestedSource else {
-                self.showImageRecognitionNotice("imageTranslation.recognitionSourceChanged")
-                return
-            }
-            guard let current = self.imageRecognitionServices().first(where: {
-                $0.id == choice.id && $0.identity == choice.identity && $0.host == choice.host
-            }) else {
-                self.showImageRecognitionNotice("ocr.serviceChanged")
-                return
-            }
-            self.restartImageRecognition(using: current)
-        }
+        preferences.imageRecognitionService = choice.map { .init(id: $0.id, destinationFingerprint: $0.destinationFingerprint) }
+        restartImageRecognition()
     }
 
     private func showImageRecognitionNotice(_ key: String) {
@@ -1228,9 +1285,8 @@ import AppKit
         fitToolbar()
     }
 
-    private func restartImageRecognition(using service: OCRAIService?) {
-        invalidateImageTranslationIfEdited()
-        imageRecognitionServiceChoice = service
+    private func restartImageRecognition() {
+        imageTranslationPopover?.close()
         imageTranslation.reset()
         beginImageTranslation()
     }
@@ -1245,7 +1301,7 @@ import AppKit
     }
 
     @objc private func recoverImageTranslation() {
-        if imageRecognitionServiceChoice != nil, !imageTranslation.hasRecognition { openImageRecognitionSettings() }
+        if isUsingOnlineImageRecognition, !imageTranslation.hasRecognition { openImageRecognitionSettings() }
         else { openImageTranslationSettings() }
     }
 
@@ -1270,24 +1326,16 @@ import AppKit
     }
 
     private func showImageTranslationComparison(at point: CGPoint) -> Bool {
-        guard let result = imageTranslation.result,
-              let index = result.blocks.firstIndex(where: { ImageTranslationRenderer.pixelRect($0.rect, size: canvas.bounds.size).contains(point) })
-        else { return false }
-        let block = result.blocks[index]
+        guard let block = imageTranslation.result?.blocks.first(where: {
+            $0.translation != nil && $0.translation != $0.original
+                && ImageTranslationRenderer.pixelRect($0.rect, size: canvas.bounds.size).contains(point)
+        }), let translation = block.translation else { return false }
         imageTranslationPopover?.close()
         let pairs = [
             (L10n.text("imageTranslation.originalText"), block.original),
-            (L10n.text("imageTranslation.translatedText"), block.translation ?? L10n.text("imageTranslation.untranslated"))
+            (L10n.text("imageTranslation.translatedText"), translation)
         ]
         let text = NSMutableAttributedString()
-        let hint = result.issues[index]?.message
-            ?? (block.translation != nil && block.confidence < ImageTranslationRecognitionQuality.reviewThreshold
-                ? LocalizedMessage.key("imageTranslation.recognitionReview") : nil)
-        if let hint {
-            text.append(NSAttributedString(string: hint.text + "\n\n", attributes: [
-                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor
-            ]))
-        }
         for (index, pair) in pairs.enumerated() {
             text.append(NSAttributedString(string: (index == 0 ? "" : "\n\n") + pair.0 + "\n", attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor
@@ -1337,7 +1385,6 @@ import AppKit
         CGPoint(x: point.x * layout.pixelSize.width / max(1, bounds.width),
                 y: point.y * layout.pixelSize.height / max(1, bounds.height))
     }
-    var translationReview: [CGRect] = [] { didSet { needsDisplay = true } }
     var onTranslationBlockClick: ((CGPoint) -> Bool)?
     var allowsTranslationComparison = false
     override func applyTheme(_ palette: ThemePalette) {
@@ -1561,15 +1608,6 @@ import AppKit
             for stroke in content { ScreenshotEditorRenderer.draw(stroke, base: image, effects: effects, effectOrigin: effectOrigin) }
             if let textStroke { ScreenshotEditorTextRendering.drawBackdrop(textStroke) }
             else if placingAnnotation, let preview = document.preview { ScreenshotEditorTextRendering.drawBackdrop(preview) }
-        }
-        if allowsTranslationComparison, tool == nil {
-            theme.accent.setStroke()
-            for rect in translationReview {
-                let outline = NSBezierPath(rect: ImageTranslationRenderer.pixelRect(rect, size: bounds.size))
-                outline.setLineDash([2, 2], count: 2, phase: 0)
-                outline.lineWidth = 1
-                outline.stroke()
-            }
         }
         if let selected,let stroke=document.visible.first(where:{$0.id==selected}), stroke.tool != .text {
             if stroke.tool != .line && stroke.tool != .arrow && stroke.tool != .pencil {

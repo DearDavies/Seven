@@ -157,6 +157,11 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
     }
 }
 
+/// A spinner drawn inside a button whose click target remains the button itself.
+final class ScreenshotToolbarProgressIndicator: NSProgressIndicator {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 private final class ScreenshotToolbarButtonCell: NSButtonCell {
     private var retainsSelection = false
 

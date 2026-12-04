@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -20,6 +21,10 @@ import UniformTypeIdentifiers
     let host: String
     var identity: RequestIdentity? = nil
     let makeRecognizer: () throws -> any TextRecognizing
+
+    var destinationFingerprint: Data {
+        Data(SHA256.hash(data: Data((identity?.endpoint ?? host).utf8)))
+    }
 }
 
 /// Sends only the explicitly selected image to the configured endpoint.

@@ -6,9 +6,7 @@ final class ScreenshotImageTranslation {
         let layout: ImageTranslationRenderer.Layout
         let logicalSize: CGSize
         let blocks: [ImageTranslationBlock]
-        let issue: LocalizedMessage?
 
-        var issues: [Int: ImageTranslationBlock.Issue] { layout.issues }
         var hasTranslation: Bool {
             blocks.contains { $0.translation != nil && $0.translation != $0.original }
         }
@@ -92,6 +90,7 @@ final class ScreenshotImageTranslation {
     func fail(_ error: Error) {
         cancel()
         state = .failed(ImageTranslationPlan.issue(for: error))
+        showsTranslation = false
         onChange?()
     }
 
@@ -155,7 +154,7 @@ final class ScreenshotImageTranslation {
                     renderer.cancel()
                 }
                 try Task.checkCancellation()
-                let result = Result(layout: layout, logicalSize: size, blocks: outcome.blocks, issue: outcome.issue)
+                let result = Result(layout: layout, logicalSize: size, blocks: outcome.blocks)
                 self?.finish(id, with: .ready(result))
             } catch is CancellationError {
                 self?.finish(id, with: .idle)
