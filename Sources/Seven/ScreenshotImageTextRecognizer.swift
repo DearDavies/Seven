@@ -98,9 +98,17 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
 
 /// Snapshots OCR preferences when starting a task so silent capture and the result window share the same recognition languages.
 struct OCRPreferredTextRecognizer: TextRecognizing {
+    var prioritizesQRCode = true
+    var usesLanguageCorrection = false
+    var separatesImageMetadata = false
+
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         let language = UserDefaults.standard.string(forKey: OCRRecognitionLanguages.preferenceKey) ?? LanguageCatalog.automatic
         let supported = OCRRecognitionLanguages.supported()
-        return try await ScreenshotImageTextRecognizer(language: supported.contains(language) ? language : LanguageCatalog.automatic).recognizeText(in: image)
+        return try await ScreenshotImageTextRecognizer(
+            language: supported.contains(language) ? language : LanguageCatalog.automatic,
+            prioritizesQRCode: prioritizesQRCode, usesLanguageCorrection: usesLanguageCorrection,
+            separatesImageMetadata: separatesImageMetadata
+        ).recognizeText(in: image)
     }
 }

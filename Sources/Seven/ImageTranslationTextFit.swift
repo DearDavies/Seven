@@ -58,7 +58,7 @@ struct ImageTranslationTextFit {
     }
 
     static func fit(_ text: String, in box: CGRect, sourceLineHeight: CGFloat, color: CGColor,
-                    sourceLineGap: CGFloat? = nil) -> Self? {
+                    sourceLineGap: CGFloat? = nil, allowsShrinking: Bool = true, centered: Bool = false) -> Self? {
         let inset = min(1, box.width * 0.025)
         let area = box.insetBy(dx: inset, dy: min(0.5, box.height * 0.03))
         guard !area.isEmpty, !text.isEmpty else { return nil }
@@ -74,12 +74,12 @@ struct ImageTranslationTextFit {
                 .init(kCTForegroundColorAttributeName as String): color
             ])
             let typesetter = CTTypesetterCreateWithAttributedString(attributed)
-            return layout(typesetter, text: text, length: length, area: area, size: size, sourceGap: sourceGap)
+            return layout(typesetter, text: text, length: length, area: area, size: size, sourceGap: sourceGap, centered: centered)
         }
 
         if let sourceLineGap, let originalRhythm = measure(maximum, sourceGap: sourceLineGap) { return originalRhythm }
         if let fullSize = measure(maximum) { return fullSize }
-        guard var best = measure(minimum) else { return nil }
+        guard allowsShrinking, var best = measure(minimum) else { return nil }
         var low = minimum
         var high = maximum
         while high - low > 0.2 {
@@ -95,7 +95,7 @@ struct ImageTranslationTextFit {
     }
 
     private static func layout(_ typesetter: CTTypesetter, text: String, length: Int, area: CGRect, size: CGFloat,
-                               sourceGap: CGFloat?) -> Self? {
+                               sourceGap: CGFloat?, centered: Bool) -> Self? {
         var start = 0
         var rows: [Row] = []
         var bottom: CGFloat = 0
@@ -117,9 +117,11 @@ struct ImageTranslationTextFit {
             let baseline = rows.isEmpty ? -top : bottom - max(sourceGap ?? 0, size * 0.14, 0.45) - top
             bottom = baseline + low
             guard -bottom <= area.height else { return nil }
-            rows.append(Row(line: line, baseline: CGPoint(x: area.minX - left, y: baseline),
+            let width = right - left
+            let x = centered ? area.midX - width / 2 : area.minX
+            rows.append(Row(line: line, baseline: CGPoint(x: x - left, y: baseline),
                             range: start..<start + fittedCount,
-                            ink: CGRect(x: area.minX, y: bottom, width: max(1, right - left), height: max(1, top - low))))
+                            ink: CGRect(x: x, y: bottom, width: max(1, width), height: max(1, top - low))))
             start += fittedCount
         } while start < length
 

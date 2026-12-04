@@ -17,8 +17,8 @@ enum ImageTranslationRecognitionQuality {
 
 /// Double-check uncertain text or a line that crosses into an adjacent graphic.
 struct ImageTranslationLocalRecognizer: TextRecognizing {
-    var primary: any TextRecognizing = ScreenshotImageTextRecognizer(prioritizesQRCode: false)
-    var retry: any TextRecognizing = ScreenshotImageTextRecognizer(prioritizesQRCode: false, usesLanguageCorrection: true)
+    var primary: any TextRecognizing = OCRPreferredTextRecognizer(prioritizesQRCode: false)
+    var retry: any TextRecognizing = OCRPreferredTextRecognizer(prioritizesQRCode: false, usesLanguageCorrection: true)
     var redactions: [CGRect] = []
 
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {

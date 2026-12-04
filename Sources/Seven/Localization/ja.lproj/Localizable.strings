@@ -742,5 +742,6 @@
 "imageTranslation.firstService" = "リストの先頭を使う";
 "imageTranslation.useRecognitionService" = "認識に「%@」を使いますか？";
 "imageTranslation.recognitionUpload" = "Macで検出した文字領域を %@ に送信します。マスクした領域は除外します。";
+"imageTranslation.recognitionSourceChanged" = "スクリーンショットが変更されました。認識サービスを選び直してください。";
 "imageTranslation.uncertainRecognition" = "この箇所の文字を確実に読み取れませんでした。";
 "imageTranslation.recognitionReview" = "文字認識の信頼度が低いため、元の画像と照合してください。";

@@ -7,7 +7,7 @@ import AppKit
     var makeAlternateImageTranslationPlan: ((TranslationProviderID) throws -> ImageTranslationPlan)?
     var imageTranslationServices: () -> [ServiceInstance] = { [] }
     var imageRecognitionServices: () -> [OCRAIService] = { [] }
-    var imageTranslationLocalRecognizer: any TextRecognizing = ScreenshotImageTextRecognizer(
+    var imageTranslationLocalRecognizer: any TextRecognizing = OCRPreferredTextRecognizer(
         prioritizesQRCode: false, separatesImageMetadata: true
     )
     var onOpenImageTranslationSettings: (() -> NSWindow?)?
@@ -68,7 +68,16 @@ import AppKit
     private let imageTranslationRun = NSButton()
     private var imageTranslationActions: [(button: ScreenshotToolbarButton, titleKey: String)] = []
     private var imageTranslationCopyButton: ScreenshotToolbarButton?
-    private var imageTranslationSource: (image: NSImage, strokes: [ScreenshotEditorStroke], cornerRadius: CGFloat)?
+    private struct ImageTranslationSource: Equatable {
+        let image: NSImage
+        let strokes: [ScreenshotEditorStroke]
+        let cornerRadius: CGFloat
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.image === rhs.image && lhs.strokes == rhs.strokes && lhs.cornerRadius == rhs.cornerRadius
+        }
+    }
+    private var imageTranslationSource: ImageTranslationSource?
     private var imageTranslationTarget: String?
     private var imageTranslationServiceChoice: TranslationProviderID?
     private var imageRecognitionServiceChoice: OCRAIService?
@@ -497,7 +506,7 @@ import AppKit
     @objc private func updatePin() { didExport() }
     private func applyToolbarPreferences() { updateControls() }
     @discardableResult func performShortcut(_ event:NSEvent)->Bool {
-        guard !editingFinished else{return false}
+        guard !editingFinished, window?.attachedSheet == nil else { return false }
         if isImageTranslationActive { return performImageTranslationShortcut(event) }
         if [UInt16(51),117].contains(event.keyCode),event.modifierFlags.intersection([.command,.option,.control]).isEmpty {
             return canvas.deleteSelected()
@@ -963,7 +972,7 @@ import AppKit
             }
             imageTranslationDefaultTarget = plan.target
             invalidateImageTranslationIfEdited()
-            imageTranslationSource = (canvas.image, canvas.document.visible, canvas.outputCornerRadius)
+            imageTranslationSource = currentImageTranslationSource
             let size = canvas.bounds.size
             let redactions = canvas.document.visible.filter { $0.tool == .mosaic }.map { stroke in
                 let rect = stroke.rect
@@ -977,9 +986,9 @@ import AppKit
             } else {
                 recognizer = ImageTranslationLocalRecognizer(primary: local, redactions: redactions)
             }
-            let canvas = self.canvas
+            let sourceImage = canvas.document.visible.isEmpty && canvas.outputCornerRadius == 0 ? canvas.image : canvas.untranslatedImage()
             imageTranslation.start(
-                canvas.document.visible.isEmpty && canvas.outputCornerRadius == 0 ? canvas.image : canvas.untranslatedImage(),
+                sourceImage,
                 plan: plan, source: nil, target: imageTranslationTarget,
                 redactions: redactions,
                 recognize: recognizer
@@ -994,9 +1003,12 @@ import AppKit
         } catch { imageTranslation.fail(error) }
     }
 
+    private var currentImageTranslationSource: ImageTranslationSource {
+        ImageTranslationSource(image: canvas.image, strokes: canvas.document.visible, cornerRadius: canvas.outputCornerRadius)
+    }
+
     private func invalidateImageTranslationIfEdited() {
-        guard let source = imageTranslationSource,
-              source.image !== canvas.image || source.strokes != canvas.document.visible || source.cornerRadius != canvas.outputCornerRadius else { return }
+        guard let source = imageTranslationSource, source != currentImageTranslationSource else { return }
         imageTranslationSource = nil
         imageRecognitionServiceChoice = nil
         imageTranslationPopover?.close()
@@ -1180,18 +1192,45 @@ import AppKit
     }
 
     @objc private func setImageRecognitionService(_ item: NSMenuItem) {
-        let choice = item.representedObject as? OCRAIService
-        guard choice?.id != imageRecognitionServiceChoice?.id else { return }
-        if let choice {
-            let alert = NSAlert()
-            alert.messageText = L10n.format("imageTranslation.useRecognitionService", choice.name)
-            alert.informativeText = L10n.format("imageTranslation.recognitionUpload", choice.host)
-            alert.addButton(withTitle: L10n.text("recognizeText"))
-            alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
-            if let toolbarPanel { alert.window.level = NSWindow.Level(rawValue: toolbarPanel.level.rawValue + 1) }
-            guard AppAlert.runModal(alert) == .alertFirstButtonReturn, !editingFinished else { return }
+        guard !editingFinished, let window, window.attachedSheet == nil else { return }
+        guard let choice = item.representedObject as? OCRAIService else {
+            restartImageRecognition(using: nil)
+            return
         }
-        imageRecognitionServiceChoice = choice
+        let requestedSource = currentImageTranslationSource
+        let alert = NSAlert()
+        alert.messageText = L10n.format("imageTranslation.useRecognitionService", choice.name)
+        alert.informativeText = L10n.format("imageTranslation.recognitionUpload", choice.host)
+        alert.addButton(withTitle: L10n.text("recognizeText"))
+        alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
+        alert.window.level = NSWindow.Level(rawValue: window.level.rawValue + 2)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, !self.editingFinished, response == .alertFirstButtonReturn else { return }
+            guard self.currentImageTranslationSource == requestedSource else {
+                self.showImageRecognitionNotice("imageTranslation.recognitionSourceChanged")
+                return
+            }
+            guard let current = self.imageRecognitionServices().first(where: {
+                $0.id == choice.id && $0.identity == choice.identity && $0.host == choice.host
+            }) else {
+                self.showImageRecognitionNotice("ocr.serviceChanged")
+                return
+            }
+            self.restartImageRecognition(using: current)
+        }
+    }
+
+    private func showImageRecognitionNotice(_ key: String) {
+        let message = L10n.text(key)
+        imageTranslationStatus.stringValue = message
+        imageTranslationStatus.toolTip = message
+        imageTranslationStatus.isHidden = false
+        fitToolbar()
+    }
+
+    private func restartImageRecognition(using service: OCRAIService?) {
+        invalidateImageTranslationIfEdited()
+        imageRecognitionServiceChoice = service
         imageTranslation.reset()
         beginImageTranslation()
     }

@@ -122,6 +122,12 @@ enum ImageTranslationRenderer {
             let padded = textBounds.insetBy(dx: -margin, dy: -margin).integral.intersection(bounds)
             let lineHeight = (block.lineHeight ?? block.rect.height) * size.height
             let preferred = obstacles.contains(where: { $0.intersects(padded) }) ? textBounds : padded
+            if block.sourceLines.count <= 1,
+               let button = sampler.buttonPiece(for: text, source: textBounds, imageSize: size, obstacles: obstacles) {
+                layout.pieces[index] = button
+                placed.append(button.box)
+                continue
+            }
             guard let box = resolveMinorOverlap(preferred, obstacles: obstacles, lineHeight: lineHeight),
                   let background = sampler.background(around: box, imageSize: size),
                   let fit = placement(of: text, in: box, lineHeight: lineHeight, sourceGap: lineGap(block, size: size), bounds: bounds,
@@ -179,23 +185,36 @@ enum ImageTranslationRenderer {
 
     private static func placement(of text: String, in box: CGRect, lineHeight: CGFloat, sourceGap: CGFloat?, bounds: CGRect,
                                   obstacles: [CGRect], background: Background, sampler: Sampler) -> (box: CGRect, text: ImageTranslationTextFit)? {
-        if let fit = ImageTranslationTextFit.fit(text, in: box, sourceLineHeight: lineHeight, color: background.textColor, sourceLineGap: sourceGap) {
-            return (box, fit)
+        func fit(_ area: CGRect, allowsShrinking: Bool) -> ImageTranslationTextFit? {
+            ImageTranslationTextFit.fit(text, in: area, sourceLineHeight: lineHeight, color: background.textColor,
+                                        sourceLineGap: sourceGap, allowsShrinking: allowsShrinking)
         }
-        guard background.start.distance(from: background.end) <= 0.025 else { return nil }
-        let extraWidth = min(box.width, lineHeight * 8)
-        let extraHeight = lineHeight * 2.5
-        for expansion in [
-            CGRect(x: box.maxX, y: box.minY, width: extraWidth, height: box.height),
-            CGRect(x: box.minX, y: box.minY - extraHeight, width: box.width, height: extraHeight)
-        ] {
-            let strip = expansion.intersection(bounds)
-            guard !strip.isNull, !strip.isEmpty, !obstacles.contains(where: { $0.intersects(strip) }),
-                  sampler.matches(background.start, in: strip, imageSize: bounds.size) else { continue }
-            let candidate = box.union(strip)
-            if let fit = ImageTranslationTextFit.fit(text, in: candidate, sourceLineHeight: lineHeight, color: background.textColor, sourceLineGap: sourceGap) {
-                return (candidate, fit)
+
+        if let original = fit(box, allowsShrinking: false) { return (box, original) }
+        var candidates = [box]
+        if background.isUniform, background.start.distance(from: background.end) <= 0.025 {
+            let extraWidth = min(box.width, lineHeight * 8)
+            let extraHeight = lineHeight * 2.5
+            for horizontal in [true, false] {
+                let width = horizontal ? min(extraWidth, bounds.maxX - box.maxX) : box.width
+                let height = horizontal ? box.height : min(extraHeight, box.minY - bounds.minY)
+                guard width > 0, height > 0 else { continue }
+                // Try shorter strips when a neighbor limits the available space.
+                for fraction: CGFloat in [1, 0.75, 0.5, 0.25] {
+                    let strip = horizontal
+                        ? CGRect(x: box.maxX, y: box.minY, width: width * fraction, height: height)
+                        : CGRect(x: box.minX, y: box.minY - height * fraction, width: width, height: height * fraction)
+                    guard !obstacles.contains(where: { $0.intersects(strip) }),
+                          sampler.matches(background.start, in: strip, imageSize: bounds.size) else { continue }
+                    let area = box.union(strip)
+                    if let original = fit(area, allowsShrinking: false) { return (area, original) }
+                    candidates.append(area)
+                    break
+                }
             }
+        }
+        for area in candidates {
+            if let reduced = fit(area, allowsShrinking: true) { return (area, reduced) }
         }
         return nil
     }
@@ -308,6 +327,86 @@ enum ImageTranslationRenderer {
                 }
             }
             return true
+        }
+
+        /// Recover a short label's surrounding surface from its two side edges and its top and bottom edges.
+        func buttonPiece(for text: String, source: CGRect, imageSize: CGSize, obstacles: [CGRect]) -> Piece? {
+            let h = source.height
+            let dx = imageSize.width / CGFloat(width), dy = imageSize.height / CGFloat(height)
+            guard h >= 9, source.width >= h * 0.8, source.width <= h * 8 else { return nil }
+
+            let leftProbe = source.minX - dx * 0.5
+            let rightProbe = source.maxX + dx * 0.5
+            func profile(at y: CGFloat) -> RGB? {
+                guard let left = sample(leftProbe, y, imageSize: imageSize),
+                      let right = sample(rightProbe, y, imageSize: imageSize),
+                      left.distance(from: right) <= 0.095 else { return nil }
+                return RGB.average([left, right])
+            }
+
+            func horizontalEdge(at y: CGFloat, from x: CGFloat, direction: CGFloat, fill: RGB) -> CGFloat? {
+                let limit = max(dx, h * 2.4)
+                for offset in stride(from: dx, through: limit, by: dx) {
+                    guard let color = sample(x + direction * offset, y, imageSize: imageSize) else { return nil }
+                    if color.distance(from: fill) >= 0.13 { return x + direction * (offset - dx / 2) }
+                }
+                return nil
+            }
+
+            func verticalEdge(from y: CGFloat, direction: CGFloat, fill: RGB) -> CGFloat? {
+                var previous = fill
+                for offset in stride(from: dy, through: h * 2.5, by: dy) {
+                    let row = y + direction * offset
+                    guard let color = profile(at: row), color.distance(from: previous) <= 0.10 else {
+                        return row - direction * dy / 2
+                    }
+                    previous = color
+                }
+                return nil
+            }
+
+            let imageBounds = CGRect(origin: .zero, size: imageSize)
+            for fraction: CGFloat in [0.75, 0.95, 0.55] {
+                let y = source.minY + h * fraction
+                guard let color = profile(at: y),
+                      let left = horizontalEdge(at: y, from: leftProbe, direction: -1, fill: color),
+                      let right = horizontalEdge(at: y, from: rightProbe, direction: 1, fill: color),
+                      let bottom = verticalEdge(from: y, direction: -1, fill: color),
+                      let top = verticalEdge(from: y, direction: 1, fill: color),
+                      top >= source.maxY - dy, bottom <= source.midY,
+                      top - bottom >= h * 1.15, top - bottom <= h * 3.2 else { continue }
+                // Confirm that the two side edges describe a surface and not a pair of isolated marks.
+                let checkY = y + min(h * 0.27, (top - y) * 0.45)
+                guard let check = profile(at: checkY),
+                      let checkLeft = horizontalEdge(at: checkY, from: leftProbe, direction: -1, fill: check),
+                      let checkRight = horizontalEdge(at: checkY, from: rightProbe, direction: 1, fill: check),
+                      abs(left - checkLeft) <= h * 0.2, abs(right - checkRight) <= h * 0.2 else { continue }
+                let x = ceil(max(left, checkLeft))
+                let lowerEdge = ceil(bottom)
+                let surface = CGRect(x: x, y: lowerEdge, width: floor(min(right, checkRight)) - x,
+                                     height: floor(top) - lowerEdge).intersection(imageBounds)
+                let textBox = surface.insetBy(dx: h * 0.2, dy: min(2, h * 0.09))
+                let wipe = surface.intersection(source.insetBy(dx: -min(2, h * 0.1), dy: -min(2, h * 0.1)).integral)
+                guard !textBox.isEmpty, !wipe.isEmpty,
+                      !obstacles.contains(where: { $0.intersects(textBox) || $0.intersects(wipe) }),
+                      let colors = CGColorSpace(name: CGColorSpace.sRGB),
+                      let patch = bitmap(width: Int(ceil(wipe.width)), height: Int(ceil(wipe.height)), colors: colors) else { continue }
+                let backdrop = Background(start: color, end: color, horizontal: false, ink: nil, isUniform: false)
+                guard let fit = ImageTranslationTextFit.fit(text, in: textBox, sourceLineHeight: h,
+                                                            color: backdrop.textColor, centered: true) else { continue }
+                for row in 0..<patch.height {
+                    let sampleY = wipe.minY + (CGFloat(row) + 0.5) / CGFloat(patch.height) * wipe.height
+                    // The last sampled row can touch the antialiased edge.
+                    let innerY = min(top - dy, max(bottom + dy, sampleY))
+                    patch.setFillColor((profile(at: innerY) ?? color).color)
+                    patch.fill(CGRect(x: 0, y: row, width: patch.width, height: 1))
+                }
+                if let image = patch.makeImage() {
+                    return Piece(box: textBox, backgroundRect: wipe, background: backdrop,
+                                 wipes: [Wipe(rect: wipe, patch: image)], text: fit)
+                }
+            }
+            return nil
         }
 
         /// Separate a graphic that extends outside a single-line OCR box from glyphs on a flat backdrop.

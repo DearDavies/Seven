@@ -334,6 +334,44 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(try ImageTranslationRenderer.prepare(original, blocks: [first]).replacedCount, 0)
     }
 
+    func testLongLineUsesSafeSameRowSpaceBeforeShrinking() throws {
+        let input = try fixture()
+        let label = ImageTranslationBlock(original: "Long line",
+            rect: CGRect(x: 0.22, y: 0.5625, width: 0.34, height: 0.075),
+            confidence: 1, translation: "The full translated line fits")
+        let layout = try ImageTranslationRenderer.prepare(input, blocks: [label])
+        XCTAssertEqual(layout.replacedCount, 1)
+        XCTAssertNotNil(layout.hit(CGPoint(x: 218, y: 145)))
+    }
+
+    func testClippedGradientButtonErasesSourceAndCentersTranslationWithinVisibleSurface() throws {
+        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 360, height: 240, bitsPerComponent: 8,
+            bytesPerRow: 1440, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 0.08, green: 0.08, blue: 0.08, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 360, height: 240))
+        for y in 108..<151 {
+            let gray = 0.65 + CGFloat(y - 108) * 0.007
+            context.setFillColor(CGColor(srgbRed: gray, green: gray, blue: gray, alpha: 1))
+            context.fill(CGRect(x: 96, y: y, width: 132, height: 1))
+        }
+        context.setFillColor(CGColor(srgbRed: 0.09, green: 0.09, blue: 0.09, alpha: 1))
+        for x in stride(from: 123, through: 201, by: 6) {
+            context.fill(CGRect(x: x, y: 108, width: 2, height: 16))
+        }
+        let input = try XCTUnwrap(context.makeImage())
+        let label = ImageTranslationBlock(original: "Invite",
+            rect: CGRect(x: 122.0 / 360, y: 105.0 / 240, width: 84.0 / 360, height: 20.0 / 240),
+            confidence: 1, translation: "邀请")
+        let layout = try ImageTranslationRenderer.prepare(input, blocks: [label])
+        let image = try ImageTranslationRenderer.materialize(layout)
+        XCTAssertEqual(layout.replacedCount, 1)
+        XCTAssertEqual(try pixel(in: image, x: 201, y: 111), try pixel(in: input, x: 110, y: 111))
+        XCTAssertEqual(try pixel(in: image, x: 163, y: 107), try pixel(in: input, x: 163, y: 107))
+        XCTAssertNotNil(layout.hit(CGPoint(x: 162, y: 130)))
+        XCTAssertNil(layout.hit(CGPoint(x: 126, y: 116)))
+    }
+
     func testTranslationUsesVerifiedBlankSpaceBesideItsOriginalBox() throws {
         let input = try fixture()
         let block = ImageTranslationBlock(original: "Sample",
@@ -523,6 +561,114 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(japanese.action), to: japanese.target, from: japanese))
         let updated = try XCTUnwrap(editor.imageTranslationMenu().items.first { $0.title.hasPrefix(L10n.text("targetLanguage")) }?.submenu)
         XCTAssertEqual(updated.items.first(where: { $0.representedObject as? String == "ja" })?.state, .on)
+    }
+
+    @MainActor func testOnlineRecognitionConfirmationStaysAttachedAndOnlySendsAfterAcceptance() async throws {
+        _ = NSApplication.shared
+        let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
+        let editor = ScreenshotEditorWindowController(
+            image: image, context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        defer { editor.close() }
+        let translator = RecordingOnlineTranslator(result: "已确认")
+        let remote = ImageTranslationCropRecorder()
+        let service = OCRAIService(name: "OCR Test", host: "ocr.example.com", makeRecognizer: { remote })
+        editor.imageRecognitionServices = { [service] }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Confirm settings", y: 0.6)])
+        editor.makeImageTranslationPlan = { self.testPlan(translator) }
+        editor.showWindow(nil)
+        editor.beginImageTranslation()
+        let window = try XCTUnwrap(editor.window)
+        let recognition = try XCTUnwrap(editor.imageTranslationMenu().items.first {
+            $0.title.hasPrefix(L10n.text("imageTranslation.recognitionService"))
+        }?.submenu)
+        let choice = try XCTUnwrap(recognition.items.first { $0.title == service.name })
+        for response in [NSApplication.ModalResponse.alertSecondButtonReturn, .alertFirstButtonReturn] {
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(choice.action), to: choice.target, from: choice))
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            let countBeforeConsent = await remote.cropSizes.count
+            XCTAssertEqual(countBeforeConsent, 0)
+            window.endSheet(sheet, returnCode: response)
+        }
+        for _ in 0..<120 {
+            if await translator.calls.contains("Corrected text") { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let count = await remote.cropSizes.count
+        let calls = await translator.calls
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(calls.contains("Corrected text"))
+    }
+
+    @MainActor func testChangedImageOrServiceCannotReuseEarlierRecognitionConsent() async throws {
+        _ = NSApplication.shared
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120)),
+            context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        defer { editor.close() }
+        let remote = ImageTranslationCropRecorder()
+        let service = OCRAIService(name: "OCR Test", host: "ocr.example.com", makeRecognizer: { remote })
+        editor.imageRecognitionServices = { [service] }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Confirm settings", y: 0.6)])
+        editor.makeImageTranslationPlan = { self.testPlan(RecordingOnlineTranslator(result: "已确认")) }
+        editor.showWindow(nil)
+        editor.beginImageTranslation()
+        let window = try XCTUnwrap(editor.window)
+        let overlay = try XCTUnwrap(window.contentView as? ScreenshotCenteredEditorOverlay)
+        let canvas = try XCTUnwrap(overlay.subviews.compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        for _ in 0..<100 {
+            if editor.imageTranslationMenu().items.contains(where: { $0.title == L10n.text("saveScreenshot") }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        for changeService in [true, false] {
+            let menu = editor.imageTranslationMenu()
+            let recognition = try XCTUnwrap(menu.items.first { $0.title.hasPrefix(L10n.text("imageTranslation.recognitionService")) }?.submenu)
+            let choice = try XCTUnwrap(recognition.items.first { $0.title == service.name })
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(choice.action), to: choice.target, from: choice))
+            let sheet = try XCTUnwrap(window.attachedSheet)
+            if changeService { editor.imageRecognitionServices = { [] } }
+            else { canvas.outputCornerRadius = 3 }
+            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertTrue(editor.imageTranslationMenu().items.contains { $0.title == L10n.text("saveScreenshot") })
+            editor.imageRecognitionServices = { [service] }
+        }
+        let count = await remote.cropSizes.count
+        XCTAssertEqual(count, 0)
+    }
+
+    @MainActor func testSelectingTheCurrentLocalRecognitionSourceRunsRecognitionAgain() async throws {
+        _ = NSApplication.shared
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120)),
+            context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        defer { editor.close() }
+        let translator = RecordingOnlineTranslator(result: "已确认")
+        editor.makeImageTranslationPlan = { self.testPlan(translator) }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Confirm settings", y: 0.6)])
+        editor.beginImageTranslation()
+        for _ in 0..<100 {
+            if editor.imageTranslationMenu().items.contains(where: { $0.title == L10n.text("saveScreenshot") }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let recognition = try XCTUnwrap(editor.imageTranslationMenu().items.first {
+            $0.title.hasPrefix(L10n.text("imageTranslation.recognitionService"))
+        }?.submenu)
+        let local = try XCTUnwrap(recognition.items.first)
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Apply changes", y: 0.6)])
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(local.action), to: local.target, from: local))
+        for _ in 0..<100 {
+            if await translator.calls.count >= 2 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let calls = await translator.calls
+        XCTAssertEqual(calls, ["Confirm settings", "Apply changes"])
     }
 
     @MainActor func testLongTranslationKeepsOriginalSizedExportWithoutMarkers() async throws {
