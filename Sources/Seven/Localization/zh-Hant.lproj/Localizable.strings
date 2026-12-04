@@ -735,7 +735,6 @@
 "imageTranslation.translating" = "正在翻譯…";
 "imageTranslation.remainingOriginal" = "%lld 處保留了原文";
 "imageTranslation.noReplacement" = "這些文字仍顯示原文，點按虛線框查看原因";
-"imageTranslation.uncertainRecognition" = "這段文字辨識不清晰。";
 "imageTranslation.blockTranslationFailed" = "這段文字翻譯失敗。%@";
 "imageTranslation.more" = "更多操作";
 "imageTranslation.recognitionService" = "辨識服務";
@@ -744,3 +743,5 @@
 "imageTranslation.useRecognitionService" = "改用「%@」辨識？";
 "imageTranslation.recognitionUpload" = "本機定位到的文字區域將傳送至 %@，已遮蔽區域不會傳送。";
 "imageTranslation.additionalTranslations" = "補充譯文";
+"imageTranslation.uncertainRecognition" = "這段文字沒有可靠的辨識結果。";
+"imageTranslation.recognitionReview" = "這段原文的辨識把握較低，可對照原圖核對。";

@@ -735,7 +735,6 @@
 "imageTranslation.translating" = "翻訳中…";
 "imageTranslation.remainingOriginal" = "原文のままの箇所：%lld";
 "imageTranslation.noReplacement" = "原文を表示しています。点線で囲まれた箇所をクリックして詳細を確認できます。";
-"imageTranslation.uncertainRecognition" = "このテキストを正確に認識できませんでした。";
 "imageTranslation.blockTranslationFailed" = "このテキストを翻訳できませんでした。%@";
 "imageTranslation.more" = "その他の操作";
 "imageTranslation.recognitionService" = "認識サービス";
@@ -744,3 +743,5 @@
 "imageTranslation.useRecognitionService" = "認識に「%@」を使いますか？";
 "imageTranslation.recognitionUpload" = "Macで検出した文字領域を %@ に送信します。マスクした領域は除外します。";
 "imageTranslation.additionalTranslations" = "補足の訳文";
+"imageTranslation.uncertainRecognition" = "この箇所の文字を確実に読み取れませんでした。";
+"imageTranslation.recognitionReview" = "文字認識の信頼度が低いため、元の画像と照合してください。";

@@ -735,7 +735,6 @@
 "imageTranslation.translating" = "Traduciendo…";
 "imageTranslation.remainingOriginal" = "Texto original conservado: %lld";
 "imageTranslation.noReplacement" = "Se muestra el texto original. Haz clic en un recuadro para ver el motivo.";
-"imageTranslation.uncertainRecognition" = "No se pudo reconocer este texto con fiabilidad.";
 "imageTranslation.blockTranslationFailed" = "No se pudo traducir este texto. %@";
 "imageTranslation.more" = "Más acciones";
 "imageTranslation.recognitionService" = "Servicio de reconocimiento";
@@ -744,3 +743,5 @@
 "imageTranslation.useRecognitionService" = "¿Usar %@ para el reconocimiento?";
 "imageTranslation.recognitionUpload" = "Las zonas de texto detectadas en este Mac se enviarán a %@. Las zonas ocultas se excluirán.";
 "imageTranslation.additionalTranslations" = "Traducciones adicionales";
+"imageTranslation.uncertainRecognition" = "No se pudo extraer texto fiable en esta zona.";
+"imageTranslation.recognitionReview" = "La confianza del reconocimiento era baja. Compruébalo en la imagen original.";

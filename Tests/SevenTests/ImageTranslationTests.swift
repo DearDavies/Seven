@@ -42,7 +42,7 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertThrowsError(try model.imageTranslationPlan(using: .youdao))
     }
 
-    @MainActor func testRequestsOnlyConfidentTextAndKeepsFailureAtItsOwnCoordinates() async throws {
+    @MainActor func testSkipsDamagedTextAndKeepsFailureAtItsOwnCoordinates() async throws {
         let recorder = RecordingOnlineTranslator(result: "网络设置", failOn: "Connect now")
         let plan = testPlan(recorder)
         let outcome = try await plan.translate([
@@ -50,13 +50,42 @@ final class ImageTranslationTests: XCTestCase {
             line("Connect now", y: 0.65),
             line("Network settings", y: 0.45),
             line("1920 × 1080", y: 0.25),
-            line("Unclear", y: 0.05, confidence: 0.2)
+            line("Un\u{FFFD}clear", y: 0.05, confidence: 0.2)
         ], apple: unexpectedApple)
         XCTAssertEqual(outcome.blocks.map(\.translation), ["网络设置", nil, "网络设置", nil, nil])
         XCTAssertEqual(outcome.blocks.map(\.issue), [nil, .translationFailed(TranslationError.empty.issue), nil, nil, .uncertainRecognition])
         XCTAssertEqual(outcome.blocks[1].rect.minY, 0.65, accuracy: 0.0001)
         let calls = await recorder.calls
         XCTAssertEqual(calls.sorted(), ["Connect now", "Network settings"])
+    }
+
+    @MainActor func testLowVisionScoreDoesNotSkipAReadableChineseStatusLine() async throws {
+        let translator = RecordingOnlineTranslator(result: "Took 6 minutes 24 seconds")
+        let plan = testPlan(translator)
+        let text = "用时 6 分钟 24 秒"
+        let result = try await plan.translate([line(text, y: 0.7, confidence: 0.30)],
+            target: "en", source: "zh-Hans", apple: unexpectedApple)
+        XCTAssertEqual(result.blocks.first?.translation, "Took 6 minutes 24 seconds")
+        XCTAssertNil(result.blocks.first?.issue)
+        let sent = await translator.calls
+        XCTAssertEqual(sent, [text])
+    }
+
+    func testLocalReviewRetriesOnlyUncertainLinesAndKeepsTheOriginalPosition() async throws {
+        let questionable = line("用时 6 分钟 24 秒", y: 0.64, confidence: 0.3)
+        let confident = line("Other recognized text", y: 0.4, confidence: 0.9)
+        let redacted = line("Private data", y: 0.2, confidence: 0.25)
+        let retry = LocalReviewRecorder(text: "用时6分钟24秒")
+        let recognizer = ImageTranslationLocalRecognizer(
+            primary: ImageTranslationRecognizer(lines: [questionable, confident, redacted]), retry: retry,
+            redactions: [CGRect(x: 0, y: 0.18, width: 1, height: 0.12)]
+        )
+        let result = try await recognizer.recognizeText(in: fixture())
+        let crops = await retry.crops
+        XCTAssertEqual(crops.count, 1)
+        XCTAssertLessThan(try XCTUnwrap(crops.first?.height), 40)
+        XCTAssertEqual(result.lines, [OCRTextLine(text: "用时6分钟24秒", boundingBox: questionable.boundingBox, confidence: 0.3),
+                                      confident, redacted])
     }
 
     @MainActor func testRedactedTextIsExcludedAndCancellationCannotPublishALateImage() async throws {
@@ -437,6 +466,19 @@ private actor StaggeredImageTranslationService: OnlineTranslationServing {
 private struct EmptyImageTranslationCredentials: CredentialStoring {
     func read(account: String) throws -> String { "" }
     func save(_ value: String, account: String) throws {}
+}
+
+private actor LocalReviewRecorder: TextRecognizing {
+    let text: String
+    private(set) var crops: [CGSize] = []
+
+    init(text: String) { self.text = text }
+
+    func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
+        crops.append(CGSize(width: image.width, height: image.height))
+        let line = OCRTextLine(text: text, boundingBox: CGRect(x: 0.04, y: 0.12, width: 0.92, height: 0.76), confidence: 0.3)
+        return RecognizedOCRText(text: text, averageConfidence: 0.3, lines: [line])
+    }
 }
 
 private actor ImageTranslationCropRecorder: TextRecognizing {

@@ -8,6 +8,7 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
     private static let diagnostics = Logger(subsystem: "com.crissun.seven", category: "ocr")
     var language: String = LanguageCatalog.automatic
     var prioritizesQRCode = true
+    var usesLanguageCorrection = false
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         try Task.checkCancellation()
         let worker = Task.detached(priority: .userInitiated) {
@@ -60,7 +61,7 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
         request.minimumTextHeight = 0.001
         request.automaticallyDetectsLanguage = language == LanguageCatalog.automatic
         if language != LanguageCatalog.automatic { request.recognitionLanguages = [language] }
-        request.usesLanguageCorrection = false
+        request.usesLanguageCorrection = usesLanguageCorrection
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let lines = try autoreleasepool {

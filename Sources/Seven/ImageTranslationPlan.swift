@@ -48,7 +48,10 @@ struct ImageTranslationPlan {
         for index in blocks.indices {
             let block = blocks[index]
             guard block.original.unicodeScalars.contains(where: CharacterSet.letters.contains) else { continue }
-            guard block.confidence >= 0.45 else { blocks[index].issue = .uncertainRecognition; continue }
+            guard ImageTranslationRecognitionQuality.canTranslate(block.original, confidence: block.confidence) else {
+                blocks[index].issue = .uncertainRecognition
+                continue
+            }
             let blockSource = fixedSource == LanguageCatalog.automatic
                 ? (detected(block.original) ?? imageSource) : fixedSource
             guard blockSource != target else { continue }

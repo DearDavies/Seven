@@ -993,7 +993,7 @@ import AppKit
             if let service = imageRecognitionServiceChoice, !imageTranslation.hasRecognition {
                 recognizer = ImageTranslationRegionRecognizer(local: local, remote: try service.makeRecognizer(), redactions: redactions)
             } else {
-                recognizer = local
+                recognizer = ImageTranslationLocalRecognizer(primary: local, redactions: redactions)
             }
             let canvas = self.canvas
             imageTranslation.start(
@@ -1255,8 +1255,11 @@ import AppKit
             (L10n.text("imageTranslation.translatedText"), block.translation ?? L10n.text("imageTranslation.untranslated"))
         ]
         let text = NSMutableAttributedString()
-        if let issue = result.issues[index] {
-            text.append(NSAttributedString(string: issue.message.text + "\n\n", attributes: [
+        let hint = result.issues[index]?.message
+            ?? (block.translation != nil && block.confidence < ImageTranslationRecognitionQuality.reviewThreshold
+                ? LocalizedMessage.key("imageTranslation.recognitionReview") : nil)
+        if let hint {
+            text.append(NSAttributedString(string: hint.text + "\n\n", attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor
             ]))
         }

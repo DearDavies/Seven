@@ -76,7 +76,8 @@ struct ImageTranslationBlock: Equatable, Sendable {
         let unspacedContinuation = upper.text.count >= 8 && lower.text.count >= 4 && closelyAligned
             && upper.text.last.map(hasUnspacedScript) == true && lower.text.first.map(hasUnspacedScript) == true
         guard (upper.text.count >= 22 && lower.text.count >= 10) || unspacedContinuation,
-              upper.confidence >= 0.45, lower.confidence >= 0.45,
+              upper.confidence >= ImageTranslationRecognitionQuality.reviewThreshold,
+              lower.confidence >= ImageTranslationRecognitionQuality.reviewThreshold,
               !OCRResultLayout.preservesPhysicalLine(upper.text), !OCRResultLayout.preservesPhysicalLine(lower.text),
               upper.text.last.map({ !".!?。！？:：".contains($0) }) == true,
               gap >= -height * 0.1, gap <= height * 0.62,
