@@ -159,6 +159,7 @@ struct SettingsView: View {
     let diagnostics: DiagnosticLogging
     @ObservedObject var updater: AppUpdater
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
+    let freeModelsAccessory: SettingsFreeModelsAccessory
 
     @ObservedObject var interfaceLanguage = InterfaceLanguageState.shared
     @State private var selection: SettingsSection = .translation
@@ -378,6 +379,11 @@ struct SettingsView: View {
 
     private var detailContent: some View {
         let title = selection.title
+        let guide = SettingsFreeModelsAccessory.Presentation(
+            isVisible: selection == .service,
+            title: L10n.text("freeModelsGuide"),
+            palette: themeManager.palette
+        )
         // Transparent title bar does not obscure scrolled content, and the detail area clips to its own bounds.
         return detail.clipped().themeDetailSurface().navigationTitle(title)
             .settingsOverlayScrollbars()
@@ -387,9 +393,9 @@ struct SettingsView: View {
                 } else {
                     pageTitleItem(title)
                 }
-                if selection == .service {
-                    freeModelsToolbarItem
-                }
+            }
+            .onChange(of: guide, initial: true) { _, presentation in
+                freeModelsAccessory.apply(presentation)
             }
     }
 
@@ -409,34 +415,6 @@ struct SettingsView: View {
                 .environment(\.theme, palette)
                 .padding(.leading, Design.Settings.toolbarTitleLeadingPadding)
                 .accessibilityAddTraits(.isHeader)
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var freeModelsToolbarItem: some ToolbarContent {
-        let title = L10n.text("freeModelsGuide")
-        let palette = themeManager.palette
-        let item = ToolbarItem(id: "settings.freeModelsGuide", placement: .primaryAction) {
-            Button {
-                NSWorkspace.shared.open(FreeModelsGuide.url(for: L10n.language))
-            } label: {
-                let label = Label(title, systemImage: "arrow.up.right").labelStyle(.titleAndIcon)
-                if palette.isSystem {
-                    label
-                } else {
-                    label.foregroundStyle(palette.swiftUI.onAccent)
-                }
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(palette.swiftUI.accentFill)
-            .help(title)
-        }
-
-        if #available(macOS 26, *) {
-            item.sharedBackgroundVisibility(.hidden)
-        } else {
-            item
         }
     }
 
