@@ -741,6 +741,153 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(data, ScreenshotSaving.data(NSImage(cgImage: translated.image, size: size), format: .png))
     }
 
+    @MainActor func testDoubleClickBlankTranslatedCanvasPinsTheRenderedImage() async throws {
+        _ = NSApplication.shared
+        let name = "ImageTranslationPinTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(ScreenshotDoubleClickAction.pin.rawValue, forKey: ScreenshotCapturePreferences.doubleClickKey)
+        let size = CGSize(width: 180, height: 120)
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: try fixture(), size: size),
+            context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800),
+                                     background: nil, placement: CGRect(origin: .zero, size: size))),
+            preferences: .init(defaults: defaults), toolbarPreferences: ScreenshotToolbarPreferences(), soundPlayer: {}
+        )
+        defer { editor.close() }
+        editor.makeImageTranslationPlan = { self.testPlan(RecordingOnlineTranslator(result: "网络设置")) }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Network settings", y: 0.56)])
+        var pinned: NSImage?
+        editor.onPin = { pinned = $0 }
+        editor.beginImageTranslation()
+        let window = try XCTUnwrap(editor.window)
+        let overlay = try XCTUnwrap(window.contentView as? ScreenshotCenteredEditorOverlay)
+        let canvas = try XCTUnwrap(overlay.subviews.compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        for _ in 0..<100 {
+            if canvas.allowsTranslationComparison { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let layout = try XCTUnwrap(canvas.translationLayout)
+        XCTAssertEqual(layout.replacedCount, 1)
+        let expected = NSImage(cgImage: try ImageTranslationRenderer.materialize(layout), size: size)
+        let expectedPNG = try XCTUnwrap(ScreenshotSaving.data(expected, format: .png))
+        XCTAssertNotEqual(expectedPNG, ScreenshotSaving.data(canvas.image, format: .png))
+
+        let blank = CGPoint(x: canvas.bounds.midX, y: canvas.bounds.height * 0.3)
+        canvas.mouseDown(with: try canvasEvent(.leftMouseDown, in: canvas, at: blank))
+        canvas.mouseUp(with: try canvasEvent(.leftMouseUp, in: canvas, at: blank, time: 1.01))
+        canvas.mouseDown(with: try canvasEvent(.leftMouseDown, in: canvas, at: blank, time: 1.02, clicks: 2))
+        XCTAssertEqual(pinned.flatMap { ScreenshotSaving.data($0, format: .png) }, expectedPNG)
+    }
+
+    @MainActor func testDraggingBlankTranslatedCanvasMovesAndRetranslatesSelection() async throws {
+        _ = NSApplication.shared
+        let original = try fixture()
+        let screen = CGRect(x: 0, y: 0, width: original.width, height: original.height)
+        let selection = CGRect(x: 40, y: 40, width: 200, height: 140)
+        let context = FrozenSelectionContext(screenFrame: screen, localSelection: selection, image: original)
+        let editor = ScreenshotEditorWindowController(image: try XCTUnwrap(context.croppedImage(in: selection)),
+            context: .selection(context), preferences: .init())
+        defer { editor.close() }
+        let translator = RecordingOnlineTranslator(result: "已确认")
+        editor.makeImageTranslationPlan = { self.testPlan(translator) }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Confirm settings", y: 0.6)])
+        editor.beginImageTranslation()
+        let overlay = try XCTUnwrap(editor.window?.contentView as? ScreenshotEditorSelectionOverlay)
+        let canvas = overlay.canvas
+        for _ in 0..<100 {
+            if canvas.allowsTranslationComparison { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(canvas.translationLayout?.replacedCount, 1)
+
+        let blank = CGPoint(x: canvas.bounds.midX, y: canvas.bounds.height * 0.3)
+        let end = CGPoint(x: blank.x + 24, y: blank.y + 10)
+        let down = try canvasEvent(.leftMouseDown, in: canvas, at: blank)
+        let drag = try canvasEvent(.leftMouseDragged, in: canvas, at: end)
+        let up = try canvasEvent(.leftMouseUp, in: canvas, at: end)
+        canvas.mouseDown(with: down)
+        canvas.mouseDragged(with: drag)
+        XCTAssertEqual(overlay.selection, selection.offsetBy(dx: 24, dy: 10))
+        let duringDrag = await translator.calls
+        XCTAssertEqual(duringDrag.count, 1)
+        canvas.mouseUp(with: up)
+        for _ in 0..<100 {
+            if await translator.calls.count >= 2 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let calls = await translator.calls
+        XCTAssertEqual(calls, ["Confirm settings", "Confirm settings"])
+    }
+
+    @MainActor func testClosingEditorDetachesPendingAppleTranslationSynchronously() async throws {
+        guard #available(macOS 15, *) else { throw XCTSkip("Apple Translation requires macOS 15") }
+        _ = NSApplication.shared
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: try fixture(), size: CGSize(width: 180, height: 120)),
+            context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
+            preferences: .init()
+        )
+        defer { editor.close() }
+        let window = try XCTUnwrap(editor.window)
+        let content = try XCTUnwrap(window.contentView)
+        let previousSubviews = Set(content.subviews.map(ObjectIdentifier.init))
+        editor.makeImageTranslationPlan = {
+            ImageTranslationPlan(service: .appleTranslation, serviceName: "Apple", engine: .apple(InstalledImageTranslationLanguages()),
+                source: "en", target: "zh-Hans", primary: "zh-Hans", secondary: "en")
+        }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Network settings", y: 0.56)])
+
+        // Keep the window unordered so the bridge has a pending batch without starting a system translation.
+        editor.beginImageTranslation()
+        let translationBridge = {
+            content.subviews.first { !previousSubviews.contains(ObjectIdentifier($0)) }
+        }
+        for _ in 0..<100 {
+            if translationBridge() != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let bridge = try XCTUnwrap(translationBridge())
+        editor.close()
+        XCTAssertNil(bridge.superview)
+    }
+
+    @MainActor func testAppleHostCancelCompletesAndClearsTheBatch() async throws {
+        guard #available(macOS 15, *) else { throw XCTSkip("Apple Translation requires macOS 15") }
+        let host = ImageAppleTranslationHost()
+        let view = NSView()
+        let resumed = expectation(description: "The cancelled batch completes with CancellationError")
+        let request = Task { @MainActor in
+            do {
+                _ = try await host.translate(texts: ["Network settings"], source: "en", target: "zh-Hans", in: view)
+                XCTFail("The detached bridge should complete only by cancellation")
+            } catch is CancellationError {
+                resumed.fulfill()
+            } catch {
+                XCTFail("Unexpected error: \(error)")
+            }
+        }
+        defer { request.cancel() }
+        for _ in 0..<100 {
+            if host.batch != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNotNil(host.batch)
+        XCTAssertEqual(view.subviews.count, 1)
+        host.cancel()
+        host.cancel()
+        XCTAssertNil(host.batch)
+        XCTAssertTrue(view.subviews.isEmpty)
+        await fulfillment(of: [resumed], timeout: 2)
+    }
+
+    @MainActor private func canvasEvent(_ type: NSEvent.EventType, in canvas: ScreenshotEditorCanvas, at point: CGPoint,
+                                        time: TimeInterval = 1, clicks: Int = 1) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: canvas.convert(point, to: nil), modifierFlags: [],
+            timestamp: time, windowNumber: canvas.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+            clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1))
+    }
+
     @MainActor func testSelectionDragRestartsRecognitionOnceOnMouseUp() async throws {
         _ = NSApplication.shared
         let original = try fixture()
@@ -918,7 +1065,7 @@ final class ImageTranslationTests: XCTestCase {
         }
         XCTAssertTrue(canvas.allowsTranslationComparison)
         let untranslated = CGPoint(x: canvas.bounds.width * 0.25, y: canvas.bounds.height * 0.36)
-        XCTAssertEqual(canvas.onTranslationBlockClick?(untranslated), false)
+        XCTAssertEqual(canvas.onTranslationBlockClick?(untranslated, true), false)
     }
 
     func testTwoColumnsKeepTheirOwnShortChineseWraps() {

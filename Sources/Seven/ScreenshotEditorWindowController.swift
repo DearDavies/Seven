@@ -421,6 +421,8 @@ import AppKit
         imageTranslation.onChange = nil
         canvas.setImageTranslationScanning(false)
         imageTranslation.reset()
+        if #available(macOS 15, *) { (appleImageTranslationHost as? ImageAppleTranslationHost)?.cancel() }
+        appleImageTranslationHost = nil
         imageTranslationPopover?.close()
         if let imageTranslationSettingsObserver {
             NotificationCenter.default.removeObserver(imageTranslationSettingsObserver)
@@ -846,7 +848,11 @@ import AppKit
         guard let image = exportOutput() else { return }
         ScreenshotSaving.save(image,parent:window,preferences:savePreferences) { [weak self] in self?.didExport(image) }
     }
-    @objc private func pinImage(){if let onPin {let image=flatOutput();onPin(image);didExport(image)}}
+    @objc private func pinImage() {
+        guard let onPin, let image = imageTranslation.showsTranslation ? exportOutput() : flatOutput() else { return }
+        onPin(image)
+        didExport(image)
+    }
     @objc private func ocrImage(){if let onOCR {let image=flatOutput();onOCR(image);didExport(image)}}
     @objc private func scrollImage(){onScroll?(output())}
 
@@ -914,7 +920,12 @@ import AppKit
             self.canvas.allowsTranslationComparison = self.imageTranslation.showsTranslation
             self.updateControls()
         }
-        canvas.onTranslationBlockClick = { [weak self] point in self?.showImageTranslationComparison(at: point) ?? false }
+        canvas.hasUnplacedTranslation = { [weak self] point in
+            self?.imageTranslationBlock(at: point, unplacedOnly: true) != nil
+        }
+        canvas.onTranslationBlockClick = { [weak self] point, unplacedOnly in
+            self?.showImageTranslationComparison(at: point, unplacedOnly: unplacedOnly) ?? false
+        }
     }
 
     private func updateImageTranslationControls() {
@@ -1278,11 +1289,18 @@ import AppKit
         }
     }
 
-    private func showImageTranslationComparison(at point: CGPoint) -> Bool {
-        guard let block = imageTranslation.result?.blocks.first(where: {
-            $0.translation != nil && $0.translation != $0.original
-                && ImageTranslationRenderer.pixelRect($0.rect, size: canvas.bounds.size).contains(point)
-        }), let translation = block.translation else { return false }
+    private func imageTranslationBlock(at point: CGPoint, unplacedOnly: Bool) -> ImageTranslationBlock? {
+        guard let result = imageTranslation.result else { return nil }
+        return result.blocks.enumerated().first { index, block in
+            block.translation != nil && block.translation != block.original
+                && (!unplacedOnly || !result.layout.rendersBlock(index))
+                && ImageTranslationRenderer.pixelRect(block.rect, size: canvas.bounds.size).contains(point)
+        }?.element
+    }
+
+    private func showImageTranslationComparison(at point: CGPoint, unplacedOnly: Bool) -> Bool {
+        guard let block = imageTranslationBlock(at: point, unplacedOnly: unplacedOnly),
+              let translation = block.translation else { return false }
         imageTranslationPopover?.close()
         let pairs = [
             (L10n.text("imageTranslation.originalText"), block.original),
@@ -1338,7 +1356,8 @@ import AppKit
         CGPoint(x: point.x * layout.pixelSize.width / max(1, bounds.width),
                 y: point.y * layout.pixelSize.height / max(1, bounds.height))
     }
-    var onTranslationBlockClick: ((CGPoint) -> Bool)?
+    var hasUnplacedTranslation: ((CGPoint) -> Bool)?
+    var onTranslationBlockClick: ((CGPoint, Bool) -> Bool)?
     var allowsTranslationComparison = false
     override func applyTheme(_ palette: ThemePalette) {
         super.applyTheme(palette)
@@ -1609,30 +1628,50 @@ import AppKit
         guard let index = strokes.firstIndex(where: { $0.id == textStroke.id }) else { return }
         for stroke in strokes.dropFirst(index + 1) { ScreenshotEditorRenderer.draw(stroke, base: image, effects: effects, effectOrigin: effectOrigin) }
     }
+    private func handleEmptyClick(_ event: NSEvent, at point: CGPoint, isEmpty: Bool) -> Bool {
+        let previousClick = lastEmptyClick
+        lastEmptyClick = nil
+        emptyClickDown = nil
+        guard isEmpty else { return false }
+        // System clickCount can carry over from the selection overlay. Require a completed canvas click.
+        if event.clickCount == 2, let previousClick,
+           (0...NSEvent.doubleClickInterval).contains(event.timestamp - previousClick.timestamp),
+           hypot(point.x - previousClick.point.x, point.y - previousClick.point.y) <= 4,
+           onEmptyDoubleClick?() == true { return true }
+        emptyClickDown = (point, event.timestamp)
+        return false
+    }
+
+    private func beginRegionDrag(_ event: NSEvent) {
+        guard let onRegionDragBegan else { return }
+        draggingRegion = true
+        NSCursor.closedHand.set()
+        onRegionDragBegan(event)
+    }
+
     override func mouseDown(with event:NSEvent){
         onInteraction?()
         let point = convert(event.locationInWindow, from: nil)
         if let translationLayout {
-            translationMouseAnchor = point
-            translationDragged = false
             let hit = translationLayout.hit(translationPixelPoint(point, layout: translationLayout))
             translationSelection = hit.map { ImageTranslationSelection(anchor: $0, focus: $0) }
             window?.makeFirstResponder(self)
             needsDisplay = true
+            if hit != nil || (allowsTranslationComparison && hasUnplacedTranslation?(point) == true) {
+                lastEmptyClick = nil
+                emptyClickDown = nil
+                translationMouseAnchor = point
+                translationDragged = false
+            } else if bounds.contains(point), !handleEmptyClick(event, at: point, isEmpty: true) {
+                beginRegionDrag(event)
+            }
             return
         }
-        if allowsTranslationComparison, tool == nil, onTranslationBlockClick?(point) == true { return }
-        let previousClick = lastEmptyClick
-        lastEmptyClick = nil; emptyClickDown = nil
-        if bounds.contains(point), textView == nil, !placingAnnotation, tool != .text,
-           !document.visible.contains(where: { ScreenshotEditorGeometry.hit(point, stroke: $0) || (($0.tool == .rectangle || $0.tool == .ellipse) && ScreenshotEditorGeometry.path($0).contains(point)) }) {
-            // System clickCount may carry over from the selection overlay; accept only a first click that completed inside the canvas.
-            if event.clickCount == 2, let previousClick,
-               (0...NSEvent.doubleClickInterval).contains(event.timestamp - previousClick.timestamp),
-               hypot(point.x - previousClick.point.x, point.y - previousClick.point.y) <= 4,
-               onEmptyDoubleClick?() == true { return }
-            emptyClickDown = (point, event.timestamp)
-        }
+        if allowsTranslationComparison, tool == nil, onTranslationBlockClick?(point, true) == true { return }
+        let isEmpty = bounds.contains(point) && textView == nil && !placingAnnotation && tool != .text
+            && !document.visible.contains { ScreenshotEditorGeometry.hit(point, stroke: $0)
+                || (($0.tool == .rectangle || $0.tool == .ellipse) && ScreenshotEditorGeometry.path($0).contains(point)) }
+        if handleEmptyClick(event, at: point, isEmpty: isEmpty) { return }
         if placingAnnotation, var stroke = document.preview {
             placingAnnotation = false
             stroke.translateText(to: point)
@@ -1665,7 +1704,7 @@ import AppKit
         selected=nil;baseline=nil;resizeHandle=nil
         if deselectingText {needsDisplay=true;onChange?();return}
         guard let tool else {
-            if let onRegionDragBegan { draggingRegion = true; NSCursor.closedHand.set(); onRegionDragBegan(event) }
+            beginRegionDrag(event)
             needsDisplay = true; onChange?(); return
         }
         var stroke=ScreenshotEditorStroke(id:UUID(),tool:tool,start:anchor,end:anchor,color:color,width:width,opacity:tool == .highlight ? highlightOpacity : opacity,filled:filled,rounded:rounded,blurred:blurred,curved:curved)
@@ -1756,9 +1795,10 @@ import AppKit
         if let start = translationMouseAnchor {
             translationMouseAnchor = nil
             if !translationDragged {
+                let unplacedOnly = translationSelection == nil
                 translationSelection = nil
                 needsDisplay = true
-                _ = onTranslationBlockClick?(start)
+                _ = onTranslationBlockClick?(start, unplacedOnly)
             }
             translationDragged = false
             return

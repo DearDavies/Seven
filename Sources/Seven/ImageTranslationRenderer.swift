@@ -41,6 +41,8 @@ enum ImageTranslationRenderer {
             }
         }
 
+        func rendersBlock(_ index: Int) -> Bool { pieces[index] != nil }
+
         func hit(_ point: CGPoint, nearest: Bool = false) -> ImageTranslationSelection.Position? {
             pieces.keys.sorted().compactMap { index -> (position: ImageTranslationSelection.Position, distance: CGFloat)? in
                 guard let hit = pieces[index]?.text.hit(point, nearest: nearest) else { return nil }

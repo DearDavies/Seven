@@ -17,6 +17,12 @@ final class ImageAppleTranslationHost {
     @ObservationIgnored private var continuation: CheckedContinuation<[String], Error>?
     @ObservationIgnored private weak var hostingView: NSView?
 
+    func cancel() {
+        if let id = batch?.id { finish(id, with: .failure(CancellationError())) }
+        hostingView?.removeFromSuperview()
+        hostingView = nil
+    }
+
     func translate(texts: [String], source: String, target: String, in parent: NSView) async throws -> [String] {
         try Task.checkCancellation()
         let batch = Batch(id: UUID(), texts: texts, source: source, target: target)
@@ -34,7 +40,7 @@ final class ImageAppleTranslationHost {
                 self.batch = batch
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.finish(batch.id, with: .failure(CancellationError())) }
+            Task { @MainActor in self.finish(batch.id, with: .failure(CancellationError())) }
         }
     }
 
