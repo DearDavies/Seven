@@ -5,8 +5,7 @@ final class ScreenshotImageTranslation {
     struct Result {
         let image: NSImage
         let blocks: [ImageTranslationBlock]
-        let review: Set<Int>
-        let target: String
+        let issues: [Int: ImageTranslationBlock.Issue]
         let issue: LocalizedMessage?
         let replacedCount: Int
     }
@@ -14,13 +13,16 @@ final class ScreenshotImageTranslation {
     enum State {
         case idle
         case recognizing
-        case translating(Int, Int)
+        case translating
+        case compositing
         case ready(Result)
         case failed(LocalizedMessage)
     }
 
     private(set) var state = State.idle
     private(set) var showsTranslation = false
+    private(set) var effectiveTargetLanguage: String?
+    private var requestedTarget: String?
     private var task: Task<Void, Never>?
     private var generation: UUID?
     private var recognition: [OCRTextLine]?
@@ -29,6 +31,12 @@ final class ScreenshotImageTranslation {
     var result: Result? { if case .ready(let result) = state { return result }; return nil }
     var displayedImage: NSImage? { showsTranslation ? result?.image : nil }
     var isRunning: Bool { task != nil }
+
+    func setPendingTarget(_ target: String) -> Bool {
+        guard case .recognizing = state, isRunning else { return false }
+        requestedTarget = target
+        return true
+    }
 
     func setShowsTranslation(_ visible: Bool) {
         guard let result, !visible || result.replacedCount > 0, showsTranslation != visible else { return }
@@ -39,6 +47,7 @@ final class ScreenshotImageTranslation {
     func reset() {
         cancel()
         recognition = nil
+        effectiveTargetLanguage = nil
         state = .idle
         showsTranslation = false
         onChange?()
@@ -50,6 +59,7 @@ final class ScreenshotImageTranslation {
         task = nil
         if case .ready = state { return }
         state = .idle
+        effectiveTargetLanguage = nil
         onChange?()
     }
 
@@ -60,23 +70,25 @@ final class ScreenshotImageTranslation {
     }
 
     func start(
-        _ sourceImage: NSImage, plan: ImageTranslationPlan, source: String?, target: String?,
+        _ sourceImage: @escaping @autoclosure @MainActor () -> NSImage,
+        plan: ImageTranslationPlan, source: String?, target: String?,
         redactions: [CGRect] = [],
         recognize: any TextRecognizing,
         translateApple: @escaping ImageTranslationPlan.TranslateAppleBatch
     ) {
         cancel()
-        guard let pixels = ScreenshotSaving.cgImage(sourceImage) else {
-            fail(ScreenshotTranslationError.captureFailed)
-            return
-        }
         let id = UUID()
         generation = id
-        state = .recognizing
+        requestedTarget = target
+        effectiveTargetLanguage = nil
+        state = recognition == nil ? .recognizing : .translating
         showsTranslation = false
-        let size = sourceImage.size
         task = Task { [weak self] in
             do {
+                try Task.checkCancellation()
+                let image = sourceImage()
+                guard let pixels = ScreenshotSaving.cgImage(image) else { throw ScreenshotTranslationError.captureFailed }
+                let size = image.size
                 let lines: [OCRTextLine]
                 if let cached = self?.recognition { lines = cached }
                 else {
@@ -87,15 +99,18 @@ final class ScreenshotImageTranslation {
                 try Task.checkCancellation()
                 guard self?.generation == id else { return }
                 self?.recognition = lines
-                let outcome = try await plan.translate(lines, target: target, source: source, apple: translateApple) { done, total in
+                let outcome = try await plan.translate(lines, target: self?.requestedTarget, source: source, apple: translateApple) { target in
                     guard let self, self.generation == id else { return }
-                    self.state = .translating(done, total)
+                    self.effectiveTargetLanguage = target
+                    self.state = .translating
                     self.onChange?()
                 }
                 if outcome.blocks.allSatisfy({ $0.translation == nil }), let issue = outcome.issue {
                     self?.finish(id, with: .failed(issue))
                     return
                 }
+                self?.state = .compositing
+                self?.onChange?()
                 let renderer = Task.detached(priority: .userInitiated) {
                     try ImageTranslationRenderer.render(pixels, blocks: outcome.blocks)
                 }
@@ -106,7 +121,7 @@ final class ScreenshotImageTranslation {
                 }
                 try Task.checkCancellation()
                 let result = Result(image: NSImage(cgImage: rendered.image, size: size), blocks: outcome.blocks,
-                                    review: rendered.review, target: outcome.target, issue: outcome.issue,
+                                    issues: rendered.issues, issue: outcome.issue,
                                     replacedCount: rendered.replacedCount)
                 self?.finish(id, with: .ready(result))
             } catch is CancellationError {

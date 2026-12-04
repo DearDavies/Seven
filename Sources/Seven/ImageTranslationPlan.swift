@@ -19,8 +19,6 @@ struct ImageTranslationPlan {
 
     struct Outcome {
         let blocks: [ImageTranslationBlock]
-        let target: String
-        let failures: Int
         let issue: LocalizedMessage?
     }
 
@@ -32,7 +30,7 @@ struct ImageTranslationPlan {
     @MainActor func translate(
         _ lines: [OCRTextLine], target override: String? = nil, source sourceOverride: String? = nil,
         apple translateApple: TranslateAppleBatch,
-        progress: (Int, Int) -> Void
+        willTranslate: (String) -> Void = { _ in }
     ) async throws -> Outcome {
         var blocks = ImageTranslationBlock.group(lines)
         guard !blocks.isEmpty else { throw ScreenshotTranslationError.noText }
@@ -43,12 +41,13 @@ struct ImageTranslationPlan {
         let target = LanguageRouting.resolvedTarget(
             for: wholeText, source: imageSource, target: override ?? self.target, primary: primary, secondary: secondary
         )
+        willTranslate(target)
         var locations: [Work: [Int]] = [:]
         var work: [Work] = []
         for index in blocks.indices {
             let block = blocks[index]
             guard block.original.unicodeScalars.contains(where: CharacterSet.letters.contains) else { continue }
-            guard block.confidence >= 0.45 else { blocks[index].needsReview = true; continue }
+            guard block.confidence >= 0.45 else { blocks[index].issue = .uncertainRecognition; continue }
             let blockSource = fixedSource == LanguageCatalog.automatic
                 ? (detected(block.original) ?? imageSource) : fixedSource
             guard blockSource != target else { continue }
@@ -59,25 +58,23 @@ struct ImageTranslationPlan {
             locations[item, default: []].append(index)
         }
 
-        var translated = 0
         var firstIssue: LocalizedMessage?
         func accept(_ item: Work, _ result: Result<String, Error>) {
+            let output = result.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             for index in locations[item, default: []] {
-                switch result {
-                case .success(let text):
-                    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if text.isEmpty { blocks[index].needsReview = true; firstIssue = firstIssue ?? TranslationError.empty.issue }
-                    else { blocks[index].translation = text }
+                switch output {
+                case .success(let text) where !text.isEmpty: blocks[index].translation = text
+                case .success:
+                    blocks[index].issue = .translationFailed(TranslationError.empty.issue)
+                    firstIssue = firstIssue ?? TranslationError.empty.issue
                 case .failure(let error):
-                    blocks[index].needsReview = true
-                    firstIssue = firstIssue ?? Self.issue(for: error)
+                    let issue = Self.issue(for: error)
+                    blocks[index].issue = .translationFailed(issue)
+                    firstIssue = firstIssue ?? issue
                 }
             }
-            translated += 1
-            progress(translated, work.count)
         }
 
-        progress(0, work.count)
         switch engine {
         case .text(let translateText):
             try await withThrowingTaskGroup(of: (Work, Result<String, Error>).self) { group in
@@ -125,7 +122,7 @@ struct ImageTranslationPlan {
             }
         }
         try Task.checkCancellation()
-        return Outcome(blocks: blocks, target: target, failures: blocks.filter(\.needsReview).count, issue: firstIssue)
+        return Outcome(blocks: blocks, issue: firstIssue)
     }
 
     private var isApple: Bool { if case .apple = engine { return true }; return false }

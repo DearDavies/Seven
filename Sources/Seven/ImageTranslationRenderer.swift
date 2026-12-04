@@ -5,7 +5,7 @@ import Foundation
 enum ImageTranslationRenderer {
     struct Output: Sendable {
         let image: CGImage
-        let review: Set<Int>
+        let issues: [Int: ImageTranslationBlock.Issue]
         let replacedCount: Int
     }
 
@@ -17,12 +17,12 @@ enum ImageTranslationRenderer {
         }
         let size = CGSize(width: image.width, height: image.height)
         context.draw(image, in: CGRect(origin: .zero, size: size))
-        var review: Set<Int> = []
+        var issues: [Int: ImageTranslationBlock.Issue] = [:]
         var replacedCount = 0
         let boxes = blocks.map { pixelRect($0.rect, size: size) }
         for (index, block) in blocks.enumerated() {
             try Task.checkCancellation()
-            if block.needsReview { review.insert(index) }
+            issues[index] = block.issue
             guard let text = block.translation, text != block.original else { continue }
             let box = boxes[index]
             let expanded = box.insetBy(dx: -min(2, box.height * 0.12), dy: -min(2, box.height * 0.12))
@@ -35,7 +35,7 @@ enum ImageTranslationRenderer {
                   let frame = fittedText(text, box: padded,
                                          lineHeight: (block.lineHeight ?? block.rect.height) * size.height,
                                          color: background.textColor) else {
-                review.insert(index)
+                issues[index] = .cannotPlaceTranslation
                 continue
             }
             context.saveGState()
@@ -49,7 +49,7 @@ enum ImageTranslationRenderer {
         guard let output = context.makeImage() else {
             throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
         }
-        return Output(image: output, review: review, replacedCount: replacedCount)
+        return Output(image: output, issues: issues, replacedCount: replacedCount)
     }
 
     static func pixelRect(_ rect: CGRect, size: CGSize) -> CGRect {

@@ -48,6 +48,8 @@ import AppKit
     private var isImageTranslationActive = false
     private let imageTranslationMode = SlidingSegmentedControl(frame: .zero)
     private let imageTranslationStatus = NSTextField(labelWithString: "")
+    private let imageTranslationProgress = NSProgressIndicator()
+    private lazy var imageTranslationBusyWidth = imageTranslationStatus.widthAnchor.constraint(equalToConstant: 1)
     private let imageTranslationLanguage = NSButton()
     private let imageTranslationRecovery = NSButton()
     private let imageTranslationRun = NSButton()
@@ -55,6 +57,7 @@ import AppKit
     private var imageTranslationExports: [ScreenshotToolbarButton] = []
     private var imageTranslationSource: (image: NSImage, strokes: [ScreenshotEditorStroke], cornerRadius: CGFloat)?
     private var imageTranslationTarget: String?
+    private var imageTranslationDefaultTarget = LanguageCatalog.automatic
     private var imageTranslationPopover: NSPopover?
     private var imageTranslationSettingsObserver: NSObjectProtocol?
     private var appleImageTranslationHost: AnyObject?
@@ -812,6 +815,12 @@ import AppKit
         imageTranslationStatus.lineBreakMode = .byTruncatingTail
         imageTranslationStatus.widthAnchor.constraint(lessThanOrEqualToConstant: 260).isActive = true
         imageTranslationStatus.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        imageTranslationProgress.style = .spinning
+        imageTranslationProgress.controlSize = .small
+        imageTranslationProgress.isDisplayedWhenStopped = false
+        imageTranslationProgress.isHidden = true
+        imageTranslationProgress.widthAnchor.constraint(equalToConstant: 16).isActive = true
+        imageTranslationProgress.heightAnchor.constraint(equalToConstant: 16).isActive = true
         imageTranslationLanguage.bezelStyle = .inline
         imageTranslationLanguage.target = self
         imageTranslationLanguage.action = #selector(showImageTranslationLanguages(_:))
@@ -821,7 +830,7 @@ import AppKit
         imageTranslationRun.bezelStyle = .inline
         imageTranslationRun.target = self
         imageTranslationRun.action = #selector(startOrCancelImageTranslation)
-        for control in [imageTranslationMode, imageTranslationLanguage, imageTranslationStatus,
+        for control in [imageTranslationMode, imageTranslationLanguage, imageTranslationProgress, imageTranslationStatus,
                         imageTranslationRun, imageTranslationRecovery] as [NSView] {
             bar.addArrangedSubview(control)
         }
@@ -838,7 +847,7 @@ import AppKit
             self.canvas.translationPreview = self.imageTranslation.displayedImage
             self.canvas.allowsTranslationComparison = self.imageTranslation.showsTranslation || self.imageTranslation.result?.replacedCount == 0
             self.canvas.translationReview = self.canvas.allowsTranslationComparison
-                ? self.imageTranslation.result.map { result in result.review.sorted().map { result.blocks[$0].rect } } ?? []
+                ? self.imageTranslation.result.map { result in result.issues.keys.sorted().map { result.blocks[$0].rect } } ?? []
                 : []
             self.updateControls()
         }
@@ -854,6 +863,13 @@ import AppKit
         }
         toolbarUI.isHidden = isImageTranslationActive
         translationToolbarUI.isHidden = !isImageTranslationActive
+        let busy = isImageTranslationActive && imageTranslation.isRunning
+        if imageTranslationProgress.isHidden == busy {
+            imageTranslationProgress.isHidden = !busy
+            if busy { imageTranslationProgress.startAnimation(nil) }
+            else { imageTranslationProgress.stopAnimation(nil) }
+        }
+        imageTranslationBusyWidth.isActive = busy
         guard isImageTranslationActive else { return }
         let hasResult = imageTranslation.result != nil
         imageTranslationMode.isHidden = !hasResult
@@ -870,7 +886,12 @@ import AppKit
         imageTranslationMode.setSelectedSegment(imageTranslation.showsTranslation ? 1 : 0, animated: false)
         imageTranslationMode.setEnabled((imageTranslation.result?.replacedCount ?? 0) > 0, forSegment: 1)
         imageTranslationMode.setAccessibilityLabel(L10n.text("imageTranslation.action"))
-        imageTranslationLanguage.isHidden = true
+        let target = imageTranslation.effectiveTargetLanguage ?? imageTranslationTarget ?? imageTranslationDefaultTarget
+        let targetTitle = L10n.format("imageTranslation.translateTo", LanguageCatalog.name(target))
+        imageTranslationLanguage.title = targetTitle + " ▾"
+        imageTranslationLanguage.setAccessibilityLabel(L10n.text("targetLanguage"))
+        imageTranslationLanguage.setAccessibilityValue(LanguageCatalog.name(target))
+        imageTranslationLanguage.toolTip = targetTitle
         imageTranslationRecovery.isHidden = true
         let palette = ThemeManager.shared.palette
         imageTranslationStatus.textColor = palette.inkSecondary
@@ -878,8 +899,8 @@ import AppKit
         switch imageTranslation.state {
         case .idle: message = nil
         case .recognizing: message = .key("imageTranslation.recognizing")
-        case .translating(let count, let total):
-            message = total > 0 ? .key("imageTranslation.progress", .count(count), .count(total)) : .key("imageTranslation.preparing")
+        case .translating: message = .key("imageTranslation.translating")
+        case .compositing: message = .key("imageTranslation.preparing")
         case .failed(let issue):
             message = issue
             imageTranslationStatus.textColor = palette.error
@@ -887,22 +908,21 @@ import AppKit
             imageTranslationRecovery.title = L10n.text("imageTranslation.serviceSettings")
         case .ready(let result):
             if result.replacedCount == 0 {
-                let key: String
-                if result.review.isEmpty { key = "imageTranslation.noChanges" }
-                else if result.blocks.contains(where: { $0.translation != nil }) { key = "imageTranslation.noReplacement" }
-                else { key = "imageTranslation.noUsableText" }
-                message = .key(key)
+                message = .key(result.issues.isEmpty ? "imageTranslation.noChanges" : "imageTranslation.noReplacement")
             } else {
-                message = result.review.isEmpty ? nil : .key("imageTranslation.review", .count(result.review.count))
+                message = result.issues.isEmpty ? nil : .key("imageTranslation.remainingOriginal", .count(result.issues.count))
             }
-            imageTranslationLanguage.title = LanguageCatalog.name(result.target)
-            imageTranslationLanguage.isHidden = false
             imageTranslationRecovery.isHidden = result.issue == nil
             imageTranslationRecovery.title = L10n.text("imageTranslation.retry")
         }
         imageTranslationStatus.stringValue = message?.text ?? ""
         imageTranslationStatus.toolTip = message?.text
         imageTranslationStatus.isHidden = message == nil
+        if busy, let font = imageTranslationStatus.font {
+            let labels = ["imageTranslation.recognizing", "imageTranslation.translating", "imageTranslation.preparing"]
+            let width = labels.map { (L10n.text($0) as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+            imageTranslationBusyWidth.constant = min(260, ceil(width) + 4)
+        }
     }
 
     @objc func beginImageTranslation() {
@@ -916,6 +936,7 @@ import AppKit
         imageTranslationPopover?.close()
         do {
             let plan = try makeImageTranslationPlan()
+            imageTranslationDefaultTarget = plan.target
             invalidateImageTranslationIfEdited()
             imageTranslationSource = (canvas.image, canvas.document.visible, canvas.outputCornerRadius)
             let size = canvas.bounds.size
@@ -924,8 +945,10 @@ import AppKit
                 return CGRect(x: rect.minX / size.width, y: rect.minY / size.height,
                               width: rect.width / size.width, height: rect.height / size.height)
             }
+            let canvas = self.canvas
             imageTranslation.start(
-                canvas.untranslatedImage(), plan: plan, source: nil, target: imageTranslationTarget,
+                canvas.document.visible.isEmpty && canvas.outputCornerRadius == 0 ? canvas.image : canvas.untranslatedImage(),
+                plan: plan, source: nil, target: imageTranslationTarget,
                 redactions: redactions,
                 recognize: ScreenshotImageTextRecognizer(prioritizesQRCode: false)
             ) { [weak self] texts, source, target in
@@ -1004,15 +1027,18 @@ import AppKit
         for code in [LanguageCatalog.automatic] + LanguageCatalog.codes {
             let item = NSMenuItem(title: LanguageCatalog.name(code), action: #selector(setImageTranslationTarget(_:)), keyEquivalent: "")
             item.target = self; item.representedObject = code
-            item.state = code == (imageTranslationTarget ?? imageTranslation.result?.target) ? .on : .off
+            item.state = code == (imageTranslationTarget ?? imageTranslationDefaultTarget) ? .on : .off
             menu.addItem(item)
         }
         menu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.maxY), in: sender)
     }
 
     @objc private func setImageTranslationTarget(_ item: NSMenuItem) {
-        guard let code = item.representedObject as? String, imageTranslationTarget != code else { return }
+        guard let code = item.representedObject as? String,
+              code != (imageTranslationTarget ?? imageTranslationDefaultTarget) else { return }
         imageTranslationTarget = code
+        if imageTranslation.setPendingTarget(code) { updateControls(); return }
+        imageTranslation.cancel()
         beginImageTranslation()
     }
 
@@ -1036,14 +1062,20 @@ import AppKit
 
     private func showImageTranslationComparison(at point: CGPoint) -> Bool {
         guard let result = imageTranslation.result,
-              let block = result.blocks.first(where: { ImageTranslationRenderer.pixelRect($0.rect, size: canvas.bounds.size).contains(point) })
+              let index = result.blocks.firstIndex(where: { ImageTranslationRenderer.pixelRect($0.rect, size: canvas.bounds.size).contains(point) })
         else { return false }
+        let block = result.blocks[index]
         imageTranslationPopover?.close()
         let pairs = [
             (L10n.text("imageTranslation.originalText"), block.original),
             (L10n.text("imageTranslation.translatedText"), block.translation ?? L10n.text("imageTranslation.untranslated"))
         ]
         let text = NSMutableAttributedString()
+        if let issue = result.issues[index] {
+            text.append(NSAttributedString(string: issue.message.text + "\n\n", attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor
+            ]))
+        }
         for (index, pair) in pairs.enumerated() {
             text.append(NSAttributedString(string: (index == 0 ? "" : "\n\n") + pair.0 + "\n", attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.secondaryLabelColor

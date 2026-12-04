@@ -1,11 +1,25 @@
 import Foundation
 
 struct ImageTranslationBlock: Equatable, Sendable {
+    enum Issue: Equatable, Sendable {
+        case uncertainRecognition
+        case translationFailed(LocalizedMessage)
+        case cannotPlaceTranslation
+
+        var message: LocalizedMessage {
+            switch self {
+            case .uncertainRecognition: return .key("imageTranslation.uncertainRecognition")
+            case .translationFailed(let cause): return .key("imageTranslation.blockTranslationFailed", .message(cause))
+            case .cannotPlaceTranslation: return .key("imageTranslation.cannotPlaceTranslation")
+            }
+        }
+    }
+
     let original: String
     var rect: CGRect
     let confidence: Float
     var translation: String?
-    var needsReview = false
+    var issue: Issue?
     var lineHeight: CGFloat? = nil
 
     /// Merge soft wraps conservatively. A single label, table cell, or gutter must keep its own location.

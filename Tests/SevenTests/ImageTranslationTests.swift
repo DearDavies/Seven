@@ -21,7 +21,7 @@ final class ImageTranslationTests: XCTestCase {
         model.serviceInstances.reverse()
         XCTAssertEqual(try model.imageTranslationPlan().service, .youdao)
         let outcome = try await plan.translate([line("Network settings", y: 0.7)],
-            target: "zh-Hans", source: "en", apple: unexpectedApple, progress: { _, _ in })
+            target: "zh-Hans", source: "en", apple: unexpectedApple)
         XCTAssertEqual(outcome.blocks.first?.translation, "谷歌")
         let googleCalls = await google.calls
         let youdaoCalls = await youdao.calls
@@ -39,9 +39,9 @@ final class ImageTranslationTests: XCTestCase {
             line("Network settings", y: 0.45),
             line("1920 × 1080", y: 0.25),
             line("Unclear", y: 0.05, confidence: 0.2)
-        ], apple: unexpectedApple, progress: { _, _ in })
+        ], apple: unexpectedApple)
         XCTAssertEqual(outcome.blocks.map(\.translation), ["网络设置", nil, "网络设置", nil, nil])
-        XCTAssertEqual(outcome.blocks.map(\.needsReview), [false, true, false, false, true])
+        XCTAssertEqual(outcome.blocks.map(\.issue), [nil, .translationFailed(TranslationError.empty.issue), nil, nil, .uncertainRecognition])
         XCTAssertEqual(outcome.blocks[1].rect.minY, 0.65, accuracy: 0.0001)
         let calls = await recorder.calls
         XCTAssertEqual(calls.sorted(), ["Connect now", "Network settings"])
@@ -76,7 +76,7 @@ final class ImageTranslationTests: XCTestCase {
         let result = try ImageTranslationRenderer.render(input, blocks: [block])
         XCTAssertEqual(result.image.width, input.width)
         XCTAssertEqual(result.image.height, input.height)
-        XCTAssertTrue(result.review.isEmpty)
+        XCTAssertTrue(result.issues.isEmpty)
         XCTAssertEqual(try pixel(in: result.image, x: 2, y: 2), try pixel(in: input, x: 2, y: 2))
         XCTAssertNotEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
     }
@@ -86,7 +86,7 @@ final class ImageTranslationTests: XCTestCase {
         let block = ImageTranslationBlock(original: "Text", rect: CGRect(x: 0.15, y: 0.45, width: 0.55, height: 0.22),
                                           confidence: 1, translation: String(repeating: "Very long translation ", count: 30))
         let result = try ImageTranslationRenderer.render(input, blocks: [block])
-        XCTAssertEqual(result.review, [0])
+        XCTAssertEqual(result.issues, [0: .cannotPlaceTranslation])
         XCTAssertEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
     }
 
@@ -111,7 +111,7 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(blocks.first?.lineHeight), 30.0 / 391, accuracy: 0.0001)
         blocks[0].translation = "Choose a language and a service in Settings. The app translates the text in place and preserves the position of each paragraph. The new settings take effect the next time you translate an image."
         let result = try ImageTranslationRenderer.render(image, blocks: blocks)
-        XCTAssertTrue(result.review.isEmpty)
+        XCTAssertTrue(result.issues.isEmpty)
         XCTAssertNotEqual(try pixel(in: result.image, x: 1480, y: 293), try pixel(in: image, x: 1480, y: 293))
         XCTAssertEqual(try pixel(in: result.image, x: 1480, y: 220), try pixel(in: image, x: 1480, y: 220))
     }
@@ -148,6 +148,26 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(editor.performShortcut(annotationKey), "Returning to the editor should restore annotation commands")
     }
 
+    @MainActor func testLanguageAndBusyFeedbackAreAvailableBeforeTheFirstResult() throws {
+        _ = NSApplication.shared
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120)),
+            context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        defer { editor.close() }
+        editor.makeImageTranslationPlan = { self.testPlan(RecordingOnlineTranslator(result: "示例")) }
+        editor.beginImageTranslation()
+        let toolbar = try XCTUnwrap(editor.window?.childWindows?.compactMap(\.contentView).first)
+        func visibleViews(_ view: NSView) -> [NSView] {
+            view.isHidden ? [] : [view] + view.subviews.flatMap(visibleViews)
+        }
+        let views = visibleViews(toolbar)
+        XCTAssertTrue(views.contains { $0 is NSProgressIndicator })
+        let language = views.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == L10n.text("targetLanguage") }
+        XCTAssertTrue(language?.isEnabled == true)
+    }
+
     @MainActor func testUnplacedTranslationsKeepTheOriginalSelected() async throws {
         let translator = RecordingOnlineTranslator(result: String(repeating: "A longer translated phrase ", count: 40))
         let session = ScreenshotImageTranslation()
@@ -160,12 +180,34 @@ final class ImageTranslationTests: XCTestCase {
                       recognize: ImageTranslationRecognizer(lines: [line("Example", y: 0.6)]),
                       translateApple: unexpectedApple)
         await fulfillment(of: [completed], timeout: 4)
-        XCTAssertEqual(session.result?.review, [0])
+        XCTAssertEqual(session.result?.issues, [0: .cannotPlaceTranslation])
         XCTAssertNotNil(session.result?.blocks.first?.translation)
         XCTAssertFalse(session.showsTranslation)
         session.setShowsTranslation(true)
         XCTAssertNil(session.displayedImage)
         session.onChange = nil
+    }
+
+    @MainActor func testTargetChangeDuringRecognitionAppliesToTheFirstRequest() async throws {
+        let translator = RecordingOnlineTranslator(result: "設定")
+        let session = ScreenshotImageTranslation()
+        let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
+        let completed = expectation(description: "The new target is used before composing the image")
+        var sawCompositing = false
+        session.onChange = {
+            if case .compositing = session.state { sawCompositing = true }
+            if session.result != nil { completed.fulfill() }
+        }
+        defer { session.onChange = nil }
+        session.start(image, plan: testPlan(translator), source: nil, target: nil,
+                      recognize: ImageTranslationRecognizer(lines: [line("Settings", y: 0.6)]),
+                      translateApple: unexpectedApple)
+        XCTAssertTrue(session.setPendingTarget("ja"))
+        await fulfillment(of: [completed], timeout: 4)
+        let targets = await translator.targets
+        XCTAssertEqual(targets, ["ja"])
+        XCTAssertEqual(session.effectiveTargetLanguage, "ja")
+        XCTAssertTrue(sawCompositing)
     }
 
     private func fixture() throws -> CGImage {
@@ -210,6 +252,7 @@ private actor RecordingOnlineTranslator: OnlineTranslationServing {
     let result: String
     let failOn: String?
     private(set) var calls: [String] = []
+    private(set) var targets: [String] = []
 
     init(result: String, failOn: String? = nil) {
         self.result = result
@@ -218,6 +261,7 @@ private actor RecordingOnlineTranslator: OnlineTranslationServing {
 
     func translate(_ request: OnlineTranslationRequest) async throws -> OnlineTranslationOutput {
         calls.append(request.text)
+        targets.append(request.target)
         if request.text == failOn { throw TranslationError.empty }
         return .init(text: result, dictionaryEntry: nil)
     }
