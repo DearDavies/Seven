@@ -290,6 +290,8 @@ enum ImageTranslationRenderer {
     }
 
     fileprivate struct Sampler {
+        private let source: CGImage
+        private let colors: CGColorSpace
         private let pixels: Data
         private let width: Int
         private let height: Int
@@ -303,6 +305,8 @@ enum ImageTranslationRenderer {
             context.interpolationQuality = .medium
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             guard let pointer = context.data else { return nil }
+            source = image
+            self.colors = colors
             self.width = width
             self.height = height
             rowBytes = context.bytesPerRow
@@ -473,10 +477,14 @@ enum ImageTranslationRenderer {
             let perimeter = leftSamples + rightSamples + bottomSamples + topSamples
             let uniform = perimeter.count >= 8 && perimeter.filter { $0.distance(from: average) <= 0.075 }.count * 10 >= perimeter.count * 9
             let base = Background(start: endpoints.0, end: endpoints.1, horizontal: horizontal, ink: nil, isUniform: uniform)
+            if uniform {
+                let ink = uniformBackgroundInk(in: rect, background: base)
+                return Background(start: base.start, end: base.end, horizontal: horizontal, ink: ink, isUniform: true)
+            }
+
             let offsetsX = (0..<32).map { (CGFloat($0) + 0.5) / 32 }
             let offsetsY = (0..<12).map { (CGFloat($0) + 0.5) / 12 }
             var contrasting: [RGB] = []
-            var faintInk: [RGB] = []
             var strokeColors: [RGB] = []
             let reach = min(6, max(2, rect.height * 0.18))
             for y in offsetsY {
@@ -485,20 +493,62 @@ enum ImageTranslationRenderer {
                     guard let pixel = sample(point.x, point.y, imageSize: imageSize) else { continue }
                     let background = base.color(at: point, in: rect)
                     let contrast = abs(pixel.brightness - background.brightness)
-                    guard contrast >= 0.18 else {
-                        if uniform && contrast >= 0.035 { faintInk.append(pixel) }
-                        continue
-                    }
+                    guard contrast >= 0.18 else { continue }
                     contrasting.append(pixel)
-                    if !uniform && isStroke(pixel, at: point, reach: reach, imageSize: imageSize) {
+                    if isStroke(pixel, at: point, reach: reach, imageSize: imageSize) {
                         strokeColors.append(pixel)
                     }
                 }
             }
-            let regularInk = strokeColors.count >= 4 ? strokeColors : contrasting
-            let inkSamples = regularInk.count >= 4 ? regularInk : faintInk
+            let inkSamples = strokeColors.count >= 4 ? strokeColors : contrasting
             let ink = inkSamples.count >= 4 ? dominant(inkSamples, tolerance: 0.09) : nil
-            return Background(start: base.start, end: base.end, horizontal: horizontal, ink: ink, isUniform: uniform)
+            return Background(start: base.start, end: base.end, horizontal: horizontal, ink: ink, isUniform: false)
+        }
+
+        private func uniformBackgroundInk(in rect: CGRect, background: Background) -> RGB? {
+            let imageRect = CGRect(x: 0, y: 0, width: source.width, height: source.height)
+            let cropRect = CGRect(x: rect.minX, y: imageRect.height - rect.maxY, width: rect.width, height: rect.height)
+                .integral.intersection(imageRect)
+            guard !cropRect.isEmpty, let crop = source.cropping(to: cropRect) else { return nil }
+
+            // Keep the crop at its original resolution for ordinary text blocks. Blending while sampling
+            // can turn the small dark centers of thin strokes into the much more common edge color.
+            let pixelBudget = 160_000
+            let area = cropRect.width * cropRect.height
+            let scale = min(1, sqrt(CGFloat(pixelBudget) / area))
+            let width = min(pixelBudget, max(1, Int(cropRect.width * scale)))
+            let height = min(pixelBudget / width, max(1, Int(cropRect.height * scale)))
+            guard let context = bitmap(width: width, height: height, colors: colors) else { return nil }
+            context.interpolationQuality = .none
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+
+            let sampleStep = max(1, Int(ceil(sqrt(Double(width * height) / 6_000))))
+            let sourceStepX = cropRect.width / CGFloat(width)
+            let sourceStepY = cropRect.height / CGFloat(height)
+            var samples: [(color: RGB, contrast: CGFloat)] = []
+            for row in stride(from: 0, to: height, by: sampleStep) {
+                if Task.isCancelled { return nil }
+                let y = imageRect.height - cropRect.minY - (CGFloat(row) + 0.5) * sourceStepY
+                let phase = row / sampleStep % sampleStep
+                for column in stride(from: phase, to: width, by: sampleStep) {
+                    let offset = row * context.bytesPerRow + column * 4
+                    guard data[offset + 3] >= 250 else { continue }
+                    let color = RGB(r: CGFloat(data[offset]) / 255, g: CGFloat(data[offset + 1]) / 255,
+                                    b: CGFloat(data[offset + 2]) / 255)
+                    let x = cropRect.minX + (CGFloat(column) + 0.5) * sourceStepX
+                    let backdrop = background.color(at: CGPoint(x: x, y: y), in: rect).brightness
+                    let contrast = abs(color.brightness - backdrop)
+                    if contrast >= 0.035 { samples.append((color, contrast)) }
+                }
+            }
+            guard samples.count >= 4 else { return nil }
+
+            // Require repeated high-contrast samples to exclude isolated noise and favor glyph interiors.
+            let rank = max(4, samples.count / 8) - 1
+            let contrastFloor = samples.map(\.contrast).sorted(by: >)[rank] - 0.035
+            let strokeInteriors = samples.filter { $0.contrast >= contrastFloor }.map(\.color)
+            return dominant(strokeInteriors, tolerance: 0.045)
         }
 
         private func isStroke(_ pixel: RGB, at point: CGPoint, reach: CGFloat, imageSize: CGSize) -> Bool {

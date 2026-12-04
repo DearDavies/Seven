@@ -238,6 +238,33 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(corrected.boundingBox.maxX, first.boundingBox.maxX, accuracy: 0.001)
     }
 
+    func testAntialiasedEdgesDoNotReplaceDarkBodyTextWithGray() throws {
+        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 360, height: 180, bitsPerComponent: 8,
+            bytesPerRow: 1440, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 0.99, green: 0.99, blue: 0.99, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 360, height: 180))
+        context.setFillColor(CGColor(srgbRed: 0.75, green: 0.76, blue: 0.77, alpha: 1))
+        for x in stride(from: 45, to: 305, by: 10) {
+            context.fill(CGRect(x: x, y: 75, width: 6, height: 24))
+        }
+        context.setFillColor(CGColor(srgbRed: 0.12, green: 0.14, blue: 0.16, alpha: 1))
+        for x in stride(from: 47, to: 305, by: 10) {
+            context.fill(CGRect(x: x, y: 75, width: 2, height: 24))
+        }
+        let original = try XCTUnwrap(context.makeImage())
+        let block = ImageTranslationBlock(original: "Source text",
+            rect: CGRect(x: 40.0 / 360, y: 74.0 / 180, width: 270.0 / 360, height: 27.0 / 180),
+            confidence: 1, translation: "Translated text")
+        let rendered = try ImageTranslationRenderer.render(original, blocks: [block])
+        XCTAssertEqual(rendered.replacedCount, 1)
+        let sourceInk = try pixel(in: original, x: 47, y: 85)
+        let foreground = try (74..<101).flatMap { y in
+            try (42..<150).map { x in try pixel(in: rendered.image, x: x, y: y)[0] }
+        }.min()
+        XCTAssertLessThanOrEqual(try XCTUnwrap(foreground), sourceInk[0] + 10)
+    }
+
     func testLowContrastTextUsesItsOriginalVisualWeight() throws {
         let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8,
