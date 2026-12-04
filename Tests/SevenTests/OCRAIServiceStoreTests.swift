@@ -4,6 +4,11 @@ import XCTest
 @testable import Seven
 
 @MainActor final class OCRAIServiceStoreTests: XCTestCase {
+    func testOpenAIOCRUsesTranslationPresetModel() {
+        XCTAssertEqual(OCRAIServiceDefinition(provider: .openAI).model,
+                       ServiceInstance(provider: .openAI).model)
+    }
+
     func testCopyIsDraftAndSavedServicesAndCredentialsStayIndependent() throws {
         let suite = "SevenTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

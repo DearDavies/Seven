@@ -1,6 +1,6 @@
 import AppKit
 
-/// Persists screenshot tool options and service choices without storing image or text content.
+/// Persists screenshot tool options and the translation service choice without storing image or text content.
 final class ScreenshotToolPreferences {
     private var smartSelection = true
     static let smartSelectionKey = "screenshotSmartSelection.v1"
@@ -18,24 +18,6 @@ final class ScreenshotToolPreferences {
         get { CGFloat(defaults?.double(forKey: "screenshotOutputCornerRadius.v1") ?? cornerRadius) }
         set { cornerRadius = Double(newValue); defaults?.set(cornerRadius, forKey: "screenshotOutputCornerRadius.v1") }
     }
-    struct RecognitionServiceChoice: Codable {
-        let id: UUID
-        let destinationFingerprint: Data
-    }
-
-    private var recognitionService: RecognitionServiceChoice?
-    var imageRecognitionService: RecognitionServiceChoice? {
-        get {
-            guard let defaults else { return recognitionService }
-            return defaults.data(forKey: "screenshotRecognitionService.v1")
-                .flatMap { try? JSONDecoder().decode(RecognitionServiceChoice.self, from: $0) }
-        }
-        set {
-            recognitionService = newValue
-            defaults?.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "screenshotRecognitionService.v1")
-        }
-    }
-
     private var translationService: TranslationProviderID?
     var imageTranslationService: TranslationProviderID? {
         get {

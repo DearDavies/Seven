@@ -577,7 +577,7 @@ final class ImageTranslationTests: XCTestCase {
 
     }
 
-    @MainActor func testOnlineRecognitionStartsDirectlyAndPersistsInAnotherEditor() async throws {
+    @MainActor func testOnlineRecognitionIsTemporaryAndNewEditorUsesLocalOCR() async throws {
         _ = NSApplication.shared
         let suite = "ImageTranslationTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -611,23 +611,27 @@ final class ImageTranslationTests: XCTestCase {
             return XCTFail("Selecting online OCR should start without a confirmation sheet")
         }
         for _ in 0..<100 {
-            if await translator.calls.contains("Corrected text") { break }
+            if toolbarButton("saveScreenshot", in: first)?.isEnabled == true { break }
             try await Task.sleep(for: .milliseconds(10))
         }
+        let callsAfterSelection = await remote.cropSizes.count
+        XCTAssertEqual(callsAfterSelection, 1)
         first.close()
 
         let second = try makeEditor()
         defer { second.close() }
         second.beginImageTranslation()
         for _ in 0..<100 {
-            if await remote.cropSizes.count >= 2 { break }
+            if toolbarButton("saveScreenshot", in: second)?.isEnabled == true { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         let count = await remote.cropSizes.count
-        XCTAssertEqual(count, 2)
+        let lastText = await translator.calls.last
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(lastText, "Confirm settings")
     }
 
-    @MainActor func testRememberedOCRDoesNotSendToAnEditedDestinationUntilReselected() async throws {
+    @MainActor func testSelectedOCRDoesNotSendToAnEditedDestinationUntilReselected() async throws {
         _ = NSApplication.shared
         let firstRemote = ImageTranslationCropRecorder()
         let editedRemote = ImageTranslationCropRecorder()

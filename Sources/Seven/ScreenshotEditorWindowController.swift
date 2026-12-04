@@ -80,6 +80,7 @@ import AppKit
     }
     private var imageTranslationSource: ImageTranslationSource?
     private var imageTranslationTarget: String?
+    private var imageRecognitionServiceChoice: OCRAIService?
     private var imageTranslationSelectionTask: Task<Void, Never>?
     private var imageTranslationSelectionChanged = false
     private var imageTranslationResizeKeys: Set<UInt16> = []
@@ -1001,10 +1002,10 @@ import AppKit
             }
             let local = imageTranslationLocalRecognizer
             let recognizer: any TextRecognizing
-            if let choice = preferences.imageRecognitionService, !imageTranslation.hasRecognition {
+            if let choice = imageRecognitionServiceChoice, !imageTranslation.hasRecognition {
                 isUsingOnlineImageRecognition = true
                 guard let service = imageRecognitionServices().first(where: {
-                    $0.id == choice.id && $0.destinationFingerprint == choice.destinationFingerprint
+                    $0.id == choice.id && $0.destination == choice.destination
                 }) else {
                     throw TranslationError.configuration(.key("ocr.serviceChanged"))
                 }
@@ -1099,6 +1100,7 @@ import AppKit
             return
         }
         isImageTranslationActive = false
+        imageRecognitionServiceChoice = nil
         imageTranslationSelectionTask?.cancel()
         imageTranslationSelectionTask = nil
         imageTranslationSelectionChanged = false
@@ -1177,13 +1179,13 @@ import AppKit
 
         let recognition = NSMenu()
         let recognitionServices = imageRecognitionServices()
-        let recognitionChoice = preferences.imageRecognitionService
+        let recognitionChoice = imageRecognitionServiceChoice
         recognition.addItem(translationMenuItem(L10n.text("ocr.localResult"), action: #selector(setImageRecognitionService(_:)),
                                                 checked: recognitionChoice == nil))
         for service in recognitionServices {
             recognition.addItem(translationMenuItem(service.name, action: #selector(setImageRecognitionService(_:)), value: service,
                                                     checked: recognitionChoice?.id == service.id
-                                                        && recognitionChoice?.destinationFingerprint == service.destinationFingerprint))
+                                                        && recognitionChoice?.destination == service.destination))
         }
         if onOpenImageRecognitionSettings != nil {
             recognition.addItem(.separator())
@@ -1191,7 +1193,7 @@ import AppKit
         }
         let recognitionName = if let recognitionChoice {
             recognitionServices.first {
-                $0.id == recognitionChoice.id && $0.destinationFingerprint == recognitionChoice.destinationFingerprint
+                $0.id == recognitionChoice.id && $0.destination == recognitionChoice.destination
             }?.name ?? L10n.text("notConfigured")
         } else { L10n.text("ocr.localResult") }
         menu.addItem(translationSubmenu("imageTranslation.recognitionService", value: recognitionName, menu: recognition))
@@ -1273,7 +1275,7 @@ import AppKit
             showImageRecognitionNotice("ocr.serviceChanged")
             return
         }
-        preferences.imageRecognitionService = choice.map { .init(id: $0.id, destinationFingerprint: $0.destinationFingerprint) }
+        imageRecognitionServiceChoice = choice
         restartImageRecognition()
     }
 
