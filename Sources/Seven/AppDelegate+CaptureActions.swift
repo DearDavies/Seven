@@ -59,7 +59,7 @@ extension AppDelegate {
             }
         }
         switch mode {
-        case .region: frozenScreenshotCapture.start(showsPointerGuides: !translateImage, completion: completion)
+        case .region: frozenScreenshotCapture.start(usesTextSelectionGuides: translateImage, completion: completion)
         case .fullScreen: frozenScreenshotCapture.captureFullScreen(completion: completion)
         case .previousArea: frozenScreenshotCapture.capturePreviousArea(completion: completion)
 

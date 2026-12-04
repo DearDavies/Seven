@@ -107,11 +107,12 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertEqual(capture.calls, 1, "改变选区仍从原冻结图裁剪，不重新访问屏幕")
     }
 
-    func testCaptureWithoutPointerGuidesKeepsEditableSelectionHandoff() async throws {
+    func testTextSelectionGuidesShowRestoreHintAndKeepEditableSelectionHandoff() async throws {
         _ = NSApplication.shared
         let defaults = try XCTUnwrap(isolatedDefaults())
         defaults.set(true, forKey: ScreenshotCapturePreferences.crosshairKey)
         defaults.set(true, forKey: ScreenshotCapturePreferences.magnifierKey)
+        defaults.set(false, forKey: ScreenshotCapturePreferences.hintsKey)
         let capture = FrozenCaptureFixture()
         let screen = CGRect(x: 0, y: 0, width: 300, height: 200)
         capture.frames = [.init(screenFrame: screen, image: try image(width: 600, height: 400))]
@@ -120,7 +121,7 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         )
         defer { coordinator.cancel() }
         var context: FrozenSelectionContext?
-        coordinator.start(showsPointerGuides: false) { result in
+        coordinator.start(usesTextSelectionGuides: true) { result in
             if case .success = result { context = coordinator.lastSelectionContext }
         }
         await waitForSelectionPanel()
@@ -135,6 +136,10 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         let start = CGPoint(x: 45, y: 42)
         let end = CGPoint(x: 160, y: 97)
         view.mouseMoved(with: try mouse(.mouseMoved, at: start))
+        XCTAssertTrue(guides.showsHints)
+        XCTAssertEqual(guides.hintTitle, L10n.text("selectionShortcuts"))
+        XCTAssertEqual(guides.shortcuts.map(\.0), ["R"])
+        XCTAssertEqual(guides.shortcuts.first?.1, L10n.text("capture.previousArea"))
         XCTAssertFalse(guides.showsCrosshair)
         XCTAssertTrue(magnifier.isHidden)
         view.mouseDown(with: try mouse(.leftMouseDown, at: start))
