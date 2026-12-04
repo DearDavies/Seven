@@ -742,6 +742,5 @@
 "imageTranslation.firstService" = "Usar el primer servicio de la lista";
 "imageTranslation.useRecognitionService" = "¿Usar %@ para el reconocimiento?";
 "imageTranslation.recognitionUpload" = "Las zonas de texto detectadas en este Mac se enviarán a %@. Las zonas ocultas se excluirán.";
-"imageTranslation.additionalTranslations" = "Traducciones adicionales";
 "imageTranslation.uncertainRecognition" = "No se pudo extraer texto fiable en esta zona.";
 "imageTranslation.recognitionReview" = "La confianza del reconocimiento era baja. Compruébalo en la imagen original.";

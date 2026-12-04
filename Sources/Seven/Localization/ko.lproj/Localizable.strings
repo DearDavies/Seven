@@ -742,6 +742,5 @@
 "imageTranslation.firstService" = "목록의 첫 번째 서비스 사용";
 "imageTranslation.useRecognitionService" = "%@을(를) 인식에 사용할까요?";
 "imageTranslation.recognitionUpload" = "Mac에서 찾은 텍스트 영역을 %@에 전송합니다. 가린 영역은 제외합니다.";
-"imageTranslation.additionalTranslations" = "추가 번역문";
 "imageTranslation.uncertainRecognition" = "이 부분에서 읽을 수 있는 텍스트를 확인하지 못했습니다.";
 "imageTranslation.recognitionReview" = "텍스트 인식 신뢰도가 낮습니다. 원본 이미지와 대조해 주세요.";

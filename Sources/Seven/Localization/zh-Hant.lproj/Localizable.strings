@@ -742,6 +742,5 @@
 "imageTranslation.firstService" = "使用列表第一項";
 "imageTranslation.useRecognitionService" = "改用「%@」辨識？";
 "imageTranslation.recognitionUpload" = "本機定位到的文字區域將傳送至 %@，已遮蔽區域不會傳送。";
-"imageTranslation.additionalTranslations" = "補充譯文";
 "imageTranslation.uncertainRecognition" = "這段文字沒有可靠的辨識結果。";
 "imageTranslation.recognitionReview" = "這段原文的辨識把握較低，可對照原圖核對。";

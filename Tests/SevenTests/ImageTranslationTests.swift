@@ -118,7 +118,6 @@ final class ImageTranslationTests: XCTestCase {
                                               confidence: 1)
         let result = try ImageTranslationRenderer.render(input, blocks: [body, following])
         XCTAssertEqual(result.replacedCount, 1)
-        XCTAssertTrue(result.notes.isEmpty)
         XCTAssertEqual(try pixel(in: result.image, x: 120, y: 125), try pixel(in: input, x: 120, y: 125))
     }
 
@@ -246,22 +245,7 @@ final class ImageTranslationTests: XCTestCase {
         let exported = try ImageTranslationRenderer.materialize(complete)
         XCTAssertEqual(try pixel(in: exported, x: 2, y: 2), try pixel(in: original, x: 2, y: 2))
         first.translation = nil
-        XCTAssertFalse(try ImageTranslationRenderer.prepare(original, blocks: [first]).hasTranslation)
-    }
-
-    func testOverlongTranslationIsIncludedInTheNumberedExport() throws {
-        let input = try fixture()
-        let block = ImageTranslationBlock(original: "Text", rect: CGRect(x: 0.15, y: 0.45, width: 0.55, height: 0.22),
-                                          confidence: 1, translation: String(repeating: "Very long translation ", count: 30))
-        let result = try ImageTranslationRenderer.render(input, blocks: [block])
-        let text = try XCTUnwrap(block.translation)
-        XCTAssertEqual(result.notes, [.init(blockIndex: 0, text: text)])
-        XCTAssertTrue(result.issues.isEmpty)
-        XCTAssertEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
-        let exported = try ImageTranslationRenderer.export(result.image, notes: result.notes)
-        XCTAssertGreaterThan(exported.height, input.height)
-        XCTAssertEqual(try pixel(in: exported, x: 190, y: exported.height - input.height + 149),
-                       try pixel(in: result.image, x: 190, y: 149))
+        XCTAssertEqual(try ImageTranslationRenderer.prepare(original, blocks: [first]).replacedCount, 0)
     }
 
     func testTranslationUsesVerifiedBlankSpaceBesideItsOriginalBox() throws {
@@ -271,7 +255,6 @@ final class ImageTranslationTests: XCTestCase {
             confidence: 1, translation: "On that network")
         let result = try ImageTranslationRenderer.render(input, blocks: [block])
         XCTAssertEqual(result.replacedCount, 1)
-        XCTAssertTrue(result.notes.isEmpty)
         XCTAssertEqual(result.image.height, input.height)
     }
 
@@ -286,7 +269,6 @@ final class ImageTranslationTests: XCTestCase {
             rect: CGRect(x: 0.21, y: 0.48, width: 0.1, height: 0.06), confidence: 1)
         let output = try ImageTranslationRenderer.render(source, blocks: [label, right, below])
         XCTAssertEqual(output.replacedCount, 1)
-        XCTAssertTrue(output.notes.isEmpty)
         XCTAssertEqual(try pixel(in: output.image, x: 150, y: 143), try pixel(in: source, x: 150, y: 143))
     }
 
@@ -457,7 +439,7 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(updated.items.first(where: { $0.representedObject as? String == "ja" })?.state, .on)
     }
 
-    @MainActor func testLongTranslationStillShowsATranslatedResult() async throws {
+    @MainActor func testLongTranslationKeepsOriginalSizedExportWithoutMarkers() async throws {
         let translator = RecordingOnlineTranslator(result: String(repeating: "A longer translated phrase ", count: 40))
         let session = ScreenshotImageTranslation()
         let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
@@ -473,12 +455,13 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(session.showsTranslation)
         XCTAssertNotNil(session.displayedLayout)
         let result = try XCTUnwrap(session.result)
-        XCTAssertEqual(result.notes.first?.text, result.blocks.first?.translation)
-        XCTAssertGreaterThan(try result.makeExportImage().size.height, image.size.height)
+        let export = try result.makeExportImage()
+        XCTAssertEqual(export.size, image.size)
+        XCTAssertEqual(ScreenshotSaving.data(export, format: .png), ScreenshotSaving.data(image, format: .png))
         session.onChange = nil
     }
 
-    @MainActor func testOverflowNotesAreVisibleAndContainTheWholeTranslation() async throws {
+    @MainActor func testLongTranslationOpensFullTextOnlyWhenTheBlockIsClicked() async throws {
         _ = NSApplication.shared
         let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
         let editor = ScreenshotEditorWindowController(
@@ -491,19 +474,37 @@ final class ImageTranslationTests: XCTestCase {
         editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Example", y: 0.6)])
         editor.showWindow(nil)
         editor.beginImageTranslation()
-        func visibleNotes() -> ScreenshotTranslationNotesPanel? {
-            editor.window?.childWindows?.compactMap { $0 as? ScreenshotTranslationNotesPanel }.first(where: \.isVisible)
-        }
-        for _ in 0..<100 {
-            if visibleNotes() != nil { break }
+        let window = try XCTUnwrap(editor.window)
+        let overlay = try XCTUnwrap(window.contentView as? ScreenshotCenteredEditorOverlay)
+        let canvas = try XCTUnwrap(overlay.subviews.compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        let visibleWindows = window.childWindows?.filter(\.isVisible)
+        for _ in 0..<120 {
+            if canvas.allowsTranslationComparison { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        let notes = try XCTUnwrap(visibleNotes())
-        let stack = try XCTUnwrap(notes.contentView?.subviews.first as? NSStackView)
-        let scroll = try XCTUnwrap(stack.arrangedSubviews.compactMap { $0 as? NSScrollView }.first)
-        let textView = try XCTUnwrap(scroll.documentView as? NSTextView)
-        XCTAssertEqual(textView.string, "1. " + text)
-        XCTAssertTrue(textView.isSelectable)
+        XCTAssertTrue(canvas.allowsTranslationComparison)
+        XCTAssertEqual(canvas.translationLayout?.replacedCount, 0)
+        XCTAssertEqual(window.childWindows?.filter(\.isVisible), visibleWindows)
+
+        let shown = expectation(forNotification: NSPopover.didShowNotification, object: nil) { notification in
+            MainActor.assumeIsolated {
+                guard let popover = notification.object as? NSPopover,
+                      let scroll = popover.contentViewController?.view as? NSScrollView,
+                      let textView = scroll.documentView as? NSTextView else { return false }
+                XCTAssertTrue(textView.string.hasSuffix(text))
+                XCTAssertTrue(textView.isSelectable)
+                return true
+            }
+        }
+        let point = CGPoint(x: canvas.bounds.width * 0.3, y: canvas.bounds.height * 0.64)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: canvas.convert(point, to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1))
+            if type == .leftMouseDown { canvas.mouseDown(with: event) }
+            else { canvas.mouseUp(with: event) }
+        }
+        await fulfillment(of: [shown], timeout: 2)
     }
 
     func testTwoColumnsKeepTheirOwnShortChineseWraps() {

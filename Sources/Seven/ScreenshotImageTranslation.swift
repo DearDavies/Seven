@@ -9,14 +9,13 @@ final class ScreenshotImageTranslation {
         let issue: LocalizedMessage?
 
         var issues: [Int: ImageTranslationBlock.Issue] { layout.issues }
-        var notes: [ImageTranslationRenderer.Note] { layout.notes }
-        var hasTranslation: Bool { layout.hasTranslation }
+        var hasTranslation: Bool {
+            blocks.contains { $0.translation != nil && $0.translation != $0.original }
+        }
 
         func makeExportImage() throws -> NSImage {
             let bitmap = try ImageTranslationRenderer.materialize(layout)
-            let export = try ImageTranslationRenderer.export(bitmap, notes: notes)
-            let scale = logicalSize.width / CGFloat(bitmap.width)
-            return NSImage(cgImage: export, size: CGSize(width: CGFloat(export.width) * scale, height: CGFloat(export.height) * scale))
+            return NSImage(cgImage: bitmap, size: logicalSize)
         }
     }
 
@@ -43,8 +42,11 @@ final class ScreenshotImageTranslation {
     var onChange: (() -> Void)?
 
     var result: Result? { if case .ready(let result) = state { return result }; return nil }
-    var displayedLayout: ImageTranslationRenderer.Layout? { showsTranslation ? result?.layout : partialLayout }
-    var displayedNotes: [ImageTranslationRenderer.Note] { displayedLayout?.notes ?? [] }
+    var displayedLayout: ImageTranslationRenderer.Layout? {
+        if showsTranslation { return result?.layout }
+        guard let partialLayout, partialLayout.replacedCount > 0 else { return nil }
+        return partialLayout
+    }
     var isRunning: Bool { task != nil }
     var hasRecognition: Bool { recognition != nil }
 
@@ -196,9 +198,9 @@ final class ScreenshotImageTranslation {
                     renderer.cancel()
                 }
                 guard self.generation == id, !Task.isCancelled else { return }
-                if let layout, layout.hasTranslation {
+                if let layout {
                     self.partialLayout = layout
-                    self.onChange?()
+                    if layout.replacedCount > 0 { self.onChange?() }
                 }
             }
         }

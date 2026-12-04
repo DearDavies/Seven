@@ -1,22 +1,11 @@
 import CoreGraphics
-import CoreText
 import Foundation
 
 enum ImageTranslationRenderer {
-    struct Note: Equatable, Sendable {
-        let blockIndex: Int
-        let text: String
-
-        static func text(for notes: [Self]) -> String {
-            notes.map { "\($0.blockIndex + 1). \($0.text)" }.joined(separator: "\n\n")
-        }
-    }
-
     struct Output: Sendable {
         let image: CGImage
         let issues: [Int: ImageTranslationBlock.Issue]
         let replacedCount: Int
-        let notes: [Note]
     }
 
     struct Layout: @unchecked Sendable {
@@ -24,13 +13,10 @@ enum ImageTranslationRenderer {
         let source: CGImage
         fileprivate let sampler: Sampler
         fileprivate var pieces: [Int: Piece] = [:]
-        fileprivate var overflow: [Int: Note] = [:]
         fileprivate(set) var issues: [Int: ImageTranslationBlock.Issue] = [:]
         fileprivate var processed: Set<Int> = []
         fileprivate var sourceBoxes: [CGRect] = []
-        var notes: [Note] { overflow.values.sorted { $0.blockIndex < $1.blockIndex } }
         var replacedCount: Int { pieces.count }
-        var hasTranslation: Bool { !pieces.isEmpty || !overflow.isEmpty }
         var pixelSize: CGSize { CGSize(width: source.width, height: source.height) }
 
         func draw(in context: CGContext, selection: ImageTranslationSelection? = nil, highlight: CGColor? = nil) {
@@ -52,10 +38,6 @@ enum ImageTranslationRenderer {
                 context.clip(to: piece.box)
                 piece.text.draw(in: context, selected: selection.flatMap { range(in: index, selection: $0) }, highlight: highlight)
                 context.restoreGState()
-            }
-            let bounds = CGRect(origin: .zero, size: pixelSize)
-            for note in notes {
-                drawMarker(note.blockIndex + 1, at: sourceBoxes[note.blockIndex], in: bounds, context: context)
             }
         }
 
@@ -98,7 +80,7 @@ enum ImageTranslationRenderer {
 
     static func render(_ image: CGImage, blocks: [ImageTranslationBlock]) throws -> Output {
         let layout = try prepare(image, blocks: blocks)
-        return Output(image: try materialize(layout), issues: layout.issues, replacedCount: layout.replacedCount, notes: layout.notes)
+        return Output(image: try materialize(layout), issues: layout.issues, replacedCount: layout.replacedCount)
     }
 
     static func materialize(_ layout: Layout) throws -> CGImage {
@@ -143,7 +125,6 @@ enum ImageTranslationRenderer {
                   let background = sampler.background(around: box, imageSize: size),
                   let fit = placement(of: text, in: box, lineHeight: lineHeight, sourceGap: lineGap(block, size: size), bounds: bounds,
                                       obstacles: obstacles, background: background, sampler: sampler) else {
-                layout.overflow[index] = .init(blockIndex: index, text: text)
                 continue
             }
             let rows = block.lineRects.isEmpty ? [original] : block.lineRects.map { pixelRect($0, size: size) }
@@ -158,7 +139,6 @@ enum ImageTranslationRenderer {
                 }
             }
             guard wipes.count == rows.count else {
-                layout.overflow[index] = .init(blockIndex: index, text: text)
                 continue
             }
             layout.pieces[index] = Piece(box: fit.box, backgroundRect: box, background: background, wipes: wipes, text: fit.text)
@@ -196,48 +176,6 @@ enum ImageTranslationRenderer {
         return gaps.isEmpty ? nil : gaps[gaps.count / 2]
     }
 
-    static func export(_ image: CGImage, notes: [Note]) throws -> CGImage {
-        guard !notes.isEmpty else { return image }
-        let width = max(480, image.width)
-        let fontSize = CGFloat(min(30, max(16, width / 48)))
-        let inset = fontSize
-        let text = Note.text(for: notes)
-        let foreground = CGColor(gray: 0.09, alpha: 1)
-        let font = CTFontCreateWithName("Helvetica" as CFString, fontSize, nil)
-        let richText = NSAttributedString(string: text, attributes: [
-            .init(kCTFontAttributeName as String): font,
-            .init(kCTForegroundColorAttributeName as String): foreground
-        ])
-        let framesetter = CTFramesetterCreateWithAttributedString(richText)
-        let textWidth = CGFloat(width) - 2 * inset
-        let height = CTFramesetterSuggestFrameSizeWithConstraints(
-            framesetter, CFRange(location: 0, length: 0), nil,
-            CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude), nil
-        ).height
-        let availableHeight = max(0, 64_000_000 / width - image.height)
-        let footer = ceil(height + 3 * inset)
-        guard footer.isFinite, footer > 0, footer <= CGFloat(availableHeight),
-              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = bitmap(width: width, height: image.height + Int(footer), colors: colorSpace) else {
-            throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
-        }
-        let textBox = CGRect(x: inset, y: inset, width: textWidth, height: footer - 2 * inset)
-        let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: 0, length: 0),
-                                            CGPath(rect: textBox, transform: nil), nil)
-        guard CTFrameGetVisibleStringRange(frame).length == richText.length else {
-            throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
-        }
-        context.draw(image, in: CGRect(origin: CGPoint(x: 0, y: footer), size: CGSize(width: image.width, height: image.height)))
-        context.setFillColor(CGColor(gray: 0.99, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: footer))
-        context.textMatrix = .identity
-        CTFrameDraw(frame, context)
-        guard let result = context.makeImage() else {
-            throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
-        }
-        return result
-    }
-
     private static func placement(of text: String, in box: CGRect, lineHeight: CGFloat, sourceGap: CGFloat?, bounds: CGRect,
                                   obstacles: [CGRect], background: Background, sampler: Sampler) -> (box: CGRect, text: ImageTranslationTextFit)? {
         if let fit = ImageTranslationTextFit.fit(text, in: box, sourceLineHeight: lineHeight, color: background.textColor, sourceLineGap: sourceGap) {
@@ -259,26 +197,6 @@ enum ImageTranslationRenderer {
             }
         }
         return nil
-    }
-
-    private static func drawMarker(_ number: Int, at box: CGRect, in bounds: CGRect, context: CGContext) {
-        let fontSize = min(22, max(10, box.height * 0.65))
-        let attributes: [NSAttributedString.Key: Any] = [
-            .init(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil),
-            .init(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)
-        ]
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(number), attributes: attributes))
-        let width = ceil(CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))) + 8
-        let height = fontSize + 6
-        let x = min(max(bounds.minX, box.minX - width - 2), max(bounds.minX, bounds.maxX - width))
-        let y = min(max(bounds.minY, box.maxY - height), max(bounds.minY, bounds.maxY - height))
-        let marker = CGRect(x: x, y: y, width: width, height: height)
-        context.setFillColor(CGColor(red: 0.13, green: 0.31, blue: 0.59, alpha: 1))
-        context.addPath(CGPath(roundedRect: marker, cornerWidth: 3, cornerHeight: 3, transform: nil))
-        context.fillPath()
-        context.textMatrix = .identity
-        context.textPosition = CGPoint(x: x + 4, y: y + 3)
-        CTLineDraw(line, context)
     }
 
     static func pixelRect(_ rect: CGRect, size: CGSize) -> CGRect {

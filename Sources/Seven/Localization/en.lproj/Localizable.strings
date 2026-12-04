@@ -742,6 +742,5 @@
 "imageTranslation.firstService" = "Use First Service in List";
 "imageTranslation.useRecognitionService" = "Use %@ for recognition?";
 "imageTranslation.recognitionUpload" = "Text regions located on this Mac will be sent to %@. Redacted areas will be excluded.";
-"imageTranslation.additionalTranslations" = "Additional Translations";
 "imageTranslation.uncertainRecognition" = "No reliable text could be extracted here.";
 "imageTranslation.recognitionReview" = "Recognition confidence was low. Check against the original image.";

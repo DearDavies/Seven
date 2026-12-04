@@ -742,6 +742,5 @@
 "imageTranslation.firstService" = "使用列表第一项";
 "imageTranslation.useRecognitionService" = "改用「%@」识别？";
 "imageTranslation.recognitionUpload" = "本机定位到的文字区域将发送至 %@，已打码区域不发送。";
-"imageTranslation.additionalTranslations" = "补充译文";
 "imageTranslation.uncertainRecognition" = "这段文字没有可靠的识别结果。";
 "imageTranslation.recognitionReview" = "这段原文的识别把握较低，可对照原图核对。";
