@@ -71,6 +71,34 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(sent, [text])
     }
 
+    @MainActor func testTranslationDoesNotSendAccountIdentifiersOrPlayerChrome() async throws {
+        let translator = RecordingOnlineTranslator(result: "15 小时前")
+        let outcome = try await testPlan(translator).translate([
+            line("Blink.new @blinkdotnew", y: 0.83),
+            line("15 h", y: 0.68),
+            line("01:12 / 01:12 c", y: 0.40),
+            line("CC", y: 0.20)
+        ], apple: unexpectedApple)
+        let sent = await translator.calls
+        XCTAssertEqual(sent, ["15 h"])
+        XCTAssertEqual(outcome.blocks.map(\.translation), [nil, "15 小时前", nil, nil])
+    }
+
+    @MainActor func testProviderDroppingPlaceholdersCannotRewriteALinkOrAccount() async throws {
+        var calls: [String] = []
+        let plan = ImageTranslationPlan(service: .google, serviceName: "Test", engine: .text { text, _, _ in
+            calls.append(text)
+            return text == "Visit" ? "访问" : "错误返回"
+        }, source: "en", target: "zh-Hans", primary: "zh-Hans", secondary: "en")
+        let outcome = try await plan.translate([line("Visit blink.new @blinkdotnew", y: 0.75)], apple: unexpectedApple)
+        XCTAssertEqual(outcome.blocks.first?.translation, "访问 blink.new @blinkdotnew")
+        XCTAssertEqual(calls.last, "Visit")
+        XCTAssertFalse(calls.contains { $0.contains("blink.new") || $0.contains("@blinkdotnew") })
+        let header = "Blink.new @blinkdotnew · 15 h"
+        let time = try XCTUnwrap(ImageTranslationTextPolicy.relativeTimeRange(in: header))
+        XCTAssertEqual(String(header[time]), "15 h")
+    }
+
     func testLocalReviewRetriesOnlyUncertainLinesAndKeepsTheOriginalPosition() async throws {
         let questionable = line("用时 6 分钟 24 秒", y: 0.64, confidence: 0.3)
         let confident = line("Other recognized text", y: 0.4, confidence: 0.9)
@@ -105,7 +133,7 @@ final class ImageTranslationTests: XCTestCase {
         await translator.resume()
         let calls = await translator.calls
         XCTAssertEqual(calls, ["Visible label"])
-        XCTAssertNil(session.displayedImage)
+        XCTAssertNil(session.displayedLayout)
         XCTAssertFalse(session.isRunning)
         guard case .idle = session.state else { return XCTFail("Cancelled session must remain idle") }
     }
@@ -120,6 +148,46 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(result.issues.isEmpty)
         XCTAssertEqual(try pixel(in: result.image, x: 2, y: 2), try pixel(in: input, x: 2, y: 2))
         XCTAssertNotEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
+    }
+
+    func testComplexBackgroundKeepsNonTextPixelsInsideTheOCRBox() throws {
+        let colors = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 360, height: 240, bitsPerComponent: 8,
+            bytesPerRow: 1440, space: colors, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 360, height: 240))
+        context.setFillColor(CGColor(gray: 0.88, alpha: 1))
+        context.fill(CGRect(x: 0, y: 126, width: 360, height: 26))
+        context.setFillColor(CGColor(red: 0.09, green: 0.24, blue: 0.56, alpha: 1))
+        context.fill(CGRect(x: 100, y: 132, width: 45, height: 14))
+        let original = try XCTUnwrap(context.makeImage())
+        let block = ImageTranslationBlock(original: "Open", rect: CGRect(x: 0.15, y: 0.45, width: 0.60, height: 0.24),
+                                          confidence: 1, translation: "打开")
+        let result = try ImageTranslationRenderer.render(original, blocks: [block])
+        XCTAssertEqual(result.replacedCount, 1)
+        XCTAssertEqual(try pixel(in: result.image, x: 215, y: 136), try pixel(in: original, x: 215, y: 136))
+        XCTAssertNotEqual(try pixel(in: result.image, x: 135, y: 134), try pixel(in: original, x: 135, y: 134))
+    }
+
+    func testPreparedLayoutsReusePreviouslyPlacedGlyphsAndExportWithoutSelection() throws {
+        let original = try fixture()
+        var first = ImageTranslationBlock(original: "Settings", rect: CGRect(x: 0.14, y: 0.55, width: 0.62, height: 0.12),
+                                          confidence: 1, translation: "网络设置")
+        var second = ImageTranslationBlock(original: "Section", rect: CGRect(x: 0.14, y: 0.28, width: 0.62, height: 0.12),
+                                           confidence: 1)
+        let preview = try ImageTranslationRenderer.prepare(original, blocks: [first, second])
+        let bounds = preview.pixelSize
+        let firstPoint = CGPoint(x: bounds.width * 0.146, y: bounds.height * 0.60)
+        let firstHit = try XCTUnwrap(preview.hit(firstPoint, nearest: true))
+        second.translation = "另一块文字"
+        let complete = try ImageTranslationRenderer.prepare(original, blocks: [first, second], previous: preview)
+        XCTAssertEqual(complete.hit(firstPoint, nearest: true), firstHit)
+        let selection = ImageTranslationSelection(anchor: .init(block: 0, offset: 1), focus: .init(block: 1, offset: 2))
+        XCTAssertEqual(complete.selectedText(selection), "络设置\n另一")
+        let exported = try ImageTranslationRenderer.materialize(complete)
+        XCTAssertEqual(try pixel(in: exported, x: 2, y: 2), try pixel(in: original, x: 2, y: 2))
+        first.translation = nil
+        XCTAssertFalse(try ImageTranslationRenderer.prepare(original, blocks: [first]).hasTranslation)
     }
 
     func testOverlongTranslationIsIncludedInTheNumberedExport() throws {
@@ -253,6 +321,52 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(received.width, original.width)
     }
 
+    @MainActor func testDraggingOnATranslatedLineCopiesTextWithoutExportingTheImage() async throws {
+        _ = NSApplication.shared
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120)),
+            context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
+            preferences: ScreenshotToolPreferences(defaults: nil),
+            clipboardWriter: { _ in XCTFail("A text selection should not copy an image"); return false }
+        )
+        defer { editor.close() }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Network settings", y: 0.56)])
+        editor.makeImageTranslationPlan = { self.testPlan(RecordingOnlineTranslator(result: "网络设置")) }
+        var copied = ""
+        editor.translatedTextWriter = { copied = $0 }
+        editor.showWindow(nil)
+        editor.beginImageTranslation()
+        let window = try XCTUnwrap(editor.window)
+        let overlay = try XCTUnwrap(window.contentView as? ScreenshotCenteredEditorOverlay)
+        let canvas = try XCTUnwrap(overlay.subviews.compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        for _ in 0..<120 {
+            if canvas.translationLayout != nil && editor.imageTranslationMenu().items.contains(where: { $0.title == L10n.text("saveScreenshot") }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let layout = try XCTUnwrap(canvas.translationLayout)
+        let y = 0.60 * layout.pixelSize.height
+        let points = stride(from: 0.08 * layout.pixelSize.width, to: 0.65 * layout.pixelSize.width, by: 0.5).map { CGPoint(x: $0, y: y) }
+        let left = try XCTUnwrap(points.first { layout.hit($0)?.offset == 0 })
+        let right = try XCTUnwrap(points.first { layout.hit($0)?.offset == 4 })
+        func mouse(_ type: NSEvent.EventType, at coordinate: CGPoint) throws -> NSEvent {
+            let position = CGPoint(x: coordinate.x * canvas.bounds.width / layout.pixelSize.width,
+                                   y: coordinate.y * canvas.bounds.height / layout.pixelSize.height)
+            return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: canvas.convert(position, to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        canvas.mouseDown(with: try mouse(.leftMouseDown, at: left))
+        canvas.mouseDragged(with: try mouse(.leftMouseDragged, at: right))
+        canvas.mouseUp(with: try mouse(.leftMouseUp, at: right))
+        XCTAssertEqual(canvas.selectedTranslationText, "网络设置")
+        let command = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "c", charactersIgnoringModifiers: "c",
+            isARepeat: false, keyCode: 8))
+        XCTAssertTrue(editor.performShortcut(command))
+        XCTAssertEqual(copied, "网络设置")
+        XCTAssertTrue(window.isVisible)
+    }
+
     @MainActor private func editButton(in view: NSView) -> NSButton? {
         guard !view.isHidden else { return nil }
         if let button = view as? NSButton, button.accessibilityLabel() == L10n.text("editImage") { return button }
@@ -298,10 +412,10 @@ final class ImageTranslationTests: XCTestCase {
         await fulfillment(of: [completed], timeout: 4)
         XCTAssertNotNil(session.result?.blocks.first?.translation)
         XCTAssertTrue(session.showsTranslation)
-        XCTAssertNotNil(session.displayedImage)
+        XCTAssertNotNil(session.displayedLayout)
         let result = try XCTUnwrap(session.result)
         XCTAssertEqual(result.notes.first?.text, result.blocks.first?.translation)
-        XCTAssertGreaterThan(try XCTUnwrap(result.exportImage).size.height, image.size.height)
+        XCTAssertGreaterThan(try result.makeExportImage().size.height, image.size.height)
         session.onChange = nil
     }
 
@@ -352,7 +466,7 @@ final class ImageTranslationTests: XCTestCase {
         let finished = expectation(description: "The export contains both final results")
         var observedFirst = false
         session.onChange = {
-            if session.isRunning, session.displayedImage != nil, !observedFirst {
+            if session.isRunning, session.displayedLayout != nil, !observedFirst {
                 observedFirst = true
                 first.fulfill()
             }
@@ -368,7 +482,7 @@ final class ImageTranslationTests: XCTestCase {
         await remote.resumeSecond()
         await fulfillment(of: [finished], timeout: 3)
         XCTAssertEqual(session.result?.blocks.map(\.translation), ["网络设置", "第二节"])
-        XCTAssertNotNil(session.result?.exportImage)
+        XCTAssertNoThrow(try XCTUnwrap(session.result).makeExportImage())
     }
 
     @MainActor func testTargetChangeDuringRecognitionAppliesToTheFirstRequest() async throws {

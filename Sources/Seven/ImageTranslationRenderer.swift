@@ -8,7 +8,7 @@ enum ImageTranslationRenderer {
         let text: String
 
         static func text(for notes: [Self]) -> String {
-            notes.enumerated().map { "\($0.offset + 1). \($0.element.text)" }.joined(separator: "\n\n")
+            notes.map { "\($0.blockIndex + 1). \($0.text)" }.joined(separator: "\n\n")
         }
     }
 
@@ -19,23 +19,117 @@ enum ImageTranslationRenderer {
         let notes: [Note]
     }
 
+    struct Layout: @unchecked Sendable {
+        // The Core Text lines are immutable after shaping. No CGContext crosses this boundary.
+        let source: CGImage
+        fileprivate let sampler: Sampler
+        fileprivate var pieces: [Int: Piece] = [:]
+        fileprivate var overflow: [Int: Note] = [:]
+        fileprivate(set) var issues: [Int: ImageTranslationBlock.Issue] = [:]
+        fileprivate var processed: Set<Int> = []
+        fileprivate var sourceBoxes: [CGRect] = []
+        var notes: [Note] { overflow.values.sorted { $0.blockIndex < $1.blockIndex } }
+        var replacedCount: Int { pieces.count }
+        var hasTranslation: Bool { !pieces.isEmpty || !overflow.isEmpty }
+        var pixelSize: CGSize { CGSize(width: source.width, height: source.height) }
+
+        func draw(in context: CGContext, selection: ImageTranslationSelection? = nil, highlight: CGColor? = nil) {
+            context.draw(source, in: CGRect(origin: .zero, size: pixelSize))
+            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+            for index in pieces.keys.sorted() {
+                guard let piece = pieces[index] else { continue }
+                for wipe in piece.wipes {
+                    context.saveGState()
+                    if let mask = wipe.mask { context.clip(to: wipe.rect, mask: mask) }
+                    else { context.clip(to: wipe.rect) }
+                    piece.background.draw(in: context, rect: piece.backgroundRect, colors: colorSpace)
+                    context.restoreGState()
+                }
+                context.saveGState()
+                context.clip(to: piece.box)
+                piece.text.draw(in: context, selected: selection.flatMap { range(in: index, selection: $0) }, highlight: highlight)
+                context.restoreGState()
+            }
+            let bounds = CGRect(origin: .zero, size: pixelSize)
+            for note in notes {
+                drawMarker(note.blockIndex + 1, at: sourceBoxes[note.blockIndex], in: bounds, context: context)
+            }
+        }
+
+        func hit(_ point: CGPoint, nearest: Bool = false) -> ImageTranslationSelection.Position? {
+            pieces.keys.sorted().compactMap { index -> (position: ImageTranslationSelection.Position, distance: CGFloat)? in
+                guard let hit = pieces[index]?.text.hit(point, nearest: nearest) else { return nil }
+                return (ImageTranslationSelection.Position(block: index, offset: hit.index), hit.distance)
+            }.min(by: { $0.distance < $1.distance })?.position
+        }
+
+        func selectedText(_ selection: ImageTranslationSelection) -> String {
+            pieces.keys.sorted().compactMap { index in
+                guard let range = range(in: index, selection: selection), !range.isEmpty else { return nil }
+                return pieces[index]?.text.selectedText(range)
+            }.joined(separator: "\n")
+        }
+
+        private func range(in index: Int, selection: ImageTranslationSelection) -> Range<Int>? {
+            let start = min(selection.anchor, selection.focus)
+            let end = max(selection.anchor, selection.focus)
+            guard index >= start.block, index <= end.block, let text = pieces[index]?.text else { return nil }
+            let lower = index == start.block ? start.offset : 0
+            let upper = index == end.block ? end.offset : text.length
+            return lower..<max(lower, upper)
+        }
+    }
+
+    fileprivate struct Piece {
+        let box: CGRect
+        let backgroundRect: CGRect
+        let background: Background
+        let wipes: [Wipe]
+        let text: ImageTranslationTextFit
+    }
+
+    fileprivate struct Wipe {
+        let rect: CGRect
+        let mask: CGImage?
+    }
+
     static func render(_ image: CGImage, blocks: [ImageTranslationBlock]) throws -> Output {
+        let layout = try prepare(image, blocks: blocks)
+        return Output(image: try materialize(layout), issues: layout.issues, replacedCount: layout.replacedCount, notes: layout.notes)
+    }
+
+    static func materialize(_ layout: Layout) throws -> CGImage {
         guard let colors = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = bitmap(width: image.width, height: image.height, colors: colors),
-              let sampler = Sampler(image, colors: colors) else {
+              let context = bitmap(width: layout.source.width, height: layout.source.height, colors: colors) else {
             throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
         }
+        layout.draw(in: context)
+        guard let output = context.makeImage() else {
+            throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
+        }
+        return output
+    }
+
+    static func prepare(_ image: CGImage, blocks: [ImageTranslationBlock], previous: Layout? = nil) throws -> Layout {
         let size = CGSize(width: image.width, height: image.height)
         let bounds = CGRect(origin: .zero, size: size)
-        context.draw(image, in: bounds)
-        var issues: [Int: ImageTranslationBlock.Issue] = [:]
-        var placed: [CGRect] = []
-        var notes: [Note] = []
         let boxes = blocks.map { pixelRect($0.rect, size: size) }
+        var layout: Layout
+        if let previous, previous.source === image, previous.sourceBoxes == boxes {
+            layout = previous
+        } else {
+            guard let colors = CGColorSpace(name: CGColorSpace.sRGB), let sampler = Sampler(image, colors: colors) else {
+                throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
+            }
+            layout = Layout(source: image, sampler: sampler, sourceBoxes: boxes)
+        }
+        let sampler = layout.sampler
+        var placed = layout.pieces.values.map(\.box)
         for (index, block) in blocks.enumerated() {
             try Task.checkCancellation()
-            issues[index] = block.issue
+            layout.issues[index] = block.issue
             guard let text = block.translation, text != block.original else { continue }
+            guard layout.processed.insert(index).inserted else { continue }
             let original = boxes[index]
             let margin = min(2, original.height * 0.12)
             let obstacles = boxes.enumerated().compactMap { $0.offset == index ? nil : $0.element } + placed
@@ -44,32 +138,36 @@ enum ImageTranslationRenderer {
             let lineHeight = (block.lineHeight ?? block.rect.height) * size.height
             guard !box.isEmpty, !obstacles.contains(where: { $0.intersects(box) }),
                   let background = sampler.background(around: box, imageSize: size),
-                  let fit = placement(of: text, in: box, lineHeight: lineHeight, bounds: bounds,
+                  let fit = placement(of: text, in: box, lineHeight: lineHeight, sourceGap: lineGap(block, size: size), bounds: bounds,
                                       obstacles: obstacles, background: background, sampler: sampler) else {
-                notes.append(.init(blockIndex: index, text: text))
+                layout.overflow[index] = .init(blockIndex: index, text: text)
                 continue
             }
             let rows = block.lineRects.isEmpty ? [original] : block.lineRects.map { pixelRect($0, size: size) }
-            context.saveGState()
+            var wipes: [Wipe] = []
             for row in rows {
                 let wipe = row.insetBy(dx: -margin, dy: -margin).integral.intersection(box)
-                context.saveGState()
-                context.clip(to: wipe)
-                background.draw(in: context, rect: box, colors: colors)
-                context.restoreGState()
+                guard !wipe.isEmpty, !wipe.isNull else { continue }
+                if background.isUniform {
+                    wipes.append(Wipe(rect: wipe, mask: nil))
+                } else if let mask = sampler.inkMask(in: wipe, reference: box, imageSize: size, background: background) {
+                    wipes.append(Wipe(rect: wipe, mask: mask))
+                }
             }
-            context.clip(to: fit.box)
-            fit.text.draw(in: context)
-            context.restoreGState()
+            guard wipes.count == rows.count else {
+                layout.overflow[index] = .init(blockIndex: index, text: text)
+                continue
+            }
+            layout.pieces[index] = Piece(box: fit.box, backgroundRect: box, background: background, wipes: wipes, text: fit.text)
             placed.append(fit.box)
         }
-        for (index, note) in notes.enumerated() {
-            drawMarker(index + 1, at: boxes[note.blockIndex], in: bounds, context: context)
-        }
-        guard let output = context.makeImage() else {
-            throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
-        }
-        return Output(image: output, issues: issues, replacedCount: placed.count, notes: notes)
+        return layout
+    }
+
+    private static func lineGap(_ block: ImageTranslationBlock, size: CGSize) -> CGFloat? {
+        let lines = block.lineRects.map { pixelRect($0, size: size) }.sorted { $0.midY > $1.midY }
+        let gaps = zip(lines, lines.dropFirst()).map { max(0, $0.minY - $1.maxY) }.sorted()
+        return gaps.isEmpty ? nil : gaps[gaps.count / 2]
     }
 
     static func export(_ image: CGImage, notes: [Note]) throws -> CGImage {
@@ -114,9 +212,9 @@ enum ImageTranslationRenderer {
         return result
     }
 
-    private static func placement(of text: String, in box: CGRect, lineHeight: CGFloat, bounds: CGRect,
+    private static func placement(of text: String, in box: CGRect, lineHeight: CGFloat, sourceGap: CGFloat?, bounds: CGRect,
                                   obstacles: [CGRect], background: Background, sampler: Sampler) -> (box: CGRect, text: ImageTranslationTextFit)? {
-        if let fit = ImageTranslationTextFit.fit(text, in: box, sourceLineHeight: lineHeight, color: background.textColor) {
+        if let fit = ImageTranslationTextFit.fit(text, in: box, sourceLineHeight: lineHeight, color: background.textColor, sourceLineGap: sourceGap) {
             return (box, fit)
         }
         guard background.start.distance(from: background.end) <= 0.025 else { return nil }
@@ -130,7 +228,7 @@ enum ImageTranslationRenderer {
             guard !strip.isNull, !strip.isEmpty, !obstacles.contains(where: { $0.intersects(strip) }),
                   sampler.matches(background.start, in: strip, imageSize: bounds.size) else { continue }
             let candidate = box.union(strip)
-            if let fit = ImageTranslationTextFit.fit(text, in: candidate, sourceLineHeight: lineHeight, color: background.textColor) {
+            if let fit = ImageTranslationTextFit.fit(text, in: candidate, sourceLineHeight: lineHeight, color: background.textColor, sourceLineGap: sourceGap) {
                 return (candidate, fit)
             }
         }
@@ -169,7 +267,7 @@ enum ImageTranslationRenderer {
                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
     }
 
-    private struct RGB {
+    fileprivate struct RGB {
         var r: CGFloat
         var g: CGFloat
         var b: CGFloat
@@ -186,13 +284,23 @@ enum ImageTranslationRenderer {
         }
     }
 
-    private struct Background {
+    fileprivate struct Background {
         let start: RGB
         let end: RGB
         let horizontal: Bool
+        let ink: RGB?
+        let isUniform: Bool
+
+        func color(at point: CGPoint, in rect: CGRect) -> RGB {
+            let factor = horizontal ? (point.x - rect.minX) / rect.width : (point.y - rect.minY) / rect.height
+            let t = min(1, max(0, factor))
+            return RGB(r: start.r + (end.r - start.r) * t, g: start.g + (end.g - start.g) * t,
+                       b: start.b + (end.b - start.b) * t)
+        }
 
         var textColor: CGColor {
-            (start.brightness + end.brightness) * 0.5 >= 0.49
+            if let ink { return ink.color }
+            return (start.brightness + end.brightness) * 0.5 >= 0.49
                 ? CGColor(gray: 0.08, alpha: 1) : CGColor(gray: 0.98, alpha: 1)
         }
 
@@ -209,32 +317,38 @@ enum ImageTranslationRenderer {
         }
     }
 
-    private struct Sampler {
-        let context: CGContext
+    fileprivate struct Sampler {
+        private let pixels: Data
+        private let width: Int
+        private let height: Int
+        private let rowBytes: Int
 
         init?(_ image: CGImage, colors: CGColorSpace) {
             let scale = min(1, 1_024 / CGFloat(max(image.width, image.height)))
             let width = max(1, Int(CGFloat(image.width) * scale))
             let height = max(1, Int(CGFloat(image.height) * scale))
             guard let context = bitmap(width: width, height: height, colors: colors) else { return nil }
-            self.context = context
             context.interpolationQuality = .medium
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            guard let pointer = context.data else { return nil }
+            self.width = width
+            self.height = height
+            rowBytes = context.bytesPerRow
+            pixels = Data(bytes: pointer, count: rowBytes * height)
         }
 
         private func sample(_ x: CGFloat, _ y: CGFloat, imageSize: CGSize) -> RGB? {
-            guard x >= 0, y >= 0, x < imageSize.width, y < imageSize.height,
-                  let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
-            let column = min(context.width - 1, Int(x / imageSize.width * CGFloat(context.width)))
-            let row = context.height - 1 - min(context.height - 1, Int(y / imageSize.height * CGFloat(context.height)))
-            let index = row * context.bytesPerRow + column * 4
-            guard data[index + 3] >= 250 else { return nil }
-            return RGB(r: CGFloat(data[index]) / 255, g: CGFloat(data[index + 1]) / 255, b: CGFloat(data[index + 2]) / 255)
+            guard x >= 0, y >= 0, x < imageSize.width, y < imageSize.height else { return nil }
+            let column = min(width - 1, Int(x / imageSize.width * CGFloat(width)))
+            let row = height - 1 - min(height - 1, Int(y / imageSize.height * CGFloat(height)))
+            let index = row * rowBytes + column * 4
+            guard pixels[index + 3] >= 250 else { return nil }
+            return RGB(r: CGFloat(pixels[index]) / 255, g: CGFloat(pixels[index + 1]) / 255, b: CGFloat(pixels[index + 2]) / 255)
         }
 
         func matches(_ color: RGB, in rect: CGRect, imageSize: CGSize) -> Bool {
-            let stepX = imageSize.width / CGFloat(context.width)
-            let stepY = imageSize.height / CGFloat(context.height)
+            let stepX = imageSize.width / CGFloat(width)
+            let stepY = imageSize.height / CGFloat(height)
             for y in stride(from: rect.minY, to: rect.maxY, by: stepY) {
                 for x in stride(from: rect.minX, to: rect.maxX, by: stepX) {
                     guard let pixel = sample(x, y, imageSize: imageSize), pixel.distance(from: color) <= 0.035 else { return false }
@@ -246,17 +360,75 @@ enum ImageTranslationRenderer {
         func background(around rect: CGRect, imageSize: CGSize) -> Background? {
             let inset = max(1, min(4, rect.height * 0.11))
             let offsets: [CGFloat] = [0.15, 0.32, 0.5, 0.68, 0.85]
-            let left = RGB.average(offsets.compactMap { sample(rect.minX - inset, rect.minY + rect.height * $0, imageSize: imageSize) })
-            let right = RGB.average(offsets.compactMap { sample(rect.maxX + inset, rect.minY + rect.height * $0, imageSize: imageSize) })
-            let bottom = RGB.average(offsets.compactMap { sample(rect.minX + rect.width * $0, rect.minY - inset, imageSize: imageSize) })
-            let top = RGB.average(offsets.compactMap { sample(rect.minX + rect.width * $0, rect.maxY + inset, imageSize: imageSize) })
+            let leftSamples = offsets.compactMap { sample(rect.minX - inset, rect.minY + rect.height * $0, imageSize: imageSize) }
+            let rightSamples = offsets.compactMap { sample(rect.maxX + inset, rect.minY + rect.height * $0, imageSize: imageSize) }
+            let bottomSamples = offsets.compactMap { sample(rect.minX + rect.width * $0, rect.minY - inset, imageSize: imageSize) }
+            let topSamples = offsets.compactMap { sample(rect.minX + rect.width * $0, rect.maxY + inset, imageSize: imageSize) }
+            let left = dominant(leftSamples, tolerance: 0.065)
+            let right = dominant(rightSamples, tolerance: 0.065)
+            let bottom = dominant(bottomSamples, tolerance: 0.065)
+            let top = dominant(topSamples, tolerance: 0.065)
             guard let average = RGB.average([left, right, bottom, top].compactMap { $0 }) else { return nil }
             let x = (left ?? average, right ?? average)
             let y = (bottom ?? average, top ?? average)
-            if x.0.distance(from: x.1) > y.0.distance(from: y.1) {
-                return Background(start: x.0, end: x.1, horizontal: true)
+            let horizontal = x.0.distance(from: x.1) > y.0.distance(from: y.1)
+            let endpoints = horizontal ? x : y
+            let perimeter = leftSamples + rightSamples + bottomSamples + topSamples
+            let uniform = perimeter.count >= 8 && perimeter.filter { $0.distance(from: average) <= 0.075 }.count * 10 >= perimeter.count * 9
+            let base = Background(start: endpoints.0, end: endpoints.1, horizontal: horizontal, ink: nil, isUniform: uniform)
+            let offsetsX = (0..<32).map { (CGFloat($0) + 0.5) / 32 }
+            let offsetsY = (0..<12).map { (CGFloat($0) + 0.5) / 12 }
+            var contrasting: [RGB] = []
+            for y in offsetsY {
+                for x in offsetsX {
+                    let point = CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
+                    guard let pixel = sample(point.x, point.y, imageSize: imageSize) else { continue }
+                    let background = base.color(at: point, in: rect)
+                    if abs(pixel.brightness - background.brightness) >= 0.18 { contrasting.append(pixel) }
+                }
             }
-            return Background(start: y.0, end: y.1, horizontal: false)
+            let ink = contrasting.count >= 4 ? dominant(contrasting, tolerance: 0.09) : nil
+            return Background(start: base.start, end: base.end, horizontal: horizontal, ink: ink, isUniform: uniform)
+        }
+
+        func inkMask(in rect: CGRect, reference: CGRect, imageSize: CGSize, background: Background) -> CGImage? {
+            let width = Int(rect.width.rounded(.up)), height = Int(rect.height.rounded(.up))
+            guard width > 0, height > 0, width <= 250_000 / height else { return nil }
+            guard let foreground = background.ink else { return nil }
+            var bytes = [UInt8](repeating: 0, count: width * height)
+            var samples = 0
+            for row in 0..<height {
+                for column in 0..<width {
+                    let point = CGPoint(x: rect.minX + CGFloat(column) + 0.5, y: rect.maxY - CGFloat(row) - 0.5)
+                    guard let pixel = sample(point.x, point.y, imageSize: imageSize) else { continue }
+                    let backdrop = background.color(at: point, in: reference)
+                    let contrast = abs(foreground.brightness - backdrop.brightness)
+                    if contrast >= 0.2, pixel.distance(from: foreground) < 0.27,
+                       (pixel.brightness - backdrop.brightness) * (foreground.brightness - backdrop.brightness) >= contrast * contrast * 0.40 {
+                        bytes[row * width + column] = 255
+                        samples += 1
+                    }
+                }
+            }
+            guard samples > 0, samples * 4 < bytes.count * 3 else { return nil }
+            return alphaMask(bytes, width: width, height: height)
+        }
+
+        private func alphaMask(_ bytes: [UInt8], width: Int, height: Int) -> CGImage? {
+            guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+            return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                           provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        }
+
+        private func dominant(_ pixels: [RGB], tolerance: CGFloat) -> RGB? {
+            guard !pixels.isEmpty else { return nil }
+            let count = min(40, pixels.count)
+            let candidates = (0..<count).map { pixels[$0 * pixels.count / count] }
+            let seed = candidates.max { a, b in
+                pixels.filter { $0.distance(from: a) <= tolerance }.count < pixels.filter { $0.distance(from: b) <= tolerance }.count
+            } ?? pixels[0]
+            return RGB.average(pixels.filter { $0.distance(from: seed) <= tolerance })
         }
     }
 }

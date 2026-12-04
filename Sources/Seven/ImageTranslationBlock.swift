@@ -19,7 +19,8 @@ struct ImageTranslationBlock: Equatable, Sendable {
     var translation: String?
     var issue: Issue?
     var lineHeight: CGFloat? = nil
-    var lineRects: [CGRect] = []
+    var sourceLines: [OCRTextLine] = []
+    var lineRects: [CGRect] { sourceLines.map(\.boundingBox) }
 
     /// Merge soft wraps conservatively. A single label, table cell, or gutter must keep its own location.
     static func group(_ lines: [OCRTextLine]) -> [Self] {
@@ -53,7 +54,7 @@ struct ImageTranslationBlock: Equatable, Sendable {
                 original: text, rect: active.reduce(.null) { $0.union($1.boundingBox) },
                 confidence: active.map(\.confidence).min() ?? 0,
                 lineHeight: active.map(\.boundingBox.height).min(),
-                lineRects: active.map(\.boundingBox)
+                sourceLines: active
             ))
             active.removeAll(keepingCapacity: true)
         }

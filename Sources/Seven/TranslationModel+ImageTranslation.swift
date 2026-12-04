@@ -42,7 +42,7 @@ extension TranslationModel {
             engine = .text { [service, primaryLanguage] text, source, target in
                 try await service.translateStream(.init(
                     text: text, source: source, target: target, configuration: fixedConfiguration,
-                    apiKey: key, firstLanguage: primaryLanguage
+                    apiKey: key, firstLanguage: primaryLanguage, translatesImageText: true
                 )) { _ in }
             }
         }

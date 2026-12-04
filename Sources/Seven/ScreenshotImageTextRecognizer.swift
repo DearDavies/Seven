@@ -9,6 +9,7 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
     var language: String = LanguageCatalog.automatic
     var prioritizesQRCode = true
     var usesLanguageCorrection = false
+    var separatesImageMetadata = false
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         try Task.checkCancellation()
         let worker = Task.detached(priority: .userInitiated) {
@@ -66,9 +67,18 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
             try Task.checkCancellation()
             let lines = try autoreleasepool {
                 try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
-                return (request.results ?? []).compactMap { observation -> OCRTextLine? in
-                    guard let candidate = observation.topCandidates(1).first else { return nil }
-                    return OCRTextLine(text: candidate.string, boundingBox: observation.boundingBox, confidence: candidate.confidence)
+                return (request.results ?? []).flatMap { observation -> [OCRTextLine] in
+                    guard let candidate = observation.topCandidates(1).first else { return [] }
+                    let original = OCRTextLine(text: candidate.string, boundingBox: observation.boundingBox, confidence: candidate.confidence)
+                    let text = candidate.string
+                    guard separatesImageMetadata, let time = ImageTranslationTextPolicy.relativeTimeRange(in: text),
+                          let bounds = try? candidate.boundingBox(for: time) else { return [original] }
+                    let prefix = text.startIndex..<time.lowerBound
+                    guard let base = try? candidate.boundingBox(for: prefix) else { return [original] }
+                    return [
+                        OCRTextLine(text: String(text[prefix]), boundingBox: base.boundingBox, confidence: candidate.confidence),
+                        OCRTextLine(text: String(text[time]), boundingBox: bounds.boundingBox, confidence: candidate.confidence)
+                    ]
                 }
             }
             try Task.checkCancellation()

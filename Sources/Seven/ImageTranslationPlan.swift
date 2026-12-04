@@ -45,9 +45,14 @@ struct ImageTranslationPlan {
         willTranslate(target)
         var locations: [Work: [Int]] = [:]
         var work: [Work] = []
+        let timecodes = blocks.filter { ImageTranslationTextPolicy.isPlayerTimecode($0.original) }.map(\.rect)
         for index in blocks.indices {
             let block = blocks[index]
             guard block.original.unicodeScalars.contains(where: CharacterSet.letters.contains) else { continue }
+            guard !ImageTranslationTextPolicy.preservesWholeBlock(block.original) else { continue }
+            if ImageTranslationTextPolicy.isShortPlayerGlyph(block.original),
+               timecodes.contains(where: { abs($0.midY - block.rect.midY) <= max($0.height, block.rect.height) * 0.45
+                   && abs($0.midX - block.rect.midX) <= 0.32 }) { continue }
             guard ImageTranslationRecognitionQuality.canTranslate(block.original, confidence: block.confidence) else {
                 blocks[index].issue = .uncertainRecognition
                 continue
@@ -94,7 +99,15 @@ struct ImageTranslationPlan {
                         do {
                             try Task.checkCancellation()
                             try validate(source: item.source, target: target)
-                            return (item, .success(try await translateText(item.text, item.source, target)))
+                            let text = ImageTranslationTextPolicy.prepare(item.text)
+                            let response = try await translateText(text.masked, item.source, target)
+                            if let restored = text.restore(response) { return (item, .success(restored)) }
+                            var parts: [String] = []
+                            for piece in text.piecesToTranslate {
+                                try Task.checkCancellation()
+                                parts.append(try await translateText(piece, item.source, target))
+                            }
+                            return (item, .success(try text.reassemble(parts)))
                         } catch { return (item, .failure(error)) }
                     }
                 }
@@ -120,10 +133,22 @@ struct ImageTranslationPlan {
                         throw TranslationError.configuration(.key("downloadTheLanguagePacksToUseApple", .languages(languages.isEmpty ? [source, target] : languages)))
                     }
                     try Task.checkCancellation()
-                    let response = try await translateApple(entries.map(\.text), source, target)
+                    let prepared = entries.map { ImageTranslationTextPolicy.prepare($0.text) }
+                    let response = try await translateApple(prepared.map(\.masked), source, target)
                     guard response.count == entries.count else { throw TranslationError.malformed }
                     try Task.checkCancellation()
-                    for (item, text) in zip(entries, response) { accept(item, .success(text)) }
+                    for ((item, text), protected) in zip(zip(entries, response), prepared) {
+                        do {
+                            if let restored = protected.restore(text) {
+                                accept(item, .success(restored))
+                            } else {
+                                let pieces = try await translateApple(protected.piecesToTranslate, source, target)
+                                try Task.checkCancellation()
+                                accept(item, .success(try protected.reassemble(pieces)))
+                            }
+                        } catch is CancellationError { throw CancellationError() }
+                        catch { accept(item, .failure(error)) }
+                    }
                     publishIntermediate()
                 } catch is CancellationError {
                     throw CancellationError()
