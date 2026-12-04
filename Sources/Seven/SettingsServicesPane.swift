@@ -54,23 +54,14 @@ extension SettingsView {
 }
 
 private struct SettingsFreeModelsButton: View {
-    @Environment(\.theme) private var theme
-
     var body: some View {
         let title = L10n.text("freeModelsGuide")
-        Button {
+        Button(title) {
             NSWorkspace.shared.open(FreeModelsGuide.url(for: L10n.language))
-        } label: {
-            let label = Label(title, systemImage: "arrow.up.right")
-            if theme.isSystem {
-                label
-            } else {
-                label.foregroundStyle(theme.swiftUI.onAccent)
-            }
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
-        .tint(theme.swiftUI.accentFill)
+        .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
         .help(title)
         .fixedSize()
     }
