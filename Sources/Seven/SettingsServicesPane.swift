@@ -56,12 +56,24 @@ extension SettingsView {
 private struct SettingsFreeModelsButton: View {
     var body: some View {
         let title = L10n.text("freeModelsGuide")
-        Button(title) {
+        let button = Button {
             NSWorkspace.shared.open(FreeModelsGuide.url(for: L10n.language))
+        } label: {
+            Text(title)
+                .font(Design.Text.label.font)
+                .foregroundStyle(ThemeStyle.nativePrimary)
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+
+        Group {
+            if #available(macOS 26, *) {
+                button.buttonStyle(.glass)
+            } else {
+                button
+                    .buttonStyle(.bordered)
+                    .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+            }
+        }
+        .buttonBorderShape(.roundedRectangle(radius: Design.Radius.block))
         .help(title)
         .fixedSize()
     }

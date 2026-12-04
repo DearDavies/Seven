@@ -4,12 +4,12 @@ import XCTest
 
 final class FreeModelsGuideTests: XCTestCase {
     private let labels: [InterfaceLanguage: String] = [
-        .simplifiedChinese: "免费模型",
-        .traditionalChinese: "免費模型",
-        .english: "Free Models",
-        .japanese: "無料モデル",
-        .korean: "무료 모델",
-        .spanish: "Modelos gratuitos"
+        .simplifiedChinese: "免费模型指南",
+        .traditionalChinese: "免費模型指南",
+        .english: "Free Models Guide",
+        .japanese: "無料モデルガイド",
+        .korean: "무료 모델 가이드",
+        .spanish: "Guía de modelos gratuitos"
     ]
 
     func testGuideURLsUseTheSixEffectiveInterfaceLocalizations() {
