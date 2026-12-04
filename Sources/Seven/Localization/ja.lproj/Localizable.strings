@@ -712,7 +712,6 @@
 "ocr.recognizingWith" = "%1$@で認識中…";
 
 "imageTranslation.action" = "画像内翻訳";
-"imageTranslation.clipboard" = "クリップボードの画像を翻訳";
 "imageTranslation.noService" = "翻訳サービスのリストにサービスを追加してください。";
 "imageTranslation.disabledService" = "先頭のサービス「%@」は無効です。有効にするか、順序を変更してください。";
 "imageTranslation.dictionaryService" = "先頭のサービスは辞書です。翻訳サービスを先頭に移動してください。";

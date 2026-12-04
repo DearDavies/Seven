@@ -26,7 +26,6 @@ extension AppDelegate {
         let statusMenu = AppStatusMenu.build(
             translation: [selectionMenuItem, screenshotMenuItem,
                 add(L10n.text("imageTranslation.action"), #selector(captureImageTranslation), imageTranslationHotKeyManager),
-                add(L10n.text("imageTranslation.clipboard"), #selector(translateClipboardImage)),
                 inputMenuItem, replacementMenuItem, add(L10n.text("history.title"),#selector(showHistory))],
             screenshots: [add(L10n.text("screenshot"),#selector(captureScreenshot),regionCaptureHotKeyManager),
                 add(L10n.text("scrollingScreenshot"),#selector(captureLongScreenshot),imageEntryShortcuts.scroll),

@@ -712,7 +712,6 @@
 "ocr.recognizingWith" = "Recognizing with %1$@…";
 
 "imageTranslation.action" = "Translate in Place";
-"imageTranslation.clipboard" = "Translate Clipboard Image";
 "imageTranslation.noService" = "Add a service to the translation services list.";
 "imageTranslation.disabledService" = "The first service, %@, is disabled. Enable it or reorder the list.";
 "imageTranslation.dictionaryService" = "The first service is a dictionary. Move a translation service to the top.";

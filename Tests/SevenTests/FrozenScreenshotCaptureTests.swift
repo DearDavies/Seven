@@ -107,6 +107,44 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertEqual(capture.calls, 1, "改变选区仍从原冻结图裁剪，不重新访问屏幕")
     }
 
+    func testCaptureWithoutPointerGuidesKeepsEditableSelectionHandoff() async throws {
+        _ = NSApplication.shared
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        defaults.set(true, forKey: ScreenshotCapturePreferences.crosshairKey)
+        defaults.set(true, forKey: ScreenshotCapturePreferences.magnifierKey)
+        let capture = FrozenCaptureFixture()
+        let screen = CGRect(x: 0, y: 0, width: 300, height: 200)
+        capture.frames = [.init(screenFrame: screen, image: try image(width: 600, height: 400))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(
+            capture: capture, hasPermission: { true }, defaults: defaults, windowCandidatesProvider: { [] }
+        )
+        defer { coordinator.cancel() }
+        var context: FrozenSelectionContext?
+        coordinator.start(showsPointerGuides: false) { result in
+            if case .success = result { context = coordinator.lastSelectionContext }
+        }
+        await waitForSelectionPanel()
+        let panel = try XCTUnwrap(NSApp.windows.first { $0.isVisible && $0.contentView is FrozenSelectionView })
+        let view = try XCTUnwrap(panel.contentView as? FrozenSelectionView)
+        let guides = try XCTUnwrap(view.subviews.compactMap { $0 as? FrozenCaptureGuidesView }.first)
+        let magnifier = try XCTUnwrap(view.subviews.compactMap { $0 as? FrozenMagnifierView }.first)
+        func mouse(_ kind: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let start = CGPoint(x: 45, y: 42)
+        let end = CGPoint(x: 160, y: 97)
+        view.mouseMoved(with: try mouse(.mouseMoved, at: start))
+        XCTAssertFalse(guides.showsCrosshair)
+        XCTAssertTrue(magnifier.isHidden)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: start))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: end))
+        XCTAssertTrue(magnifier.isHidden)
+        view.mouseUp(with: try mouse(.leftMouseUp, at: end))
+        XCTAssertEqual(context?.localSelection, CGRect(x: 45, y: 42, width: 115, height: 55))
+        XCTAssertNil(coordinator.lastSelectionContext)
+    }
+
     func testOCRPreviousAreaDoesNotKeepFullScreenPixels() async throws {
         _ = NSApplication.shared
         let defaults = try XCTUnwrap(isolatedDefaults())

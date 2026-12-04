@@ -712,7 +712,6 @@
 "ocr.recognizingWith" = "正在用 %1$@ 识别…";
 
 "imageTranslation.action" = "原图翻译";
-"imageTranslation.clipboard" = "翻译剪贴板图片";
 "imageTranslation.noService" = "请在翻译服务列表中添加服务。";
 "imageTranslation.disabledService" = "列表第一项「%@」已停用。请启用它或调整顺序。";
 "imageTranslation.dictionaryService" = "列表第一项是词典。请把翻译服务移到首位。";

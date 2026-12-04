@@ -712,7 +712,6 @@
 "ocr.recognizingWith" = "Reconociendo con %1$@…";
 
 "imageTranslation.action" = "Traducir en la imagen";
-"imageTranslation.clipboard" = "Traducir imagen del portapapeles";
 "imageTranslation.noService" = "Añade un servicio a la lista de servicios de traducción.";
 "imageTranslation.disabledService" = "El primer servicio, %@, está desactivado. Actívalo o cambia el orden de la lista.";
 "imageTranslation.dictionaryService" = "El primer servicio es un diccionario. Mueve un servicio de traducción al primer lugar.";

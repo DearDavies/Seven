@@ -19,11 +19,6 @@ extension AppDelegate {
     }
     @objc func openClipboardImage() { openClipboard(forOCR: false) }
     @objc func clipboardOCR() { openClipboard(forOCR: true) }
-    @objc func translateClipboardImage() {
-        guard canOpenImageEntry else { return }
-        do { presentImportedImage(try ImageImport.clipboard(.general), forOCR: false, translateImage: true) }
-        catch { showImageImportError(error as? ImageImportError ?? .unreadable) }
-    }
     private func openClipboard(forOCR: Bool) {
         guard canOpenImageEntry else { return }
         do { presentImportedImage(try ImageImport.clipboard(.general), forOCR: forOCR) }
