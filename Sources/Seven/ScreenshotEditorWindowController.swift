@@ -68,6 +68,7 @@ import AppKit
     private var imageRecognitionServiceChoice: OCRAIService?
     private var imageTranslationDefaultTarget = LanguageCatalog.automatic
     private var imageTranslationPopover: NSPopover?
+    private var imageTranslationNotes: ScreenshotTranslationNotesPanel?
     private var imageTranslationSettingsObserver: NSObjectProtocol?
     private var appleImageTranslationHost: AnyObject?
     private let colorWell = ColorSelectionWell(frame: .zero)
@@ -327,7 +328,12 @@ import AppKit
         })
         keyboardMonitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
             let consumed = MainActor.assumeIsolated {
-                guard let self,let owner=event.window,owner === self.window || owner === self.toolbarPanel,
+                guard let self, let owner = event.window else { return false }
+                if owner === self.imageTranslationNotes, event.keyCode == 53 {
+                    self.cancelEditing()
+                    return true
+                }
+                guard owner === self.window || owner === self.toolbarPanel,
                       !(owner.firstResponder is NSTextView),!(owner.firstResponder is NSTextField) else{return false}
                 return self.performShortcut(event)
             }
@@ -385,6 +391,7 @@ import AppKit
         sizePanel?.makeFirstResponder(nil)
         window?.makeKey()
         window?.makeFirstResponder(canvas)
+        updateTranslationNotes()
     }
     override func close() {
         finishEditingWindows()
@@ -396,6 +403,11 @@ import AppKit
         imageTranslation.onChange = nil
         imageTranslation.reset()
         imageTranslationPopover?.close()
+        if let imageTranslationNotes {
+            window?.removeChildWindow(imageTranslationNotes)
+            imageTranslationNotes.close()
+        }
+        imageTranslationNotes = nil
         if let imageTranslationSettingsObserver {
             NotificationCenter.default.removeObserver(imageTranslationSettingsObserver)
         }
@@ -448,6 +460,10 @@ import AppKit
         guard let toolbarPanel, let window else { return }
         let selected = selectionOverlay?.selection ?? centeredOverlay?.selection ?? .zero
         let screen = window.frame
+        defer {
+            imageTranslationNotes?.position(nextTo: selected.offsetBy(dx: screen.minX, dy: screen.minY),
+                                            toolbar: toolbarPanel.frame, in: screen)
+        }
         let bounds = window.contentView?.bounds ?? .zero
         let size = toolbarPanel.frame.size
         let margin = Design.Space.s
@@ -791,7 +807,12 @@ import AppKit
         case .pin: pinImage()
         }
     }
-    @objc private func copyImage(){let image=output();if clipboardWriter(image) {didExport(image)}}
+    private func exportOutput() -> NSImage? {
+        if imageTranslation.showsTranslation { return imageTranslation.result?.exportImage }
+        return output()
+    }
+
+    @objc private func copyImage(){if let image = exportOutput(), clipboardWriter(image) {didExport(image)}}
     @objc private func shareImage(_ sender:NSButton) {
         let image=output()
         ScreenshotSharingSession.present(image,from:sender,current:&sharing,additionalWindows:sharingCompanionWindow.map{[$0]} ?? [],serviceChosen:{ [weak self] in
@@ -799,7 +820,7 @@ import AppKit
         })
     }
     @objc private func saveImage() {
-        let image=output()
+        guard let image = exportOutput() else { return }
         ScreenshotSaving.save(image,parent:window,preferences:savePreferences) { [weak self] in self?.didExport(image) }
     }
     @objc private func pinImage(){if let onPin {let image=flatOutput();onPin(image);didExport(image)}}
@@ -848,13 +869,27 @@ import AppKit
         imageTranslation.onChange = { [weak self] in
             guard let self else { return }
             self.canvas.translationPreview = self.imageTranslation.displayedImage
-            self.canvas.allowsTranslationComparison = self.imageTranslation.showsTranslation || self.imageTranslation.result?.replacedCount == 0
+            self.canvas.allowsTranslationComparison = self.imageTranslation.showsTranslation || self.imageTranslation.result?.hasTranslation == false
             self.canvas.translationReview = self.canvas.allowsTranslationComparison
                 ? self.imageTranslation.result.map { result in result.issues.keys.sorted().map { result.blocks[$0].rect } } ?? []
                 : []
             self.updateControls()
+            self.updateTranslationNotes()
         }
         canvas.onTranslationBlockClick = { [weak self] point in self?.showImageTranslationComparison(at: point) ?? false }
+    }
+
+    private func updateTranslationNotes() {
+        let notes = imageTranslation.displayedNotes
+        guard let window, window.isVisible, isImageTranslationActive, !notes.isEmpty else {
+            imageTranslationNotes?.orderOut(nil)
+            return
+        }
+        let panel = imageTranslationNotes ?? ScreenshotTranslationNotesPanel(parent: window)
+        imageTranslationNotes = panel
+        panel.update(ImageTranslationRenderer.Note.text(for: notes))
+        positionToolbar()
+        if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
     private func updateImageTranslationControls() {
@@ -882,12 +917,14 @@ import AppKit
             item.button.updateLocalizedLabel(L10n.text(key))
         }
         imageTranslationCopyButton?.isHidden = !hasResult
+        imageTranslationCopyButton?.isEnabled = !imageTranslation.showsTranslation || imageTranslation.result?.exportImage != nil
+        imageTranslationActions.first { $0.titleKey == "editImage" }?.button.isEnabled = imageTranslationCopyButton?.isEnabled ?? true
         imageTranslationRun.title = L10n.text(imageTranslation.isRunning ? "cancelTranslation2" : "imageTranslation.action")
         imageTranslationRun.isHidden = hasResult
         imageTranslationMode.setLabel(L10n.text("imageTranslation.original"), forSegment: 0)
         imageTranslationMode.setLabel(L10n.text("imageTranslation.translated"), forSegment: 1)
         imageTranslationMode.setSelectedSegment(imageTranslation.showsTranslation ? 1 : 0, animated: false)
-        imageTranslationMode.setEnabled((imageTranslation.result?.replacedCount ?? 0) > 0, forSegment: 1)
+        imageTranslationMode.setEnabled(imageTranslation.result?.hasTranslation == true, forSegment: 1)
         imageTranslationMode.setAccessibilityLabel(L10n.text("imageTranslation.action"))
         imageTranslationMore.updateLocalizedLabel(L10n.text("imageTranslation.more"))
         imageTranslationRecovery.isHidden = true
@@ -907,7 +944,10 @@ import AppKit
                 ? onOpenImageRecognitionSettings == nil : onOpenImageTranslationSettings == nil
             imageTranslationRecovery.title = L10n.text(isRecognitionFailure ? "ocr.servicesTitle" : "imageTranslation.serviceSettings")
         case .ready(let result):
-            if result.replacedCount == 0 {
+            if imageTranslation.showsTranslation && result.exportImage == nil {
+                message = .key("imageTranslation.renderFailed")
+                imageTranslationStatus.textColor = palette.error
+            } else if !result.hasTranslation {
                 message = .key(result.issues.isEmpty ? "imageTranslation.noChanges" : "imageTranslation.noReplacement")
             } else {
                 message = nil
@@ -988,8 +1028,9 @@ import AppKit
     }
 
     @objc private func leaveImageTranslation() {
-        if let image = imageTranslation.displayedImage, let window, let onEditTranslatedImage {
-            let placement = window.convertToScreen(canvas.convert(canvas.bounds, to: nil))
+        if imageTranslation.showsTranslation, let window, let onEditTranslatedImage {
+            guard let result = imageTranslation.result, let image = result.exportImage else { return }
+            let placement = result.notes.isEmpty ? window.convertToScreen(canvas.convert(canvas.bounds, to: nil)) : nil
             let context = switch editorContext {
             case .selection(let capture):
                 ScreenshotCenteredEditorContext(screenFrame: capture.screenFrame,
@@ -1052,7 +1093,7 @@ import AppKit
 
     func imageTranslationMenu() -> NSMenu {
         let menu = NSMenu()
-        if imageTranslation.result != nil {
+        if imageTranslation.result != nil && (!imageTranslation.showsTranslation || imageTranslation.result?.exportImage != nil) {
             menu.addItem(translationMenuItem(L10n.text("saveScreenshot"), action: #selector(saveImage)))
             menu.addItem(.separator())
         }
@@ -1189,6 +1230,7 @@ import AppKit
         guard imageTranslationSettingsObserver == nil, let settings = open?() else { return }
         toolbarPanel?.orderOut(nil)
         sizePanel?.orderOut(nil)
+        imageTranslationNotes?.orderOut(nil)
         window?.orderOut(nil)
         imageTranslationSettingsObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: settings, queue: .main

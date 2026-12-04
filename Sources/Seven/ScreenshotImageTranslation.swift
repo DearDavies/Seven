@@ -4,10 +4,14 @@ import AppKit
 final class ScreenshotImageTranslation {
     struct Result {
         let image: NSImage
+        let exportImage: NSImage?
         let blocks: [ImageTranslationBlock]
         let issues: [Int: ImageTranslationBlock.Issue]
         let issue: LocalizedMessage?
         let replacedCount: Int
+        let notes: [ImageTranslationRenderer.Note]
+
+        var hasTranslation: Bool { replacedCount > 0 || !notes.isEmpty }
     }
 
     enum State {
@@ -25,12 +29,16 @@ final class ScreenshotImageTranslation {
     private var requestedTarget: String?
     private var updatedPlan: ImageTranslationPlan?
     private var task: Task<Void, Never>?
+    private var previewTask: Task<Void, Never>?
+    private var partialImage: NSImage?
+    private var partialNotes: [ImageTranslationRenderer.Note] = []
     private var generation: UUID?
     private var recognition: [OCRTextLine]?
     var onChange: (() -> Void)?
 
     var result: Result? { if case .ready(let result) = state { return result }; return nil }
-    var displayedImage: NSImage? { showsTranslation ? result?.image : nil }
+    var displayedImage: NSImage? { showsTranslation ? result?.image : partialImage }
+    var displayedNotes: [ImageTranslationRenderer.Note] { showsTranslation ? result?.notes ?? [] : partialNotes }
     var isRunning: Bool { task != nil }
     var hasRecognition: Bool { recognition != nil }
 
@@ -47,7 +55,7 @@ final class ScreenshotImageTranslation {
     }
 
     func setShowsTranslation(_ visible: Bool) {
-        guard let result, !visible || result.replacedCount > 0, showsTranslation != visible else { return }
+        guard let result, !visible || result.hasTranslation, showsTranslation != visible else { return }
         showsTranslation = visible
         onChange?()
     }
@@ -65,6 +73,7 @@ final class ScreenshotImageTranslation {
         generation = nil
         task?.cancel()
         task = nil
+        clearIntermediate()
         updatedPlan = nil
         if case .ready = state { return }
         state = .idle
@@ -110,12 +119,16 @@ final class ScreenshotImageTranslation {
                 self?.recognition = lines
                 let activePlan = self?.updatedPlan ?? plan
                 self?.updatedPlan = nil
-                let outcome = try await activePlan.translate(lines, target: self?.requestedTarget, source: source, apple: translateApple) { target in
-                    guard let self, self.generation == id else { return }
-                    self.effectiveTargetLanguage = target
-                    self.state = .translating
-                    self.onChange?()
-                }
+                let outcome = try await activePlan.translate(
+                    lines, target: self?.requestedTarget, source: source, apple: translateApple,
+                    willTranslate: { target in
+                        guard let self, self.generation == id else { return }
+                        self.effectiveTargetLanguage = target
+                        self.state = .translating
+                        self.onChange?()
+                    },
+                    didTranslateSome: { blocks in self?.renderIntermediate(id, pixels: pixels, size: size, blocks: blocks) }
+                )
                 if outcome.blocks.allSatisfy({ $0.translation == nil }), let issue = outcome.issue {
                     self?.finish(id, with: .failed(issue))
                     return
@@ -123,17 +136,23 @@ final class ScreenshotImageTranslation {
                 self?.state = .compositing
                 self?.onChange?()
                 let renderer = Task.detached(priority: .userInitiated) {
-                    try ImageTranslationRenderer.render(pixels, blocks: outcome.blocks)
+                    let rendered = try ImageTranslationRenderer.render(pixels, blocks: outcome.blocks)
+                    return (rendered, try? ImageTranslationRenderer.export(rendered.image, notes: rendered.notes))
                 }
-                let rendered = try await withTaskCancellationHandler {
+                let (rendered, export) = try await withTaskCancellationHandler {
                     try await renderer.value
                 } onCancel: {
                     renderer.cancel()
                 }
                 try Task.checkCancellation()
-                let result = Result(image: NSImage(cgImage: rendered.image, size: size), blocks: outcome.blocks,
+                let preview = NSImage(cgImage: rendered.image, size: size)
+                let exportImage = rendered.notes.isEmpty ? preview : export.map {
+                    let scale = size.width / CGFloat(rendered.image.width)
+                    return NSImage(cgImage: $0, size: CGSize(width: CGFloat($0.width) * scale, height: CGFloat($0.height) * scale))
+                }
+                let result = Result(image: preview, exportImage: exportImage, blocks: outcome.blocks,
                                     issues: rendered.issues, issue: outcome.issue,
-                                    replacedCount: rendered.replacedCount)
+                                    replacedCount: rendered.replacedCount, notes: rendered.notes)
                 self?.finish(id, with: .ready(result))
             } catch is CancellationError {
                 self?.finish(id, with: .idle)
@@ -148,8 +167,37 @@ final class ScreenshotImageTranslation {
         guard generation == id else { return }
         generation = nil
         task = nil
+        clearIntermediate()
         self.state = state
-        showsTranslation = (result?.replacedCount ?? 0) > 0
+        showsTranslation = result?.hasTranslation == true
         onChange?()
+    }
+
+    private func renderIntermediate(_ id: UUID, pixels: CGImage, size: CGSize, blocks: [ImageTranslationBlock]) {
+        // Publish one early preview. Final composition handles every block and the full export.
+        guard generation == id, previewTask == nil, pixels.width <= 16_000_000 / max(1, pixels.height),
+              blocks.contains(where: { $0.translation != nil && $0.translation != $0.original }) else { return }
+        previewTask = Task { [weak self] in
+            let renderer = Task.detached(priority: .userInitiated) {
+                try ImageTranslationRenderer.render(pixels, blocks: blocks)
+            }
+            let rendered = await withTaskCancellationHandler {
+                try? await renderer.value
+            } onCancel: {
+                renderer.cancel()
+            }
+            guard let self, self.generation == id, !Task.isCancelled,
+                  let rendered, rendered.replacedCount > 0 || !rendered.notes.isEmpty else { return }
+            partialImage = NSImage(cgImage: rendered.image, size: size)
+            partialNotes = rendered.notes
+            onChange?()
+        }
+    }
+
+    private func clearIntermediate() {
+        previewTask?.cancel()
+        previewTask = nil
+        partialImage = nil
+        partialNotes = []
     }
 }

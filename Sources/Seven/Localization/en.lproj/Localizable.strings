@@ -737,10 +737,10 @@
 "imageTranslation.noReplacement" = "Original text is still shown. Click an outline for details.";
 "imageTranslation.uncertainRecognition" = "This text could not be recognized reliably.";
 "imageTranslation.blockTranslationFailed" = "Translation failed for this text. %@";
-"imageTranslation.cannotPlaceTranslation" = "This translation could not be placed on the image. Read it here.";
 "imageTranslation.more" = "More Actions";
 "imageTranslation.recognitionService" = "Recognition Service";
 "imageTranslation.translationService" = "Translation Service";
 "imageTranslation.firstService" = "Use First Service in List";
 "imageTranslation.useRecognitionService" = "Use %@ for recognition?";
 "imageTranslation.recognitionUpload" = "Text regions located on this Mac will be sent to %@. Redacted areas will be excluded.";
+"imageTranslation.additionalTranslations" = "Additional Translations";

@@ -93,13 +93,30 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertNotEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
     }
 
-    func testOverlongTranslationLeavesOriginalVisibleAndFlagsReview() throws {
+    func testOverlongTranslationIsIncludedInTheNumberedExport() throws {
         let input = try fixture()
         let block = ImageTranslationBlock(original: "Text", rect: CGRect(x: 0.15, y: 0.45, width: 0.55, height: 0.22),
                                           confidence: 1, translation: String(repeating: "Very long translation ", count: 30))
         let result = try ImageTranslationRenderer.render(input, blocks: [block])
-        XCTAssertEqual(result.issues, [0: .cannotPlaceTranslation])
+        let text = try XCTUnwrap(block.translation)
+        XCTAssertEqual(result.notes, [.init(blockIndex: 0, text: text)])
+        XCTAssertTrue(result.issues.isEmpty)
         XCTAssertEqual(try pixel(in: result.image, x: 190, y: 149), try pixel(in: input, x: 190, y: 149))
+        let exported = try ImageTranslationRenderer.export(result.image, notes: result.notes)
+        XCTAssertGreaterThan(exported.height, input.height)
+        XCTAssertEqual(try pixel(in: exported, x: 190, y: exported.height - input.height + 149),
+                       try pixel(in: result.image, x: 190, y: 149))
+    }
+
+    func testTranslationUsesVerifiedBlankSpaceBesideItsOriginalBox() throws {
+        let input = try fixture()
+        let block = ImageTranslationBlock(original: "Sample",
+            rect: CGRect(x: 0.25, y: 0.34, width: 0.1, height: 0.09),
+            confidence: 1, translation: "On that network")
+        let result = try ImageTranslationRenderer.render(input, blocks: [block])
+        XCTAssertEqual(result.replacedCount, 1)
+        XCTAssertTrue(result.notes.isEmpty)
+        XCTAssertEqual(result.image.height, input.height)
     }
 
     func testTwoLineChineseParagraphFitsAnEnglishTranslationAtItsOriginalPosition() throws {
@@ -223,7 +240,7 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertEqual(updated.items.first(where: { $0.representedObject as? String == "ja" })?.state, .on)
     }
 
-    @MainActor func testUnplacedTranslationsKeepTheOriginalSelected() async throws {
+    @MainActor func testLongTranslationStillShowsATranslatedResult() async throws {
         let translator = RecordingOnlineTranslator(result: String(repeating: "A longer translated phrase ", count: 40))
         let session = ScreenshotImageTranslation()
         let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
@@ -235,12 +252,79 @@ final class ImageTranslationTests: XCTestCase {
                       recognize: ImageTranslationRecognizer(lines: [line("Example", y: 0.6)]),
                       translateApple: unexpectedApple)
         await fulfillment(of: [completed], timeout: 4)
-        XCTAssertEqual(session.result?.issues, [0: .cannotPlaceTranslation])
         XCTAssertNotNil(session.result?.blocks.first?.translation)
-        XCTAssertFalse(session.showsTranslation)
-        session.setShowsTranslation(true)
-        XCTAssertNil(session.displayedImage)
+        XCTAssertTrue(session.showsTranslation)
+        XCTAssertNotNil(session.displayedImage)
+        let result = try XCTUnwrap(session.result)
+        XCTAssertEqual(result.notes.first?.text, result.blocks.first?.translation)
+        XCTAssertGreaterThan(try XCTUnwrap(result.exportImage).size.height, image.size.height)
         session.onChange = nil
+    }
+
+    @MainActor func testOverflowNotesAreVisibleAndContainTheWholeTranslation() async throws {
+        _ = NSApplication.shared
+        let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
+        let editor = ScreenshotEditorWindowController(
+            image: image, context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        defer { editor.close() }
+        let text = String(repeating: "A longer translated phrase ", count: 40).trimmingCharacters(in: .whitespaces)
+        editor.makeImageTranslationPlan = { self.testPlan(RecordingOnlineTranslator(result: text)) }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Example", y: 0.6)])
+        editor.showWindow(nil)
+        editor.beginImageTranslation()
+        func visibleNotes() -> ScreenshotTranslationNotesPanel? {
+            editor.window?.childWindows?.compactMap { $0 as? ScreenshotTranslationNotesPanel }.first(where: \.isVisible)
+        }
+        for _ in 0..<100 {
+            if visibleNotes() != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let notes = try XCTUnwrap(visibleNotes())
+        let stack = try XCTUnwrap(notes.contentView?.subviews.first as? NSStackView)
+        let scroll = try XCTUnwrap(stack.arrangedSubviews.compactMap { $0 as? NSScrollView }.first)
+        let textView = try XCTUnwrap(scroll.documentView as? NSTextView)
+        XCTAssertEqual(textView.string, "1. " + text)
+        XCTAssertTrue(textView.isSelectable)
+    }
+
+    func testTwoColumnsKeepTheirOwnShortChineseWraps() {
+        let lines = [
+            OCRTextLine(text: "请确认网络连接方式", boundingBox: CGRect(x: 0.08, y: 0.70, width: 0.31, height: 0.04)),
+            OCRTextLine(text: "使用之前仔细阅读", boundingBox: CGRect(x: 0.57, y: 0.70, width: 0.30, height: 0.04)),
+            OCRTextLine(text: "是否正确。", boundingBox: CGRect(x: 0.08, y: 0.651, width: 0.16, height: 0.04)),
+            OCRTextLine(text: "以下安全须知。", boundingBox: CGRect(x: 0.57, y: 0.651, width: 0.19, height: 0.04))
+        ]
+        XCTAssertEqual(ImageTranslationBlock.group(lines).map(\.original),
+                       ["请确认网络连接方式是否正确。", "使用之前仔细阅读以下安全须知。"])
+    }
+
+    @MainActor func testFirstCompletedBlockAppearsWhileAnotherRequestIsPending() async throws {
+        let remote = StaggeredImageTranslationService()
+        let session = ScreenshotImageTranslation()
+        let image = NSImage(cgImage: try fixture(), size: NSSize(width: 180, height: 120))
+        let first = expectation(description: "A preview appears before the entire image is ready")
+        let finished = expectation(description: "The export contains both final results")
+        var observedFirst = false
+        session.onChange = {
+            if session.isRunning, session.displayedImage != nil, !observedFirst {
+                observedFirst = true
+                first.fulfill()
+            }
+            if session.result != nil { finished.fulfill() }
+        }
+        defer { session.onChange = nil }
+        session.start(image, plan: testPlan(remote), source: nil, target: nil,
+                      recognize: ImageTranslationRecognizer(lines: [
+                        line("Network settings", y: 0.56), line("Second section", y: 0.34)
+                      ]), translateApple: unexpectedApple)
+        await fulfillment(of: [first], timeout: 3)
+        XCTAssertNil(session.result)
+        await remote.resumeSecond()
+        await fulfillment(of: [finished], timeout: 3)
+        XCTAssertEqual(session.result?.blocks.map(\.translation), ["网络设置", "第二节"])
+        XCTAssertNotNil(session.result?.exportImage)
     }
 
     @MainActor func testTargetChangeDuringRecognitionAppliesToTheFirstRequest() async throws {
@@ -313,6 +397,25 @@ final class ImageTranslationTests: XCTestCase {
     @MainActor private func unexpectedApple(_ texts: [String], _ source: String, _ target: String) async throws -> [String] {
         XCTFail("The first service is an online text translator")
         return []
+    }
+}
+
+private actor StaggeredImageTranslationService: OnlineTranslationServing {
+    private var waiter: CheckedContinuation<Void, Never>?
+    private var released = false
+
+    func resumeSecond() {
+        released = true
+        waiter?.resume()
+        waiter = nil
+    }
+
+    func translate(_ request: OnlineTranslationRequest) async throws -> OnlineTranslationOutput {
+        if request.text == "Second section" {
+            if !released { await withCheckedContinuation { waiter = $0 } }
+            return .init(text: "第二节", dictionaryEntry: nil)
+        }
+        return .init(text: "网络设置", dictionaryEntry: nil)
     }
 }
 

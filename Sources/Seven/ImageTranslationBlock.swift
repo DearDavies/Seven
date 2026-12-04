@@ -4,13 +4,11 @@ struct ImageTranslationBlock: Equatable, Sendable {
     enum Issue: Equatable, Sendable {
         case uncertainRecognition
         case translationFailed(LocalizedMessage)
-        case cannotPlaceTranslation
 
         var message: LocalizedMessage {
             switch self {
             case .uncertainRecognition: return .key("imageTranslation.uncertainRecognition")
             case .translationFailed(let cause): return .key("imageTranslation.blockTranslationFailed", .message(cause))
-            case .cannotPlaceTranslation: return .key("imageTranslation.cannotPlaceTranslation")
             }
         }
     }
@@ -21,6 +19,7 @@ struct ImageTranslationBlock: Equatable, Sendable {
     var translation: String?
     var issue: Issue?
     var lineHeight: CGFloat? = nil
+    var lineRects: [CGRect] = []
 
     /// Merge soft wraps conservatively. A single label, table cell, or gutter must keep its own location.
     static func group(_ lines: [OCRTextLine]) -> [Self] {
@@ -30,7 +29,12 @@ struct ImageTranslationBlock: Equatable, Sendable {
             let box = line.boundingBox.intersection(image)
             guard !text.isEmpty, !box.isNull, !box.isEmpty else { return nil }
             return OCRTextLine(text: text, boundingBox: box, confidence: line.confidence)
-        }.sorted { lhs, rhs in
+        }
+        return OCRResultLayout.geometricColumns(lines).flatMap(groupColumn)
+    }
+
+    private static func groupColumn(_ column: [OCRTextLine]) -> [Self] {
+        let lines = column.sorted { lhs, rhs in
             if lhs.boundingBox.midY == rhs.boundingBox.midY { return lhs.boundingBox.minX < rhs.boundingBox.minX }
             return lhs.boundingBox.midY > rhs.boundingBox.midY
         }
@@ -48,7 +52,8 @@ struct ImageTranslationBlock: Equatable, Sendable {
             blocks.append(Self(
                 original: text, rect: active.reduce(.null) { $0.union($1.boundingBox) },
                 confidence: active.map(\.confidence).min() ?? 0,
-                lineHeight: active.map(\.boundingBox.height).min()
+                lineHeight: active.map(\.boundingBox.height).min(),
+                lineRects: active.map(\.boundingBox)
             ))
             active.removeAll(keepingCapacity: true)
         }
@@ -68,8 +73,11 @@ struct ImageTranslationBlock: Equatable, Sendable {
         let closelyAligned = abs(a.minX - b.minX) <= height * 0.2
         let isShortContinuation = b.width <= a.width * 0.7
         let minimumHeightRatio: CGFloat = closelyAligned && isShortContinuation ? 0.62 : 0.78
-        guard upper.text.count >= 22, lower.text.count >= 10,
+        let unspacedContinuation = upper.text.count >= 8 && lower.text.count >= 4 && closelyAligned
+            && upper.text.last.map(hasUnspacedScript) == true && lower.text.first.map(hasUnspacedScript) == true
+        guard (upper.text.count >= 22 && lower.text.count >= 10) || unspacedContinuation,
               upper.confidence >= 0.45, lower.confidence >= 0.45,
+              !OCRResultLayout.preservesPhysicalLine(upper.text), !OCRResultLayout.preservesPhysicalLine(lower.text),
               upper.text.last.map({ !".!?。！？:：".contains($0) }) == true,
               gap >= -height * 0.1, gap <= height * 0.62,
               min(a.height, b.height) >= height * minimumHeightRatio,

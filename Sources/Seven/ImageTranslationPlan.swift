@@ -30,7 +30,8 @@ struct ImageTranslationPlan {
     @MainActor func translate(
         _ lines: [OCRTextLine], target override: String? = nil, source sourceOverride: String? = nil,
         apple translateApple: TranslateAppleBatch,
-        willTranslate: (String) -> Void = { _ in }
+        willTranslate: (String) -> Void = { _ in },
+        didTranslateSome: ([ImageTranslationBlock]) -> Void = { _ in }
     ) async throws -> Outcome {
         var blocks = ImageTranslationBlock.group(lines)
         guard !blocks.isEmpty else { throw ScreenshotTranslationError.noText }
@@ -59,7 +60,9 @@ struct ImageTranslationPlan {
         }
 
         var firstIssue: LocalizedMessage?
+        var remainingCount = work.count
         func accept(_ item: Work, _ result: Result<String, Error>) {
+            remainingCount -= 1
             let output = result.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             for index in locations[item, default: []] {
                 switch output {
@@ -73,6 +76,9 @@ struct ImageTranslationPlan {
                     firstIssue = firstIssue ?? issue
                 }
             }
+        }
+        func publishIntermediate() {
+            if remainingCount > 0 { didTranslateSome(blocks) }
         }
 
         switch engine {
@@ -94,6 +100,7 @@ struct ImageTranslationPlan {
                     try Task.checkCancellation()
                     accept(item, result)
                     enqueue()
+                    publishIntermediate()
                 }
             }
         case .apple(let availability):
@@ -114,6 +121,7 @@ struct ImageTranslationPlan {
                     guard response.count == entries.count else { throw TranslationError.malformed }
                     try Task.checkCancellation()
                     for (item, text) in zip(entries, response) { accept(item, .success(text)) }
+                    publishIntermediate()
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {

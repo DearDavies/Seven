@@ -737,10 +737,10 @@
 "imageTranslation.noReplacement" = "原文を表示しています。点線で囲まれた箇所をクリックして詳細を確認できます。";
 "imageTranslation.uncertainRecognition" = "このテキストを正確に認識できませんでした。";
 "imageTranslation.blockTranslationFailed" = "このテキストを翻訳できませんでした。%@";
-"imageTranslation.cannotPlaceTranslation" = "訳文を元の位置に配置できませんでした。ここで全文を読めます。";
 "imageTranslation.more" = "その他の操作";
 "imageTranslation.recognitionService" = "認識サービス";
 "imageTranslation.translationService" = "翻訳サービス";
 "imageTranslation.firstService" = "リストの先頭を使う";
 "imageTranslation.useRecognitionService" = "認識に「%@」を使いますか？";
 "imageTranslation.recognitionUpload" = "Macで検出した文字領域を %@ に送信します。マスクした領域は除外します。";
+"imageTranslation.additionalTranslations" = "補足の訳文";

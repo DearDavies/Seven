@@ -49,6 +49,14 @@ enum OCRResultLayout: String, CaseIterable {
         return median(advances) ?? median(lines.map { $0.boundingBox.width }) ?? 0
     }
 
+    static func geometricColumns(_ lines: [OCRTextLine]) -> [[OCRTextLine]] {
+        columns(lines, advance: typicalAdvance(lines))
+    }
+
+    static func preservesPhysicalLine(_ text: String) -> Bool {
+        isStructured(text) || isRecord(text) || text.range(of: codeSyntax, options: .regularExpression) != nil
+    }
+
     /// A column split needs an uninterrupted gutter and multiple physical rows on both sides.
     private static func columns(_ lines: [OCRTextLine], advance: CGFloat) -> [[OCRTextLine]] {
         guard lines.count >= 4 else { return [lines] }
