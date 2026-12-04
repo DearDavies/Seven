@@ -51,8 +51,8 @@ extension AppDelegate {
                 }
                 let editor = ScreenshotEditorWindowController(image: image, context: .selection(context))
                 self.configureScreenshotEditor(editor, captureRect: self.frozenScreenshotCapture.lastCaptureRect)
-                self.presentScreenshotEditor(editor)
                 if translateImage { editor.beginImageTranslation() }
+                self.presentScreenshotEditor(editor)
             case .failure(.cancelled): break
             case .failure(let error):
                 ScreenshotCaptureErrorAlert.show(error)

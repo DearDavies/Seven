@@ -135,6 +135,17 @@ final class ImageTranslationTests: XCTestCase {
             return view is NSColorWell || view.subviews.contains(where: hasVisibleColorWell)
         }
         XCTAssertFalse(hasVisibleColorWell(toolbar))
+        let annotationKey = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "1", charactersIgnoringModifiers: "1",
+            isARepeat: false, keyCode: 18))
+        XCTAssertFalse(editor.performShortcut(annotationKey), "Translation mode should not select an annotation tool")
+        func findEditButton(_ view: NSView) -> NSButton? {
+            guard !view.isHidden else { return nil }
+            if let button = view as? NSButton, button.title == L10n.text("editImage") { return button }
+            return view.subviews.lazy.compactMap(findEditButton).first
+        }
+        try XCTUnwrap(findEditButton(toolbar)).performClick(nil)
+        XCTAssertTrue(editor.performShortcut(annotationKey), "Returning to the editor should restore annotation commands")
     }
 
     @MainActor func testUnplacedTranslationsKeepTheOriginalSelected() async throws {

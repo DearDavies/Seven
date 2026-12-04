@@ -42,8 +42,9 @@ extension AppDelegate {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         let context = ScreenshotCenteredEditorContext(screenFrame: screen.frame, background: nil)
         let editor = ScreenshotEditorWindowController(image: image, context: .centered(context))
-        configureScreenshotEditor(editor); presentScreenshotEditor(editor)
+        configureScreenshotEditor(editor)
         if translateImage { editor.beginImageTranslation() }
+        presentScreenshotEditor(editor)
     }
     private func showImageImportError(_ error: ImageImportError) {
         NSApp.activate(ignoringOtherApps: true)
