@@ -387,6 +387,9 @@ struct SettingsView: View {
                 } else {
                     pageTitleItem(title)
                 }
+                if selection == .service {
+                    freeModelsToolbarItem
+                }
             }
     }
 
@@ -406,6 +409,34 @@ struct SettingsView: View {
                 .environment(\.theme, palette)
                 .padding(.leading, Design.Settings.toolbarTitleLeadingPadding)
                 .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var freeModelsToolbarItem: some ToolbarContent {
+        let title = L10n.text("freeModelsGuide")
+        let palette = themeManager.palette
+        let item = ToolbarItem(id: "settings.freeModelsGuide", placement: .primaryAction) {
+            Button {
+                NSWorkspace.shared.open(FreeModelsGuide.url(for: L10n.language))
+            } label: {
+                let label = Label(title, systemImage: "arrow.up.right").labelStyle(.titleAndIcon)
+                if palette.isSystem {
+                    label
+                } else {
+                    label.foregroundStyle(palette.swiftUI.onAccent)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(palette.swiftUI.accentFill)
+            .help(title)
+        }
+
+        if #available(macOS 26, *) {
+            item.sharedBackgroundVisibility(.hidden)
+        } else {
+            item
         }
     }
 

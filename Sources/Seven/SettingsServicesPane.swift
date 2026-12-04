@@ -1,18 +1,8 @@
-import AppKit
 import SwiftUI
 
 extension SettingsView {
     var servicePane: some View {
-        let language = L10n.language
-        let guideTitle = L10n.text("freeModelsGuide")
-        return SettingsServicePage(headerAction: {
-            Button(guideTitle, systemImage: "arrow.up.right") {
-                NSWorkspace.shared.open(FreeModelsGuide.url(for: language))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help(guideTitle)
-        }, explanation: L10n.text("enabledServicesAppearInResultsDragTo")) {
+        SettingsServicePage(explanation: L10n.text("enabledServicesAppearInResultsDragTo")) {
             serviceList
         } detail: {
             serviceDetail
