@@ -151,9 +151,51 @@ final class ImageTranslationTests: XCTestCase {
             timestamp: 0, windowNumber: 0, context: nil, characters: "1", charactersIgnoringModifiers: "1",
             isARepeat: false, keyCode: 18))
         XCTAssertFalse(editor.performShortcut(annotationKey), "Translation mode should not select an annotation tool")
-        let edit = try XCTUnwrap(editor.imageTranslationMenu().items.first { $0.title == L10n.text("editImage") })
-        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(edit.action), to: edit.target, from: edit))
+        try XCTUnwrap(editButton(in: toolbar)).performClick(nil)
         XCTAssertTrue(editor.performShortcut(annotationKey), "Returning to the editor should restore annotation commands")
+    }
+
+    @MainActor func testEditHandoffUsesTheVisibleTranslatedBitmapAtTheSameLocation() async throws {
+        _ = NSApplication.shared
+        let screen = CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let placement = CGRect(x: 150, y: 180, width: 180, height: 120)
+        let original = try fixture()
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: original, size: placement.size),
+            context: .centered(.init(screenFrame: screen, background: nil, placement: placement)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        defer { editor.close() }
+        let lines = [line("Network settings", y: 0.56)]
+        let plan = testPlan(RecordingOnlineTranslator(result: "网络设置"))
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: lines)
+        editor.makeImageTranslationPlan = { plan }
+        var handoff: (NSImage, ScreenshotCenteredEditorContext)?
+        editor.onEditTranslatedImage = { image, context, _ in handoff = (image, context) }
+        editor.showWindow(nil)
+        editor.beginImageTranslation()
+        for _ in 0..<100 {
+            if editor.imageTranslationMenu().items.contains(where: { $0.title == L10n.text("saveScreenshot") }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let toolbar = try XCTUnwrap(editor.window?.childWindows?.compactMap(\.contentView).first)
+        XCTAssertTrue(editor.imageTranslationMenu().items.contains { $0.title == L10n.text("saveScreenshot") })
+        try XCTUnwrap(editButton(in: toolbar)).performClick(nil)
+        let (image, context) = try XCTUnwrap(handoff)
+        XCTAssertEqual(context.placement, placement)
+        let received = try XCTUnwrap(ScreenshotSaving.cgImage(image))
+        let outcome = try await plan.translate(lines, apple: unexpectedApple)
+        let expected = try ImageTranslationRenderer.render(original, blocks: outcome.blocks)
+        XCTAssertGreaterThan(expected.replacedCount, 0)
+        XCTAssertEqual(ScreenshotSaving.data(image, format: .png),
+                       ScreenshotSaving.data(NSImage(cgImage: expected.image, size: placement.size), format: .png))
+        XCTAssertEqual(received.width, original.width)
+    }
+
+    @MainActor private func editButton(in view: NSView) -> NSButton? {
+        guard !view.isHidden else { return nil }
+        if let button = view as? NSButton, button.accessibilityLabel() == L10n.text("editImage") { return button }
+        return view.subviews.lazy.compactMap(editButton).first
     }
 
     @MainActor func testLanguageAndBusyFeedbackAreAvailableBeforeTheFirstResult() throws {

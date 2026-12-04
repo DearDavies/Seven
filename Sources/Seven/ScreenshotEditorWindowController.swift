@@ -7,8 +7,10 @@ import AppKit
     var makeAlternateImageTranslationPlan: ((TranslationProviderID) throws -> ImageTranslationPlan)?
     var imageTranslationServices: () -> [ServiceInstance] = { [] }
     var imageRecognitionServices: () -> [OCRAIService] = { [] }
+    var imageTranslationLocalRecognizer: any TextRecognizing = ScreenshotImageTextRecognizer(prioritizesQRCode: false)
     var onOpenImageTranslationSettings: (() -> NSWindow?)?
     var onOpenImageRecognitionSettings: (() -> NSWindow?)?
+    var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> Void)?
     var onScroll: ((NSImage)->Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
     var onPinUpdate: ((NSImage,ScreenshotEditorDocument)->Void)?
@@ -20,6 +22,7 @@ import AppKit
     private let isPinEditing:Bool
     private let toolbarPreferences:ScreenshotToolbarPreferences
     private let capturePreferences:ScreenshotCapturePreferences
+    private let editorContext: Context
     private let soundPlayer:()->Void
     private var playedCompletionSound=false
     private let clipboardWriter:(NSImage)->Bool
@@ -58,7 +61,7 @@ import AppKit
     private let imageTranslationRecovery = NSButton()
     private let imageTranslationRun = NSButton()
     private var imageTranslationActions: [(button: ScreenshotToolbarButton, titleKey: String)] = []
-    private var imageTranslationExports: [ScreenshotToolbarButton] = []
+    private var imageTranslationCopyButton: ScreenshotToolbarButton?
     private var imageTranslationSource: (image: NSImage, strokes: [ScreenshotEditorStroke], cornerRadius: CGFloat)?
     private var imageTranslationTarget: String?
     private var imageTranslationServiceChoice: TranslationProviderID?
@@ -97,10 +100,11 @@ import AppKit
         }
     }
 
-    init(image:NSImage, context: Context, preferences: ScreenshotToolPreferences = ScreenshotToolPreferences(defaults: .standard), pinDocument:ScreenshotEditorDocument? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,clipboardWriter:((NSImage)->Bool)? = nil,soundPlayer:(()->Void)? = nil) {
+    init(image:NSImage, context: Context, preferences: ScreenshotToolPreferences = ScreenshotToolPreferences(defaults: .standard), pinDocument:ScreenshotEditorDocument? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,clipboardWriter:((NSImage)->Bool)? = nil,soundPlayer:(()->Void)? = nil, outputCornerRadius: CGFloat? = nil) {
         self.soundPlayer=soundPlayer ?? (preferences.usesPersistentStorage ? {ScreenshotCompletionSound.play()} : {})
         self.clipboardWriter=clipboardWriter ?? {image in NSPasteboard.general.clearContents();return NSPasteboard.general.writeObjects([image])}
         self.preferences = preferences
+        self.editorContext = context
         isPinEditing=pinDocument != nil
         shadowStyle=preferences.shadowStyle
         self.toolbarPreferences=toolbarPreferences ?? (preferences.usesPersistentStorage ? .shared:ScreenshotToolbarPreferences())
@@ -111,7 +115,7 @@ import AppKit
             copy.size = centeredContext.displayedSize(for: image); displayImage = copy
         } else { displayImage = image }
         canvas=ScreenshotEditorCanvas(image:displayImage)
-        canvas.outputCornerRadius = pinDocument == nil ? preferences.outputCornerRadius:0
+        canvas.outputCornerRadius = pinDocument == nil ? (outputCornerRadius ?? preferences.outputCornerRadius) : 0
         if let pinDocument { canvas.document=pinDocument }
 
         let view = NSView()
@@ -837,10 +841,8 @@ import AppKit
                         imageTranslationRun, imageTranslationRecovery] as [NSView] {
             bar.addArrangedSubview(control)
         }
-        imageTranslationExports = [
-            addAction("doc.on.doc", "imageTranslation.copyTranslated", #selector(copyImage)),
-            addAction("square.and.arrow.down", "saveScreenshot", #selector(saveImage))
-        ]
+        imageTranslationCopyButton = addAction("doc.on.doc", "imageTranslation.copyTranslated", #selector(copyImage))
+        _ = addAction("square.and.pencil", "editImage", #selector(leaveImageTranslation))
         bar.addArrangedSubview(imageTranslationMore)
         _ = addAction("xmark", "cancelScreenshot", #selector(cancelEditing))
         imageTranslation.onChange = { [weak self] in
@@ -879,7 +881,7 @@ import AppKit
                 ? "imageTranslation.copyOriginal" : item.titleKey
             item.button.updateLocalizedLabel(L10n.text(key))
         }
-        for button in imageTranslationExports { button.isHidden = !hasResult }
+        imageTranslationCopyButton?.isHidden = !hasResult
         imageTranslationRun.title = L10n.text(imageTranslation.isRunning ? "cancelTranslation2" : "imageTranslation.action")
         imageTranslationRun.isHidden = hasResult
         imageTranslationMode.setLabel(L10n.text("imageTranslation.original"), forSegment: 0)
@@ -946,7 +948,7 @@ import AppKit
                 return CGRect(x: rect.minX / size.width, y: rect.minY / size.height,
                               width: rect.width / size.width, height: rect.height / size.height)
             }
-            let local = ScreenshotImageTextRecognizer(prioritizesQRCode: false)
+            let local = imageTranslationLocalRecognizer
             let recognizer: any TextRecognizing
             if let service = imageRecognitionServiceChoice, !imageTranslation.hasRecognition {
                 recognizer = ImageTranslationRegionRecognizer(local: local, remote: try service.makeRecognizer(), redactions: redactions)
@@ -986,6 +988,20 @@ import AppKit
     }
 
     @objc private func leaveImageTranslation() {
+        if let image = imageTranslation.displayedImage, let window, let onEditTranslatedImage {
+            let placement = window.convertToScreen(canvas.convert(canvas.bounds, to: nil))
+            let context = switch editorContext {
+            case .selection(let capture):
+                ScreenshotCenteredEditorContext(screenFrame: capture.screenFrame,
+                                                background: capture.backgroundImage ?? capture.image, placement: placement)
+            case .centered(let editor):
+                ScreenshotCenteredEditorContext(screenFrame: editor.screenFrame, background: editor.background, placement: placement)
+            }
+            let captureRect = self.captureRect
+            close()
+            onEditTranslatedImage(image, context, captureRect)
+            return
+        }
         isImageTranslationActive = false
         imageTranslationPopover?.close()
         imageTranslationSource = nil
@@ -1012,9 +1028,6 @@ import AppKit
         switch action {
         case .save: if !event.isARepeat { saveImage() }
         case .copy: if !event.isARepeat { copyImage() }
-        case .pin: if !event.isARepeat { pinImage() }
-        case .share:
-            if !event.isARepeat { shareImage(imageTranslationMore) }
         default: return false
         }
         return true
@@ -1039,6 +1052,10 @@ import AppKit
 
     func imageTranslationMenu() -> NSMenu {
         let menu = NSMenu()
+        if imageTranslation.result != nil {
+            menu.addItem(translationMenuItem(L10n.text("saveScreenshot"), action: #selector(saveImage)))
+            menu.addItem(.separator())
+        }
         let languages = NSMenu()
         for code in [LanguageCatalog.automatic] + LanguageCatalog.codes {
             languages.addItem(translationMenuItem(LanguageCatalog.name(code), action: #selector(setImageTranslationTarget(_:)),
@@ -1077,19 +1094,13 @@ import AppKit
         menu.addItem(translationSubmenu("imageTranslation.translationService",
                                         value: activeService?.displayName ?? L10n.text("notConfigured"), menu: translation))
 
-        menu.addItem(.separator())
-        menu.addItem(translationMenuItem(L10n.text("editImage"), action: #selector(leaveImageTranslation)))
-        if let result = imageTranslation.result {
-            menu.addItem(translationMenuItem(L10n.text("pinImage"), action: #selector(pinImage)))
-            menu.addItem(translationMenuItem(L10n.text("share"), action: #selector(shareImageFromMenu)))
-            if !result.issues.isEmpty {
-                let notice = NSMenuItem(title: L10n.format("imageTranslation.remainingOriginal", Int64(result.issues.count)),
-                                        action: nil, keyEquivalent: "")
-                menu.addItem(.separator())
-                menu.addItem(notice)
-                if result.issue != nil {
-                    menu.addItem(translationMenuItem(L10n.text("imageTranslation.retry"), action: #selector(beginImageTranslation)))
-                }
+        if let result = imageTranslation.result, !result.issues.isEmpty {
+            let notice = NSMenuItem(title: L10n.format("imageTranslation.remainingOriginal", Int64(result.issues.count)),
+                                    action: nil, keyEquivalent: "")
+            menu.addItem(.separator())
+            menu.addItem(notice)
+            if result.issue != nil {
+                menu.addItem(translationMenuItem(L10n.text("imageTranslation.retry"), action: #selector(beginImageTranslation)))
             }
         }
         return menu
@@ -1114,8 +1125,6 @@ import AppKit
         item.submenu = menu
         return item
     }
-
-    @objc private func shareImageFromMenu() { shareImage(imageTranslationMore) }
 
     @objc private func setImageTranslationService(_ item: NSMenuItem) {
         let choice = item.representedObject as? TranslationProviderID

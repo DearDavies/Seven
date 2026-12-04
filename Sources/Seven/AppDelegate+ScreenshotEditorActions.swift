@@ -9,6 +9,18 @@ extension AppDelegate {
         }
         editor.onPin = { [weak self] image in self?.showScreenshotPin(image) }
         editor.onOCR = { [weak self] image in self?.showScreenshotOCR(image) }
+        editor.onEditTranslatedImage = { [weak self] image, context, captureRect in
+            guard let self else { return }
+            // The translated bitmap already includes the source annotations and output clip.
+            let editor = ScreenshotEditorWindowController(image: image, context: .centered(context), outputCornerRadius: 0)
+            self.configureScreenshotEditor(editor)
+            if let captureRect {
+                editor.onExportSuccess = { [weak self] in
+                    self?.frozenScreenshotCapture.rememberArea(captureRect, on: context.screenFrame)
+                }
+            }
+            self.presentScreenshotEditor(editor)
+        }
         editor.makeImageTranslationPlan = { [weak self] in
             guard let self else { throw CancellationError() }
             return try self.model.imageTranslationPlan()
