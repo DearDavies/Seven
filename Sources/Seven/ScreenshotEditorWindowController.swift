@@ -911,10 +911,10 @@ import AppKit
         _ = addAction("xmark", "cancelScreenshot", #selector(cancelEditing))
         imageTranslation.onChange = { [weak self] in
             guard let self else { return }
-            if case .recognizing = self.imageTranslation.state {
-                self.canvas.setImageTranslationScanning(true)
-            } else {
-                self.canvas.setImageTranslationScanning(false)
+            // Keep scanning until the translated image is final, failed, or cancelled.
+            switch self.imageTranslation.state {
+            case .recognizing, .translating, .compositing: self.canvas.setImageTranslationScanning(true)
+            case .idle, .ready, .failed: self.canvas.setImageTranslationScanning(false)
             }
             self.canvas.translationLayout = self.imageTranslation.displayedLayout
             self.canvas.allowsTranslationComparison = self.imageTranslation.showsTranslation
@@ -1371,46 +1371,136 @@ import AppKit
     private(set) var image:NSImage
     var outputCornerRadius: CGFloat = 0 { didSet { updateOutputClip(); needsDisplay = true } }
     private var translationScanLayer: CALayer?
+    private var fadingTranslationScanLayer: CALayer?
 
     func setImageTranslationScanning(_ active: Bool) {
-        guard active, !Design.Motion.reduced, let layer, !bounds.isEmpty else {
-            translationScanLayer?.removeFromSuperlayer()
-            translationScanLayer = nil
+        guard active, let layer, !bounds.isEmpty else {
+            dismissImageTranslationScan()
             return
         }
         guard translationScanLayer == nil else { return }
-        let clip = CALayer()
-        clip.frame = bounds
-        clip.masksToBounds = true
-        let band = CAGradientLayer()
-        let height = min(72, max(24, bounds.height * 0.18))
-        // A neutral edge keeps the white sweep visible over light content.
-        let clear = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0)
-        let edge = CGColor(srgbRed: 0.20, green: 0.20, blue: 0.20, alpha: 0.18)
-        let highlight = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.40)
-        band.colors = [clear, edge, highlight, edge, clear]
-        band.locations = [0, 0.25, 0.5, 0.75, 1]
-        band.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: height)
-        let above = bounds.height + height / 2
-        let below = -height / 2
-        let flipped = layer.isGeometryFlipped
-        let start = flipped ? below : above
-        let end = flipped ? above : below
-        band.position = CGPoint(x: bounds.width / 2, y: end)
-        clip.addSublayer(band)
-        layer.addSublayer(clip)
-        translationScanLayer = clip
+        // A restart replaces the previous scan outright instead of stacking two veils.
+        fadingTranslationScanLayer?.removeFromSuperlayer()
+        fadingTranslationScanLayer = nil
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        var accent = CGColor(srgbRed: 0, green: 0.48, blue: 1, alpha: 1)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            accent = (theme.accent.usingColorSpace(.sRGB) ?? theme.accent).cgColor
+        }
+        func tint(_ alpha: CGFloat) -> CGColor { accent.copy(alpha: alpha) ?? accent }
 
-        let sweep = CABasicAnimation(keyPath: "position.y")
-        sweep.fromValue = start
-        sweep.toValue = end
-        sweep.duration = Design.Motion.screenshotRecognitionSweep
-        sweep.repeatCount = .infinity
-        sweep.timingFunction = CAMediaTimingFunction(name: .linear)
-        // Enter the first pass with the leading edge already inside the selection.
-        let initialProgress = height * 0.75 / (bounds.height + height)
-        sweep.beginTime = band.convertTime(CACurrentMediaTime(), from: nil) - sweep.duration * initialProgress
-        band.add(sweep, forKey: "screenshotRecognitionSweep")
+        let container = CALayer()
+        container.frame = bounds
+        container.masksToBounds = true
+        // A faint veil marks the image as busy without hiding the text being read.
+        let veil = CALayer()
+        veil.frame = container.bounds
+        veil.backgroundColor = CGColor(gray: 0, alpha: 0.10)
+        container.addSublayer(veil)
+        layer.addSublayer(container)
+        translationScanLayer = container
+        // Reduce Motion shows and removes a static veil.
+        guard !Design.Motion.reduced else { return }
+        let fadeIn = CABasicAnimation(keyPath: "opacity")
+        fadeIn.fromValue = 0
+        fadeIn.duration = Design.Motion.standard
+        container.add(fadeIn, forKey: "fadeIn")
+
+        let width = bounds.width
+        let flipped = layer.isGeometryFlipped
+        let top = flipped ? 0 : bounds.height
+        let bottom = bounds.height - top
+        // Sign of the visual "up" direction in layer coordinates.
+        let up: CGFloat = flipped ? -1 : 1
+
+        // The beam is a zero-height anchor; its sublayers are laid out around local y = 0.
+        let beam = CALayer()
+        beam.bounds = CGRect(x: 0, y: 0, width: width, height: 0)
+        beam.position = CGPoint(x: width / 2, y: top)
+
+        // Trailing light: opaque at the line, fading behind it. Its length follows the beam speed.
+        let tail = CAGradientLayer()
+        tail.anchorPoint = CGPoint(x: 0.5, y: 0)
+        tail.bounds = CGRect(x: 0, y: 0, width: width, height: min(160, max(40, bounds.height * 0.32)))
+        tail.position = CGPoint(x: width / 2, y: 0)
+        tail.colors = [tint(0.26), tint(0.08), tint(0)]
+        tail.locations = [0, 0.45, 1]
+        tail.startPoint = CGPoint(x: 0.5, y: 0)
+        tail.endPoint = CGPoint(x: 0.5, y: 1)
+        tail.transform = CATransform3DMakeScale(1, 0, 1)
+
+        // Symmetric halo keeps the line readable over light content.
+        let halo = CAGradientLayer()
+        halo.bounds = CGRect(x: 0, y: 0, width: width, height: 18)
+        halo.position = CGPoint(x: width / 2, y: 0)
+        halo.colors = [tint(0), tint(0.42), tint(0)]
+
+        // Bright core line with tapered ends.
+        let core = CAGradientLayer()
+        core.bounds = CGRect(x: 0, y: 0, width: width, height: 1.5)
+        core.position = CGPoint(x: width / 2, y: 0)
+        let coreColor = NSColor(cgColor: accent)?.blended(withFraction: 0.6, of: .white)?.cgColor
+            ?? CGColor(gray: 1, alpha: 1)
+        core.colors = [coreColor.copy(alpha: 0) ?? coreColor, coreColor, coreColor, coreColor.copy(alpha: 0) ?? coreColor]
+        core.locations = [0, 0.1, 0.9, 1]
+        core.startPoint = CGPoint(x: 0, y: 0.5)
+        core.endPoint = CGPoint(x: 1, y: 0.5)
+
+        beam.addSublayer(tail)
+        beam.addSublayer(halo)
+        beam.addSublayer(core)
+        container.addSublayer(beam)
+
+        // Down and back up again, easing at both edges so the beam never jumps.
+        let cycle = Design.Motion.screenshotRecognitionSweep * 2
+        let begin = beam.convertTime(CACurrentMediaTime(), from: nil)
+        let glide = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.55, 1)
+        let travel = CAKeyframeAnimation(keyPath: "position.y")
+        travel.values = [top, bottom, top]
+        travel.keyTimes = [0, 0.5, 1]
+        travel.timingFunctions = [glide, glide]
+        travel.duration = cycle
+        travel.beginTime = begin
+        travel.repeatCount = .infinity
+        beam.add(travel, forKey: "screenshotRecognitionSweep")
+
+        // The tail stretches at full speed, shrinks to nothing at each turn and flips to trail the new direction.
+        let accelerate = CAMediaTimingFunction(name: .easeOut)
+        let decelerate = CAMediaTimingFunction(name: .easeIn)
+        let stretch = CAKeyframeAnimation(keyPath: "transform.scale.y")
+        stretch.values = [0, up, 0, -up, 0]
+        stretch.keyTimes = [0, 0.25, 0.5, 0.75, 1]
+        stretch.timingFunctions = [accelerate, decelerate, accelerate, decelerate]
+        stretch.duration = cycle
+        stretch.beginTime = begin
+        stretch.repeatCount = .infinity
+        tail.add(stretch, forKey: "screenshotRecognitionTail")
+    }
+
+    private func dismissImageTranslationScan() {
+        guard let scan = translationScanLayer else { return }
+        translationScanLayer = nil
+        guard !Design.Motion.reduced else { scan.removeFromSuperlayer(); return }
+        // Fade out rather than cut, so a fast recognition still reads as finished.
+        fadingTranslationScanLayer?.removeFromSuperlayer()
+        fadingTranslationScanLayer = scan
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(Design.Motion.standard)
+        CATransaction.setCompletionBlock { [weak self] in
+            scan.removeFromSuperlayer()
+            if self?.fadingTranslationScanLayer === scan { self?.fadingTranslationScanLayer = nil }
+        }
+        scan.opacity = 0
+        CATransaction.commit()
+    }
+
+    /// Drops any scan sized for the previous image without fading it over the new one.
+    private func removeImageTranslationScanImmediately() {
+        translationScanLayer?.removeFromSuperlayer()
+        translationScanLayer = nil
+        fadingTranslationScanLayer?.removeFromSuperlayer()
+        fadingTranslationScanLayer = nil
     }
 
     private let outputClip = CAShapeLayer()
@@ -1579,6 +1669,7 @@ import AppKit
         commitText()
         cancelHighlighterRecognition(); textLines = nil
         self.image = image
+        removeImageTranslationScanImmediately()
         prepareHighlighter()
         if sharedEffects {
             effectOrigin.x -= delta.x; effectOrigin.y -= delta.y
