@@ -5,7 +5,7 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>一款原生 macOS 選單列工具，整合 AI 翻譯、截圖標註與本機文字辨識。</strong>
+  <strong>原生 macOS 選單列效率工具，整合 AI 翻譯、截圖標註與本機 OCR。</strong>
 </p>
 
 <p align="center">
@@ -19,60 +19,50 @@
 
 <h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">下載最新版本</a></h3>
 
-<p align="center">Apple 簽名與公證 · 內建應用程式自動更新</p>
+<p align="center">Apple 簽名與公證 · 內建應用程式自動更新 · MIT 開源</p>
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>繁體中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/assets/ui-overview-dark.png" />
-    <img src="Docs/assets/ui-overview.png" width="840" alt="Seven 功能總覽：多服務翻譯、翻譯歷史與收藏、OCR 原圖對照、截圖標註、捲動長截圖與翻譯服務設定。" />
-  </picture>
-</p>
-
-## 為什麼選擇 Seven
-
-閱讀外語文件、以外語回覆訊息、替截圖加上標註，都能用同一個選單列工具完成。Seven 採用 MIT 授權開源，並通過 Apple 公證。
-
 ## 核心功能
 
 ### 跨 App 翻譯與改寫
 
-- **跨 App 劃詞與輸入翻譯** —— 在其他 App 選取文字後按下快捷鍵即可翻譯，也能以快捷鍵開啟輸入浮動視窗。目標語言可依第一、第二常用語言自動判斷，或手動指定。
-- **截圖翻譯** —— 按下快捷鍵框選網頁圖片、影片字幕等無法直接選取的文字。Seven 先在本機辨識，再將文字送入翻譯視窗。
-- **原圖翻譯** —— 可直接框選範圍，框選提示與截圖翻譯一致。也可從截圖工具列發起。圖片文字由本機 OCR 辨識，處理期間掃光在選區內由上往下掃過，短暫停頓後再掃。翻譯服務起始預設為翻譯清單首項。設定點兩下釘圖後，可點兩下空白處釘住目前顯示的圖片。
-- **翻譯並替換** —— 在可編輯的輸入欄位選取文字後按下快捷鍵。Seven 核對原輸入欄與選取範圍後，將譯文直接寫回原處。例如在通訊軟體或郵件裡先用中文打草稿，再原地換成英文。
-- **翻譯服務與朗讀** —— 支援 Apple 翻譯、有道、Google 及可下載的離線英漢詞典。也能填入自己的 API Key 串接 OpenAI、Claude、Gemini、DeepSeek 等串流服務或相容介面。原文與結果皆可複製及朗讀。
-  Google 翻譯自動重試後仍顯示存取限制時，請切換網路節點後再試。
-- **自訂 AI 提示詞** —— 在翻譯視窗中摘要、改寫或整理重點。結果支援原生 Markdown 排版，程式碼區塊可一鍵複製。
-- **歷史記錄與收藏** —— 依原文或譯文搜尋多服務記錄，將常用結果另存收藏，並可將目前集合匯出為 JSON 或 Markdown。
+- **劃詞、輸入與截圖翻譯** —— 在任意 App 選取文字、呼出輸入浮動視窗，或框選圖片與影片字幕即可翻譯，自動依第一、第二語言切換目標語。
+- **原圖翻譯** —— 直接框選或從截圖工具列發起，將譯文原位回填到圖片中；支援原圖與譯圖切換，以及複製、儲存或繼續編輯。
+- **翻譯並替換** —— 在聊天欄或編輯器選取文字後原地替換為譯文，以母語起草、一鍵送出外語。
+- **多服務、AI 提示詞與歷史收藏** —— 內建 Apple 翻譯、有道、Google 與離線英漢詞典，支援串接 OpenAI、Claude、Gemini、DeepSeek 等相容介面，支援自訂提示詞、Markdown 排版、朗讀及匯出歷史與收藏。
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="Docs/assets/demo-selection-translate.gif" width="380" alt="劃詞翻譯示範" /><br />
+      <img src="Docs/assets/demo-selection-translate.gif" width="400" alt="劃詞翻譯示範" /><br />
       <sub><b>劃詞翻譯</b> —— 在任意 App 選取文字，按下快捷鍵即時翻譯</sub>
     </td>
     <td align="center" width="50%">
-      <img src="Docs/assets/demo-screenshot-translate.gif" width="380" alt="截圖翻譯示範" /><br />
-      <sub><b>截圖翻譯</b> —— 框選圖片或圖表中的文字，本機辨識並翻譯</sub>
+      <img src="Docs/assets/demo-screenshot-translate.gif" width="400" alt="截圖翻譯示範" /><br />
+      <sub><b>截圖翻譯</b> —— 框選圖片或字幕中的文字，本機辨識並翻譯</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-image-translation.gif" width="400" alt="原圖翻譯示範" /><br />
+      <sub><b>原圖翻譯</b> —— 框選圖片原地回填譯文，支援原圖／譯圖切換與匯出</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-translate-replace.gif" width="400" alt="翻譯並替換示範" /><br />
+      <sub><b>翻譯並替換</b> —— 在聊天或輸入欄位以母語起草，一鍵原地替換為譯文</sub>
     </td>
   </tr>
 </table>
 
-<p align="center">
-  <img src="Docs/assets/demo-translate-replace.gif" width="680" alt="翻譯並替換示範" /><br />
-  <sub><b>翻譯並替換</b> —— 在聊天或輸入欄位以母語起草，一鍵原地替換為譯文</sub>
-</p>
-
 ### 截圖、標註與釘圖
 
-- **區域、視窗與智慧選取** —— 凍結螢幕後拖曳選取區域或點選視窗，亦可組合多個視窗、恢復上次選區或複製 HEX 色碼。開啟智慧選取後可直接選取視窗內的控制項。
-- **無損標註** —— 加入箭頭、形狀、編號標記、文字、馬賽克或聚光燈高亮。支援復原與重做，可依原始解析度匯出 PNG/JPG，或透過 macOS 分享選單傳送。例如用箭頭標出網頁上需要同事調整的按鈕。
-- **捲動長截圖** —— 向上或向下捲動時即時拼接並預覽。完成後可繼續標註、複製、儲存、分享、釘圖或擷取文字。
-- **懸浮釘圖** —— 將截圖、剪貼簿圖片或文字固定在其他視窗上方。可調整縮放與不透明度，也能直接就地重新標註。做設計時可釘住參考圖，邊做邊對照。
+- **區域、視窗與智慧選取** —— 凍結螢幕後拖曳選取區域、點選視窗或智慧辨識控制項，支援組合多個視窗、恢復上次選區與複製 HEX 色碼。
+- **無損標註** —— 加入箭頭、形狀、編號標記、文字、馬賽克與聚光燈高亮，支援復原重做、依原始解析度匯出 PNG/JPG 及 macOS 系統分享。
+- **捲動長截圖** —— 向上或向下捲動時即時拼接並預覽，完成後可繼續標註、複製、儲存、釘圖或擷取文字。
+- **懸浮釘圖** —— 將截圖、剪貼簿圖片或純文字固定在其他視窗上方，支援縮放、不透明度調整與原位重新標註。
 
 <table>
   <tr>
@@ -87,26 +77,24 @@
   </tr>
 </table>
 
-### 在本機擷取文字
+### 本機 OCR 與個人化設定
 
-- **本機 OCR 與智慧排版** —— 透過 Apple Vision 在 Mac 本機辨識文字。辨識後可直接在原圖上選取文字，於側邊欄位編輯、重排段落、翻譯或匯出 TXT。想引用掃描檔中的一段話，可先對照原圖校對再複製到筆記。
-- **靜默 OCR 與圖片匯入** —— 將辨識結果直接複製到剪貼簿，或透過 Finder「打開方式」、拖放與剪貼簿匯入圖片；亦可直接開啟本機圖片進行標註。
+- **本機 OCR 與智慧排版** —— Apple Vision 離線辨識文字，支援原圖直接選取、智慧分欄排版、靜默複製到剪貼簿，以及透過 Finder、拖放或剪貼簿匯入圖片。
+- **AI 視覺辨識（選用）** —— 除本機 Vision 外，也可在設定中串接視覺模型服務，於同一視窗內依需求切換辨識來源。
+- **外觀主題與自訂** —— 自由調整快捷鍵、翻譯與 OCR 服務順序、截圖工具列與六種介面語言；淺色／深色可分別選用內建主題，設定視窗保留 macOS 原生外觀，僅帶主題強調色。
 
-<p align="center">
-  <img src="Docs/assets/demo-ocr.gif" width="680" alt="本機 OCR 擷取文字示範" /><br />
-  <sub><b>本機 OCR</b> —— 框選任意區域擷取文字，支援原圖對照、智慧排版與送譯</sub>
-</p>
-
-### 依個人習慣自訂
-
-- 在設定中調整常用語言、翻譯服務順序、全域快捷鍵與截圖工具列。翻譯視窗可跟隨游標、記住位置，或保持釘選。
-- 色彩模式可在系統、淺色、深色之間選擇，縮圖直接預覽效果；淺色與深色可分別選用內建主題。主題完整套用於翻譯浮窗、釘圖、OCR 結果與截圖工具，設定視窗保留 macOS 系統外觀，只帶主題強調色。
-- 支援減少動態效果，以及六種介面語言（英文、簡體中文、繁體中文、日文、韓文、西班牙文）。
-
-<p align="center">
-  <img src="Docs/assets/demo-settings.gif" width="680" alt="設定與自訂示範" /><br />
-  <sub><b>設定與主題</b> —— 自由調整快捷鍵、翻譯與 OCR 服務、工具列及外觀主題</sub>
-</p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-ocr.gif" width="400" alt="本機 OCR 擷取文字示範" /><br />
+      <sub><b>本機 OCR</b> —— 框選任意區域擷取文字，支援原圖對照、智慧排版與送譯</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-settings.gif" width="400" alt="設定與自訂示範" /><br />
+      <sub><b>設定與主題</b> —— 自由調整快捷鍵、翻譯與 OCR 服務、工具列及外觀主題</sub>
+    </td>
+  </tr>
+</table>
 
 ## 下載
 

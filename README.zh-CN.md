@@ -5,7 +5,7 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>Seven 是一个原生 macOS 菜单栏工具，用来做 AI 翻译、截图标注和本机文字识别。</strong>
+  <strong>原生 macOS 菜单栏效率工具，集 AI 翻译、截图标注与本机 OCR 于一身。</strong>
 </p>
 
 <p align="center">
@@ -19,60 +19,50 @@
 
 <h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">下载最新版本</a></h3>
 
-<p align="center">Apple 签名公证 · 支持应用内自动更新</p>
+<p align="center">Apple 签名公证 · 支持应用内自动更新 · MIT 开源</p>
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/assets/ui-overview-dark-zh-CN.png" />
-    <img src="Docs/assets/ui-overview-zh-CN.png" width="840" alt="Seven 功能总览：多服务翻译、翻译历史与收藏、OCR 原图对照、截图标注、滚动长截图和翻译服务设置。" />
-  </picture>
-</p>
-
-## 为什么选择 Seven
-
-读外语资料、回外语消息、给截图加标注，都能用同一个菜单栏工具完成。Seven 采用 MIT 协议开源，并通过 Apple 公证。
-
 ## 核心功能
 
 ### 跨应用翻译与改写
 
-- **跨应用划词与输入翻译** —— 在其他应用选中文字后按快捷键即可翻译，也可以用快捷键打开输入浮窗。目标语言可自动按第一、第二语言选择，也可手动指定。
-- **截图翻译** —— 按快捷键框选网页图片、视频字幕等无法直接选取的文字。Seven 先在本机识别，再把文字送入翻译浮窗。
-- **原图翻译** —— 可直接框选区域，框选提示与截图翻译一致。也可从截图工具条发起。图片文字由本机 OCR 识别，处理期间扫光在选区内从上往下扫过，短暂停顿后再扫。翻译服务初始跟随翻译列表首项。可切换原图和译图，再复制、保存或编辑图片。选了双击钉图时，可双击空白处钉住当前显示的图。
-- **翻译并替换** —— 在可编辑的输入框选中文字后按快捷键。Seven 核对原输入框及选区后，将结果写回原处。比如在微信或 Telegram 回消息时，可以先用中文打草稿，再在输入框里换成英文。
-- **翻译服务与朗读** —— 支持 Apple 翻译、有道、Google 和可下载的离线英汉词典。也可用自己的 API Key 接入 OpenAI、Claude、Gemini、DeepSeek 等流式服务或兼容接口。原文和结果均可复制及朗读。
-  Google 翻译自动重试后仍提示访问受限时，请切换网络节点后再试。
-- **AI 自定义提示词** —— 在翻译浮窗总结、改写或提取要点。结果可按 Markdown 排版，代码块可一键复制。
-- **历史和收藏** —— 按原文或译文搜索多服务记录，把常用结果单独收藏，并将当前集合导出为 JSON 或 Markdown。
+- **划词、输入与截图翻译** —— 在任意应用选中文字、呼出输入浮窗，或框选图片与视频字幕即可翻译，自动按第一、第二语言切换目标语。
+- **原图翻译** —— 直接框选或从截图工具条发起，将译文原位回填到图片中；支持原图与译图切换，以及复制、保存或继续编辑。
+- **翻译并替换** —— 在聊天框或编辑器选中文字后原地替换为译文，用母语起草、一键发出外语。
+- **多服务、AI 提示词与历史收藏** —— 内置 Apple 翻译、有道、Google 与离线英汉词典，支持接入 OpenAI、Claude、Gemini、DeepSeek 等兼容接口，支持自定义提示词、Markdown 排版、朗读及导出历史与收藏。
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="Docs/assets/demo-selection-translate.gif" width="380" alt="划词翻译演示" /><br />
+      <img src="Docs/assets/demo-selection-translate.gif" width="400" alt="划词翻译演示" /><br />
       <sub><b>划词翻译</b> —— 在任意应用选中文本，快捷键即时翻译</sub>
     </td>
     <td align="center" width="50%">
-      <img src="Docs/assets/demo-screenshot-translate.gif" width="380" alt="截图翻译演示" /><br />
-      <sub><b>截图翻译</b> —— 框选图片或图表中的文字，本机识别并翻译</sub>
+      <img src="Docs/assets/demo-screenshot-translate.gif" width="400" alt="截图翻译演示" /><br />
+      <sub><b>截图翻译</b> —— 框选图片或字幕中的文字，本机识别并翻译</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-image-translation.gif" width="400" alt="原图翻译演示" /><br />
+      <sub><b>原图翻译</b> —— 框选图片原地回填译文，支持原图 / 译图切换与导出</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-translate-replace.gif" width="400" alt="翻译并替换演示" /><br />
+      <sub><b>翻译并替换</b> —— 在聊天或输入框用母语起草，一键原地替换为译文</sub>
     </td>
   </tr>
 </table>
 
-<p align="center">
-  <img src="Docs/assets/demo-translate-replace.gif" width="680" alt="翻译并替换演示" /><br />
-  <sub><b>翻译并替换</b> —— 在聊天或输入框用母语起草，一键原地替换为译文</sub>
-</p>
-
 ### 截图、标注与钉图
 
-- **区域、整窗与智能选区** —— 冻结屏幕后拖选区域或点选窗口，也可组合多个窗口、恢复上次选区或复制 HEX 色值。开启智能选区后可选取窗口里的控件。
-- **无损标注** —— 添加箭头、形状、序号、文字、马赛克或聚焦高亮。可撤销、重做，并按原始分辨率导出 PNG/JPG 或通过 macOS 分享。比如用箭头标出网页上需要同事修改的按钮。
-- **滚动长截图** —— 向上或向下滚动时实时拼接并预览。完成后可继续标注、复制、保存、分享、钉图或提取文字。
-- **悬浮钉图** —— 将截图、剪贴板图片或文字固定在其他窗口上方。可调整缩放和不透明度，也可在原处重新标注。做设计时，可以钉住参考图，边做边对照。
+- **区域、整窗与智能选区** —— 冻结屏幕后拖选区域、点选窗口或智能识别控件，支持组合多窗口、恢复上次选区与复制 HEX 色值。
+- **无损标注** —— 添加箭头、形状、序号、文字、马赛克与聚焦高亮，支持撤销重做、原分辨率导出 PNG/JPG 及 macOS 系统分享。
+- **滚动长截图** —— 向上或向下滚动时实时拼接与预览，完成后可继续标注、复制、保存、钉图或提取文字。
+- **悬浮钉图** —— 将截图、剪贴板图片或纯文字固定在屏幕最前，支持缩放、透明度调节与原位重新标注。
 
 <table>
   <tr>
@@ -87,26 +77,24 @@
   </tr>
 </table>
 
-### 在本机提取文字
+### 本机 OCR 与个性化设置
 
-- **本机 OCR 与智能排版** —— Vision 在设备上识别文字。识别后可在原图中直接选择文字，在旁边编辑、整理段落、翻译或导出 TXT。想引用扫描件里的一段话，可以先对照原图校对，再复制到笔记里。
-- **静默 OCR 与图片导入** —— 将识别结果直接复制到剪贴板，或通过 Finder「打开方式」、拖放和剪贴板导入图片。也可直接导入本地图片进行标注。
+- **本机 OCR 与智能排版** —— Apple Vision 离线识别文字，支持原图直接划选、智能分栏排版、静默复制到剪贴板，以及通过 Finder、拖放或剪贴板导入图片。
+- **AI 视觉识别（可选）** —— 除本机 Vision 外，也可在设置中接入视觉模型服务，在同一窗口内按需切换识别来源。
+- **主题外观与自定义** —— 自由调整快捷键、翻译与 OCR 服务顺序、截图工具条与六种界面语言；浅色 / 深色可分别选用内置主题，设置窗口保留 macOS 原生外观，仅带主题强调色。
 
-<p align="center">
-  <img src="Docs/assets/demo-ocr.gif" width="680" alt="OCR 提取文字演示" /><br />
-  <sub><b>OCR 提取文字</b> —— 框选任意区域提取正文，支持原图对照、智能排版与送译</sub>
-</p>
-
-### 按自己的习惯设置
-
-- 在设置中调整常用语言、翻译服务顺序、全局快捷键和截图工具条。浮窗可跟随鼠标或记住位置，也可钉住。
-- 颜色模式可在系统、浅色、深色之间选择，缩略图直接预览效果；浅色和深色可分别选用内置主题。主题完整作用于翻译浮窗、钉图、OCR 结果和截图工具，设置窗口保留 macOS 系统外观，只带主题强调色。
-- 支持减弱动态效果以及六种界面语言（简中、繁中、英、日、韩、西）。
-
-<p align="center">
-  <img src="Docs/assets/demo-settings.gif" width="680" alt="设置与自定义演示" /><br />
-  <sub><b>设置与主题</b> —— 自由配置快捷键、翻译与 OCR 服务、工具条及主题外观</sub>
-</p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-ocr.gif" width="400" alt="OCR 提取文字演示" /><br />
+      <sub><b>OCR 提取文字</b> —— 框选任意区域提取正文，支持原图对照、智能排版与送译</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-settings.gif" width="400" alt="设置与主题演示" /><br />
+      <sub><b>设置与主题</b> —— 自由配置快捷键、翻译与 OCR 服务、工具条及主题外观</sub>
+    </td>
+  </tr>
+</table>
 
 ## 下载
 

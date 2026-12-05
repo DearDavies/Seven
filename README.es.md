@@ -19,60 +19,50 @@
 
 <h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">Descargar última versión</a></h3>
 
-<p align="center">Firmada y notarizada por Apple · Actualizaciones automáticas integradas</p>
+<p align="center">Firmada y notarizada por Apple · Actualizaciones automáticas integradas · Código abierto (MIT)</p>
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <strong>Español</strong>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/assets/ui-overview-dark.png" />
-    <img src="Docs/assets/ui-overview.png" width="840" alt="Vista general de Seven: traducción multiservicio, historial y favoritos, OCR junto a la imagen original, anotación de capturas, captura con desplazamiento y ajustes de servicios de traducción." />
-  </picture>
-</p>
-
-## Por qué Seven
-
-Lee documentos en otro idioma, responde en una lengua distinta o anota una captura de pantalla desde la misma app en la barra de menús. Seven es software libre bajo licencia MIT y está notarizada por Apple.
-
 ## Funciones principales
 
 ### Traduce y reescribe en cualquier app
 
-- **Traducción de selección y entrada** — Selecciona texto en otra app y pulsa el atajo para traducirlo, o usa el atajo de entrada para abrir el panel. Elige un idioma de destino directamente o deja que Seven alterne entre tus dos idiomas preferidos.
-- **Traducción de captura** — Pulsa el atajo y dibuja un recuadro sobre texto que no puedes seleccionar, como texto en imágenes o subtítulos. Seven reconoce el texto en tu Mac y lo envía al panel de traducción.
-- **Traducción sobre la imagen** — Selecciona un área con la misma indicación que en la traducción de capturas. También puedes traducir desde la barra de captura. El texto de la imagen se reconoce en tu Mac. Durante la traducción, un barrido recorre la selección de arriba abajo y se repite tras una breve pausa. Al principio, la traducción usa el primer servicio de su propia lista. Si configuras el doble clic para fijar, puedes hacer doble clic en un espacio vacío para fijar la imagen visible.
-- **Traducir y reemplazar** — Selecciona texto en un campo editable y pulsa el atajo. Seven comprueba el campo y la selección originales antes de escribir la traducción de vuelta. Por ejemplo, redacta una respuesta en tu idioma dentro de un chat y conviértela al inglés en el mismo campo.
-- **Servicios de traducción y lectura en voz alta** — Usa Apple Translation, Youdao, Google o un diccionario offline inglés–chino descargable. Añade tu propia clave API para servicios en streaming como OpenAI, Claude, Gemini y DeepSeek, o usa un endpoint compatible. Copia o escucha tanto el texto original como los resultados.
-  Si Google Translate sigue indicando que el acceso está restringido tras el reintento automático, cambia de red o de servidor proxy y vuelve a intentarlo.
-- **Prompts de IA personalizados** — Resume, reescribe o extrae puntos clave en el mismo panel, con resultados en Markdown nativo y copia de bloques de código en un clic.
-- **Historial y favoritos** — Busca textos originales y traducciones entre servicios, guarda favoritos en una colección aparte y exporta cualquiera de las colecciones en JSON o Markdown.
+- **Traducción de selección, entrada y captura** — Resalta texto en cualquier app, abre el panel de entrada o captura texto de imágenes y subtítulos, alternando automáticamente entre tus dos idiomas preferidos.
+- **Traducción sobre la imagen** — Selecciona un área directamente o desde la barra de captura para superponer la traducción sobre la imagen; alterna entre el original y el resultado, copia, guarda o sigue editando.
+- **Traducir y reemplazar** — Redacta en tu idioma dentro de un chat o campo editable y reemplázalo en el mismo sitio por la traducción.
+- **Varios servicios, prompts de IA e historial** — Incluye Apple Translation, Youdao, Google y diccionario offline inglés–chino, además de OpenAI, Claude, Gemini, DeepSeek o endpoints compatibles con prompts personalizados, Markdown, lectura en voz alta y exportación a JSON/Markdown.
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="Docs/assets/demo-selection-translate.gif" width="380" alt="Demostración de traducción de selección" /><br />
+      <img src="Docs/assets/demo-selection-translate.gif" width="400" alt="Demostración de traducción de selección" /><br />
       <sub><b>Traducir selección</b> — resalta texto en cualquier app y tradúcelo al instante</sub>
     </td>
     <td align="center" width="50%">
-      <img src="Docs/assets/demo-screenshot-translate.gif" width="380" alt="Demostración de traducción de captura" /><br />
-      <sub><b>Traducir captura</b> — captura texto no seleccionable en imágenes o gráficos</sub>
+      <img src="Docs/assets/demo-screenshot-translate.gif" width="400" alt="Demostración de traducción de captura" /><br />
+      <sub><b>Traducir captura</b> — captura texto en imágenes o subtítulos y tradúcelo en tu Mac</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-image-translation.gif" width="400" alt="Demostración de traducción sobre la imagen" /><br />
+      <sub><b>Traducción sobre la imagen</b> — superpone la traducción en su sitio, compara y exporta</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-translate-replace.gif" width="400" alt="Demostración de traducir y reemplazar" /><br />
+      <sub><b>Traducir y reemplazar</b> — redacta en tu idioma y reemplázalo directamente en chats o campos de texto</sub>
     </td>
   </tr>
 </table>
 
-<p align="center">
-  <img src="Docs/assets/demo-translate-replace.gif" width="680" alt="Demostración de traducir y reemplazar" /><br />
-  <sub><b>Traducir y reemplazar</b> — redacta en tu idioma y reemplázalo directamente en chats o campos de texto</sub>
-</p>
-
 ### Captura, anota y fija en pantalla
 
-- **Regiones, ventanas y selección inteligente** — Congela la pantalla para seleccionar un área o una ventana, combina varias ventanas, restaura la última región o copia un color HEX. Activa la selección inteligente para elegir controles concretos dentro de las ventanas.
-- **Anotación no destructiva** — Añade flechas, formas, llamadas numeradas, texto, pixelado o foco destacado. Deshaz o rehace ediciones, exporta PNG o JPG a resolución original o usa el menú Compartir de macOS. Por ejemplo, señala con una flecha el botón que un compañero debe cambiar.
-- **Captura con desplazamiento** — Desplázate arriba o abajo para unir una captura larga con vista previa en vivo. Anota, copia, guarda, comparte, fija o extrae texto del resultado.
-- **Notas e imágenes fijadas** — Mantén una captura, una imagen del portapapeles o texto flotando sobre otras ventanas. Ajusta el zoom y la opacidad o anota directamente sobre el pin. Ideal para fijar una imagen de referencia mientras diseñas.
+- **Regiones, ventanas y selección inteligente** — Congela la pantalla para seleccionar áreas, ventanas o controles de la interfaz, combinar varias ventanas, restaurar la última región o copiar colores HEX.
+- **Anotación no destructiva** — Añade flechas, formas, llamadas numeradas, texto, pixelado o foco destacado con deshacer/rehacer, exportación PNG/JPG a resolución original y menú Compartir de macOS.
+- **Captura con desplazamiento** — Desplázate arriba o abajo para unir una captura larga con vista previa en vivo, y después anota, copia, guarda, fija o extrae texto.
+- **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto sobre otras ventanas con zoom, opacidad y reanotación en el sitio.
 
 <table>
   <tr>
@@ -87,26 +77,24 @@ Lee documentos en otro idioma, responde en una lengua distinta o anota una captu
   </tr>
 </table>
 
-### Extrae texto en tu Mac
+### OCR local y personalización
 
-- **OCR local y formato inteligente** — Apple Vision reconoce el texto directamente en tu Mac. Selecciona texto sobre la propia imagen y usa el panel contiguo para editar, reorganizar párrafos, traducir o exportar como TXT. Puedes cotejar una cita contra una página escaneada antes de copiarla en tus notas.
-- **OCR silencioso e importación de imágenes** — Copia el resultado directamente al portapapeles o envía una imagen a OCR desde «Abrir con» en Finder, arrastrando y soltando o desde el portapapeles. También puedes abrir imágenes locales para anotarlas.
+- **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión, con selección directa sobre la imagen original, reorganización de párrafos, copia silenciosa al portapapeles e importación desde Finder, arrastrar y soltar o portapapeles.
+- **OCR visual con IA (opcional)** — Conecta modelos con visión en Ajustes junto a Apple Vision y cambia de origen de reconocimiento en la misma ventana de OCR.
+- **Temas y preferencias** — Configura atajos globales, orden de servicios de traducción y OCR, barra de captura y seis idiomas de interfaz; elige temas distintos para modo claro y oscuro mientras Ajustes conserva el aspecto nativo de macOS con el color de acento del tema.
 
-<p align="center">
-  <img src="Docs/assets/demo-ocr.gif" width="680" alt="Demostración de OCR local" /><br />
-  <sub><b>OCR local</b> — captura cualquier zona para extraer, editar, reorganizar o traducir texto</sub>
-</p>
-
-### Adáptalo a tu estilo
-
-- Configura idiomas frecuentes, orden de servicios de traducción, atajos globales y acciones de la barra de captura. El panel de traducción puede seguir al cursor, recordar su posición o quedarse fijado.
-- Elige el modo de color (sistema, claro u oscuro) con miniaturas que muestran el resultado, y un tema integrado distinto para el modo claro y el oscuro. Los temas se aplican por completo al panel de traducción, las imágenes fijadas, los resultados de OCR y las herramientas de captura; Ajustes conserva la apariencia de macOS y solo adopta el color de acento del tema.
-- Compatible con Reducir movimiento y seis idiomas de interfaz (inglés, chino simplificado, chino tradicional, japonés, coreano y español).
-
-<p align="center">
-  <img src="Docs/assets/demo-settings.gif" width="680" alt="Demostración de ajustes y personalización" /><br />
-  <sub><b>Ajustes y temas</b> — personaliza atajos, servicios, barras de herramientas y apariencia</sub>
-</p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-ocr.gif" width="400" alt="Demostración de OCR local" /><br />
+      <sub><b>OCR local</b> — captura cualquier zona para extraer, editar, reorganizar o traducir texto</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-settings.gif" width="400" alt="Demostración de ajustes y personalización" /><br />
+      <sub><b>Ajustes y temas</b> — personaliza atajos, servicios, barras de herramientas y apariencia</sub>
+    </td>
+  </tr>
+</table>
 
 ## Descarga
 
