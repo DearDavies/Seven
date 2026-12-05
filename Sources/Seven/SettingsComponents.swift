@@ -1294,10 +1294,11 @@ struct SettingsSecondaryList: NSViewRepresentable {
                 trailing = name.leadingAnchor
             }
             if let enabled = item.enabled {
-                let button = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleService(_:)))
+                let button = SettingsServiceCheckbox(checkboxWithTitle: "", target: self, action: #selector(toggleService(_:)))
                 button.translatesAutoresizingMaskIntoConstraints = false
                 button.state = enabled ? .on : .off; button.controlSize = .small; button.tag = row
                 button.isEnabled = item.allowsToggle
+                button.applyTheme(palette)
                 button.setAccessibilityLabel(L10n.format("enable", String(describing: item.title)))
                 button.setContentHuggingPriority(.required, for: .horizontal)
                 button.setContentCompressionResistancePriority(.required, for: .horizontal)
