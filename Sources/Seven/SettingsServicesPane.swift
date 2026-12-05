@@ -59,8 +59,10 @@ private struct SettingsFreeModelsButton: View {
 
     var body: some View {
         let title = L10n.text("freeModelsGuide")
-        Button(title) {
+        Button {
             NSWorkspace.shared.open(FreeModelsGuide.url(for: L10n.language))
+        } label: {
+            Label(title, systemImage: "sparkles")
         }
         .buttonStyle(SettingsFreeModelsButtonStyle(isHovered: isHovered, isFocused: isFocused))
         .focused($isFocused)
@@ -70,41 +72,31 @@ private struct SettingsFreeModelsButton: View {
     }
 }
 
+/// Accent-tinted capsule so the guide stands out from the neutral page controls.
 private struct SettingsFreeModelsButtonStyle: ButtonStyle {
     @Environment(\.theme) private var theme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     let isHovered: Bool
     let isFocused: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Design.Radius.guideButton)
-        return configuration.label
-            .font(Design.Text.title.font)
-            .foregroundStyle(ThemeStyle.nativePrimary)
-            .padding(.horizontal, Design.Space.m)
-            .padding(.vertical, Design.Space.xs)
-            .background {
-                shape.fill(theme.swiftUI.surfaceRaised.opacity(reduceTransparency ? 1 : 0.8))
-                    .overlay {
-                        if configuration.isPressed {
-                            shape.fill(theme.swiftUI.controlPressedFill)
-                        } else if isHovered {
-                            shape.fill(theme.swiftUI.controlHoverFill)
-                            shape.fill(.linearGradient(
-                                colors: [.white.opacity(theme.variant == .dark ? 0.12 : 0.42), .clear],
-                                startPoint: .top,
-                                endPoint: .center
-                            ))
-                        }
-                    }
-            }
-            .overlay {
-                shape.strokeBorder(
-                    isFocused ? theme.swiftUI.focusStroke : theme.swiftUI.separator.opacity(0.55),
-                    lineWidth: Design.Layout.dividerWidth
-                )
-            }
-            .contentShape(shape)
+        let tint = theme.isSystem ? Color.accentColor : theme.swiftUI.accentFill
+        let fillOpacity = configuration.isPressed ? 0.28 : isHovered ? 0.2 : 0.13
+        return HStack(spacing: Design.Space.xs) {
+            configuration.label.labelStyle(.titleAndIcon)
+        }
+        .font(Design.Settings.rowFont.weight(.medium))
+        .foregroundStyle(tint)
+        .padding(.horizontal, Design.Space.m)
+        .padding(.vertical, Design.Space.xs)
+        .background(Capsule().fill(tint.opacity(fillOpacity)))
+        .overlay {
+            Capsule().strokeBorder(
+                isFocused ? theme.swiftUI.focusStroke : tint.opacity(0.3),
+                lineWidth: Design.Layout.dividerWidth
+            )
+        }
+        .contentShape(Capsule())
+        .animation(.easeOut(duration: 0.12), value: isHovered)
     }
 }

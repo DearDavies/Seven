@@ -466,8 +466,6 @@ enum Design {
         static let block: CGFloat = 8
         /// Small controls and keycaps.
         static let control: CGFloat = 5
-        /// Softens the corners of the settings guide button.
-        static let guideButton: CGFloat = 10
         /// Corner radius ratio for service brand icons relative to side length, matching macOS app icons.
         static let brandTileRatio: CGFloat = 0.225
     }
