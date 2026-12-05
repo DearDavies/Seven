@@ -75,6 +75,7 @@ private struct SettingsFreeModelsButton: View {
 /// Accent-tinted capsule so the guide stands out from the neutral page controls.
 private struct SettingsFreeModelsButtonStyle: ButtonStyle {
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let isHovered: Bool
     let isFocused: Bool
@@ -97,6 +98,6 @@ private struct SettingsFreeModelsButtonStyle: ButtonStyle {
             )
         }
         .contentShape(Capsule())
-        .animation(.easeOut(duration: 0.12), value: isHovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
     }
 }
