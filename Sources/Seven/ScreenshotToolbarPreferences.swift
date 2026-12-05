@@ -3,11 +3,11 @@ import Combine
 
 enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
     case rectangle, ellipse, line, arrow, pencil, mosaic, text, highlight
-    case undo, redo, ocr, scroll, save, share, pin, copy, cancel, drag
+    case undo, redo, ocr, imageTranslation, scroll, save, share, pin, copy, cancel, drag
     case edit, reset
     var id: Self { self }
     static let tools: [Self] = [.rectangle,.ellipse,.line,.arrow,.pencil,.mosaic,.text,.highlight]
-    static let editableOperations:[Self] = [.ocr,.scroll,.share,.pin]
+    static let editableOperations:[Self] = [.ocr,.imageTranslation,.scroll,.share,.pin]
     static let builtInOperations:[Self] = [.undo,.redo,.save,.edit,.reset,.copy,.cancel]
     static let operations:[Self] = editableOperations+builtInOperations+[.drag]
     var tool: ScreenshotEditorTool? { ScreenshotEditorTool.toolbarCases.first { String(describing:$0) == rawValue } }
@@ -17,6 +17,7 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         case .undo:return L10n.text("undo")
         case .redo:return L10n.text("redo")
         case .ocr:return L10n.text("recognizeText")
+        case .imageTranslation:return L10n.text("imageTranslation.action")
         case .scroll:return L10n.text("scrollingScreenshot")
         case .save:return L10n.text("saveScreenshot")
         case .pin:return L10n.text("pinImage")
@@ -32,7 +33,14 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
     static let allowedKeys=Array("0123456789abcdefghijklmnopqrstuvwxyz").map(String.init)
     var defaultKey: String? {
         if let index=Self.tools.firstIndex(of:self) {return String(index+1)}
-        switch self {case .ocr:return "o";case .scroll:return "l";case .share:return "h";case .pin:return "p";default:return nil}
+        switch self {
+        case .ocr: return "o"
+        case .imageTranslation: return "t"
+        case .scroll: return "l"
+        case .share: return "h"
+        case .pin: return "p"
+        default: return nil
+        }
     }
     enum Context:Hashable {case screenshotEdit,longCapture,pinEdit,pinIdle}
     var contexts:Set<Context> {
@@ -40,7 +48,7 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .edit:return [.longCapture,.pinIdle]
         case .reset:return [.longCapture]
-        case .scroll:return [.screenshotEdit]
+        case .scroll,.imageTranslation:return [.screenshotEdit]
         case .undo,.redo:return [.screenshotEdit,.pinEdit]
         case .pin:return [.screenshotEdit,.longCapture]
         case .save,.share,.ocr:return [.screenshotEdit,.longCapture,.pinEdit,.pinIdle]
@@ -56,6 +64,7 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         case .edit:return "square.and.pencil"
         case .reset:return "arrow.counterclockwise"
         case .ocr:return "text.viewfinder"
+        case .imageTranslation:return "translate"
         case .scroll:return "rectangle.arrowtriangle.2.outward"
         case .save:return "square.and.arrow.down"
         case .share:return "square.and.arrow.up"
@@ -108,8 +117,17 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         }
     }
     func item(_ action:ScreenshotToolbarAction)->Item {
-        var value=items[action.rawValue] ?? Item(visible:true,key:action.defaultKey)
-        if action.acceptsKey {value.key=value.key ?? action.defaultKey}else{value.key=nil}
+        var value = items[action.rawValue] ?? Item(visible: true, key: nil)
+        if action.acceptsKey {
+            let implicit = action.defaultKey
+            if action == .imageTranslation, value.key == nil,
+               ScreenshotToolbarAction.allCases.contains(where: {
+                   $0 != action && !$0.contexts.isDisjoint(with: action.contexts) && items[$0.rawValue]?.key == implicit
+               }) {
+                return value
+            }
+            value.key = value.key ?? implicit
+        } else { value.key = nil }
         return value
     }
     func setVisible(_ value:Bool,for action:ScreenshotToolbarAction) { var valueItem=item(action);valueItem.visible=value;items[action.rawValue]=valueItem;persist() }

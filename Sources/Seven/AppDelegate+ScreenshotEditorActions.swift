@@ -9,6 +9,28 @@ extension AppDelegate {
         }
         editor.onPin = { [weak self] image in self?.showScreenshotPin(image) }
         editor.onOCR = { [weak self] image in self?.showScreenshotOCR(image) }
+        editor.onEditTranslatedImage = { [weak self] image, context, captureRect in
+            guard let self else { return }
+            // The translated bitmap already includes the source annotations and output clip.
+            let editor = ScreenshotEditorWindowController(image: image, context: .centered(context), outputCornerRadius: 0)
+            self.configureScreenshotEditor(editor)
+            if let captureRect {
+                editor.onExportSuccess = { [weak self] in
+                    self?.frozenScreenshotCapture.rememberArea(captureRect, on: context.screenFrame)
+                }
+            }
+            self.presentScreenshotEditor(editor)
+        }
+        editor.makeImageTranslationPlan = { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try self.model.imageTranslationPlan()
+        }
+        editor.imageTranslationServices = { [weak self] in self?.model.serviceInstances ?? [] }
+        editor.makeAlternateImageTranslationPlan = { [weak self] id in
+            guard let self else { throw CancellationError() }
+            return try self.model.imageTranslationPlan(using: id)
+        }
+        editor.onOpenImageTranslationSettings = { [weak self] in self?.showImageTranslationServiceSettings() }
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
             editor.onScroll = { [weak editor, weak self] _ in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
@@ -66,6 +88,10 @@ extension AppDelegate {
         controller.onOpenImage = { [weak self] in self?.openLocalImageOCR() }
         controller.onOpenFiles = { [weak self] urls in self?.openImageFiles(urls) }
         controller.onOpenOCRServices = { [weak self] in self?.showOCRServiceSettings() }
+        controller.onTranslateImage = { [weak self] image in
+            guard let self, self.canOpenImageEntry else { return }
+            self.presentImportedImage(image, forOCR: false, translateImage: true)
+        }
         controller.aiServices = { OCRAIServiceStore.shared.menuServices() }
         controller.observeAIServiceChanges(OCRAIServiceStore.shared.changes)
         controller.onTranslate = { [weak self] text in

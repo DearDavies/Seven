@@ -7,6 +7,8 @@ import AppKit
     private(set) var selection: CGRect
     private(set) var aspectRatio: ScreenshotAspectRatio = .free
     var onSelectionChanged: (() -> Void)?
+    var onSelectionDragEnded: (() -> Void)?
+    var isDraggingSelection: Bool { handle != nil || moving || creating }
     var onInteraction: (() -> Void)?
     private var baseline = CGRect.zero
     private var anchor = CGPoint.zero
@@ -137,7 +139,9 @@ import AppKit
         if !selection.contains(point) { NSCursor.arrow.set() }
     }
     override func mouseUp(with event: NSEvent) {
+        let endedDrag = isDraggingSelection
         handle = nil; moving = false; creating = false
+        if endedDrag { onSelectionDragEnded?() }
         let point = convert(event.locationInWindow, from: nil)
         if selection.contains(point) { NSCursor.openHand.set() } else { NSCursor.arrow.set() }
     }

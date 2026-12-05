@@ -1,6 +1,6 @@
 import AppKit
 
-/// Persists tool parameters only; never saves screenshots, text, selections, or the currently active tool.
+/// Persists screenshot tool options and the translation service choice without storing image or text content.
 final class ScreenshotToolPreferences {
     private var smartSelection = true
     static let smartSelectionKey = "screenshotSmartSelection.v1"
@@ -18,6 +18,18 @@ final class ScreenshotToolPreferences {
         get { CGFloat(defaults?.double(forKey: "screenshotOutputCornerRadius.v1") ?? cornerRadius) }
         set { cornerRadius = Double(newValue); defaults?.set(cornerRadius, forKey: "screenshotOutputCornerRadius.v1") }
     }
+    private var translationService: TranslationProviderID?
+    var imageTranslationService: TranslationProviderID? {
+        get {
+            guard let defaults else { return translationService }
+            return defaults.string(forKey: "screenshotTranslationService.v1").map(TranslationProviderID.init(rawValue:))
+        }
+        set {
+            translationService = newValue
+            defaults?.set(newValue?.rawValue, forKey: "screenshotTranslationService.v1")
+        }
+    }
+
     init(defaults: UserDefaults? = nil) { self.defaults = defaults }
     func options(for tool: ScreenshotEditorTool) -> ScreenshotToolOptions {
         if let value = values[tool.rawValue] { return value }

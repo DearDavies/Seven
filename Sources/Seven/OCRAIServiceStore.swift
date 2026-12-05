@@ -18,7 +18,7 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
 
     // OCR defaults use documented image-input models (verified 2026-12-01).
     static let presets: [(provider: ServiceProvider, model: String)] = [
-        (.openAI, "gpt-5-mini"),             // developers.openai.com/api/docs/models/gpt-5-mini
+        (.openAI, ServiceProvider.openAI.defaultModel), // developers.openai.com/api/docs/models/gpt-6-luna (2026-12-04)
         (.claude, "claude-haiku-5-5"),       // platform.claude.com/docs/en/models/overview
         (.gemini, "gemini-3.8-flash"),       // aistudio.google.com/docs/models/gemini-3.8-flash
         (.deepSeek, "deepseek-flash"),      // api-docs.deepseek.com/guides/vision/

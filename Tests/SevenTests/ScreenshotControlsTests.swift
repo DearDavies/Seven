@@ -71,6 +71,21 @@ import XCTest
         XCTAssertFalse(value.item(.rectangle).visible)
         XCTAssertEqual(value.item(.ocr).key, try XCTUnwrap(ScreenshotToolbarAction.ocr.defaultKey))
     }
+
+    func testAddingImageTranslationPreservesTheExistingOwnerOfT() throws {
+        let name = "ImageTranslationShortcut.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let saved: [String: ScreenshotToolbarPreferences.Item] = [
+            ScreenshotToolbarAction.rectangle.rawValue: .init(visible: true, key: "t")
+        ]
+        defaults.set(try JSONEncoder().encode(saved), forKey: "screenshotToolbar.v1")
+        let preferences = ScreenshotToolbarPreferences(defaults: defaults)
+        XCTAssertEqual(preferences.action(for: try key("t"), context: .screenshotEdit), .rectangle)
+        XCTAssertNil(preferences.item(.imageTranslation).key)
+        XCTAssertTrue(preferences.setKey("g", for: .imageTranslation))
+        XCTAssertEqual(preferences.action(for: try key("g"), context: .screenshotEdit), .imageTranslation)
+    }
     func testPinCloseCombinationIsLocalAndMenuUsesCurrentCombination() throws {
         let close=ScreenshotPinShortcuts.closeCurrent(defaults:nil),all=HotKeyManager(defaults:nil,allowsUnset:true,scope:.local)
         let shortcut=KeyboardShortcut(keyCode:UInt32(kVK_ANSI_K),carbonModifiers:UInt32(cmdKey|optionKey),keyLabel:"K")

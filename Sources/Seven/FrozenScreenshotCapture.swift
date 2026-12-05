@@ -111,7 +111,7 @@ final class FrozenScreenshotCaptureCoordinator {
         self.defaults = defaults
     }
 
-    func start(purpose: FrozenCapturePurpose = .screenshot, completion: @escaping Completion) {
+    func start(purpose: FrozenCapturePurpose = .screenshot, usesTextSelectionGuides: Bool = false, completion: @escaping Completion) {
         guard prepareCapture(completion) else { return }
         self.purpose = purpose
         freeze(completion) { coordinator, frames, token in
@@ -119,11 +119,11 @@ final class FrozenScreenshotCaptureCoordinator {
                 coordinator.finish(.failure(.captureFailed), token: token)
                 return
             }
-            coordinator.showSelection(frames: frames, purpose: purpose, token: token)
+            coordinator.showSelection(frames: frames, purpose: purpose, usesTextSelectionGuides: usesTextSelectionGuides, token: token)
         }
     }
 
-    private func showSelection(frames: [FrozenScreenshotFrame], purpose: FrozenCapturePurpose, token: UUID) {
+    private func showSelection(frames: [FrozenScreenshotFrame], purpose: FrozenCapturePurpose, usesTextSelectionGuides: Bool, token: UUID) {
         let mouse = NSEvent.mouseLocation
         let candidates: [FrozenWindowCandidate]
         if let windowCandidatesProvider { candidates = windowCandidatesProvider() }
@@ -144,9 +144,12 @@ final class FrozenScreenshotCaptureCoordinator {
             panel.isOpaque = true
             panel.acceptsMouseMovedEvents = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.contentView = FrozenSelectionView(frame: CGRect(origin: .zero, size: frame.screenFrame.size), image: frame.image,
-                                                   screenFrame: frame.screenFrame, candidates: candidates, smartSelectionEnabled: smartSelectionEnabled, outputCornerRadius: purpose.isTextSelection ? 0 : ScreenshotToolPreferences(defaults: defaults).outputCornerRadius,capturePreferences:ScreenshotCapturePreferences(defaults:defaults), purpose: purpose,
-                                                   fullScreen: { [weak self] in
+            panel.contentView = FrozenSelectionView(
+                frame: CGRect(origin: .zero, size: frame.screenFrame.size), image: frame.image,
+                screenFrame: frame.screenFrame, candidates: candidates, smartSelectionEnabled: smartSelectionEnabled,
+                outputCornerRadius: purpose.isTextSelection ? 0 : ScreenshotToolPreferences(defaults: defaults).outputCornerRadius,
+                capturePreferences: ScreenshotCapturePreferences(defaults: defaults), purpose: purpose,
+                usesTextSelectionGuides: usesTextSelectionGuides, fullScreen: { [weak self] in
                 self?.finishArea(CGRect(origin: .zero, size: frame.screenFrame.size), in: frame, token: token)
             }, previousArea: { [weak self] in
                 guard let self, self.captureGeneration == token,
@@ -392,6 +395,7 @@ final class FrozenSelectionView: ThemedDrawingView {
     private var smartCache = FrozenSmartSelectionCache()
     private let capturePreferences:ScreenshotCapturePreferences
     private let purpose: FrozenCapturePurpose
+    private let usesTextSelectionGuides: Bool
     private var manualHierarchyPoint:CGPoint?
     private var smartTarget: FrozenSmartRegion?
     private var lastSmartPoint: CGPoint?
@@ -413,6 +417,7 @@ final class FrozenSelectionView: ThemedDrawingView {
     init(frame: CGRect, image: CGImage, screenFrame: CGRect, candidates: [FrozenWindowCandidate], smartSelectionEnabled: Bool = true,
          smartSelector: any FrozenSmartSelecting = SystemFrozenSmartSelection(),
          primaryScreenTop: CGFloat? = nil, outputCornerRadius: CGFloat = 0,capturePreferences:ScreenshotCapturePreferences = ScreenshotCapturePreferences(), purpose: FrozenCapturePurpose = .screenshot,
+         usesTextSelectionGuides: Bool = false,
          fullScreen: @escaping () -> Void, previousArea: @escaping () -> Void,
          toggleWindow: @escaping (FrozenWindowCandidate) -> Void = { _ in }, finishWindows: @escaping () -> Void = {},
          writeColor: @escaping (String) -> Bool = { value in
@@ -422,6 +427,7 @@ final class FrozenSelectionView: ThemedDrawingView {
          complete: @escaping (CGRect?, FrozenWindowCandidate?) -> Void) {
         self.capturePreferences=capturePreferences
         self.purpose = purpose
+        self.usesTextSelectionGuides = usesTextSelectionGuides || purpose.isTextSelection
         self.smartSelectionEnabled = smartSelectionEnabled; self.smartSelector = smartSelector
         self.smartGeometry = FrozenSmartGeometry(screenFrame: screenFrame,
             pixelSize: CGSize(width: image.width, height: image.height),
@@ -437,8 +443,8 @@ final class FrozenSelectionView: ThemedDrawingView {
         self.fullScreen = fullScreen; self.previousArea = previousArea
         super.init(frame: frame)
         autoresizingMask = [.width, .height]
-        guides.showsCrosshair = !purpose.isTextSelection && capturePreferences.crosshair
-        guides.showsHints = purpose.isTextSelection || capturePreferences.hints
+        guides.showsCrosshair = !self.usesTextSelectionGuides && capturePreferences.crosshair
+        guides.showsHints = self.usesTextSelectionGuides || capturePreferences.hints
         refreshInterfaceLanguage()
         addSubview(guides)
         addSubview(magnifier)
@@ -448,8 +454,8 @@ final class FrozenSelectionView: ThemedDrawingView {
         guides.shortcuts = FrozenCaptureGuidesView.shortcuts
         guides.hintTitle = L10n.text("screenshotShortcuts")
         magnifier.setAccessibilityLabel(L10n.text("pixelMagnifier"))
-        if purpose.isTextSelection { guides.shortcuts = [("R", L10n.text("capture.previousArea"))]; guides.hintTitle = L10n.text("selectionShortcuts") }
-        if purpose == .scroll { guides.shortcuts = [("R", L10n.text("capture.previousArea")), ("F", L10n.text("selectFullScreen")), ("⇧", L10n.text("holdToCaptureASquareArea"))]; guides.hintTitle = L10n.text("scrollingScreenshotArea") }
+        if usesTextSelectionGuides { guides.shortcuts = [("R", L10n.text("capture.previousArea"))]; guides.hintTitle = L10n.text("selectionShortcuts") }
+        else if purpose == .scroll { guides.shortcuts = [("R", L10n.text("capture.previousArea")), ("F", L10n.text("selectFullScreen")), ("⇧", L10n.text("holdToCaptureASquareArea"))]; guides.hintTitle = L10n.text("scrollingScreenshotArea") }
     }
     required init?(coder: NSCoder) { nil }
     override var acceptsFirstResponder: Bool { true }
@@ -526,7 +532,7 @@ final class FrozenSelectionView: ThemedDrawingView {
     }
     private func updateMagnifier(at point:CGPoint) {
         magnifier.update(image:sourceImage,point:point,screenSize:bounds.size)
-        if purpose.isTextSelection || !capturePreferences.magnifier {magnifier.isHidden=true}
+        if usesTextSelectionGuides || !capturePreferences.magnifier { magnifier.isHidden = true }
     }
     override func scrollWheel(with event:NSEvent) {
         guard !awaitingWindowCapture,smartSelectionEnabled,!commandHeld,anchor==nil,let point=pointer,let window=hovered,event.deltaY != 0 else{return}

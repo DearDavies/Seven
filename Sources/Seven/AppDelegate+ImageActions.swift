@@ -2,7 +2,8 @@ import AppKit
 
 extension AppDelegate {
     var canOpenImageEntry: Bool {
-        !frozenScreenshotCapture.isCapturing && scrollCapture == nil && !screenshotEditors.contains { $0.window?.isVisible == true }
+        !frozenScreenshotCapture.isCapturing && scrollCapture == nil
+            && !screenshotEditors.contains { $0.window?.isVisible == true || $0.isAwaitingImageTranslationSettings }
     }
     @objc func openLocalImage() { chooseImage(forOCR: false) }
     @objc func openLocalImageOCR() { chooseImage(forOCR: true) }
@@ -29,14 +30,16 @@ extension AppDelegate {
         do { presentImportedImage(try ImageImport.file(url), forOCR: forOCR) }
         catch { showImageImportError(error as? ImageImportError ?? .unreadable) }
     }
-    private func presentImportedImage(_ image: NSImage, forOCR: Bool) {
+    func presentImportedImage(_ image: NSImage, forOCR: Bool, translateImage: Bool = false) {
         inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
         if forOCR { showScreenshotOCR(image); return }
         ocrWindowController?.hide()
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         let context = ScreenshotCenteredEditorContext(screenFrame: screen.frame, background: nil)
         let editor = ScreenshotEditorWindowController(image: image, context: .centered(context))
-        configureScreenshotEditor(editor); presentScreenshotEditor(editor)
+        configureScreenshotEditor(editor)
+        if translateImage { editor.beginImageTranslation() }
+        presentScreenshotEditor(editor)
     }
     private func showImageImportError(_ error: ImageImportError) {
         NSApp.activate(ignoringOtherApps: true)

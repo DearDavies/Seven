@@ -11,6 +11,7 @@ extension AppDelegate {
     @objc func screenshotTranslate() { startScreenshotTranslation() }
 
     @objc func captureScreenshot() { startImageCapture(mode: .region) }
+    @objc func captureImageTranslation() { startImageCapture(mode: .region, translateImage: true) }
     @objc func captureFullScreen() { startImageCapture(mode: .fullScreen) }
     @objc func capturePreviousArea() { startImageCapture(mode: .previousArea) }
 
@@ -32,10 +33,9 @@ extension AppDelegate {
     }
 
     private enum ImageCaptureMode { case region, fullScreen, previousArea }
-    private func startImageCapture(mode: ImageCaptureMode) {
+    private func startImageCapture(mode: ImageCaptureMode, translateImage: Bool = false) {
         // Skip capture when a capture or editor overlay is already active to avoid capturing the overlay in the base image.
-        guard !frozenScreenshotCapture.isCapturing, scrollCapture == nil,
-              !screenshotEditors.contains(where: { $0.window?.isVisible == true }) else { return }
+        guard canOpenImageEntry else { return }
         inputReplacement.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()
@@ -51,6 +51,7 @@ extension AppDelegate {
                 }
                 let editor = ScreenshotEditorWindowController(image: image, context: .selection(context))
                 self.configureScreenshotEditor(editor, captureRect: self.frozenScreenshotCapture.lastCaptureRect)
+                if translateImage { editor.beginImageTranslation() }
                 self.presentScreenshotEditor(editor)
             case .failure(.cancelled): break
             case .failure(let error):
@@ -58,7 +59,7 @@ extension AppDelegate {
             }
         }
         switch mode {
-        case .region: frozenScreenshotCapture.start(completion: completion)
+        case .region: frozenScreenshotCapture.start(usesTextSelectionGuides: translateImage, completion: completion)
         case .fullScreen: frozenScreenshotCapture.captureFullScreen(completion: completion)
         case .previousArea: frozenScreenshotCapture.capturePreviousArea(completion: completion)
 
@@ -110,8 +111,7 @@ extension AppDelegate {
     }
 
     internal func startScreenshotTranslation() {
-        guard !frozenScreenshotCapture.isCapturing, scrollCapture == nil,
-              !screenshotEditors.contains(where: { $0.window?.isVisible == true }) else { return }
+        guard canOpenImageEntry else { return }
         inputReplacement.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()

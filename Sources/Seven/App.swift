@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         identifierID: 2,
         actionLabel: "截图翻译"
     )
+    internal let imageTranslationHotKeyManager = HotKeyManager(
+        storageKey: "imageTranslation.hotKey.v1", identifierID: 20, actionLabel: "原图翻译", allowsUnset: true
+    )
     internal let regionCaptureHotKeyManager = HotKeyManager.regionCapture()
     internal let fullCaptureHotKeyManager = HotKeyManager(storageKey:"fullCaptureHotKey.v1",identifierID:8,actionLabel:"全屏截图",allowsUnset:true)
     internal let previousCaptureHotKeyManager = HotKeyManager(storageKey:"previousCaptureHotKey.v1",identifierID:9,actionLabel:"截图上次区域",allowsUnset:true)
@@ -118,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ocrWindowController?.close()
         hotKeyManager.stop()
         screenshotHotKeyManager.stop()
+        imageTranslationHotKeyManager.stop()
         inputHotKeyManager.stop()
         regionCaptureHotKeyManager.stop();fullCaptureHotKeyManager.stop();previousCaptureHotKeyManager.stop()
         replacementHotKeyManager.stop()
@@ -135,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             replacementHotKeyManager: replacementHotKeyManager,
             hotKeyManager: hotKeyManager,
             screenshotHotKeyManager: screenshotHotKeyManager,
+            imageTranslationHotKeyManager: imageTranslationHotKeyManager,
             pinVisibilityHotKeyManager: pinVisibilityHotKeyManager, clipboardPinHotKeyManager: clipboardPinHotKeyManager,
             ocrShortcuts:ocrShortcuts, imageEntryShortcuts:imageEntryShortcuts,
             closePinHotKeyManager:closePinHotKeyManager,closeAllPinsHotKeyManager:closeAllPinsHotKeyManager,

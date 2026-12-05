@@ -24,7 +24,9 @@ extension AppDelegate {
         inputMenuItem=add(L10n.text("translateTypedText"),#selector(showPanel),inputHotKeyManager)
         replacementMenuItem=add(L10n.text("translateAndReplace"),#selector(translateAndReplace),replacementHotKeyManager)
         let statusMenu = AppStatusMenu.build(
-            translation: [selectionMenuItem, screenshotMenuItem, inputMenuItem, replacementMenuItem, add(L10n.text("history.title"),#selector(showHistory))],
+            translation: [selectionMenuItem, screenshotMenuItem,
+                add(L10n.text("imageTranslation.action"), #selector(captureImageTranslation), imageTranslationHotKeyManager),
+                inputMenuItem, replacementMenuItem, add(L10n.text("history.title"),#selector(showHistory))],
             screenshots: [add(L10n.text("screenshot"),#selector(captureScreenshot),regionCaptureHotKeyManager),
                 add(L10n.text("scrollingScreenshot"),#selector(captureLongScreenshot),imageEntryShortcuts.scroll),
                 add(L10n.text("openLocalImage"),#selector(openLocalImage),imageEntryShortcuts.file),
@@ -40,6 +42,7 @@ extension AppDelegate {
     internal func setupHotKeys() {
         hotKeyManager.onHotKey = { [weak self] in self?.handleSelectionHotKey() }
         screenshotHotKeyManager.onHotKey = { [weak self] in self?.startScreenshotTranslation() }
+        imageTranslationHotKeyManager.onHotKey = { [weak self] in self?.captureImageTranslation() }
         replacementHotKeyManager.onHotKey = { [weak self] in self?.translateAndReplace() }
         inputHotKeyManager.onHotKey = { [weak self] in self?.handleInputHotKey() }
         regionCaptureHotKeyManager.onHotKey = { [weak self] in self?.captureScreenshot() }
@@ -58,6 +61,7 @@ extension AppDelegate {
         updateShortcutConflictNames()
         hotKeyManager.start()
         screenshotHotKeyManager.start()
+        imageTranslationHotKeyManager.start()
         inputHotKeyManager.start()
         replacementHotKeyManager.start()
         regionCaptureHotKeyManager.start();fullCaptureHotKeyManager.start();previousCaptureHotKeyManager.start()
@@ -71,6 +75,7 @@ extension AppDelegate {
             (inputHotKeyManager, .key("translateTypedText")),
             (hotKeyManager, .key("translateSelection")),
             (screenshotHotKeyManager, .key("translateScreenshot")),
+            (imageTranslationHotKeyManager, .key("imageTranslation.action")),
             (replacementHotKeyManager, .key("translateAndReplace")),
             (pinVisibilityHotKeyManager, .key("showOrHideAllPins")),
             (clipboardPinHotKeyManager, .key("pinFromClipboard")),
@@ -151,6 +156,10 @@ extension AppDelegate {
     @objc func quitSeven() { NSApp.terminate(nil) }
     @objc func showSettings() { presentSettings() }
     func showOCRServiceSettings() { presentSettings(section: .ocrService) }
+    func showImageTranslationServiceSettings() -> NSWindow? {
+        presentSettings(section: .service)
+        return settingsWindowController.window
+    }
     @objc func showAbout() { presentSettings(section: .about) }
     @objc func checkForSevenUpdates() { updater.installAvailableUpdate() }
 

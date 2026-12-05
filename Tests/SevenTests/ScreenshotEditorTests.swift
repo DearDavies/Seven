@@ -74,6 +74,26 @@ import XCTest
         XCTAssertEqual(outside.redComponent, 1, accuracy: 0.01)
     }
 
+    func testRestartingRecognitionScanDropsTheFadingScanImmediately() throws {
+        let canvas = ScreenshotEditorCanvas(image: NSImage(size: NSSize(width: 300, height: 200)))
+        let layer = try XCTUnwrap(canvas.layer)
+        let baseline = layer.sublayers?.count ?? 0
+        canvas.setImageTranslationScanning(true)
+        canvas.setImageTranslationScanning(false)
+        canvas.setImageTranslationScanning(true)
+        XCTAssertEqual(layer.sublayers?.count ?? 0, baseline + 1)
+    }
+
+    func testReplacingTheImageDropsTheFadingRecognitionScan() throws {
+        let canvas = ScreenshotEditorCanvas(image: NSImage(size: NSSize(width: 300, height: 200)))
+        let layer = try XCTUnwrap(canvas.layer)
+        let baseline = layer.sublayers?.count ?? 0
+        canvas.setImageTranslationScanning(true)
+        canvas.setImageTranslationScanning(false)
+        canvas.replaceImage(NSImage(size: NSSize(width: 200, height: 120)), rebasing: .zero)
+        XCTAssertEqual(layer.sublayers?.count ?? 0, baseline)
+    }
+
     func testCommittedTextCanBeEditedAgainAndUndoRestoresItsPreviousContent() throws {
         let image = NSImage(size: NSSize(width: 300, height: 200))
         let canvas = ScreenshotEditorCanvas(image: image)

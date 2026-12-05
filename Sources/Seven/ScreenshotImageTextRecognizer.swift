@@ -7,15 +7,20 @@ import os
 struct ScreenshotImageTextRecognizer: TextRecognizing {
     private static let diagnostics = Logger(subsystem: "com.crissun.seven", category: "ocr")
     var language: String = LanguageCatalog.automatic
+    var prioritizesQRCode = true
+    var usesLanguageCorrection = false
+    var separatesImageMetadata = false
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         try Task.checkCancellation()
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
-            let input = CIImage(cgImage: image)
-            let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(), options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-            let codes = detector?.features(in: input).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
-            try Task.checkCancellation()
-            if !codes.isEmpty { return RecognizedOCRText(text: codes.joined(separator: "\n"), averageConfidence: 1) }
+            if prioritizesQRCode {
+                let input = CIImage(cgImage: image)
+                let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(), options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+                let codes = detector?.features(in: input).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
+                try Task.checkCancellation()
+                if !codes.isEmpty { return RecognizedOCRText(text: codes.joined(separator: "\n"), averageConfidence: 1) }
+            }
             let started = ProcessInfo.processInfo.systemUptime
             let strategy = try OCRVerticalTiling.strategy(for: image)
             let slices = OCRVerticalTiling.slices(for: strategy, height: image.height)
@@ -57,14 +62,23 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
         request.minimumTextHeight = 0.001
         request.automaticallyDetectsLanguage = language == LanguageCatalog.automatic
         if language != LanguageCatalog.automatic { request.recognitionLanguages = [language] }
-        request.usesLanguageCorrection = false
+        request.usesLanguageCorrection = usesLanguageCorrection
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let lines = try autoreleasepool {
                 try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
-                return (request.results ?? []).compactMap { observation -> OCRTextLine? in
-                    guard let candidate = observation.topCandidates(1).first else { return nil }
-                    return OCRTextLine(text: candidate.string, boundingBox: observation.boundingBox, confidence: candidate.confidence)
+                return (request.results ?? []).flatMap { observation -> [OCRTextLine] in
+                    guard let candidate = observation.topCandidates(1).first else { return [] }
+                    let original = OCRTextLine(text: candidate.string, boundingBox: observation.boundingBox, confidence: candidate.confidence)
+                    let text = candidate.string
+                    guard separatesImageMetadata, let time = ImageTranslationTextPolicy.relativeTimeRange(in: text),
+                          let bounds = try? candidate.boundingBox(for: time) else { return [original] }
+                    let prefix = text.startIndex..<time.lowerBound
+                    guard let base = try? candidate.boundingBox(for: prefix) else { return [original] }
+                    return [
+                        OCRTextLine(text: String(text[prefix]), boundingBox: base.boundingBox, confidence: candidate.confidence),
+                        OCRTextLine(text: String(text[time]), boundingBox: bounds.boundingBox, confidence: candidate.confidence)
+                    ]
                 }
             }
             try Task.checkCancellation()
@@ -84,9 +98,17 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
 
 /// Snapshots OCR preferences when starting a task so silent capture and the result window share the same recognition languages.
 struct OCRPreferredTextRecognizer: TextRecognizing {
+    var prioritizesQRCode = true
+    var usesLanguageCorrection = false
+    var separatesImageMetadata = false
+
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         let language = UserDefaults.standard.string(forKey: OCRRecognitionLanguages.preferenceKey) ?? LanguageCatalog.automatic
         let supported = OCRRecognitionLanguages.supported()
-        return try await ScreenshotImageTextRecognizer(language: supported.contains(language) ? language : LanguageCatalog.automatic).recognizeText(in: image)
+        return try await ScreenshotImageTextRecognizer(
+            language: supported.contains(language) ? language : LanguageCatalog.automatic,
+            prioritizesQRCode: prioritizesQRCode, usesLanguageCorrection: usesLanguageCorrection,
+            separatesImageMetadata: separatesImageMetadata
+        ).recognizeText(in: image)
     }
 }

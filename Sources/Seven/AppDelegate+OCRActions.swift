@@ -9,8 +9,7 @@ extension AppDelegate {
 
     @objc func captureOCR() { startOCR(.standard) }
     func startOCR(_ mode:OCRMode) {
-        guard !frozenScreenshotCapture.isCapturing,scrollCapture == nil,
-              !screenshotEditors.contains(where:{$0.window?.isVisible==true}) else{return}
+        guard canOpenImageEntry else { return }
         inputReplacement.cancel();cancelSelectionWork();cancelScreenshotWork();model.cancel()
         ocrWindowController?.hide() // Keep the previous result without freezing our own result window into this capture selection.
         let token=screenshotGate.begin()
