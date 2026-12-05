@@ -34,7 +34,6 @@ import UniformTypeIdentifiers
     }
     var onOpenFiles: (([URL]) -> Void)?
     var onTranslate: ((String) -> Void)?
-    var onTranslateImage: ((NSImage) -> Void)? { didSet { updateActions() } }
     var onClose: ((ScreenshotOCRWindowController) -> Void)?
     var aiServices: () -> [OCRAIService] = { [] } {
         didSet { refreshServices() }
@@ -66,7 +65,6 @@ import UniformTypeIdentifiers
     }
     private let copyButton = AnimatedSymbolButton(symbol: "doc.on.doc", label: L10n.text("copyText"), size: Design.Icon.action)
     private let translateButton = SymbolButton(symbol: "translate", label: L10n.text("translate"), size: Design.Icon.action)
-    private let translateImageButton = SymbolButton(symbol: "translate", label: L10n.text("imageTranslation.action"), size: Design.Icon.action)
     private let exportButton = SymbolButton(symbol: "square.and.arrow.down", label: L10n.text("exportText"), size: Design.Icon.action)
     private let pinButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("pinWindow2"), size: Design.Icon.action)
     private let originalButton = SymbolButton(symbol: "photo", label: L10n.text("originalImage"), size: Design.Icon.action)
@@ -203,8 +201,7 @@ import UniformTypeIdentifiers
         originalButton.target = self; originalButton.action = #selector(toggleOriginal); originalButton.isEnabled = image != nil
         updateOriginalButton()
         openButton.target = self; openButton.action = #selector(openImage)
-        translateImageButton.target = self; translateImageButton.action = #selector(translateImage)
-        let top = NSStackView(views: [NSView(), openButton, translateImageButton, originalButton, pinButton])
+        let top = NSStackView(views: [NSView(), openButton, originalButton, pinButton])
         top.spacing = Design.Space.s
         sourceButton.target = self
         sourceButton.action = #selector(showSourceMenu)
@@ -216,7 +213,7 @@ import UniformTypeIdentifiers
         translateButton.target = self; translateButton.action = #selector(translateText)
         exportButton.target = self; exportButton.action = #selector(exportText)
         copyButton.target = self; copyButton.action = #selector(copyText)
-        for button in [openButton, copyButton, pinButton, originalButton, translateButton, translateImageButton, exportButton] {
+        for button in [openButton, copyButton, pinButton, originalButton, translateButton, exportButton] {
             button.widthAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
             button.heightAnchor.constraint(equalToConstant: Design.OCR.actionSize).isActive = true
         }
@@ -420,7 +417,6 @@ import UniformTypeIdentifiers
         openButton.updateLocalizedLabel(L10n.text("openImage"))
         copyButton.updateLocalizedLabel(L10n.text("copyText"))
         translateButton.updateLocalizedLabel(L10n.text("translate"))
-        translateImageButton.updateLocalizedLabel(L10n.text("imageTranslation.action"))
         exportButton.updateLocalizedLabel(L10n.text("exportText"))
         sourceButton.setAccessibilityLabel(L10n.text("ocr.source"))
         cancelButton.title = L10n.text("cancel")
@@ -658,10 +654,6 @@ import UniformTypeIdentifiers
         onTranslate?(textView.string)
         if !isPinned { hide() }
     }
-    @objc private func translateImage() {
-        restoreOriginalIfNeeded()
-        if let image { onTranslateImage?(image) }
-    }
     @objc private func exportText() {
         let panel = NSSavePanel(); panel.allowedContentTypes = [.plainText]; panel.nameFieldStringValue = "Seven_OCR.txt"
         guard let window else { return }
@@ -697,7 +689,6 @@ import UniformTypeIdentifiers
         copyButton.isEnabled = !textView.string.isEmpty; translateButton.isEnabled = !textView.string.isEmpty
         exportButton.isEnabled = !textView.string.isEmpty; layoutButton.isEnabled = canApplyLayout
         let hasImage = image != nil || compressedImage != nil
-        translateImageButton.isHidden = !hasImage || onTranslateImage == nil
         let sourceName = displayedAI.map { origin in
             availableServices.first { $0.id == origin.id }?.name ?? origin.name
         } ?? L10n.text("ocr.localResult")

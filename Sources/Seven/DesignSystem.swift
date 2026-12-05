@@ -497,8 +497,10 @@ enum Design {
         static let settle: TimeInterval = 0.6
         /// Duration for tracking height as streamed text grows (frame-by-frame tracking, not a transition; higher values lag).
         static let follow: TimeInterval = 0.10
-        /// One top-to-bottom pass of the recognition beam while image OCR runs; the beam returns at the same pace.
-        static let screenshotRecognitionSweep: TimeInterval = 1.1
+        /// One top-to-bottom pass of the recognition beam while image translation runs; passes repeat from the top.
+        static let screenshotRecognitionSweep: TimeInterval = 1.8
+        /// Pause off screen between recognition beam passes.
+        static let screenshotRecognitionRest: TimeInterval = 0.35
         /// Frame interval for speaker wave animation (playback cadence, not a transition).
         static let speakerFrame: TimeInterval = 0.35
 
@@ -531,7 +533,10 @@ enum Design {
         static let screenshotMosaic = "checkerboard.rectangle"
         /// SVG template asset for the six-dot drag handle.
         static let screenshotDrag = "ScreenshotDragHandle"
-        private static let customFallbacks = [swapLanguages: "arrow.left.arrow.right", screenshotFocus: "square.on.square"]
+        /// `translate` first ships in macOS 14.4; earlier macOS 14 releases show the closest older symbol.
+        private static let customFallbacks = [
+            swapLanguages: "arrow.left.arrow.right", screenshotFocus: "square.on.square", "translate": "character.bubble"
+        ]
 
         /// Resolves a symbol by name: checks system SF Symbols first, then Seven's bundled custom symbols, and finally falls back to a system symbol.
         static func symbol(_ name: String, description: String? = nil, tint: NSColor? = nil) -> NSImage? {
