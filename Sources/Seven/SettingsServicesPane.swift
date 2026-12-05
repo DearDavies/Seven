@@ -54,27 +54,57 @@ extension SettingsView {
 }
 
 private struct SettingsFreeModelsButton: View {
+    @State private var isHovered = false
+    @FocusState private var isFocused: Bool
+
     var body: some View {
         let title = L10n.text("freeModelsGuide")
-        let button = Button {
+        Button(title) {
             NSWorkspace.shared.open(FreeModelsGuide.url(for: L10n.language))
-        } label: {
-            Text(title)
-                .font(Design.Text.label.font)
-                .foregroundStyle(ThemeStyle.nativePrimary)
         }
-
-        Group {
-            if #available(macOS 26, *) {
-                button.buttonStyle(.glass)
-            } else {
-                button
-                    .buttonStyle(.bordered)
-                    .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
-            }
-        }
-        .buttonBorderShape(.roundedRectangle(radius: Design.Radius.block))
+        .buttonStyle(SettingsFreeModelsButtonStyle(isHovered: isHovered, isFocused: isFocused))
+        .focused($isFocused)
+        .onHover { isHovered = $0 }
         .help(title)
         .fixedSize()
+    }
+}
+
+private struct SettingsFreeModelsButtonStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    let isHovered: Bool
+    let isFocused: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Design.Radius.guideButton)
+        return configuration.label
+            .font(Design.Text.title.font)
+            .foregroundStyle(ThemeStyle.nativePrimary)
+            .padding(.horizontal, Design.Space.m)
+            .padding(.vertical, Design.Space.xs)
+            .background {
+                shape.fill(theme.swiftUI.surfaceRaised.opacity(reduceTransparency ? 1 : 0.8))
+                    .overlay {
+                        if configuration.isPressed {
+                            shape.fill(theme.swiftUI.controlPressedFill)
+                        } else if isHovered {
+                            shape.fill(theme.swiftUI.controlHoverFill)
+                            shape.fill(.linearGradient(
+                                colors: [.white.opacity(theme.variant == .dark ? 0.12 : 0.42), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            ))
+                        }
+                    }
+            }
+            .overlay {
+                shape.strokeBorder(
+                    isFocused ? theme.swiftUI.focusStroke : theme.swiftUI.separator.opacity(0.55),
+                    lineWidth: Design.Layout.dividerWidth
+                )
+            }
+            .contentShape(shape)
     }
 }
