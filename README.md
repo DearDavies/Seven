@@ -44,7 +44,7 @@ Read a foreign-language document, reply in another language, or mark up a screen
 - **Screenshot translation** — Press the shortcut and draw a box around text you can't highlight, such as text in an image or subtitles. Seven recognizes the text on your Mac and passes it to the translation panel.
 - **Translate in place** — Select a region with the same on-screen guidance as screenshot translation, or start from the screenshot toolbar. Image text is recognized on your Mac, with a sweep that moves down the selection, pausing briefly before each pass, while translating. The translation service initially follows the first entry in its own list. Switch between the original and translated images, then copy, save, pin with the configured double-click action, or open the image in the editor.
 - **Translate & Replace** — Select text in an editable field and press the shortcut. Seven verifies the original field and selection before writing the translation back. For example, draft a WeChat or Telegram reply in Chinese, then turn it into English in the message field.
-- **Translation services and read-aloud** — Use Apple Translation, Youdao, Google, or a downloadable offline English–Chinese dictionary. Bring an API key for streaming services such as OpenAI, Claude, Gemini, and DeepSeek, or use a compatible endpoint. Copy or listen to the input and results. In Translation Services, choose [Free Models Guide](https://crismakes.github.io/Seven/free-models/?lang=en) to find free tiers, trials, and local models with setup details for Seven.
+- **Translation services and read-aloud** — Use Apple Translation, Youdao, Google, or a downloadable offline English–Chinese dictionary. Bring an API key for streaming services such as OpenAI, Claude, Gemini, and DeepSeek, or use a compatible endpoint. Copy or listen to the input and results.
   If Google Translate reports an access restriction after retrying, switch to a different network or proxy server and try again.
 - **Custom AI prompts** — Summarize, rewrite, or pull out key points in the translation panel, with readable Markdown results and one-click code copying.
 - **History and favorites** — Search original text and translations across services, keep favorites in a separate collection, and export either collection as JSON or Markdown.
@@ -100,7 +100,8 @@ Read a foreign-language document, reply in another language, or mark up a screen
 ### Make it yours
 
 - Set common languages, translation service order, global shortcuts, and screenshot toolbar actions. The translation panel can follow the pointer, remember its position, or stay pinned.
-- Choose from system, light, and dark appearances, with Reduce Motion support and six interface languages (English, Simplified Chinese, Traditional Chinese, Japanese, Korean, and Spanish).
+- Pick System, Light, or Dark color mode from thumbnails that preview the result, and choose a built-in theme separately for light and dark. Themes fully style the translation panel, pins, OCR results, and screenshot tools; Settings keeps the macOS appearance and takes only the theme's accent color.
+- Supports Reduce Motion and six interface languages (English, Simplified Chinese, Traditional Chinese, Japanese, Korean, and Spanish).
 
 <p align="center">
   <img src="Docs/assets/demo-settings.gif" width="680" alt="Settings and customization demo" /><br />

@@ -201,7 +201,6 @@
 "enableAServiceInTranslationMode" = "번역 모드의 서비스를 활성화하세요";
 "enableAndExpandAServiceInTranslation" = "번역 모드의 서비스를 활성화하고 펼치세요.";
 "enabledServicesAppearInResultsDragTo" = "활성화한 서비스가 결과에 표시됩니다. 드래그하여 순서를 바꾸세요.";
-"freeModelsGuide" = "무료 모델 가이드";
 "english" = "영어";
 "englishAccent" = "영어 억양";
 "englishChineseDictionary" = "영중 사전";
@@ -742,3 +741,6 @@
 "imageTranslation.noText" = "이미지에서 텍스트를 찾을 수 없습니다";
 "imageTranslation.translationService" = "번역 서비스";
 "imageTranslation.firstService" = "목록의 첫 번째 서비스 사용";
+"theme.lightTheme" = "라이트 테마";
+"theme.darkTheme" = "다크 테마";
+"theme.systemDefault" = "시스템 기본값";

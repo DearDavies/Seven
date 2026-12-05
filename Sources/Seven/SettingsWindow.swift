@@ -42,7 +42,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             window.contentMinSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.minimumHeight)
             window.contentMaxSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.maximumHeight)
             window.setFrameAutosaveName("SevenSettingsWindowV2")
-            window.contentView = NSHostingView(rootView: SettingsView(
+            window.contentView = ChromeHostingView(content: SettingsView(
                 model: model,
                 replacementHotKeyManager: replacementHotKeyManager,
                 inputHotKeyManager: inputHotKeyManager,

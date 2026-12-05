@@ -27,8 +27,14 @@ private struct SettingsFocusFixture: View {
 @MainActor
 final class SettingsTextFocusTests: XCTestCase {
     func testSettingsInputsUseThemeOnFirstFocusBeforeTyping() throws {
+        let preset = ThemePreset.resolve("catppuccin", for: .light)
+        // Content windows show the theme selection fill; settings windows (chrome) keep the system highlight.
+        try assertFirstFocus(using: preset.palette(for: .light), selection: preset.palette(for: .light).selectionFill)
+        try assertFirstFocus(using: preset.chromePalette(for: .light), selection: NSColor.selectedTextBackgroundColor)
+    }
+
+    private func assertFirstFocus(using theme: ThemePalette, selection: NSColor) throws {
         _ = NSApplication.shared
-        let theme = ThemePreset.resolve("catppuccin", for: .light).palette(for: .light)
         let fields = VStack {
             SettingsInputRow(title: "Endpoint", text: .constant("https://api.example.com/v1"))
             SettingsKeyRow(title: "API Key", text: .constant(""), focused: .constant(false), reveal: {}, onSubmit: {})
@@ -50,7 +56,9 @@ final class SettingsTextFocusTests: XCTestCase {
             XCTAssertTrue(window.makeFirstResponder(field))
             let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
             XCTAssertTrue(window.firstResponder === editor)
-            XCTAssertEqual(editor.insertionPointColor, theme.accent, field.accessibilityLabel() ?? "")
+            let label = "\(theme.isSystem ? "chrome" : "full") \(field.accessibilityLabel() ?? "")"
+            XCTAssertEqual(editor.insertionPointColor, theme.accent, label)
+            XCTAssertEqual(editor.selectedTextAttributes[.backgroundColor] as? NSColor, selection, label)
         }
     }
 

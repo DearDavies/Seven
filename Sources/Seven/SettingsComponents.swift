@@ -77,7 +77,6 @@ extension EnvironmentValues {
 }
 
 struct SettingsGroup<Content: View, Footer: View>: View {
-    @Environment(\.theme) private var theme
     @Environment(\.settingsDetailMode) private var detailMode
     let title: String?
     let description: String?
@@ -96,8 +95,8 @@ struct SettingsGroup<Content: View, Footer: View>: View {
             }
         } else {
             Section {
-                descriptionRow.listRowBackground(theme.isSystem ? nil : theme.swiftUI.blockFill)
-                content.listRowBackground(theme.isSystem ? nil : theme.swiftUI.blockFill)
+                descriptionRow
+                content
             } header: {
                 heading
             } footer: { styledFooter }
@@ -448,11 +447,11 @@ struct SettingsToggleRow: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.switch).tint(theme.isSystem ? nil : theme.swiftUI.switchFill).controlSize(.mini).settingsSmartTarget("AXCheckBox")
+            }.toggleStyle(.switch).tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill).controlSize(.mini).settingsSmartTarget("AXCheckBox")
         } else {
             VStack(alignment: .leading, spacing: Design.Space.xs) {
                 Toggle(isOn: $isOn) { Text(title).font(Design.Settings.rowFont) }
-                .toggleStyle(.switch).tint(theme.isSystem ? nil : theme.swiftUI.switchFill)
+                .toggleStyle(.switch).tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
                 .controlSize(.mini).settingsSmartTarget("AXCheckBox")
                 if let explanation { Text(explanation).font(Design.Text.note.font).foregroundStyle(ThemeStyle.inkSecondary).fixedSize(horizontal: false, vertical: true) }
             }
@@ -760,7 +759,7 @@ struct SettingsLanguageAdditionList: NSViewRepresentable {
         init(_ parent: SettingsLanguageAdditionList) { self.parent = parent }
         func numberOfRows(in tableView: NSTableView) -> Int { parent.choices.count }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            palette.isSystem ? nil : ThemedTableRow(palette: palette)
+            palette.usesNativeAccent ? nil : ThemedTableRow(palette: palette)
         }
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let choice = parent.choices[row]
@@ -894,7 +893,7 @@ struct SettingsExpandableTextRow: View {
                     SettingsLinkLabel(title: L10n.text(expanded ? "collapse" : "show"))
                 }
                 .buttonStyle(.link)
-                .tint(theme.isSystem ? nil : theme.swiftUI.link)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.link)
                 .modifier(SettingsHoverStyle())
                 .accessibilityLabel(L10n.format(expanded ? "collapseDetails" : "showDetails", accessibilityLabel))
             }
@@ -997,7 +996,7 @@ struct SettingsSliderRow: View {
         LabeledContent {
             HStack(spacing: Design.Space.s) {
                 slider
-                    .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
+                    .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
                     .frame(width: Design.Settings.sliderWidth)
                     .accessibilityLabel(title)
                     .accessibilityValue(accessibilityValueLabel ?? valueLabel)
@@ -1020,7 +1019,7 @@ struct SettingsLinearProgress: View {
     var body: some View {
         ProgressView(value: value)
             .progressViewStyle(.linear)
-            .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
+            .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
     }
 }
 
@@ -1521,7 +1520,7 @@ struct SettingsPanel<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(ThemeStyle.blockFill, in: RoundedRectangle(cornerRadius: Design.Radius.block))
+            .background(ThemeStyle.formCardFill, in: RoundedRectangle(cornerRadius: Design.Radius.block))
             .clipShape(RoundedRectangle(cornerRadius: Design.Radius.block))
     }
 }
@@ -1599,7 +1598,7 @@ struct SettingsLinkRow: View {
         SettingsControlRow(title) {
             Link(destination: destination) { SettingsLinkLabel(title: text) }
                 .buttonStyle(.link)
-                .tint(theme.isSystem ? nil : theme.swiftUI.link)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.link)
                 .modifier(SettingsHoverStyle())
         }
     }
@@ -1610,7 +1609,7 @@ private struct SettingsLinkLabel: View {
     let title: String
 
     var body: some View {
-        if theme.isSystem {
+        if theme.usesNativeAccent {
             Text(title)
         } else {
             Text(title).foregroundStyle(theme.swiftUI.link)
@@ -1712,7 +1711,7 @@ private final class SettingsHoverFeedbackView: NSView, ThemeApplying {
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { hovered = false }
+        if window == nil { hovered = false } else { ThemeManager.shared.register(self) }
     }
     override func mouseEntered(with event: NSEvent) { hovered = isEnabled }
     override func mouseExited(with event: NSEvent) { hovered = false }
@@ -1830,7 +1829,7 @@ struct SettingsToolbarRow:View {
             Spacer()
                 Toggle(L10n.text("show2"),isOn:Binding(get:{preferences.item(action).visible},set:{preferences.setVisible($0,for:action)}))
                     .toggleStyle(.checkbox)
-                    .tint(theme.isSystem ? nil : theme.swiftUI.switchFill)
+                    .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
                     .frame(width:Design.Settings.toolbarVisibilityWidth)
                     .accessibilityLabel(L10n.format("show3", String(describing: action.title)))
             HStack(spacing:Design.Space.s) {

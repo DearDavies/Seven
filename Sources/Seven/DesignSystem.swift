@@ -170,6 +170,10 @@ enum Design {
         /// Swatch icon size in the native theme menu.
         static let themeSwatchWidth: CGFloat = 24
         static let themeSwatchHeight: CGFloat = 16
+        static let themeSwatchButtonGap: CGFloat = 4
+        /// Translation panel thumbnail in each color mode tile, and the ring marking the selected tile.
+        static let appearanceTileSize = CGSize(width: 80, height: 50)
+        static let appearanceTileRing: CGFloat = 3
 
         /// Compact native list row height matching macOS Preferred Languages.
         static let commonLanguageRowHeight: CGFloat = 24

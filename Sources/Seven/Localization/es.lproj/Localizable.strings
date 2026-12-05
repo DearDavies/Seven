@@ -201,7 +201,6 @@
 "enableAServiceInTranslationMode" = "Activa un servicio en modo de traducción";
 "enableAndExpandAServiceInTranslation" = "Activa y expande un servicio en modo de traducción.";
 "enabledServicesAppearInResultsDragTo" = "Los servicios activos se muestran en los resultados. Arrastra para reordenarlos.";
-"freeModelsGuide" = "Guía de modelos gratuitos";
 "english" = "Inglés";
 "englishAccent" = "Acento del inglés";
 "englishChineseDictionary" = "Diccionario inglés-chino";
@@ -742,3 +741,6 @@
 "imageTranslation.noText" = "No se encontró texto en la imagen";
 "imageTranslation.translationService" = "Servicio de traducción";
 "imageTranslation.firstService" = "Usar el primer servicio de la lista";
+"theme.lightTheme" = "Tema claro";
+"theme.darkTheme" = "Tema oscuro";
+"theme.systemDefault" = "Predeterminado del sistema";

@@ -24,10 +24,7 @@ extension SettingsView {
                 }
             }
             SettingsGroup(L10n.text("appearance")) {
-                SettingsSegmentedRow(title: L10n.text("colorMode"), selection: Binding(
-                    get: { themeManager.appearanceMode },
-                    set: { themeManager.selectAppearanceMode($0) }
-                ), options: AppearanceMode.allCases.map { ($0, $0.title) })
+                SettingsAppearanceModeRow(manager: themeManager)
                 SettingsThemePickerRow(variant: .light, manager: themeManager)
                 SettingsThemePickerRow(variant: .dark, manager: themeManager)
                 SettingsSliderRow(

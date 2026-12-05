@@ -36,7 +36,9 @@ final class SettingsServiceCheckboxTests: XCTestCase {
         let fill = try XCTUnwrap(swatch.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
 
         XCTAssertTrue(usesTint(fill, in: try drawnColors(of: active)))
-        XCTAssertFalse(usesTint(fill, in: try drawnColors(of: locked)))
+        let lockedColors = try drawnColors(of: locked)
+        XCTAssertFalse(usesTint(fill, in: lockedColors))
+        XCTAssertTrue(usesDimmedTint(fill, in: lockedColors), "Locked services dim the theme fill")
         active.performClick(nil)
         XCTAssertEqual(toggled, [false])
         let uncheckedColors = try drawnColors(of: active)
@@ -72,6 +74,15 @@ final class SettingsServiceCheckboxTests: XCTestCase {
             return true
         }
         return try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+    }
+
+    private func usesDimmedTint(_ tint: NSColor, in colors: [NSColor]) -> Bool {
+        colors.contains { pixel in
+            abs(pixel.alphaComponent - Design.Opacity.disabled) < 0.08
+                && abs(pixel.redComponent - tint.redComponent) < 0.05
+                && abs(pixel.greenComponent - tint.greenComponent) < 0.05
+                && abs(pixel.blueComponent - tint.blueComponent) < 0.05
+        }
     }
 
     private func usesTint(_ tint: NSColor, in colors: [NSColor]) -> Bool {

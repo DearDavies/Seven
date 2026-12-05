@@ -236,7 +236,8 @@ struct SettingsView: View {
 
     var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers }
 
-    var body: some View { ThemedContent(content: navigation, manager: themeManager) }
+    /// The settings window hosts this in `ChromeHostingView`, which supplies the chrome-scoped theme.
+    var body: some View { navigation }
 
     private var navigation: some View {
         splitNavigation
@@ -400,7 +401,7 @@ struct SettingsView: View {
     }
 
     private func pageTitleItem(_ title: String) -> some ToolbarContent {
-        let palette = themeManager.palette
+        let palette = themeManager.chromePalette
         return ToolbarItem(id: "settings.pageTitle", placement: .navigation) {
             Text(title)
                 .font(Design.Text.settingsPageTitle.font)
@@ -442,7 +443,7 @@ private struct SettingsUpdateShortcut: View {
         Button(action: updater.installAvailableUpdate) {
             let label = Label(L10n.text("about.updateAvailable"), systemImage: "arrow.down.circle")
                 .frame(maxWidth: .infinity)
-            if theme.isSystem || !canActivate {
+            if theme.usesNativeAccent || !canActivate {
                 label
             } else {
                 label.foregroundStyle(theme.swiftUI.onAccent)

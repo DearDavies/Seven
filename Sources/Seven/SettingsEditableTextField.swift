@@ -53,7 +53,7 @@ struct SettingsEditableTextField: NSViewRepresentable {
         context.coordinator.parent = self
         field.isEnabled = isEnabled
         field.setAccessibilityLabel(title)
-        (field.cell as? CaretCell)?.caretColor = theme.isSystem ? ThemePalette.nativeInsertionPoint : theme.accent
+        (field.cell as? ThemedEditorCell)?.palette = theme
         field.applyTheme(theme, placeholder: placeholder)
         let hasMarkedText = (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
         if !hasMarkedText, field.stringValue != text { field.stringValue = text }
@@ -91,27 +91,28 @@ struct SettingsEditableTextField: NSViewRepresentable {
     }
 
     @MainActor
-    private protocol CaretCell: AnyObject {
-        var caretColor: NSColor { get set }
+    private protocol ThemedEditorCell: AnyObject {
+        var palette: ThemePalette { get set }
     }
 
-    // AppKit sets up the field editor when focus arrives, before the editing delegate is notified.
-    private final class TextFieldCell: NSTextFieldCell, CaretCell {
-        var caretColor = ThemePalette.nativeInsertionPoint
+    // AppKit sets up the shared field editor when focus arrives, before the editing delegate is notified;
+    // apply the caret and selection colors there so the first focus and any auto-selected text match the theme.
+    private final class TextFieldCell: NSTextFieldCell, ThemedEditorCell {
+        var palette = ThemePalette.system
 
         override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
             let editor = super.setUpFieldEditorAttributes(textObj)
-            (editor as? NSTextView)?.insertionPointColor = caretColor
+            (editor as? NSTextView)?.applyThemeSelection(palette)
             return editor
         }
     }
 
-    private final class SecureTextFieldCell: NSSecureTextFieldCell, CaretCell {
-        var caretColor = ThemePalette.nativeInsertionPoint
+    private final class SecureTextFieldCell: NSSecureTextFieldCell, ThemedEditorCell {
+        var palette = ThemePalette.system
 
         override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
             let editor = super.setUpFieldEditorAttributes(textObj)
-            (editor as? NSTextView)?.insertionPointColor = caretColor
+            (editor as? NSTextView)?.applyThemeSelection(palette)
             return editor
         }
     }

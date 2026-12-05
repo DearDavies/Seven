@@ -307,9 +307,9 @@ extension SettingsServiceDraftTests {
         controller.showWindow(nil)
         let window = try XCTUnwrap(controller.window)
         defer { controller.close() }
-        let host = try XCTUnwrap(window.contentView as? NSHostingView<SettingsView>)
-        XCTAssertTrue(host.rootView.model === model)
-        XCTAssertEqual(host.rootView.model.primaryLanguage, "ja")
+        let host = try XCTUnwrap(window.contentView as? ChromeHostingView<SettingsView>)
+        XCTAssertTrue(host.content.model === model)
+        XCTAssertEqual(host.content.model.primaryLanguage, "ja")
         controller.close()
         controller.showWindow(nil)
         XCTAssertTrue(controller.window === window)
@@ -325,13 +325,13 @@ extension SettingsServiceDraftTests {
         controller.showWindow(nil)
         let window = try XCTUnwrap(controller.window as? SettingsCloseConfirmingWindow)
         defer { controller.close() }
-        let host = try XCTUnwrap(window.contentView as? NSHostingView<SettingsView>)
+        let host = try XCTUnwrap(window.contentView as? ChromeHostingView<SettingsView>)
         for _ in 0..<20 where window.onClose == nil {
             host.layoutSubtreeIfNeeded()
             await Task.yield()
         }
         XCTAssertNotNil(window.onClose)
-        let root = host.rootView
+        let root = host.content
         let feedback = root.pageFeedback
         let hotKey = root.inputHotKeyManager
         XCTAssertTrue(hotKey.update(.inputDefault))

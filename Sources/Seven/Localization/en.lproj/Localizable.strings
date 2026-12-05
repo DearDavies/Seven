@@ -201,7 +201,6 @@
 "enableAServiceInTranslationMode" = "Enable a service in Translation mode";
 "enableAndExpandAServiceInTranslation" = "Enable and expand a service in Translation mode first.";
 "enabledServicesAppearInResultsDragTo" = "Enabled services appear in results. Drag to reorder.";
-"freeModelsGuide" = "Free Models Guide";
 "english" = "English";
 "englishAccent" = "English Accent";
 "englishChineseDictionary" = "English–Chinese Dictionary";
@@ -742,3 +741,6 @@
 "imageTranslation.noText" = "No text found in the image";
 "imageTranslation.translationService" = "Translation Service";
 "imageTranslation.firstService" = "Use First Service in List";
+"theme.lightTheme" = "Light Theme";
+"theme.darkTheme" = "Dark Theme";
+"theme.systemDefault" = "System Default";

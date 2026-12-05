@@ -53,6 +53,12 @@ struct ThemeColor: Equatable, ExpressibleByIntegerLiteral {
         return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
     }
 
+    /// CIE L* lightness (0-100) of the opaque color; equal steps look equally distinct at any tone.
+    var lightness: Double {
+        let y = luminance
+        return y > 216.0 / 24389 ? 116 * cbrt(y) - 16 : y * 24389 / 27
+    }
+
     func contrast(against background: Self) -> Double {
         let foreground = over(background).luminance
         let background = background.luminance

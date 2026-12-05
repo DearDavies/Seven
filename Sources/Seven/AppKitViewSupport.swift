@@ -95,7 +95,7 @@ extension NSTextView {
     func applyThemeSelection(_ palette: ThemePalette) {
         if palette.isSystem {
             selectedTextAttributes = ThemePalette.nativeTextSelection
-            insertionPointColor = ThemePalette.nativeInsertionPoint
+            insertionPointColor = palette.usesNativeAccent ? ThemePalette.nativeInsertionPoint : palette.accent
         } else {
             selectedTextAttributes = [.backgroundColor: palette.selectionFill, .foregroundColor: palette.ink]
             insertionPointColor = palette.accent
@@ -156,6 +156,8 @@ extension NSPopUpButton {
     }
 }
 
+/// The system theme keeps native selection. Custom accents draw their own: inset list rows share the sidebar's
+/// neutral fill, and full-width rows use the accent-tinted selection fill.
 class ThemedTableRow: NSTableRowView {
     let palette: ThemePalette
 
@@ -166,10 +168,12 @@ class ThemedTableRow: NSTableRowView {
 
     required init?(coder: NSCoder) { nil }
 
-    override var interiorBackgroundStyle: NSView.BackgroundStyle { palette.isSystem ? super.interiorBackgroundStyle : .normal }
+    override var interiorBackgroundStyle: NSView.BackgroundStyle {
+        palette.usesNativeAccent ? super.interiorBackgroundStyle : .normal
+    }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        if palette.isSystem {
+        if palette.usesNativeAccent {
             super.drawSelection(in: dirtyRect)
         } else {
             let inset = usesInsetSelection

@@ -44,7 +44,7 @@ Lee documentos en otro idioma, responde en una lengua distinta o anota una captu
 - **Traducción de captura** — Pulsa el atajo y dibuja un recuadro sobre texto que no puedes seleccionar, como texto en imágenes o subtítulos. Seven reconoce el texto en tu Mac y lo envía al panel de traducción.
 - **Traducción sobre la imagen** — Selecciona un área con la misma indicación que en la traducción de capturas. También puedes traducir desde la barra de captura. El texto de la imagen se reconoce en tu Mac. Durante la traducción, un barrido recorre la selección de arriba abajo y se repite tras una breve pausa. Al principio, la traducción usa el primer servicio de su propia lista. Si configuras el doble clic para fijar, puedes hacer doble clic en un espacio vacío para fijar la imagen visible.
 - **Traducir y reemplazar** — Selecciona texto en un campo editable y pulsa el atajo. Seven comprueba el campo y la selección originales antes de escribir la traducción de vuelta. Por ejemplo, redacta una respuesta en tu idioma dentro de un chat y conviértela al inglés en el mismo campo.
-- **Servicios de traducción y lectura en voz alta** — Usa Apple Translation, Youdao, Google o un diccionario offline inglés–chino descargable. Añade tu propia clave API para servicios en streaming como OpenAI, Claude, Gemini y DeepSeek, o usa un endpoint compatible. Copia o escucha tanto el texto original como los resultados. En Servicios de traducción, abre [Guía de modelos gratuitos](https://crismakes.github.io/Seven/free-models/?lang=es) para consultar cómo configurar planes gratuitos, pruebas y modelos locales en Seven.
+- **Servicios de traducción y lectura en voz alta** — Usa Apple Translation, Youdao, Google o un diccionario offline inglés–chino descargable. Añade tu propia clave API para servicios en streaming como OpenAI, Claude, Gemini y DeepSeek, o usa un endpoint compatible. Copia o escucha tanto el texto original como los resultados.
   Si Google Translate sigue indicando que el acceso está restringido tras el reintento automático, cambia de red o de servidor proxy y vuelve a intentarlo.
 - **Prompts de IA personalizados** — Resume, reescribe o extrae puntos clave en el mismo panel, con resultados en Markdown nativo y copia de bloques de código en un clic.
 - **Historial y favoritos** — Busca textos originales y traducciones entre servicios, guarda favoritos en una colección aparte y exporta cualquiera de las colecciones en JSON o Markdown.
@@ -100,7 +100,8 @@ Lee documentos en otro idioma, responde en una lengua distinta o anota una captu
 ### Adáptalo a tu estilo
 
 - Configura idiomas frecuentes, orden de servicios de traducción, atajos globales y acciones de la barra de captura. El panel de traducción puede seguir al cursor, recordar su posición o quedarse fijado.
-- Elige entre apariencia del sistema, clara u oscura, con soporte para Reducir movimiento y seis idiomas de interfaz (inglés, chino simplificado, chino tradicional, japonés, coreano y español).
+- Elige el modo de color (sistema, claro u oscuro) con miniaturas que muestran el resultado, y un tema integrado distinto para el modo claro y el oscuro. Los temas se aplican por completo al panel de traducción, las imágenes fijadas, los resultados de OCR y las herramientas de captura; Ajustes conserva la apariencia de macOS y solo adopta el color de acento del tema.
+- Compatible con Reducir movimiento y seis idiomas de interfaz (inglés, chino simplificado, chino tradicional, japonés, coreano y español).
 
 <p align="center">
   <img src="Docs/assets/demo-settings.gif" width="680" alt="Demostración de ajustes y personalización" /><br />
