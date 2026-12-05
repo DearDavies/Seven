@@ -201,6 +201,7 @@
 "enableAServiceInTranslationMode" = "请启用翻译模式的服务";
 "enableAndExpandAServiceInTranslation" = "请先启用并展开一个处于翻译模式的翻译服务。";
 "enabledServicesAppearInResultsDragTo" = "勾选的服务会出现在翻译结果中，可拖动排序";
+"freeModelsGuide" = "免费模型指南";
 "english" = "英语";
 "englishAccent" = "英语口音";
 "englishChineseDictionary" = "简明英汉词典";

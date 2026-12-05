@@ -1475,16 +1475,15 @@ struct SettingsListActions: NSViewRepresentable {
     }
 }
 
-/// Shared layout for service panes: description, equal-height list and detail panels, and a bottom-aligned action bar.
-struct SettingsServicePage<Sidebar: View, Detail: View, Footer: View>: View {
-    let explanation: String
+/// Shared layout for service panes: header, equal-height list and detail panels, and a bottom-aligned action bar.
+struct SettingsServicePage<Header: View, Sidebar: View, Detail: View, Footer: View>: View {
+    @ViewBuilder var header: Header
     @ViewBuilder var sidebar: Sidebar
     @ViewBuilder var detail: Detail
     @ViewBuilder var footer: Footer
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsNote(text: explanation)
-                .padding(.bottom, Design.Space.m)
+            header.padding(.bottom, Design.Space.m)
             HStack(alignment: .top, spacing: Design.Space.l) {
                 SettingsPanel { sidebar }.frame(width: Design.Settings.secondaryListWidth)
                 SettingsPanel { detail }
@@ -1500,10 +1499,20 @@ struct SettingsServicePage<Sidebar: View, Detail: View, Footer: View>: View {
     }
 }
 
-extension SettingsServicePage where Footer == EmptyView {
+extension SettingsServicePage where Header == SettingsNote {
+    init(
+        explanation: String,
+        @ViewBuilder sidebar: () -> Sidebar,
+        @ViewBuilder detail: () -> Detail,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.init(header: { SettingsNote(text: explanation) }, sidebar: sidebar, detail: detail, footer: footer)
+    }
+}
+
+extension SettingsServicePage where Header == SettingsNote, Footer == EmptyView {
     init(explanation: String, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) {
-        self.explanation = explanation
-        self.sidebar = sidebar(); self.detail = detail(); self.footer = EmptyView()
+        self.init(explanation: explanation, sidebar: sidebar, detail: detail, footer: { EmptyView() })
     }
 }
 
