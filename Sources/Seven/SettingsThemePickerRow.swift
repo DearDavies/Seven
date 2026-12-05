@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Light and dark appearances each pick from the same catalog, with swatches previewed in their respective variant.
 struct SettingsThemePickerRow: View {
+    /// Titles are read in `body`; observing the language re-renders the row, and through it the menu, on a switch.
+    @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     let variant: ThemeVariant
     let manager: ThemeManager
 
@@ -23,6 +25,7 @@ struct SettingsThemePickerRow: View {
 /// Color mode chosen from thumbnails of the translation panel in the selected light and dark themes.
 /// The settings window keeps macOS surfaces, so these thumbnails are where the full theme shows.
 struct SettingsAppearanceModeRow: View {
+    @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     let manager: ThemeManager
 
     var body: some View {
@@ -32,7 +35,7 @@ struct SettingsAppearanceModeRow: View {
         LabeledContent {
             HStack(alignment: .top, spacing: Design.Space.m) {
                 ForEach(AppearanceMode.allCases) { mode in
-                    AppearanceModeTile(mode: mode, light: light, dark: dark,
+                    AppearanceModeTile(mode: mode, title: mode.title, light: light, dark: dark,
                                        isSelected: manager.appearanceMode == mode) {
                         manager.selectAppearanceMode(mode)
                     }
@@ -50,6 +53,8 @@ struct SettingsAppearanceModeRow: View {
 private struct AppearanceModeTile: View {
     @Environment(\.theme) private var theme
     let mode: AppearanceMode
+    /// Passed in so a language switch reaches the tile as a changed input.
+    let title: String
     let light: ThemePalette
     let dark: ThemePalette
     let isSelected: Bool
@@ -65,14 +70,14 @@ private struct AppearanceModeTile: View {
                         RoundedRectangle(cornerRadius: Design.Radius.control + ring + 1)
                             .strokeBorder(isSelected ? selectionColor : Color.clear, lineWidth: ring)
                     }
-                Text(mode.title)
+                Text(title)
                     .font(Design.Text.note.font.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? ThemeStyle.nativePrimary : ThemeStyle.nativeSecondary)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(mode.title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
