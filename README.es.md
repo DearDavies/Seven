@@ -32,7 +32,7 @@
 - **Traducción de selección, entrada y captura** — Resalta texto en cualquier app, abre el panel de entrada o captura texto de imágenes y subtítulos, alternando automáticamente entre tus dos idiomas preferidos.
 - **Traducción sobre la imagen** — Selecciona un área directamente o desde la barra de captura para superponer la traducción sobre la imagen; alterna entre el original y el resultado, copia, guarda o sigue editando.
 - **Traducir y reemplazar** — Redacta en tu idioma dentro de un chat o campo editable y reemplázalo en el mismo sitio por la traducción.
-- **Varios servicios, prompts de IA e historial** — Incluye Apple Translation, Youdao, Google y diccionario offline inglés–chino, además de OpenAI, Claude, Gemini, DeepSeek o endpoints compatibles con prompts personalizados, Markdown, lectura en voz alta y exportación a JSON/Markdown.
+- **Varios servicios, prompts de IA e historial** — Incluye Apple Translation, Youdao, Google y un diccionario offline inglés–chino descargable, además de OpenAI, Claude, Gemini, DeepSeek o endpoints compatibles con prompts personalizados, Markdown, lectura en voz alta y exportación a JSON/Markdown.
 
 <table>
   <tr>
@@ -80,7 +80,7 @@
 ### OCR local y personalización
 
 - **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión, con selección directa sobre la imagen original, reorganización de párrafos, copia silenciosa al portapapeles e importación desde Finder, arrastrar y soltar o portapapeles.
-- **OCR visual con IA (opcional)** — Conecta modelos con visión en Ajustes junto a Apple Vision y cambia de origen de reconocimiento en la misma ventana de OCR.
+- **OCR visual con IA (opcional)** — El reconocimiento inicial y el OCR silencioso siempre usan Apple Vision en local; también puedes añadir modelos con visión en Ajustes y la imagen actual solo se envía al endpoint elegido cuando seleccionas ese servicio o vuelves a ejecutarlo.
 - **Temas y preferencias** — Configura atajos globales, orden de servicios de traducción y OCR, barra de captura y seis idiomas de interfaz; elige temas distintos para modo claro y oscuro mientras Ajustes conserva el aspecto nativo de macOS con el color de acento del tema.
 
 <table>
@@ -134,7 +134,7 @@ Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y r
 
 - **Cero telemetría** — Seven no recopila estadísticas de uso.
 - **Credenciales en tu Mac** — Las claves API se guardan por instancia de servicio en un archivo local (permisos `0700` en directorio y `0600` en archivo) y se excluyen de exportaciones y registros.
-- **OCR local** — Apple Vision reconoce el texto en tu dispositivo. La traducción en línea envía el texto únicamente al proveedor elegido. Si la detección local de idioma no es concluyente, el detector en línea seleccionado (Youdao por defecto) puede recibir hasta 500 caracteres de la entrada; puedes cambiar a detección solo local en Ajustes. La síntesis de voz usa Youdao por defecto y solo solicita audio cuando inicias la reproducción.
+- **OCR local y envíos opcionales** — El reconocimiento inicial y el OCR silencioso siempre se ejecutan en local con Apple Vision; la imagen actual solo se envía a un endpoint remoto cuando seleccionas un servicio de OCR visual con IA o vuelves a ejecutarlo. La traducción en línea envía el texto únicamente al proveedor elegido. Si la detección local de idioma no es concluyente, el detector en línea seleccionado (Youdao por defecto) puede recibir hasta 500 caracteres de la entrada; puedes cambiar a detección solo local en Ajustes. La síntesis de voz usa Youdao por defecto y solo solicita audio cuando inicias la reproducción.
 - **Diagnósticos técnicos** — El panel de diagnóstico está oculto en las versiones oficiales. Los registros de desarrollo solo guardan eventos y métricas técnicas como tiempos y dimensiones, excluyendo textos del usuario, portapapeles, OCR, imágenes, títulos de ventanas y credenciales.
 
 ## Compilar desde el código fuente
