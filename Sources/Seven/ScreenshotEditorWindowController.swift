@@ -1383,9 +1383,13 @@ import AppKit
         clip.frame = bounds
         clip.masksToBounds = true
         let band = CAGradientLayer()
-        let height = min(56, max(18, bounds.height * 0.14))
+        let height = min(72, max(24, bounds.height * 0.18))
+        // A neutral edge keeps the white sweep visible over light content.
         let clear = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0)
-        band.colors = [clear, CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.24), clear]
+        let edge = CGColor(srgbRed: 0.20, green: 0.20, blue: 0.20, alpha: 0.18)
+        let highlight = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.40)
+        band.colors = [clear, edge, highlight, edge, clear]
+        band.locations = [0, 0.25, 0.5, 0.75, 1]
         band.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: height)
         let above = bounds.height + height / 2
         let below = -height / 2
@@ -1401,6 +1405,11 @@ import AppKit
         sweep.fromValue = start
         sweep.toValue = end
         sweep.duration = Design.Motion.screenshotRecognitionSweep
+        sweep.repeatCount = .infinity
+        sweep.timingFunction = CAMediaTimingFunction(name: .linear)
+        // Enter the first pass with the leading edge already inside the selection.
+        let initialProgress = height * 0.75 / (bounds.height + height)
+        sweep.beginTime = band.convertTime(CACurrentMediaTime(), from: nil) - sweep.duration * initialProgress
         band.add(sweep, forKey: "screenshotRecognitionSweep")
     }
 

@@ -500,7 +500,8 @@ enum Design {
         static let settle: TimeInterval = 0.6
         /// Duration for tracking height as streamed text grows (frame-by-frame tracking, not a transition; higher values lag).
         static let follow: TimeInterval = 0.10
-        static let screenshotRecognitionSweep: TimeInterval = 0.5
+        /// One pass of the screenshot selection sweep while image OCR runs.
+        static let screenshotRecognitionSweep: TimeInterval = 0.68
         /// Frame interval for speaker wave animation (playback cadence, not a transition).
         static let speakerFrame: TimeInterval = 0.35
 
