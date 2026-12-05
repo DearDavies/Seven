@@ -26,6 +26,34 @@ private struct SettingsFocusFixture: View {
 
 @MainActor
 final class SettingsTextFocusTests: XCTestCase {
+    func testSettingsInputsUseThemeOnFirstFocusBeforeTyping() throws {
+        _ = NSApplication.shared
+        let theme = ThemePreset.resolve("catppuccin", for: .light).palette(for: .light)
+        let fields = VStack {
+            SettingsInputRow(title: "Endpoint", text: .constant("https://api.example.com/v1"))
+            SettingsKeyRow(title: "API Key", text: .constant(""), focused: .constant(false), reveal: {}, onSubmit: {})
+        }
+        let host = NSHostingView(rootView: fields.environment(\.theme, theme))
+        let window = SettingsFocusWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 120),
+                                         styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+
+        let descendants = screenshotDescendants(of: host)
+        let address = try XCTUnwrap(descendants.compactMap { $0 as? NSTextField }
+            .first { $0.accessibilityLabel() == "Endpoint" })
+        let secure = try XCTUnwrap(descendants.compactMap { $0 as? NSSecureTextField }.first)
+        for field in [address, secure] {
+            XCTAssertNil(field.currentEditor())
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            XCTAssertTrue(window.firstResponder === editor)
+            XCTAssertEqual(editor.insertionPointColor, theme.accent, field.accessibilityLabel() ?? "")
+        }
+    }
+
     func testSettingsTextFieldsKeepKeyboardFocusAcrossThemeChanges() async throws {
         _ = NSApplication.shared
         let custom = ThemePreset.resolve("codex", for: .light).palette(for: .light)
