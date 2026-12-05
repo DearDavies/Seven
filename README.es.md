@@ -115,21 +115,6 @@ Seven busca actualizaciones automáticamente. En **Ajustes → Acerca de**, pued
 
 Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y reemplazar y la selección inteligente opcional. Concede **Grabación de pantalla** para capturas, captura con desplazamiento, traducción de capturas y OCR de pantalla.
 
-<details>
-<summary>Atajos de teclado predeterminados</summary>
-
-| Acción | Atajo predeterminado |
-|---|---|
-| Traducir selección | `⌥D` |
-| Traducir texto escrito | `⌥A` |
-| Traducir captura | `⌥S` |
-| Traducir y reemplazar | `⌃⌥T` |
-| Captura de región | `⌃⌥S` |
-| OCR de región | `⌃⌥O` |
-| Otras acciones de captura, imagen, OCR y fijado | Sin asignar por defecto |
-
-</details>
-
 ## Privacidad
 
 - **Cero telemetría** — Seven no recopila estadísticas de uso.

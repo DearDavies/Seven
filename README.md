@@ -115,21 +115,6 @@ Seven checks for updates automatically. In **Settings → About**, you can check
 
 Grant **Accessibility** for cross-app selection, Translate & Replace, and optional smart element selection. Grant **Screen Recording** for screenshots, scroll capture, screenshot translation, and screen OCR.
 
-<details>
-<summary>Default keyboard shortcuts</summary>
-
-| Action | Default shortcut |
-|---|---|
-| Selection Translate | `⌥D` |
-| Input Translate | `⌥A` |
-| Screenshot Translate | `⌥S` |
-| Translate & Replace | `⌃⌥T` |
-| Region Screenshot | `⌃⌥S` |
-| Region OCR | `⌃⌥O` |
-| Other capture, image, OCR, and pin actions | Unassigned by default |
-
-</details>
-
 ## Privacy
 
 - **Zero telemetry** — Seven collects no usage analytics.
