@@ -4,7 +4,10 @@ import XCTest
 final class DocumentationIntegrityTests: XCTestCase {
     func testRepositoryLinksAndTaskRoutesResolve() throws {
         let files = FileManager.default
-        let root = URL(fileURLWithPath: #filePath)
+        // Canonicalize every path the same way: Foundation drops /private from /private/tmp paths,
+        // so a checkout under /tmp would otherwise report every link as escaping the repository.
+        func canonical(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+        let root = URL(fileURLWithPath: canonical(URL(fileURLWithPath: #filePath)))
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let docs = root.appendingPathComponent("Docs", isDirectory: true)
         let entry = root.appendingPathComponent("AGENTS.md")
@@ -27,7 +30,7 @@ final class DocumentationIntegrityTests: XCTestCase {
             let markdown = try AttributedString(markdown: source, baseURL: file)
             for run in markdown.runs {
                 for link in [run.link, run.imageURL].compactMap({ $0 }) where link.isFileURL {
-                    let path = link.absoluteURL.standardizedFileURL.path
+                    let path = canonical(link.absoluteURL)
                     XCTAssertTrue(path.hasPrefix(root.path + "/") || path == root.path,
                                   "\(file.lastPathComponent) 中的链接超出了仓库：\(link.relativeString)")
                     XCTAssertTrue(files.fileExists(atPath: path),
@@ -43,7 +46,7 @@ final class DocumentationIntegrityTests: XCTestCase {
                 if target.hasPrefix("http://") || target.hasPrefix("https://") || target.hasPrefix("#") || target.hasPrefix("mailto:") {
                     continue
                 }
-                let resolved = URL(fileURLWithPath: target, relativeTo: file.deletingLastPathComponent()).standardizedFileURL.path
+                let resolved = canonical(URL(fileURLWithPath: target, relativeTo: file.deletingLastPathComponent()))
                 XCTAssertTrue(resolved.hasPrefix(root.path + "/") || resolved == root.path,
                               "\(file.lastPathComponent) HTML link escapes repository: \(target)")
                 XCTAssertTrue(files.fileExists(atPath: resolved),

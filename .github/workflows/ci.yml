@@ -25,4 +25,4 @@ jobs:
         run: swift build -Xswiftc -warnings-as-errors
 
       - name: Run Offline Tests
-        run: env -u SEVEN_LIVE_TRANSLATION_TESTS -u SEVEN_LIVE_SPEECH_TESTS swift test
+        run: env -u SEVEN_LIVE_TRANSLATION_TESTS -u SEVEN_LIVE_SPEECH_TESTS -u SEVEN_LIVE_AI_OCR_TESTS -u SEVEN_LIVE_SCROLL_TESTS swift test
