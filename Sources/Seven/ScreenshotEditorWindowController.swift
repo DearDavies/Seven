@@ -1409,17 +1409,19 @@ import AppKit
 
         let width = bounds.width
         let flipped = layer.isGeometryFlipped
-        let top = flipped ? 0 : bounds.height
-        let bottom = bounds.height - top
         // Sign of the visual "up" direction in layer coordinates.
         let up: CGFloat = flipped ? -1 : 1
+        let haloHeight: CGFloat = 18
+        // Each pass enters above the top edge and leaves below the bottom edge, so the restart is never visible.
+        let top = (flipped ? 0 : bounds.height) + up * haloHeight / 2
+        let bottom = (flipped ? bounds.height : 0) - up * haloHeight / 2
 
         // The beam is a zero-height anchor; its sublayers are laid out around local y = 0.
         let beam = CALayer()
         beam.bounds = CGRect(x: 0, y: 0, width: width, height: 0)
         beam.position = CGPoint(x: width / 2, y: top)
 
-        // Trailing light: opaque at the line, fading behind it. Its length follows the beam speed.
+        // Trailing light above the line: opaque at the line, fading upward. Its length follows the beam speed.
         let tail = CAGradientLayer()
         tail.anchorPoint = CGPoint(x: 0.5, y: 0)
         tail.bounds = CGRect(x: 0, y: 0, width: width, height: min(160, max(40, bounds.height * 0.32)))
@@ -1432,7 +1434,7 @@ import AppKit
 
         // Symmetric halo keeps the line readable over light content.
         let halo = CAGradientLayer()
-        halo.bounds = CGRect(x: 0, y: 0, width: width, height: 18)
+        halo.bounds = CGRect(x: 0, y: 0, width: width, height: haloHeight)
         halo.position = CGPoint(x: width / 2, y: 0)
         halo.colors = [tint(0), tint(0.42), tint(0)]
 
@@ -1452,30 +1454,32 @@ import AppKit
         beam.addSublayer(core)
         container.addSublayer(beam)
 
-        // Down and back up again, easing at both edges so the beam never jumps.
-        let cycle = Design.Motion.screenshotRecognitionSweep * 2
+        // Top to bottom only, easing in and out of each pass, with a short rest off screen between passes.
+        let pass = Design.Motion.screenshotRecognitionSweep
+        let cycle = pass + Design.Motion.screenshotRecognitionRest
         let begin = beam.convertTime(CACurrentMediaTime(), from: nil)
-        let glide = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.55, 1)
-        let travel = CAKeyframeAnimation(keyPath: "position.y")
-        travel.values = [top, bottom, top]
-        travel.keyTimes = [0, 0.5, 1]
-        travel.timingFunctions = [glide, glide]
-        travel.duration = cycle
-        travel.beginTime = begin
-        travel.repeatCount = .infinity
-        beam.add(travel, forKey: "screenshotRecognitionSweep")
+        func repeating(_ animation: CAAnimation, on target: CALayer, key: String) {
+            let group = CAAnimationGroup()
+            group.animations = [animation]
+            group.duration = cycle
+            group.beginTime = begin
+            group.repeatCount = .infinity
+            target.add(group, forKey: key)
+        }
+        let travel = CABasicAnimation(keyPath: "position.y")
+        travel.fromValue = top
+        travel.toValue = bottom
+        travel.timingFunction = CAMediaTimingFunction(controlPoints: 0.37, 0, 0.63, 1)
+        travel.duration = pass
+        repeating(travel, on: beam, key: "screenshotRecognitionSweep")
 
-        // The tail stretches at full speed, shrinks to nothing at each turn and flips to trail the new direction.
-        let accelerate = CAMediaTimingFunction(name: .easeOut)
-        let decelerate = CAMediaTimingFunction(name: .easeIn)
+        // The tail stretches at full speed and shrinks to nothing at both ends of the pass.
         let stretch = CAKeyframeAnimation(keyPath: "transform.scale.y")
-        stretch.values = [0, up, 0, -up, 0]
-        stretch.keyTimes = [0, 0.25, 0.5, 0.75, 1]
-        stretch.timingFunctions = [accelerate, decelerate, accelerate, decelerate]
-        stretch.duration = cycle
-        stretch.beginTime = begin
-        stretch.repeatCount = .infinity
-        tail.add(stretch, forKey: "screenshotRecognitionTail")
+        stretch.values = [0, up, 0]
+        stretch.keyTimes = [0, 0.5, 1]
+        stretch.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
+        stretch.duration = pass
+        repeating(stretch, on: tail, key: "screenshotRecognitionTail")
     }
 
     private func dismissImageTranslationScan() {

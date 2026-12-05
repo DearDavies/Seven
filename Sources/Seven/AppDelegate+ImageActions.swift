@@ -30,7 +30,7 @@ extension AppDelegate {
         do { presentImportedImage(try ImageImport.file(url), forOCR: forOCR) }
         catch { showImageImportError(error as? ImageImportError ?? .unreadable) }
     }
-    func presentImportedImage(_ image: NSImage, forOCR: Bool, translateImage: Bool = false) {
+    func presentImportedImage(_ image: NSImage, forOCR: Bool) {
         inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
         if forOCR { showScreenshotOCR(image); return }
         ocrWindowController?.hide()
@@ -38,7 +38,6 @@ extension AppDelegate {
         let context = ScreenshotCenteredEditorContext(screenFrame: screen.frame, background: nil)
         let editor = ScreenshotEditorWindowController(image: image, context: .centered(context))
         configureScreenshotEditor(editor)
-        if translateImage { editor.beginImageTranslation() }
         presentScreenshotEditor(editor)
     }
     private func showImageImportError(_ error: ImageImportError) {

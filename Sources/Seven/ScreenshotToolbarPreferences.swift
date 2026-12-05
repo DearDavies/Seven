@@ -64,7 +64,8 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         case .edit:return "square.and.pencil"
         case .reset:return "arrow.counterclockwise"
         case .ocr:return "text.viewfinder"
-        case .imageTranslation:return "translate"
+        // Localized symbol: its glyph follows the language macOS resolves for the app, not Seven's own interface language.
+        case .imageTranslation:return "character.textbox"
         case .scroll:return "rectangle.arrowtriangle.2.outward"
         case .save:return "square.and.arrow.down"
         case .share:return "square.and.arrow.up"
