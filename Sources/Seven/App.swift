@@ -22,12 +22,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let historyStore = HistoryStore()
     private let dictionaryManager = ECDictionaryManager()
     internal private(set) lazy var model = TranslationModel(logger: logger, history: historyStore)
-    internal let hotKeyManager = HotKeyManager()
+    internal let hotKeyManager = HotKeyManager(defaultShortcut: .selectionDefault, allowsUnset: true)
     internal let screenshotHotKeyManager = HotKeyManager(
         storageKey: "screenshotHotKey.v1",
         defaultShortcut: .screenshotDefault,
         identifierID: 2,
-        actionLabel: "截图翻译"
+        actionLabel: "截图翻译",
+        allowsUnset: true
     )
     internal let imageTranslationHotKeyManager = HotKeyManager(
         storageKey: "imageTranslation.hotKey.v1", identifierID: 20, actionLabel: "原图翻译", allowsUnset: true
@@ -49,11 +50,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         storageKey: "inputHotKey.v1",
         defaultShortcut: .inputDefault,
         identifierID: 3,
-        actionLabel: "输入翻译"
+        actionLabel: "输入翻译",
+        allowsUnset: true
     )
     internal let replacementHotKeyManager = HotKeyManager(
         storageKey: "replacementHotKey.v1", defaultShortcut: .replacementDefault,
-        identifierID: 4, actionLabel: "翻译并替换"
+        identifierID: 4, actionLabel: "翻译并替换", allowsUnset: true
     )
     internal private(set) lazy var inputReplacement: InputReplacementCoordinator = {
         #if DEBUG || SEVEN_DEVELOPMENT

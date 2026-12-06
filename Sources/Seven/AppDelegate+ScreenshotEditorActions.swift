@@ -7,7 +7,7 @@ extension AppDelegate {
             guard let self, let finalRect = editor?.captureRect ?? captureRect, let screen else { return }
             self.frozenScreenshotCapture.rememberArea(finalRect, on: screen)
         }
-        editor.onPin = { [weak self] image in self?.showScreenshotPin(image) }
+        editor.onPin = { [weak self] image, placement in self?.showScreenshotPin(image, placement: placement) }
         editor.onOCR = { [weak self] image in self?.showScreenshotOCR(image) }
         editor.onEditTranslatedImage = { [weak self] image, context, captureRect in
             guard let self else { return }
@@ -108,8 +108,8 @@ extension AppDelegate {
             AppAlert.runModal(alert)
         }
     }
-    private func showScreenshotPin(_ image: NSImage) {
-        let controller = ScreenshotPinWindowController(image:image,closeShortcut:closePinHotKeyManager,closeAllShortcut:closeAllPinsHotKeyManager)
+    private func showScreenshotPin(_ image: NSImage, placement: CGRect? = nil) {
+        let controller = ScreenshotPinWindowController(image:image,placement:placement,closeShortcut:closePinHotKeyManager,closeAllShortcut:closeAllPinsHotKeyManager)
         controller.onAnnotate = { [weak self, weak controller] image in
             guard let self, let editor = controller?.makeEditor() else { return }
             self.configureScreenshotEditor(editor)

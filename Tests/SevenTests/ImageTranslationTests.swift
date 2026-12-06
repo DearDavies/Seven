@@ -761,7 +761,7 @@ final class ImageTranslationTests: XCTestCase {
         editor.makeImageTranslationPlan = { self.testPlan(RecordingOnlineTranslator(result: "网络设置")) }
         editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Network settings", y: 0.56)])
         var pinned: NSImage?
-        editor.onPin = { pinned = $0 }
+        editor.onPin = { image, _ in pinned = image }
         editor.beginImageTranslation()
         let window = try XCTUnwrap(editor.window)
         let overlay = try XCTUnwrap(window.contentView as? ScreenshotCenteredEditorOverlay)

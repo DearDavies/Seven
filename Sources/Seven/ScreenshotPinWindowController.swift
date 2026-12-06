@@ -50,7 +50,7 @@ enum ScreenshotPinGeometry {
     var onAnnotate: ((NSImage) -> Void)?
     var onOCR: ((NSImage) -> Void)?
     var onCloseAll: (() -> Void)?
-    init(image: NSImage, preferences: ScreenshotPinPreferences = ScreenshotPinPreferences(defaults: .standard), onAnnotate: ((NSImage) -> Void)? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,closeShortcut:HotKeyManager? = nil,closeAllShortcut:HotKeyManager? = nil) {
+    init(image: NSImage, placement: CGRect? = nil, preferences: ScreenshotPinPreferences = ScreenshotPinPreferences(defaults: .standard), onAnnotate: ((NSImage) -> Void)? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,closeShortcut:HotKeyManager? = nil,closeAllShortcut:HotKeyManager? = nil) {
         self.closeShortcut=closeShortcut ?? ScreenshotPinShortcuts.closeCurrent(defaults:preferences.shortcutDefaults)
         self.closeAllShortcut=closeAllShortcut ?? ScreenshotPinShortcuts.closeAll(defaults:preferences.shortcutDefaults)
         originalImage = image; renderedImage=image; self.onAnnotate = onAnnotate
@@ -79,8 +79,15 @@ enum ScreenshotPinGeometry {
         view.onOCR = { [weak self] in guard let self else{return};self.onOCR?(self.currentImage) }
         view.onClose = { [weak self] in self?.close() }
         view.onCloseAll = { [weak self] in self?.onCloseAll?() }
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        if let area = screen?.visibleFrame {
+        let screen = placement.flatMap { rect in NSScreen.screens.first { $0.frame.intersects(rect) } }
+            ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+            ?? NSScreen.main
+        if let placement, placement.width > 0, placement.height > 0 {
+            let aligned = ScreenshotPinGeometry.aligned(placement, scale: screen?.backingScaleFactor ?? 1)
+            setContentFrame(aligned)
+            let factor = min(aligned.width / max(1, image.size.width), aligned.height / max(1, image.size.height))
+            view.scalePercent = max(1, Int((factor * 100).rounded()))
+        } else if let area = screen?.visibleFrame {
             let factor = min(1, (area.width-Design.Space.l*2)/max(1,image.size.width), (area.height-Design.Space.l*2)/max(1,image.size.height))
             let size = CGSize(width: max(1,image.size.width*factor),height: max(1,image.size.height*factor))
             setContentFrame(ScreenshotPinGeometry.aligned(CGRect(x:area.midX-size.width/2,y:area.midY-size.height/2,width:size.width,height:size.height),scale:screen?.backingScaleFactor ?? 1))
@@ -191,6 +198,7 @@ private final class ScreenshotPinPanel: NSPanel {
     var onAnnotate: (() -> Void)?
     var onKey: ((NSEvent)->Bool)?
     override var canBecomeKey: Bool { true }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override func keyDown(with event: NSEvent) {
         if onKey?(event)==true {return}
         if event.keyCode == 53 || (event.keyCode == 13 && event.modifierFlags.contains(.command)) { close() }

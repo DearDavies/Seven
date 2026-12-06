@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelegate {
-    var onPin: ((NSImage)->Void)?
+    var onPin: ((NSImage, CGRect?)->Void)?
     var onOCR: ((NSImage)->Void)?
     var makeImageTranslationPlan: (() throws -> ImageTranslationPlan)? { didSet { updateControls() } }
     var makeAlternateImageTranslationPlan: ((TranslationProviderID) throws -> ImageTranslationPlan)?
@@ -532,6 +532,7 @@ import AppKit
     @discardableResult func performShortcut(_ event:NSEvent)->Bool {
         guard !editingFinished, window?.attachedSheet == nil else { return false }
         if isImageTranslationActive { return performImageTranslationShortcut(event) }
+        if canvas.placingAnnotation, event.keyCode == 53 { canvas.commitText(); return true }
         if [UInt16(51),117].contains(event.keyCode),event.modifierFlags.intersection([.command,.option,.control]).isEmpty {
             return canvas.deleteSelected()
         }
@@ -543,6 +544,7 @@ import AppKit
             default:break
             }
         }
+        if canvas.placingAnnotation { return false }
         guard let action=toolbarPreferences.action(for:event,context:isPinEditing ? .pinEdit:.screenshotEdit) else{return false}
         if action == .scroll && onScroll == nil || action == .pin && isPinEditing {return false}
         guard actionButtons[action] != nil || (isPinEditing && action == .copy) else{return false}
@@ -859,7 +861,10 @@ import AppKit
     }
     @objc private func pinImage() {
         guard let onPin, let image = imageTranslation.showsTranslation ? exportOutput() : flatOutput() else { return }
-        onPin(image)
+        let placement = canvas.enclosingScrollView == nil
+            ? window.map { $0.convertToScreen(canvas.convert(canvas.bounds, to: nil)) }
+            : nil
+        onPin(image, placement)
         didExport(image)
     }
     @objc private func ocrImage(){if let onOCR {let image=flatOutput();onOCR(image);didExport(image)}}

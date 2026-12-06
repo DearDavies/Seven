@@ -179,4 +179,49 @@ final class ScreenshotPinTests: XCTestCase {
         ScreenshotAuxiliaryWindows.togglePins()
         XCTAssertNil(weakController)
     }
+
+    @MainActor func testPinningFromEditorPreservesCanvasScreenPosition() throws {
+        defer { ScreenshotAuxiliaryWindows.closeAllPins() }
+        let screenFrame = NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let placement = CGRect(x: screenFrame.minX + 60, y: screenFrame.maxY - 120, width: 120, height: 90)
+        let editor = ScreenshotEditorWindowController(
+            image: image(),
+            context: .centered(.init(screenFrame: screenFrame, background: nil, placement: placement)),
+            toolbarPreferences: ScreenshotToolbarPreferences(),
+            soundPlayer: {}
+        )
+        defer { editor.close() }
+        let delegate = AppDelegate()
+        delegate.configureScreenshotEditor(editor)
+        editor.performScrollAction(.pin)
+        let pin = try XCTUnwrap(NSApp.windows.compactMap { $0.windowController as? ScreenshotPinWindowController }.last { !$0.isClosed })
+        XCTAssertEqual(pin.contentFrame.minX, placement.minX, accuracy: 1)
+        XCTAssertEqual(pin.contentFrame.minY, placement.minY, accuracy: 1)
+        XCTAssertEqual(pin.contentFrame.width, placement.width, accuracy: 1)
+        XCTAssertEqual(pin.contentFrame.height, placement.height, accuracy: 1)
+    }
+
+    @MainActor func testPinningTallScrollImageFitsVisibleScreenInsteadOfOverflowing() throws {
+        defer { ScreenshotAuxiliaryWindows.closeAllPins() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        let tallSize = CGSize(width: 400, height: 3240)
+        let tallImage = ScreenshotBandImage(width: Int(tallSize.width), height: Int(tallSize.height), size: tallSize) { context in
+            context.setFillColor(NSColor.systemBlue.cgColor)
+            context.fill(CGRect(origin: .zero, size: tallSize))
+        }
+        let editor = ScreenshotEditorWindowController(
+            image: tallImage.makeImage(),
+            context: .centered(.init(screenFrame: screen.frame, background: nil)),
+            toolbarPreferences: ScreenshotToolbarPreferences(),
+            soundPlayer: {}
+        )
+        defer { editor.close() }
+        let delegate = AppDelegate()
+        delegate.configureScreenshotEditor(editor)
+        editor.performScrollAction(.pin)
+        let pin = try XCTUnwrap(NSApp.windows.compactMap { $0.windowController as? ScreenshotPinWindowController }.last { !$0.isClosed })
+        XCTAssertLessThanOrEqual(pin.contentFrame.height, screen.visibleFrame.height)
+        XCTAssertGreaterThanOrEqual(pin.contentFrame.minY, screen.visibleFrame.minY - 1)
+        XCTAssertLessThanOrEqual(pin.contentFrame.maxY, screen.visibleFrame.maxY + 1)
+    }
 }

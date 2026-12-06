@@ -539,6 +539,77 @@ extension ScreenshotEditorTests {
         await fulfillment(of: [closed], timeout: 1)
         XCTAssertNil(retained)
     }
+
+    func testPlacingAnnotationPreviewIgnoresToolbarShortcutsUntilPlacedOrCancelled() throws {
+        let editor = makeScreenshotEditorForTesting(image: NSImage(size: CGSize(width: 300, height: 200)),
+                                                    preferences: ScreenshotToolPreferences(defaults: nil))
+        defer { editor.close() }
+        let window = try XCTUnwrap(editor.window)
+        let canvas = try XCTUnwrap(screenshotDescendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        canvas.tool = .text
+        canvas.marker = .number
+        let point = canvas.convert(CGPoint(x: 80, y: 100), to: nil)
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        canvas.mouseDown(with: down)
+        canvas.mouseUp(with: up)
+        XCTAssertTrue(canvas.placingAnnotation)
+
+        func key(_ chars: String, code: UInt16 = 0) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: chars,
+                charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code))
+        }
+
+        let rectangleKey = try key(try XCTUnwrap(ScreenshotToolbarAction.rectangle.defaultKey))
+        XCTAssertFalse(editor.performShortcut(rectangleKey))
+        XCTAssertEqual(canvas.tool, .text)
+        XCTAssertTrue(canvas.placingAnnotation)
+
+        let numberKey = try key("1", code: 18)
+        XCTAssertFalse(editor.performShortcut(numberKey))
+        XCTAssertEqual(canvas.tool, .text)
+        XCTAssertTrue(canvas.placingAnnotation)
+
+        let esc = try key("\u{1b}", code: 53)
+        XCTAssertTrue(editor.performShortcut(esc))
+        XCTAssertFalse(canvas.placingAnnotation)
+        XCTAssertTrue(editor.performShortcut(rectangleKey))
+        XCTAssertEqual(canvas.tool, .rectangle)
+    }
+
+    func testPlacingAnnotationPreviewStillAllowsCommandCopy() throws {
+        var copied = false
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(size: CGSize(width: 300, height: 200)),
+            context: .centered(.init(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)),
+            preferences: ScreenshotToolPreferences(defaults: nil),
+            toolbarPreferences: ScreenshotToolbarPreferences(),
+            clipboardWriter: { _ in copied = true; return true },
+            soundPlayer: {}
+        )
+        defer { editor.close() }
+        let window = try XCTUnwrap(editor.window)
+        let canvas = try XCTUnwrap(screenshotDescendants(of: try XCTUnwrap(window.contentView)).compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        canvas.tool = .text
+        canvas.marker = .number
+        let point = canvas.convert(CGPoint(x: 80, y: 100), to: nil)
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        canvas.mouseDown(with: down)
+        canvas.mouseUp(with: up)
+        XCTAssertTrue(canvas.placingAnnotation)
+
+        let cmdC = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "c",
+            charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8))
+        XCTAssertTrue(editor.performShortcut(cmdC))
+        XCTAssertTrue(copied)
+    }
 }
 
 private struct EditorLineRecognizer: ScreenshotTextLineRecognizing {
