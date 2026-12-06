@@ -1,0 +1,42 @@
+name: Repro macOS 15 Intel Crash
+
+on:
+  push:
+    branches:
+      - fix_apple_silicon_crash
+      - codex/*
+      - agy/*
+  workflow_dispatch:
+
+jobs:
+  repro-macos-15-intel:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Show Environment
+        run: |
+          sw_vers
+          uname -a
+          xcodebuild -version
+          swift --version
+
+      - name: Build (Zero Warnings)
+        run: swift build -Xswiftc -warnings-as-errors
+
+      - name: Run macOS 15 Settings Menu & History Repro Tests
+        run: |
+          env -u SEVEN_LIVE_TRANSLATION_TESTS -u SEVEN_LIVE_SPEECH_TESTS -u SEVEN_LIVE_AI_OCR_TESTS -u SEVEN_LIVE_SCROLL_TESTS \
+            swift test --filter "MacOS15SettingsMenuReproTests|SettingsModelMenuTests|HistoryStoreTests"
+
+      - name: Dump Crash Reports If Any
+        if: always()
+        run: |
+          ls -la ~/Library/Logs/DiagnosticReports || true
+          for f in ~/Library/Logs/DiagnosticReports/*Seven* ~/Library/Logs/DiagnosticReports/*xctest*; do
+            if [ -f "$f" ]; then
+              echo "===== CRASH REPORT: $f ====="
+              head -n 200 "$f"
+            fi
+          done
