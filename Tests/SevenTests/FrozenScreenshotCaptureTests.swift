@@ -747,4 +747,14 @@ extension FrozenScreenshotCaptureTests {
         XCTAssertEqual(try XCTUnwrap(bitmap.colorAt(x: 1, y: 1)).alphaComponent, 0, accuracy: 0.01)
         XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)).alphaComponent, 0.99)
     }
+
+    func testShadePathClampsOversizedCornerRadiiPerRect() {
+        let bounds = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let small = CGRect(x: 10, y: 10, width: 12, height: 12)
+        let large = CGRect(x: 50, y: 50, width: 100, height: 80)
+        let path = FrozenCaptureMask.shadePath(in: bounds, revealing: [small, large], cornerRadii: CGSize(width: 24, height: 24))
+        XCTAssertFalse(path.contains(CGPoint(x: 16, y: 16), using: .evenOdd))
+        XCTAssertFalse(path.contains(CGPoint(x: 100, y: 90), using: .evenOdd))
+        XCTAssertTrue(path.contains(CGPoint(x: 2, y: 2), using: .evenOdd))
+    }
 }
