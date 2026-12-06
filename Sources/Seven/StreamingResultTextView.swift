@@ -4,6 +4,13 @@ import QuartzCore
 /// Network text is queued independently of the visible, selectable text storage.
 @MainActor
 final class StreamingResultTextView: NSTextView {
+    override convenience init(frame frameRect: NSRect) {
+        // Use AppKit's text-system builder without reentering the subclass's initializer from init(frame:).
+        self.init(usingTextLayoutManager: true)
+        frame = frameRect
+        minSize = frame.size
+    }
+
     static let themeTokenAttribute = NSAttributedString.Key("SevenThemeToken")
     private var palette = ThemePalette.system
     var copiesSelectionAsPlainText = false
