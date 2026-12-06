@@ -42,7 +42,7 @@ import XCTest
         }
     }
 
-    func testPNGDecodedPixelsMatchFlatRendererAcrossAnnotationMosaicAndCropBoundaries() throws {
+    func testPNGDecodedPixelsMatchFlatRendererForAnnotationsAndMosaicAcrossTiles() throws {
         let (bands, flat) = try makeFixture()
         let size = bands.size
         let line = ScreenshotEditorStroke(id: UUID(), tool: .line, start: CGPoint(x: 5, y: 9), end: CGPoint(x: 42, y: 65),
@@ -59,14 +59,6 @@ import XCTest
         let output = try pixels(encode(renderedBands, bandHeight: 17))
         XCTAssertEqual(SHA256.hash(data: Data(output)), SHA256.hash(data: Data(reference)),
                        "First differing byte: \(zip(output, reference).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1)")
-
-        let crop = CGRect(x: 12, y: 21, width: 61, height: 94)
-        let clipped = try XCTUnwrap(renderedBands.cropped(to: crop))
-        let expected = try XCTUnwrap(ScreenshotSaving.cgImage(flatOutput)?.cropping(
-            to: CGRect(x: crop.minX, y: CGFloat(bands.height) - crop.maxY, width: crop.width, height: crop.height)))
-        let referenceCrop = try ScreenshotScrollFrame(image: expected).pixels
-        XCTAssertEqual(SHA256.hash(data: Data(try pixels(encode(clipped, bandHeight: 9)))),
-                       SHA256.hash(data: Data(referenceCrop)))
     }
 
     func testPasteboardWaitsForReadAndRetainsSnapshotAfterEditorCloses() async throws {

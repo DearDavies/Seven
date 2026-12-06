@@ -749,6 +749,3 @@
 "theme.lightTheme" = "Light Theme";
 "theme.darkTheme" = "Dark Theme";
 "theme.systemDefault" = "System Default";
-
-"longshot.crop" = "Crop";
-"longshot.applyCrop" = "Apply Crop";

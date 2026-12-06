@@ -43,7 +43,7 @@ struct ScreenshotCenteredEditorContext {
         }
     }
 
-    func resizeTiledViewport(for canvas: ScreenshotEditorCanvas) {
+    private func resizeTiledViewport(for canvas: ScreenshotEditorCanvas) {
         guard let viewport else { return }
         let logical = canvas.image.size
         let scale = min(1, available.width / max(1, logical.width))

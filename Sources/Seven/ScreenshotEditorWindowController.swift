@@ -85,7 +85,6 @@ import AppKit
     private var imageTranslationPopover: NSPopover?
     private var imageTranslationSettingsObserver: NSObjectProtocol?
     private var appleImageTranslationHost: AnyObject?
-    private var cropButton: ScreenshotToolbarButton?
     private let colorWell = ColorSelectionWell(frame: .zero)
     private let scrollButton = ScreenshotToolbarButton(symbol: "rectangle.arrowtriangle.2.outward", title: L10n.text("scrollingScreenshot"), target: nil, action: nil)
     private let shapeMode = SlidingSegmentedControl(frame: .zero)
@@ -208,14 +207,6 @@ import AppKit
             button.tag = tool.rawValue
             toolbar.addArrangedSubview(button)
             toolButtons.append(button)
-        }
-        if case .centered(let centered) = context, centered.placement == nil, canvas.image.screenshotBands != nil {
-            let button = ScreenshotToolbarButton(symbol: "crop", title: L10n.text("longshot.crop"),
-                                                 target: self, action: #selector(cropLongScreenshot))
-            toolbar.addArrangedSubview(button)
-            cropButton = button
-            canvas.onCropPreviewChanged = { [weak self] in self?.updateCropButton() }
-            canvas.onApplyCrop = { [weak self] in self?.cropLongScreenshot() }
         }
         for button in toolButtons {
             if let tool=ScreenshotEditorTool(rawValue:button.tag),let action=ScreenshotToolbarAction(rawValue:String(describing:tool)) {actionButtons[action]=button}
@@ -540,10 +531,6 @@ import AppKit
     private func applyToolbarPreferences() { updateControls() }
     @discardableResult func performShortcut(_ event:NSEvent)->Bool {
         guard !editingFinished, window?.attachedSheet == nil else { return false }
-        if canvas.isCropping, event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
-            if event.keyCode == 53 { canvas.setCropping(false); return true }
-            if event.keyCode == 36 { if !event.isARepeat { cropLongScreenshot() }; return true }
-        }
         if isImageTranslationActive { return performImageTranslationShortcut(event) }
         if [UInt16(51),117].contains(event.keyCode),event.modifierFlags.intersection([.command,.option,.control]).isEmpty {
             return canvas.deleteSelected()
@@ -583,7 +570,6 @@ import AppKit
         sizePanel?.title = L10n.text("screenshotDimensions")
         selectionOverlay?.setAccessibilityLabel(L10n.text("screenshotSelectionDragTheBorderOrAny"))
         sizeToolbar.refreshInterfaceLanguage()
-        updateCropButton()
         dragButton.updateLocalizedLabel(L10n.text("dragToolbar"))
         colorWell.setAccessibilityLabel(L10n.text("annotationColor"))
         colorWell.toolTip = L10n.text("annotationColor")
@@ -704,7 +690,6 @@ import AppKit
         fitToolbar()
     }
     @objc private func selectTool(_ sender: NSButton) {
-        if canvas.isCropping { canvas.setCropping(false) }
         imageTranslation.setShowsTranslation(false)
         dismissColorPanel()
         guard let chosen = ScreenshotEditorTool(rawValue: sender.tag) else { return }
@@ -828,27 +813,6 @@ import AppKit
         canvas.needsDisplay = true
         saveToolOptions()
     }
-    @objc private func cropLongScreenshot() {
-        guard let bands = canvas.image.screenshotBands else { return }
-        if let region = canvas.cropPreview, region.width > 1, region.height > 1 {
-            let sx = CGFloat(bands.width) / bands.size.width
-            let sy = CGFloat(bands.height) / bands.size.height
-            let pixels = CGRect(x: region.minX * sx, y: region.minY * sy, width: region.width * sx, height: region.height * sy)
-                .integral.intersection(bands.pixelBounds)
-            guard let cropped = bands.cropped(to: pixels) else { return }
-            canvas.setCropping(false)
-            canvas.applyCrop(cropped.makeImage(), offset: CGPoint(x: pixels.minX / sx, y: pixels.minY / sy))
-            centeredOverlay?.resizeTiledViewport(for: canvas)
-            positionToolbar()
-        } else { canvas.setCropping(!canvas.isCropping) }
-    }
-
-    private func updateCropButton() {
-        guard let cropButton else { return }
-        cropButton.updateLocalizedLabel(L10n.text(canvas.cropPreview == nil ? "longshot.crop" : "longshot.applyCrop"))
-        cropButton.state = canvas.isCropping ? .on : .off
-    }
-
     @objc private func undo(){dismissColorPanel();canvas.undoEdit();saveToolOptions();updateControls()}
     @objc private func redo(){dismissColorPanel();canvas.redoEdit();saveToolOptions();updateControls()}
     private func flatOutput()->NSImage{dismissColorPanel();canvas.commitText();return canvas.renderedImage()}
@@ -1625,7 +1589,6 @@ import AppKit
         highlighterManualHeight ? nil : ScreenshotHighlighter.line(at: point, in: textLines ?? [], size: bounds.size)
     }
     private func setPointer(at point: CGPoint) {
-        if isCropping { NSCursor.crosshair.set(); return }
         if let translationLayout {
             let hit = translationLayout.hit(translationPixelPoint(point, layout: translationLayout))
             (hit == nil ? NSCursor.arrow : NSCursor.iBeam).set()
@@ -1679,26 +1642,6 @@ import AppKit
     var onRegionDragged: ((NSEvent) -> Void)?
     var onRegionDragEnded: ((NSEvent) -> Void)?
     private var draggingRegion = false
-    private(set) var isCropping = false
-    private(set) var cropPreview: CGRect? { didSet { onCropPreviewChanged?(); needsDisplay = true } }
-    private var cropAnchor: CGPoint?
-    var onCropPreviewChanged: (() -> Void)?
-    var onApplyCrop: (() -> Void)?
-
-    func setCropping(_ active: Bool) {
-        commitText()
-        if active { window?.makeFirstResponder(self); selected = nil }
-        isCropping = active
-        cropAnchor = nil
-        cropPreview = nil
-    }
-
-    func applyCrop(_ image: NSImage, offset: CGPoint) {
-        // Keep the mosaic grid and blur input anchored to the original pixels after cropping.
-        sharedEffects = true
-        replaceImage(image, rebasing: CGPoint(x: -offset.x, y: -offset.y))
-    }
-
     init(image:NSImage, lineRecognizer: ScreenshotTextLineRecognizing = ScreenshotTextLineRecognizer()) {
         self.lineRecognizer = lineRecognizer
         self.image=image; self.effects=ScreenshotEditorEffects(base:image)
@@ -1778,10 +1721,6 @@ import AppKit
         needsDisplay=true;onChange?();return true
     }
     override func keyDown(with event: NSEvent) {
-        if isCropping {
-            if event.keyCode == 53 { setCropping(false); return }
-            if event.keyCode == 36 { onApplyCrop?(); return }
-        }
         if [UInt16(51),117].contains(event.keyCode),event.modifierFlags.intersection([.command,.option,.control]).isEmpty,deleteSelected() {return}
         if event.keyCode == 53, placingAnnotation { commitText() }
         else if event.keyCode == 53 { onCancel?() } else { super.keyDown(with: event) }
@@ -1812,13 +1751,6 @@ import AppKit
             for stroke in content { ScreenshotEditorRenderer.draw(stroke, base: image, effects: effects, effectOrigin: effectOrigin) }
             if let textStroke { ScreenshotEditorTextRendering.drawBackdrop(textStroke) }
             else if placingAnnotation, let preview = document.preview { ScreenshotEditorTextRendering.drawBackdrop(preview) }
-        }
-        if let cropPreview {
-            FrozenCaptureMask.drawOverlay(in: bounds, revealing: cropPreview)
-            theme.accent.setStroke()
-            let border = NSBezierPath(rect: cropPreview)
-            border.lineWidth = 1
-            border.stroke()
         }
         if let selected,let stroke=document.visible.first(where:{$0.id==selected}), stroke.tool != .text {
             if stroke.tool != .line && stroke.tool != .arrow && stroke.tool != .pencil {
@@ -1857,12 +1789,6 @@ import AppKit
     override func mouseDown(with event:NSEvent){
         onInteraction?()
         let point = convert(event.locationInWindow, from: nil)
-        if isCropping {
-            cropAnchor = point
-            cropPreview = nil
-            window?.makeFirstResponder(self)
-            return
-        }
         if let translationLayout {
             let hit = translationLayout.hit(translationPixelPoint(point, layout: translationLayout))
             translationSelection = hit.map { ImageTranslationSelection(anchor: $0, focus: $0) }
@@ -1946,14 +1872,6 @@ import AppKit
         document.preview=stroke;needsDisplay=true
     }
     override func mouseDragged(with event:NSEvent){
-        if isCropping, let anchor = cropAnchor {
-            let point = convert(event.locationInWindow, from: nil)
-            let rect = CGRect(x: min(anchor.x, point.x), y: min(anchor.y, point.y),
-                              width: abs(anchor.x - point.x), height: abs(anchor.y - point.y)).intersection(bounds)
-            cropPreview = rect.isEmpty ? nil : rect
-            return
-        }
-
         if let translationLayout, let start = translationMouseAnchor {
             let point = convert(event.locationInWindow, from: nil)
             if hypot(point.x - start.x, point.y - start.y) >= 3 {
@@ -2011,8 +1929,6 @@ import AppKit
         synchronizeTextChrome(); needsDisplay=true
     }
     override func mouseUp(with event:NSEvent){
-        if isCropping { cropAnchor = nil; return }
-
         if let start = translationMouseAnchor {
             translationMouseAnchor = nil
             if !translationDragged {

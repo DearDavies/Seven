@@ -1,6 +1,6 @@
 import AppKit
 
-/// A pixel-aligned drawing source. Consumers can render a viewport, a crop, or an export band without flattening the document.
+/// A pixel-aligned drawing source. Consumers can render a viewport or an export band without flattening the document.
 @MainActor struct ScreenshotBandImage {
     let width: Int
     let height: Int
@@ -49,30 +49,6 @@ import AppKit
         if previous?.cgContext !== context { NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false) }
         defer { NSGraphicsContext.current = previous }
         drawPixels(context)
-    }
-
-    /// Crop coordinates use the original image's bottom-left pixel origin.
-    func cropped(to requested: CGRect) -> Self? {
-        let crop = requested.integral.intersection(pixelBounds)
-        guard !crop.isNull, !crop.isEmpty else { return nil }
-        // Tiny rendered snapshots can be cropped after compositing to preserve edge antialiasing.
-        let smallRenderedCrop = drawMargin > 0 && width * height <= 1_048_576
-            ? bitmap(rows: 0..<height)?.makeImage()?.cropping(
-                to: CGRect(x: crop.minX, y: CGFloat(height) - crop.maxY, width: crop.width, height: crop.height))
-            : nil
-        return Self(width: Int(crop.width), height: Int(crop.height),
-                    size: CGSize(width: size.width * crop.width / CGFloat(width),
-                                 height: size.height * crop.height / CGFloat(height)), colorSpace: colorSpace, drawMargin: drawMargin) { context in
-            if let smallRenderedCrop {
-                context.draw(smallRenderedCrop, in: CGRect(origin: .zero, size: crop.size))
-                return
-            }
-            context.saveGState()
-            defer { context.restoreGState() }
-            context.clip(to: CGRect(origin: .zero, size: crop.size))
-            context.translateBy(x: -crop.minX, y: -crop.minY)
-            drawPixels(context)
-        }
     }
 
     func bitmap(rows: Range<Int>) -> CGContext? {
