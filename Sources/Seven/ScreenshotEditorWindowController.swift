@@ -115,7 +115,7 @@ import AppKit
         }
     }
 
-    init(image:NSImage, context: Context, preferences: ScreenshotToolPreferences = ScreenshotToolPreferences(defaults: .standard), pinDocument:ScreenshotEditorDocument? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,clipboardWriter:((NSImage)->Bool)? = nil,soundPlayer:(()->Void)? = nil, outputCornerRadius: CGFloat? = nil) {
+    init(image:NSImage, context: Context, preferences: ScreenshotToolPreferences = ScreenshotToolPreferences(defaults: .standard), pinDocument:ScreenshotEditorDocument? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,clipboardWriter:((NSImage)->Bool)? = nil,soundPlayer:(()->Void)? = nil, outputCornerRadius: CGFloat? = nil, overlayPanel: ScreenshotEditorOverlayPanel? = nil) {
         self.soundPlayer=soundPlayer ?? (preferences.usesPersistentStorage ? {ScreenshotCompletionSound.play()} : {})
         self.clipboardWriter=clipboardWriter ?? {image in NSPasteboard.general.clearContents();return NSPasteboard.general.writeObjects([image])}
         self.preferences = preferences
@@ -150,17 +150,24 @@ import AppKit
             root.topAnchor.constraint(equalTo: view.topAnchor),
             root.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
-        let window = ScreenshotEditorOverlayPanel(contentRect: context.screenFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let window = overlayPanel ?? ScreenshotEditorOverlayPanel(contentRect: context.screenFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.level = ScreenshotPresentation.overlayLevel; window.hasShadow = false
-        window.isOpaque = false; window.backgroundColor = ThemePalette.clear
+        if overlayPanel == nil { window.backgroundColor = ThemePalette.clear }
         window.animationBehavior = .none
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         switch context {
         case .selection(let selectionContext):
             let overlay = ScreenshotEditorSelectionOverlay(context: selectionContext, canvas: canvas)
-            selectionOverlay = overlay; window.contentView = overlay
+            let backdrop = window.frozenBackdrop ?? FrozenScreenshotBackdrop(
+                frame: CGRect(origin: .zero, size: selectionContext.screenFrame.size),
+                image: selectionContext.backgroundImage ?? selectionContext.image)
+            window.isOpaque = !selectionContext.isWindowComposition || selectionContext.backgroundImage != nil
+            if window.frozenBackdrop == nil { window.contentView = backdrop }
+            backdrop.install(overlay)
+            selectionOverlay = overlay
         case .centered(let centeredContext):
             let overlay = ScreenshotCenteredEditorOverlay(context: centeredContext, canvas: canvas)
+            window.isOpaque = false
             centeredOverlay = overlay; window.contentView = overlay
         }
 

@@ -793,7 +793,7 @@ final class ImageTranslationTests: XCTestCase {
         editor.makeImageTranslationPlan = { self.testPlan(translator) }
         editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Confirm settings", y: 0.6)])
         editor.beginImageTranslation()
-        let overlay = try XCTUnwrap(editor.window?.contentView as? ScreenshotEditorSelectionOverlay)
+        let overlay = try XCTUnwrap((editor.window as? ScreenshotEditorOverlayPanel)?.frozenBackdrop?.interaction as? ScreenshotEditorSelectionOverlay)
         let canvas = overlay.canvas
         for _ in 0..<100 {
             if canvas.allowsTranslationComparison { break }
@@ -907,7 +907,7 @@ final class ImageTranslationTests: XCTestCase {
         }
 
         let window = try XCTUnwrap(editor.window)
-        let overlay = try XCTUnwrap(window.contentView as? ScreenshotEditorSelectionOverlay)
+        let overlay = try XCTUnwrap((window as? ScreenshotEditorOverlayPanel)?.frozenBackdrop?.interaction as? ScreenshotEditorSelectionOverlay)
         func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(with: type, location: overlay.convert(point, to: nil),
                 modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,

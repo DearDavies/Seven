@@ -71,7 +71,7 @@ protocol FrozenScreenshotCapturing {
 final class FrozenScreenshotCaptureCoordinator {
     func refreshInterfaceLanguage() {
         for panel in panels {
-            (panel.contentView as? FrozenSelectionView)?.refreshInterfaceLanguage()
+            panel.frozenSelectionView?.refreshInterfaceLanguage()
         }
     }
 
@@ -87,7 +87,8 @@ final class FrozenScreenshotCaptureCoordinator {
     private var windowCaptureTask: Task<Void, Never>?
     private static let previousAreaKey = "screenshotPreviousArea.v1"
     private var purpose = FrozenCapturePurpose.screenshot
-    private var panels: [NSPanel] = []
+    private var panels: [ScreenshotEditorOverlayPanel] = []
+    private var pendingEditorPanel: ScreenshotEditorOverlayPanel?
     private var completion: Completion?
     private var captureGeneration: UUID?
     private var cursorIsPushed = false
@@ -135,7 +136,7 @@ final class FrozenScreenshotCaptureCoordinator {
         multiSelection = FrozenMultiWindowSelection()
         let smartSelectionEnabled = purpose.smartSelectionEnabled(in: defaults, accessibilityGranted: hasAccessibilityPermission())
         for frame in frames {
-            let panel = FrozenSelectionPanel(contentRect: frame.screenFrame,
+            let panel = ScreenshotEditorOverlayPanel(contentRect: frame.screenFrame,
                                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.animationBehavior = .none
             panel.isReleasedWhenClosed = false
@@ -144,7 +145,9 @@ final class FrozenScreenshotCaptureCoordinator {
             panel.isOpaque = true
             panel.acceptsMouseMovedEvents = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.contentView = FrozenSelectionView(
+            let backdrop = FrozenScreenshotBackdrop(frame: CGRect(origin: .zero, size: frame.screenFrame.size), image: frame.image)
+            panel.contentView = backdrop
+            let selectionView = FrozenSelectionView(
                 frame: CGRect(origin: .zero, size: frame.screenFrame.size), image: frame.image,
                 screenFrame: frame.screenFrame, candidates: candidates, smartSelectionEnabled: smartSelectionEnabled,
                 outputCornerRadius: purpose.isTextSelection ? 0 : ScreenshotToolPreferences(defaults: defaults).outputCornerRadius,
@@ -175,17 +178,17 @@ final class FrozenScreenshotCaptureCoordinator {
                 guard let rect else { self.finish(.failure(.cancelled), token: token); return }
                 self.finishArea(rect, in: frame, token: token)
             }
+            backdrop.install(selectionView)
             panels.append(panel)
             if frame.screenFrame.contains(mouse) {
-                (panel.contentView as? FrozenSelectionView)?.refreshHover(at: CGPoint(x: mouse.x - frame.screenFrame.minX, y: mouse.y - frame.screenFrame.minY))
+                panel.frozenSelectionView?.refreshHover(at: CGPoint(x: mouse.x - frame.screenFrame.minX, y: mouse.y - frame.screenFrame.minY))
             }
             panel.contentView?.layoutSubtreeIfNeeded()
-            panel.display()
         }
         for panel in panels {
             if panel.frame.contains(mouse) {
                 panel.makeKeyAndOrderFront(nil)
-                panel.makeFirstResponder(panel.contentView)
+                panel.makeFirstResponder(panel.frozenSelectionView)
             } else { panel.orderFrontRegardless() }
         }
         NSCursor.crosshair.push()
@@ -300,7 +303,7 @@ final class FrozenScreenshotCaptureCoordinator {
 
     private func refreshSelectedWindows(_ candidates: [FrozenWindowCandidate]) {
         let selected = multiSelection.ordered(in: candidates)
-        for panel in panels { (panel.contentView as? FrozenSelectionView)?.selectedWindows = selected }
+        for panel in panels { panel.frozenSelectionView?.selectedWindows = selected }
     }
 
     /// Multi-window capture entry point shared with interactive flows, allowing isolated backend testing of errors and cancellation.
@@ -316,7 +319,7 @@ final class FrozenScreenshotCaptureCoordinator {
     private func captureSelectedWindows(_ candidates: [FrozenWindowCandidate], screenFrame: CGRect, backgroundImage: CGImage?, token: UUID) {
         guard windowCaptureTask == nil, !candidates.isEmpty else { return }
         // The standalone window backend captures by WindowID without hiding overlays; keep the frozen desktop visible until the editor takes over.
-        panels.forEach { ($0.contentView as? FrozenSelectionView)?.beginWindowCapture() }
+        panels.forEach { $0.frozenSelectionView?.beginWindowCapture() }
         windowCaptureTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -337,6 +340,12 @@ final class FrozenScreenshotCaptureCoordinator {
         }
     }
 
+    /// Valid only while delivering a successful capture. Direct captures have no visible selector to transfer.
+    func takeEditorPanel() -> ScreenshotEditorOverlayPanel? {
+        defer { pendingEditorPanel = nil }
+        return pendingEditorPanel
+    }
+
     private func deliver(_ image: NSImage, editorContext: FrozenSelectionContext?, to callback: Completion?) {
         let previousContext = lastSelectionContext
         lastSelectionContext = editorContext
@@ -353,36 +362,36 @@ final class FrozenScreenshotCaptureCoordinator {
         let callback = completion
         completion = nil
         let oldPanels = panels
-        oldPanels.forEach { ($0.contentView as? FrozenSelectionView)?.cancelSmartSelection() }
+        oldPanels.forEach { $0.frozenSelectionView?.cancelSmartSelection() }
         panels.removeAll()
         if cursorIsPushed { NSCursor.pop(); cursorIsPushed = false }
         switch result {
         case .success(let image):
-            // Show the editor before closing the selection overlay so the desktop does not flash during handoff.
+            let reusable = editorContext.flatMap { context in
+                oldPanels.first { $0.frame == context.screenFrame }
+            }
+            let previousPanel = pendingEditorPanel
+            pendingEditorPanel = reusable
             deliver(image, editorContext: editorContext, to: callback)
-            oldPanels.forEach { $0.close() }
+            let adopted = pendingEditorPanel == nil ? reusable : nil
+            pendingEditorPanel = previousPanel
+            for panel in oldPanels where panel !== adopted { panel.close() }
         case .failure:
             // Error callbacks may present a modal alert; dismiss the topmost selection window first.
             oldPanels.forEach { $0.close() }
             callback?(result)
         }
     }
-
-}
-
-private final class FrozenSelectionPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
 }
 
 final class FrozenSelectionView: ThemedDrawingView {
-    private let image: NSImage
     private let complete: (CGRect?, FrozenWindowCandidate?) -> Void
     private let fullScreen: () -> Void
     private let previousArea: () -> Void
     private let toggleWindow: (FrozenWindowCandidate) -> Void
     private let finishWindows: () -> Void
     private let writeColor: (String) -> Bool
-    var selectedWindows: [FrozenWindowCandidate] = [] { didSet { needsDisplay = true } }
+    var selectedWindows: [FrozenWindowCandidate] = [] { didSet { updateSelectionAppearance() } }
     private var commandHeld = false
     private var pointer: CGPoint?
     private let guides: FrozenCaptureGuidesView
@@ -437,7 +446,6 @@ final class FrozenSelectionView: ThemedDrawingView {
         self.writeColor = writeColor
         self.sourceImage = image
         self.outputCornerRadius = outputCornerRadius
-        self.image = NSImage(cgImage: image, size: frame.size)
         self.screenFrame = screenFrame; self.candidates = candidates
         self.complete = complete
         self.fullScreen = fullScreen; self.previousArea = previousArea
@@ -459,7 +467,6 @@ final class FrozenSelectionView: ThemedDrawingView {
     }
     required init?(coder: NSCoder) { nil }
     override var acceptsFirstResponder: Bool { true }
-    override var isOpaque: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -485,7 +492,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         else if let smartRect { selection = smartRect }
         // Keep the current highlight within the same window and swap atomically on the next hit to avoid flashing back to the whole window.
         updateMagnifier(at:point)
-        needsDisplay = true
+        updateSelectionAppearance()
         requestSmartSelection()
     }
     private var windowRect: CGRect {
@@ -503,7 +510,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         if let target = smartCache.element(at: global, in: candidate) {
             smartTarget = target
             selection = smartRect ?? windowRect
-            needsDisplay = true
+            updateSelectionAppearance()
             if target.isTerminal { return }
         }
         guard smartQueryTask == nil else { return }
@@ -523,7 +530,7 @@ final class FrozenSelectionView: ThemedDrawingView {
                     self.smartTarget = target
                 }
                 self.selection = self.smartRect ?? self.windowRect
-                self.needsDisplay = true
+                self.updateSelectionAppearance()
                 if currentGlobal != global { self.requestSmartSelection() }
             } else if self.hovered != candidate, let pointer = self.pointer, self.bounds.contains(pointer) {
                 self.requestSmartSelection()
@@ -542,7 +549,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         let current=chain.firstIndex{$0.frame == smartTarget?.frame} ?? chain.count-1
         let next=min(chain.count-1,max(0,current+(event.deltaY>0 ? 1:-1)))
         smartQueryTask?.cancel();smartQueryTask=nil;manualHierarchyPoint=global
-        smartTarget=chain[next];selection=smartRect ?? windowRect;needsDisplay=true
+        smartTarget=chain[next];selection=smartRect ?? windowRect;updateSelectionAppearance()
     }
     func cancelSmartSelection() {
         smartSelectionActive = false
@@ -556,45 +563,55 @@ final class FrozenSelectionView: ThemedDrawingView {
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) {
         guard !awaitingWindowCapture, anchor == nil else { return }
-        hovered = nil; smartTarget = nil; manualHierarchyPoint=nil;lastSmartPoint = nil; pointer = nil; selection = .zero; magnifier.isHidden = true; guides.updatePointer(nil); needsDisplay = true
+        hovered = nil; smartTarget = nil; manualHierarchyPoint=nil;lastSmartPoint = nil; pointer = nil; selection = .zero; magnifier.isHidden = true; guides.updatePointer(nil); updateSelectionAppearance()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        var revealed = selectedWindows.map { $0.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY).intersection(bounds) }
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        updateSelectionAppearance()
+    }
+
+    override func applyTheme(_ palette: ThemePalette) {
+        super.applyTheme(palette)
+        updateSelectionAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateSelectionAppearance()
+    }
+
+    private func updateSelectionAppearance() {
+        guard let backdrop = superview as? FrozenScreenshotBackdrop else { return }
+        let selected = selectedWindows.map {
+            $0.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY).intersection(bounds)
+        }.filter { !$0.isEmpty }
+        var revealed = selected
         if !selection.isEmpty { revealed.append(selection) }
-        // Window clicks keep the window contour; dragged regions apply output corner rounding from the first frame.
+        // Dragged regions show the configured radius; whole-window selection keeps its rectangle.
         let pixels = ScreenshotGeometry.displayRect(for: selection, screenSize: screenFrame.size,
             displaySpaceSize: CGSize(width: sourceImage.width, height: sourceImage.height)).size
         let showingElement = hovered != nil && !selection.isEmpty && selection != windowRect
-        let radii = dragged || showingElement && !commandHeld ? ScreenshotSelectionSizing.cornerRadii(outputCornerRadius, logicalSize: selection.size, pixelSize: pixels) : .zero
-        FrozenCaptureMask.draw(background: image, in: bounds, revealing: revealed, cornerRadii: radii)
-        theme.captureAccent.setStroke()
-        let border = NSBezierPath(roundedRect: selection, xRadius: radii.width, yRadius: radii.height)
-        border.lineWidth = Design.ScreenshotCapture.borderWidth
-        border.stroke()
-        for candidate in selectedWindows {
-            let selected = candidate.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY).intersection(bounds)
-            theme.captureAccent.setStroke()
-            let border = NSBezierPath(rect: selected); border.lineWidth = Design.ScreenshotCapture.cornerWidth; border.stroke()
-        }
-        // Draw four L-shaped corner handles when the selection has square corners and exceeds the minimum width and height.
+        let radii = dragged || showingElement && !commandHeld
+            ? ScreenshotSelectionSizing.cornerRadii(outputCornerRadius, logicalSize: selection.size, pixelSize: pixels) : .zero
+        backdrop.reveal(revealed, cornerRadii: radii)
+        let border = selection.isEmpty ? nil
+            : CGPath(roundedRect: selection, cornerWidth: radii.width, cornerHeight: radii.height, transform: nil)
+        let details = CGMutablePath()
+        details.addRects(selected)
         if radii == .zero, selection.width > Design.ScreenshotCapture.cornerMinimumSize,
            selection.height > Design.ScreenshotCapture.cornerMinimumSize {
             let outside = Design.ScreenshotCapture.cornerOutside
             let inside = Design.ScreenshotCapture.cornerInside
             let left = selection.minX, right = selection.maxX, bottom = selection.minY, top = selection.maxY
-            let corners = NSBezierPath()
             for points in [
                 [CGPoint(x: left + inside, y: bottom - outside), CGPoint(x: left - outside, y: bottom - outside), CGPoint(x: left - outside, y: bottom + inside)],
                 [CGPoint(x: left + inside, y: top + outside), CGPoint(x: left - outside, y: top + outside), CGPoint(x: left - outside, y: top - inside)],
                 [CGPoint(x: right - inside, y: top + outside), CGPoint(x: right + outside, y: top + outside), CGPoint(x: right + outside, y: top - inside)],
                 [CGPoint(x: right - inside, y: bottom - outside), CGPoint(x: right + outside, y: bottom - outside), CGPoint(x: right + outside, y: bottom + inside)]
-            ] {
-                corners.move(to: points[0]); corners.line(to: points[1]); corners.line(to: points[2])
-            }
-            corners.lineWidth = Design.ScreenshotCapture.cornerWidth
-            corners.stroke()
+            ] { details.addLines(between: points) }
         }
+        backdrop.drawSelection(border: border, details: details, color: theme.captureAccent.cgColor)
     }
     override func mouseDown(with event: NSEvent) {
         guard !awaitingWindowCapture else { return }
@@ -604,7 +621,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         if !commandHeld, smartRect == nil { selection = hoverFallbackRect }
         anchor = convert(event.locationInWindow, from: nil)
         dragged = false
-        needsDisplay = true
+        updateSelectionAppearance()
     }
     override func mouseDragged(with event: NSEvent) {
         guard !awaitingWindowCapture, let anchor else { return }
@@ -620,7 +637,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         selection = FrozenSquareSelection.rect(from: anchor, to: point, within: bounds,
             square: !purpose.isTextSelection && modifiers.contains(.shift))
         guides.draggedSelection = selection
-        needsDisplay = true
+        updateSelectionAppearance()
     }
     override func mouseUp(with event: NSEvent) {
         guard !awaitingWindowCapture else { return }

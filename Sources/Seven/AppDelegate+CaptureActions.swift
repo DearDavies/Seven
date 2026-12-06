@@ -49,7 +49,9 @@ extension AppDelegate {
                     ScreenshotCaptureErrorAlert.show(.captureFailed)
                     return
                 }
-                let editor = ScreenshotEditorWindowController(image: image, context: .selection(context))
+                let editor = ScreenshotEditorWindowController(
+                    image: image, context: .selection(context),
+                    overlayPanel: self.frozenScreenshotCapture.takeEditorPanel())
                 self.configureScreenshotEditor(editor, captureRect: self.frozenScreenshotCapture.lastCaptureRect)
                 if translateImage { editor.beginImageTranslation() }
                 self.presentScreenshotEditor(editor)
