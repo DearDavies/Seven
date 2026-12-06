@@ -47,11 +47,12 @@ jobs:
 
       - name: Extract and Show Runtime Environment
         run: |
-          tar -xzf x86_64-tests.tar.gz
+          mkdir -p .build/x86_64-apple-macosx/debug
+          tar -xzf x86_64-tests.tar.gz -C .build/x86_64-apple-macosx/debug
           sw_vers
           uname -a
           xcodebuild -version
-          lipo -archs SevenPackageTests.xctest/Contents/MacOS/SevenPackageTests
+          lipo -archs .build/x86_64-apple-macosx/debug/SevenPackageTests.xctest/Contents/MacOS/SevenPackageTests
 
       - name: Run Repro Tests on macOS 15 Intel
         run: |
@@ -63,7 +64,7 @@ jobs:
             SevenTests.HistoryStoreTests; do
             echo "===== RUNNING $suite ====="
             env -u SEVEN_LIVE_TRANSLATION_TESTS -u SEVEN_LIVE_SPEECH_TESTS -u SEVEN_LIVE_AI_OCR_TESTS -u SEVEN_LIVE_SCROLL_TESTS \
-              xcrun xctest -XCTest "$suite" SevenPackageTests.xctest
+              xcrun xctest -XCTest "$suite" .build/x86_64-apple-macosx/debug/SevenPackageTests.xctest
             code=$?
             echo "===== $suite exited with $code ====="
             if [ $code -ne 0 ]; then status=$code; fi
