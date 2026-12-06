@@ -419,6 +419,11 @@
 "readTranslationAloud" = "朗讀譯文";
 "reasoningEffort" = "思考程度";
 "ocr.actionsAndFeedback" = "操作與回饋";
+"ocr.recognitionAndResults" = "辨識與結果";
+"ocr.recognizeQR" = "自動辨識 QR Code";
+"ocr.autoCopyResult" = "自動複製 OCR 結果";
+"ocr.selectOriginalText" = "原圖文字選取與複製";
+"ocr.selectOriginalText.detail" = "可直接在原圖上選取並複製文字，關閉後會明顯降低記憶體用量。";
 "recognizeAgain" = "重新辨識";
 "recognizeText" = "文字辨識";
 "recognizedTextEditable" = "辨識文字，可編輯";

@@ -11,7 +11,8 @@ enum ImageTranslationRenderer {
     struct Layout: @unchecked Sendable {
         // The Core Text lines are immutable after shaping. No CGContext crosses this boundary.
         let source: CGImage
-        fileprivate let sampler: Sampler
+        fileprivate var sampler: Sampler?
+        var retainsSamplingBuffer: Bool { sampler != nil }
         fileprivate var pieces: [Int: Piece] = [:]
         fileprivate(set) var issues: [Int: ImageTranslationBlock.Issue] = [:]
         fileprivate var processed: Set<Int> = []
@@ -81,7 +82,7 @@ enum ImageTranslationRenderer {
     }
 
     static func render(_ image: CGImage, blocks: [ImageTranslationBlock]) throws -> Output {
-        let layout = try prepare(image, blocks: blocks)
+        let layout = try prepare(image, blocks: blocks, retainsSampler: false)
         return Output(image: try materialize(layout), issues: layout.issues, replacedCount: layout.replacedCount)
     }
 
@@ -97,20 +98,23 @@ enum ImageTranslationRenderer {
         return output
     }
 
-    static func prepare(_ image: CGImage, blocks: [ImageTranslationBlock], previous: Layout? = nil) throws -> Layout {
+    static func prepare(_ image: CGImage, blocks: [ImageTranslationBlock], previous: Layout? = nil,
+                        retainsSampler: Bool = true) throws -> Layout {
         let size = CGSize(width: image.width, height: image.height)
         let bounds = CGRect(origin: .zero, size: size)
         let boxes = blocks.map { pixelRect($0.rect, size: size) }
         var layout: Layout
-        if let previous, previous.source === image, previous.sourceBoxes == boxes {
+        let sampler: Sampler
+        if let previous, previous.source === image, previous.sourceBoxes == boxes, let existing = previous.sampler {
             layout = previous
+            sampler = existing
         } else {
-            guard let colors = CGColorSpace(name: CGColorSpace.sRGB), let sampler = Sampler(image, colors: colors) else {
+            guard let colors = CGColorSpace(name: CGColorSpace.sRGB), let initial = Sampler(image, colors: colors) else {
                 throw TranslationError.configuration(.key("imageTranslation.renderFailed"))
             }
-            layout = Layout(source: image, sampler: sampler, sourceBoxes: boxes)
+            sampler = initial
+            layout = Layout(source: image, sampler: initial, sourceBoxes: boxes)
         }
-        let sampler = layout.sampler
         var placed = layout.pieces.values.map(\.box)
         for (index, block) in blocks.enumerated() {
             try Task.checkCancellation()
@@ -153,6 +157,7 @@ enum ImageTranslationRenderer {
             layout.pieces[index] = Piece(box: fit.box, backgroundRect: box, background: background, wipes: wipes, text: fit.text)
             placed.append(fit.box)
         }
+        if !retainsSampler { layout.sampler = nil }
         return layout
     }
 

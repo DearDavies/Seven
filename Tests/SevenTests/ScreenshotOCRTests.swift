@@ -24,11 +24,45 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         return image
     }
 
+    func testOCRPreferencesDefaultOnAndHonorExplicitOff() throws {
+        let suite = "SevenTests.OCRPreferences." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for preference in [OCRPreferences.recognizeQR, .autoCopyResult, .selectOriginalText] {
+            XCTAssertTrue(preference.isEnabled(in: defaults))
+            defaults.set(false, forKey: preference.rawValue)
+            XCTAssertFalse(preference.isEnabled(in: defaults))
+        }
+    }
+
+    func testDisabledQRPreferenceSkipsPreflightAndFallsThroughToTextRecognition() async throws {
+        let suite = "SevenTests.OCRQRPreference." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let blank = try recognitionRaster(width: 480, height: 240)
+        let enabled = ScreenshotImageTextRecognizer(prioritizesQRCode: OCRPreferences.recognizeQR.isEnabled(in: defaults),
+                                                   detectQRCodes: { _ in ["fixture QR"] })
+        let result = try await enabled.recognizeText(in: blank)
+        XCTAssertEqual(result.text, "fixture QR")
+        defaults.set(false, forKey: OCRPreferences.recognizeQR.rawValue)
+        let disabled = ScreenshotImageTextRecognizer(prioritizesQRCode: OCRPreferences.recognizeQR.isEnabled(in: defaults),
+                                                    detectQRCodes: { _ in
+            XCTFail("Disabled QR recognition must not start the detector.")
+            return ["fixture QR"]
+        })
+        do {
+            _ = try await disabled.recognizeText(in: blank)
+            XCTFail("A textless image should produce no result when QR detection is disabled.")
+        } catch {
+            XCTAssertEqual(error as? ScreenshotTranslationError, .noText)
+        }
+    }
+
     func testClosingOCRWindowCancelsRecognitionAndDiscardsItsLateResult() async throws {
         _ = NSApplication.shared
         for closeNatively in [false, true] {
             let recognizer = HeldScreenshotRecognizer()
-            let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil)
+            let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil, copy: { _ in true })
             defer { controller.close() }
             if closeNatively { controller.showWindow(nil) }
             for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
@@ -218,7 +252,7 @@ extension ScreenshotOCRTests {
 
     func testHidingWhileRecognizingRetainsResultWithoutShowingWindowAndCanReopen() async throws {
         let recognizer = HeldScreenshotRecognizer()
-        let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil)
+        let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil, copy: { _ in true })
         defer { controller.close() }
         controller.showWindow(nil)
         for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }

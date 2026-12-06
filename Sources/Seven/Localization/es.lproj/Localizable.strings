@@ -419,6 +419,11 @@
 "readTranslationAloud" = "Leer la traducción en voz alta";
 "reasoningEffort" = "Nivel de razonamiento";
 "ocr.actionsAndFeedback" = "Interacción y respuesta";
+"ocr.recognitionAndResults" = "Reconocimiento y resultados";
+"ocr.recognizeQR" = "Detectar códigos QR automáticamente";
+"ocr.autoCopyResult" = "Copiar resultados de OCR automáticamente";
+"ocr.selectOriginalText" = "Seleccionar y copiar texto en la imagen original";
+"ocr.selectOriginalText.detail" = "Selecciona y copia texto directamente en la imagen original. Al desactivar esta opción, se reduce considerablemente el uso de memoria.";
 "recognizeAgain" = "Volver a reconocer";
 "recognizeText" = "Reconocer texto";
 "recognizedTextEditable" = "Texto reconocido, editable";

@@ -79,7 +79,7 @@
 
 ### On-device OCR and customization
 
-- **On-device OCR and smart layout** — Apple Vision recognizes text offline, with direct selection on the original image, smart paragraph reflow, silent copy to clipboard, and image import via Finder, drag and drop, or clipboard.
+- **On-device OCR and smart layout** — Apple Vision recognizes text offline, with direct selection on the original image, smart paragraph reflow, silent copy to clipboard, and image import via Finder, drag and drop, or clipboard. In OCR settings, you can turn off automatic QR detection, automatic copying of results, or text selection on the original image.
 - **Optional AI vision OCR** — Initial recognition and silent OCR always use on-device Apple Vision; you can also add vision-capable models in Settings and switch to them on demand, sending the current image to the chosen endpoint only when you explicitly select or rerun that service.
 - **Themes and preferences** — Configure global shortcuts, translation and OCR service order, screenshot toolbars, and six interface languages; pick separate built-in themes for light and dark while Settings keeps the native macOS look with your theme's accent color.
 

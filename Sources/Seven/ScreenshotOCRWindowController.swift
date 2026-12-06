@@ -39,7 +39,7 @@ import UniformTypeIdentifiers
         didSet { refreshServices() }
     }
     private var serviceObserver: AnyCancellable?
-    private var languageObserver: AnyCancellable?
+    private var defaultsObserver: AnyCancellable?
     private var contentFontObserver: AnyCancellable?
     private var availableServices: [OCRAIService] = []
     private(set) var isPinned = false
@@ -87,7 +87,7 @@ import UniformTypeIdentifiers
     private let originalImageSize: NSSize?
     private(set) var compressionTask: Task<Void, Never>?
     private var compressionUnavailable = false
-    private let recognizer: @Sendable (String) -> any TextRecognizing
+    private let recognizer: @Sendable (String, Bool) -> any TextRecognizing
     private let defaults: UserDefaults?
     private let supportedLanguages: [String]
     private let copy: (String) -> Bool
@@ -115,18 +115,25 @@ import UniformTypeIdentifiers
          defaults: UserDefaults? = .standard,
          contentFontSize: ContentFontSize? = nil,
          supportedLanguages: [String]? = nil, copy: ((String) -> Bool)? = nil,
-         failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration) {
+         failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration,
+         imageAnalyzer: (any OCRImageAnalyzing)? = nil) {
         self.failureFeedbackDuration = failureFeedbackDuration
         self.image = image; self.originalImageSize = image?.size
         self.layoutSource = result.map { LayoutSource(text: $0.text, lines: $0.lines) }; self.defaults = defaults
-        self.imagePreview = image.map { OCRImagePreview(image: $0) }
+        self.imagePreview = image.map { OCRImagePreview(image: $0, analyzer: imageAnalyzer) }
         self.showsOriginal = image != nil && (defaults?.bool(forKey: OCRWindowPreferences.showOriginal) ?? false)
         self.layoutMode = defaults?.string(forKey: OCRResultLayout.preferenceKey).flatMap(OCRResultLayout.init(rawValue:)) ?? .smart
-        self.recognizer = recognizerFactory ?? { language in recognizer ?? ScreenshotImageTextRecognizer(language: language) }
+        self.recognizer = { language, recognizesQR in
+            recognizerFactory?(language) ?? recognizer ?? ScreenshotImageTextRecognizer(
+                language: language, prioritizesQRCode: recognizesQR)
+        }
         self.supportedLanguages = supportedLanguages ?? OCRRecognitionLanguages.supported()
         let saved = defaults?.string(forKey: OCRRecognitionLanguages.preferenceKey) ?? LanguageCatalog.automatic
         language = self.supportedLanguages.contains(saved) ? saved : LanguageCatalog.automatic
-        self.copy = copy ?? { text in NSPasteboard.general.clearContents(); return NSPasteboard.general.setString(text, forType: .string) }
+        self.copy = copy ?? { text in
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setString(text, forType: .string)
+        }
         let contentFontSize = contentFontSize ?? ContentFontSize(defaults: defaults)
         let window = ContentFontPanel(contentRect: NSRect(origin: .zero, size: showsOriginal ? Design.OCR.comparisonSize : Design.OCR.windowSize),
                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -140,6 +147,7 @@ import UniformTypeIdentifiers
         super.init(window: window)
         window.onFontScroll = contentFontSize.adjust(by:)
         imagePreview?.setPresentationActive(false)
+        refreshOriginalTextSelection()
         imagePreview?.onMenuTrackingChange = { [weak self] tracking in self?.menuTracking = tracking }
         imagePreview?.recognitionLanguage = language
         buildContent(window)
@@ -153,9 +161,12 @@ import UniformTypeIdentifiers
         else if image != nil { recognizeLocal() }
         updateActions()
         if let defaults, image != nil {
-            languageObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
+            defaultsObserver = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: defaults)
                 .receive(on: RunLoop.main)
-                .sink { [weak self] _ in self?.refreshRecognitionLanguage() }
+                .sink { [weak self] _ in
+                    self?.refreshOriginalTextSelection()
+                    self?.refreshRecognitionLanguage()
+                }
         }
     }
     required init?(coder: NSCoder) { nil }
@@ -280,9 +291,9 @@ import UniformTypeIdentifiers
     override func showWindow(_ sender: Any?) {
         cancelImageCompression()
         if showsOriginal { restoreOriginalIfNeeded() }
-        imagePreview?.setPresentationActive(true)
         super.showWindow(sender)
         hasShown = true
+        updatePreviewAnalysis()
         window?.makeFirstResponder(textView)
         guard localMonitor == nil else { return }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
@@ -406,8 +417,9 @@ import UniformTypeIdentifiers
     func selectLanguage(_ value: String) {
         guard originalImageSize != nil,
               value == LanguageCatalog.automatic || supportedLanguages.contains(value), value != language else { return }
-        cancelPendingRecognition()
+        discardPendingRecognition(resumePreview: false)
         language = value
+        imagePreview?.setPresentationActive(false)
         imagePreview?.recognitionLanguage = value
         recognizeLocal(display: displayedAI == nil)
     }
@@ -449,7 +461,7 @@ import UniformTypeIdentifiers
 
     private func recognizeLocal(display: Bool = true) {
         displaysPendingLocal = display
-        recognize(ai: nil) { recognizer(language) }
+        recognize(ai: nil) { recognizer(language, OCRPreferences.recognizeQR.isEnabled(in: defaults)) }
     }
 
     private func showCached(_ layout: LayoutSource, origin: AIResultSource?) {
@@ -542,11 +554,24 @@ import UniformTypeIdentifiers
         pendingAI = ai
         pendingSourceName = ai?.name
         let recognitionLanguage = language
-        isRecognizing = true; progress.isHidden = false; progress.startAnimation(nil)
+        isRecognizing = true
+        updatePreviewAnalysis()
+        progress.isHidden = false; progress.startAnimation(nil)
         progressKey = nil; updateActions()
-        task = Task { [weak self] in
+        let waitsForFirstText = !showsOriginal && layoutSource == nil
+            && worker is ScreenshotImageTextRecognizer
+        task = Task { [weak self, weak imagePreview] in
             do {
+                await imagePreview?.waitForAnalysisToFinish()
+                try Task.checkCancellation()
+                let graphicsBaseline = waitsForFirstText ? OCRResultPresentation.graphicsFootprint() : nil
                 let result = try await worker.recognizeText(in: cg)
+                if let graphicsBaseline {
+                    try Task.checkCancellation()
+                    if self?.window?.isVisible == true {
+                        try await OCRResultPresentation.waitForGraphics(from: graphicsBaseline)
+                    }
+                }
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 let source = LayoutSource(text: result.text, lines: result.lines, isAITranscription: usingAI)
                 if let ai {
@@ -560,9 +585,10 @@ import UniformTypeIdentifiers
                     // AppKit requires editability for the controlled replacement below.
                     self.textView.isEditable = true
                     let mode = self.layoutMode
-                    self.setEditorState(EditorState(text: source.formatted(as: mode), source: source,
-                                                    mode: mode, aiOrigin: ai),
+                    let formatted = source.formatted(as: mode)
+                    self.setEditorState(EditorState(text: formatted, source: source, mode: mode, aiOrigin: ai),
                                         action: L10n.text(usingAI ? "ocr.aiAction" : "recognizeAgain"))
+                    if self.textView.string == formatted { self.copyCompletedRecognition() }
                 }
                 self.progressKey = nil; self.finishRecognition()
             } catch {
@@ -574,10 +600,25 @@ import UniformTypeIdentifiers
             }
         }
     }
-    private func finishRecognition() {
+    private func refreshOriginalTextSelection() {
+        imagePreview?.setAnalysisEnabled(OCRPreferences.selectOriginalText.isEnabled(in: defaults))
+    }
+
+    private func updatePreviewAnalysis() {
+        imagePreview?.setPresentationActive(window?.isVisible == true && !isRecognizing)
+    }
+
+    func copyCompletedRecognition() {
+        guard OCRPreferences.autoCopyResult.isEnabled(in: defaults),
+              !textView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        _ = copy(textView.string)
+    }
+
+    private func finishRecognition(resumePreview: Bool = true) {
         task = nil; isRecognizingWithAI = false; isRecognizing = false
         pendingAI = nil; pendingSourceName = nil
         progress.stopAnimation(nil); progress.isHidden = true; updateActions()
+        if resumePreview { updatePreviewAnalysis() }
         if hasShown, window?.isVisible == false { scheduleImageCompression() }
     }
     func applyLayout(_ mode: OCRResultLayout) {
@@ -731,11 +772,11 @@ import UniformTypeIdentifiers
         compressedImage = nil
         layoutSource = nil
         localResults.removeAll(); aiResults.removeAll(); displayedAI = nil
-        serviceObserver = nil; languageObserver = nil; contentFontObserver = nil
+        serviceObserver = nil; defaultsObserver = nil; contentFontObserver = nil
         textView.string = ""
         textView.undoManager?.removeAllActions()
         progressKey = nil
-        finishRecognition()
+        finishRecognition(resumePreview: false)
     }
 
     private func cancelRecognition() { generation = UUID(); task?.cancel(); task = nil }
@@ -743,9 +784,11 @@ import UniformTypeIdentifiers
         guard isRecognizingWithAI else { return }
         cancelPendingRecognition()
     }
-    @objc private func cancelPendingRecognition() {
+    @objc private func cancelPendingRecognition() { discardPendingRecognition(resumePreview: true) }
+
+    private func discardPendingRecognition(resumePreview: Bool) {
         guard isRecognizing else { return }
-        cancelRecognition(); progressKey = nil; finishRecognition()
+        cancelRecognition(); progressKey = nil; finishRecognition(resumePreview: resumePreview)
     }
     private func stopOutsideMonitoring() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor); self.localMonitor = nil }

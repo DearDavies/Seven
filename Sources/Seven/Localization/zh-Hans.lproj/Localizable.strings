@@ -419,6 +419,11 @@
 "readTranslationAloud" = "朗读译文";
 "reasoningEffort" = "思考程度";
 "ocr.actionsAndFeedback" = "操作与反馈";
+"ocr.recognitionAndResults" = "识别与结果";
+"ocr.recognizeQR" = "自动识别二维码";
+"ocr.autoCopyResult" = "OCR 结果自动复制";
+"ocr.selectOriginalText" = "原图文字选择与复制";
+"ocr.selectOriginalText.detail" = "可直接在原图上划选并复制文字，关闭后会明显降低内存占用。";
 "recognizeAgain" = "重新识别";
 "recognizeText" = "文字识别";
 "recognizedTextEditable" = "识别文字，可编辑";

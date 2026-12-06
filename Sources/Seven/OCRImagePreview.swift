@@ -14,9 +14,11 @@ final class OCRImagePreview: NSView, ImageAnalysisOverlayViewDelegate {
     private let analyzer: any OCRImageAnalyzing
     private let clipboardWriter: (String) -> Bool
     private var analysisTask: Task<Void, Never>?
+    private var startsAnalysisAfterCancellation = false
     private var analysisGeneration = UUID()
     private var analyzedLanguage: String?
     private var presentationActive = true
+    private var allowsAnalysis = true
     private var pointerTracking: NSTrackingArea?
     var recognitionLanguage = LanguageCatalog.automatic {
         didSet {
@@ -38,7 +40,7 @@ final class OCRImagePreview: NSView, ImageAnalysisOverlayViewDelegate {
         wantsLayer = true
         layer?.masksToBounds = true
         imageView.image = image; imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.setAccessibilityLabel(L10n.text("originalImageSelectTextToCopyDrag"))
+        refreshInterfaceLanguage()
         addSubview(imageView)
         textOverlay.delegate = self; textOverlay.trackingImageView = imageView
         textOverlay.preferredInteractionTypes = .textSelection
@@ -46,7 +48,7 @@ final class OCRImagePreview: NSView, ImageAnalysisOverlayViewDelegate {
         imageView.addSubview(textOverlay)
     }
     func refreshInterfaceLanguage() {
-        imageView.setAccessibilityLabel(L10n.text("originalImageSelectTextToCopyDrag"))
+        imageView.setAccessibilityLabel(L10n.text(allowsAnalysis ? "originalImageSelectTextToCopyDrag" : "originalImage"))
     }
 
     required init?(coder: NSCoder) { nil }
@@ -75,13 +77,18 @@ final class OCRImagePreview: NSView, ImageAnalysisOverlayViewDelegate {
         else { cancelAnalysis() }
     }
     func beginAnalysisIfNeeded() {
-        guard presentationActive, window != nil, image != nil,
-              analyzedLanguage != recognitionLanguage, analysisTask == nil else { return }
+        guard presentationActive, allowsAnalysis, window != nil, image != nil,
+              analyzedLanguage != recognitionLanguage else { return }
+        if let analysisTask {
+            startsAnalysisAfterCancellation = analysisTask.isCancelled
+            return
+        }
         let token = UUID(), language = recognitionLanguage
         analysisGeneration = token; isAnalyzing = true
         analysisTask = Task { [weak self, analyzer] in
+            defer { self?.analysisDidEnd() }
             do {
-                // The full-size original is only used while preparing the copy, so even a delayed VisionKit cancellation only retains the copy.
+                // Avoid retaining the original while the analyzer processes a bounded copy.
                 let input = try await self?.prepareAnalysisInput()
                 try Task.checkCancellation()
                 let analysis: ImageAnalysis?
@@ -89,26 +96,55 @@ final class OCRImagePreview: NSView, ImageAnalysisOverlayViewDelegate {
                 else { analysis = nil }
                 guard let self, !Task.isCancelled, self.analysisGeneration == token else { return }
                 self.textOverlay.analysis = analysis
-                self.analyzedLanguage = language; self.analysisTask = nil; self.isAnalyzing = false
+                self.analyzedLanguage = language
                 self.updateImageGeometry()
             } catch {
-                guard let self, self.analysisGeneration == token else { return }
-                self.analysisTask = nil; self.isAnalyzing = false
-                // Keep image viewing available on failure; do not log system error descriptions that might contain recognized text.
+                // System error descriptions may contain recognized text.
             }
         }
     }
+
+    private func analysisDidEnd() {
+        analysisTask = nil
+        isAnalyzing = false
+        if startsAnalysisAfterCancellation {
+            startsAnalysisAfterCancellation = false
+            beginAnalysisIfNeeded()
+        }
+    }
+
+    func waitForAnalysisToFinish() async {
+        await analysisTask?.value
+    }
+
     private func prepareAnalysisInput() async throws -> OCRImageAnalysisInput? {
         guard let image else { return nil }
         return try await OCRImageAnalysisInput.prepare(image)
     }
     func cancelAnalysis() {
-        analysisGeneration = UUID(); analysisTask?.cancel(); analysisTask = nil; isAnalyzing = false
+        startsAnalysisAfterCancellation = false
+        guard let analysisTask else { return }
+        analysisGeneration = UUID(); analysisTask.cancel(); isAnalyzing = false
     }
     func setPresentationActive(_ active: Bool) {
         presentationActive = active
         if active { beginAnalysisIfNeeded() }
         else { cancelAnalysis() }
+    }
+
+    func setAnalysisEnabled(_ enabled: Bool) {
+        guard allowsAnalysis != enabled else { return }
+        allowsAnalysis = enabled
+        refreshInterfaceLanguage()
+        if enabled {
+            beginAnalysisIfNeeded()
+        } else {
+            cancelAnalysis()
+            analyzedLanguage = nil
+            textOverlay.resetSelection()
+            textOverlay.analysis = nil
+            window?.invalidateCursorRects(for: self)
+        }
     }
 
     var hasActiveTextSelection: Bool { textOverlay.hasActiveTextSelection }

@@ -990,6 +990,7 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(session.showsTranslation)
         XCTAssertNotNil(session.displayedLayout)
         let result = try XCTUnwrap(session.result)
+        XCTAssertFalse(result.layout.retainsSamplingBuffer, "The ready layout retains only what display and export use.")
         let export = try result.makeExportImage()
         XCTAssertEqual(export.size, image.size)
         XCTAssertEqual(ScreenshotSaving.data(export, format: .png), ScreenshotSaving.data(image, format: .png))

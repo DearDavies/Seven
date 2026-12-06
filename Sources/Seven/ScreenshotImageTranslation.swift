@@ -145,7 +145,7 @@ final class ScreenshotImageTranslation {
                 try Task.checkCancellation()
                 let partial = self?.partialLayout
                 let renderer = Task.detached(priority: .userInitiated) {
-                    try ImageTranslationRenderer.prepare(pixels, blocks: outcome.blocks, previous: partial)
+                    try ImageTranslationRenderer.prepare(pixels, blocks: outcome.blocks, previous: partial, retainsSampler: false)
                 }
                 let layout = try await withTaskCancellationHandler {
                     try await renderer.value

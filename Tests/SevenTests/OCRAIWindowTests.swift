@@ -33,6 +33,72 @@ private struct FixedLocalTranscription: TextRecognizing {
 }
 
 @MainActor final class OCRAIWindowTests: XCTestCase {
+    func testOnlyCompletedDisplayedRecognitionAutoCopiesFormattedText() async throws {
+        let suite = "SevenTests.OCRAutoCopy." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var copied: [String] = []
+        let controller = try makeController(defaults: defaults, copy: { copied.append($0); return true })
+        defer { controller.close() }
+        let local = L10n.text("ocr.localResult")
+        let ai = HeldAITranscription()
+        let config = choice("Fixture", ai)
+        controller.aiServices = { [config] }
+
+        XCTAssertTrue(copied.isEmpty)
+        defaults.set("en-US", forKey: OCRRecognitionLanguages.preferenceKey)
+        controller.selectLanguage("en-US")
+        try await waitForFinish(controller)
+        XCTAssertEqual(copied, ["Local result"])
+
+        try choose("Fixture", in: controller.aiServiceMenu())
+        try await waitForStart(ai)
+        XCTAssertEqual(copied.count, 1)
+        await ai.finish("First line\nSecond line")
+        try await waitForFinish(controller)
+        XCTAssertEqual(copied, ["Local result", controller.textView.string])
+        controller.applyLayout(.merged)
+        XCTAssertEqual(copied.count, 2)
+        try choose(L10n.text("recognizeAgain"), in: controller.aiServiceMenu())
+        try await waitForStart(ai)
+        await ai.finish("New first line\nNew second line")
+        try await waitForFinish(controller)
+        XCTAssertEqual(copied.count, 3)
+        XCTAssertEqual(copied.last, "New first line New second line")
+        try choose(local, in: controller.aiServiceMenu())
+        XCTAssertEqual(copied.count, 3, "Switching to a cached result must not write it to the clipboard.")
+
+        defaults.set(false, forKey: OCRPreferences.autoCopyResult.rawValue)
+        defaults.set(LanguageCatalog.automatic, forKey: OCRRecognitionLanguages.preferenceKey)
+        controller.selectLanguage(LanguageCatalog.automatic)
+        try await waitForFinish(controller)
+        XCTAssertEqual(controller.textView.string, "Local result")
+        XCTAssertEqual(copied.count, 3)
+    }
+
+    func testFailedAndCancelledRecognitionDoNotAutoCopy() async throws {
+        var copied: [String] = []
+        let controller = try makeController(copy: { copied.append($0); return true })
+        defer { controller.close() }
+        let failed = HeldAITranscription()
+        let cancelled = HeldAITranscription()
+        let configured = [choice("Fail", failed), choice("Cancel", cancelled)]
+        controller.aiServices = { configured }
+
+        try choose("Fail", in: controller.aiServiceMenu())
+        try await waitForStart(failed)
+        await failed.fail()
+        try await waitForFinish(controller)
+        XCTAssertTrue(copied.isEmpty)
+
+        try choose("Cancel", in: controller.aiServiceMenu())
+        try await waitForStart(cancelled)
+        controller.close()
+        await cancelled.finish("Late")
+        try await waitForCancellation(cancelled)
+        XCTAssertTrue(copied.isEmpty)
+    }
+
     func testChoosingServiceStartsAIAndLayoutSwitchesPreserveExactTranscription() async throws {
         let controller = try makeController()
         defer { controller.close() }
@@ -393,14 +459,16 @@ private struct FixedLocalTranscription: TextRecognizing {
     }
 
     private func makeController(recognizer: any TextRecognizing = FixedLocalTranscription(),
-                                failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration) throws -> ScreenshotOCRWindowController {
+                                failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration,
+                                defaults: UserDefaults? = nil,
+                                copy: @escaping (String) -> Bool = { _ in true }) throws -> ScreenshotOCRWindowController {
         _ = NSApplication.shared
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try XCTUnwrap(CGContext(data: nil, width: 24, height: 16, bitsPerComponent: 8,
                                              bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         let image = NSImage(cgImage: try XCTUnwrap(context.makeImage()), size: NSSize(width: 24, height: 16))
         return ScreenshotOCRWindowController(image: image, result: .init(text: "Current result", averageConfidence: 1),
-                                              recognizer: recognizer, defaults: nil, supportedLanguages: ["en-US"],
+                                              recognizer: recognizer, defaults: defaults, supportedLanguages: ["en-US"], copy: copy,
                                               failureFeedbackDuration: failureFeedbackDuration)
     }
 

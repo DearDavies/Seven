@@ -419,6 +419,11 @@
 "readTranslationAloud" = "訳文を読み上げる";
 "reasoningEffort" = "推論の度合い";
 "ocr.actionsAndFeedback" = "操作とフィードバック";
+"ocr.recognitionAndResults" = "認識と結果";
+"ocr.recognizeQR" = "QRコードを自動認識";
+"ocr.autoCopyResult" = "OCR 結果を自動コピー";
+"ocr.selectOriginalText" = "元画像の文字を選択してコピー";
+"ocr.selectOriginalText.detail" = "元画像上で文字を直接選択してコピーできます。オフにするとメモリ使用量が大幅に減ります。";
 "recognizeAgain" = "再認識";
 "recognizeText" = "テキストを認識";
 "recognizedTextEditable" = "認識したテキスト、編集可能";

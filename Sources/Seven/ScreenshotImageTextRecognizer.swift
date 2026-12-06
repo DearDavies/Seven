@@ -10,14 +10,19 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
     var prioritizesQRCode = true
     var usesLanguageCorrection = false
     var separatesImageMetadata = false
+    var detectQRCodes: @Sendable (CGImage) -> [String] = { image in
+        let input = CIImage(cgImage: image)
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(),
+                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        return detector?.features(in: input).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
+    }
+
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         try Task.checkCancellation()
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             if prioritizesQRCode {
-                let input = CIImage(cgImage: image)
-                let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(), options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-                let codes = detector?.features(in: input).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
+                let codes = autoreleasepool { detectQRCodes(image) }
                 try Task.checkCancellation()
                 if !codes.isEmpty { return RecognizedOCRText(text: codes.joined(separator: "\n"), averageConfidence: 1) }
             }
@@ -107,7 +112,8 @@ struct OCRPreferredTextRecognizer: TextRecognizing {
         let supported = OCRRecognitionLanguages.supported()
         return try await ScreenshotImageTextRecognizer(
             language: supported.contains(language) ? language : LanguageCatalog.automatic,
-            prioritizesQRCode: prioritizesQRCode, usesLanguageCorrection: usesLanguageCorrection,
+            prioritizesQRCode: prioritizesQRCode && OCRPreferences.recognizeQR.isEnabled(in: .standard),
+            usesLanguageCorrection: usesLanguageCorrection,
             separatesImageMetadata: separatesImageMetadata
         ).recognizeText(in: image)
     }
