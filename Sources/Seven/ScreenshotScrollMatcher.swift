@@ -76,7 +76,8 @@ struct ScreenshotScrollMatchInfo: Codable, Sendable {
 /// Matches scroll frames via changed regions, mask scoring, and staged pruning, then stitches new frames onto existing strips.
 /// Raw screenshot pixels are kept in memory only.
 struct ScreenshotScrollMatcher {
-    private let initial: ScreenshotScrollFrame
+    private let width: Int
+    private let height: Int
     private var current: ScreenshotScrollFrame
     private typealias Tile = ScreenshotScrollPreviewContent.Tile
     private var tiles: [Tile]
@@ -88,17 +89,17 @@ struct ScreenshotScrollMatcher {
     private(set) var acceptedFrames = 1
     private(set) var matchInfo = ScreenshotScrollMatchInfo()
     var addedHeight: Int { upper-lower }
-    var outputHeight: Int { initial.height+addedHeight }
+    var outputHeight: Int { height+addedHeight }
 
     init(initial:ScreenshotScrollFrame,maximumPixels:Int = ScreenshotScrollPolicy.maximumPixels) {
-        self.initial=initial;current=initial;self.maximumPixels=maximumPixels
+        width=initial.width;height=initial.height;current=initial;self.maximumPixels=maximumPixels
         tiles=[Tile(origin:0,image:initial.image)]
         references = ScreenshotScrollReferences(width: initial.width, height: initial.height)
         references.remember(initial, position: 0, lower: 0, upper: 0)
     }
     mutating func consume(_ frame:ScreenshotScrollFrame,directionHint:Int = 0)->ScreenshotScrollSample {
         matchInfo = .init(directionHint:directionHint,position:position,lower:lower,upper:upper)
-        guard frame.width==initial.width,frame.height==initial.height else {matchInfo.reason = .sizeChanged;return .noMatch}
+        guard frame.width==width,frame.height==height else {matchInfo.reason = .sizeChanged;return .noMatch}
         if frame.pixels==current.pixels {matchInfo.reason = .identical;matchInfo.displacement=0;return .unchanged}
         var found=current.gray.withUnsafeBufferPointer { old in
             frame.gray.withUnsafeBufferPointer { next in seven_scroll_match_viewport(old.baseAddress,next.baseAddress,Int32(frame.grayWidth),Int32(frame.height)) }
@@ -194,10 +195,10 @@ struct ScreenshotScrollMatcher {
         context.draw(crop,in:CGRect(x:0,y:0,width:image.width,height:count));return context.makeImage()
     }
     var preview: ScreenshotScrollPreviewContent {
-        .init(size: CGSize(width: initial.width, height: outputHeight), origin: lower, tiles: tiles)
+        .init(size: CGSize(width: width, height: outputHeight), origin: lower, tiles: tiles)
     }
     var image: CGImage? {
-        let width = initial.width, height = outputHeight
+        let height = outputHeight
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: .init(alpha: .premultipliedLast)) else { return nil }
         preview.draw(in: context, rows: 0..<CGFloat(height))

@@ -61,6 +61,56 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
         }
     }
 
+    @MainActor func recognizeText(in bands: ScreenshotBandImage) async throws -> RecognizedOCRText {
+        if bands.width * bands.height <= 8_388_608 {
+            guard let raster = bands.bitmap(rows: 0..<bands.height)?.makeImage() else { throw OCRFailure.imageUnavailable }
+            return try await recognizeText(in: raster)
+        }
+        let slices = OCRVerticalTiling.slices(for: .long, height: bands.height)
+        if prioritizesQRCode {
+            var detected: [String] = []
+            // Each band retains source resolution and overlaps the next. Also try a bounded
+            // overview for large codes extending across band boundaries.
+            if let overview = bands.scaledRaster(by: min(1, 4_096 / CGFloat(max(bands.width, bands.height)))) {
+                detected = try await scanQRCode(in: overview)
+            }
+            for slice in slices {
+                try Task.checkCancellation()
+                guard let bitmap = bands.bitmap(rows: slice)?.makeImage() else { throw OCRFailure.imageUnavailable }
+                for code in try await scanQRCode(in: bitmap) where !detected.contains(code) { detected.append(code) }
+            }
+            if !detected.isEmpty {
+                return RecognizedOCRText(text: detected.joined(separator: "\n"), averageConfidence: 1)
+            }
+        }
+        var observations: [[OCRTextLine]] = []
+        for slice in slices {
+            try Task.checkCancellation()
+            guard let bitmap = bands.bitmap(rows: slice)?.makeImage() else { throw OCRFailure.imageUnavailable }
+            let task = Task.detached(priority: .userInitiated) { try await recognizeLines(in: bitmap) }
+            observations.append(try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: { task.cancel() })
+        }
+        try Task.checkCancellation()
+        let lines = OCRVerticalTiling.merge(observations, slices: slices, height: bands.height)
+        guard !lines.isEmpty else { throw ScreenshotTranslationError.noText }
+        return RecognizedOCRText(text: lines.map(\.text).joined(separator: "\n"),
+                                 averageConfidence: lines.reduce(0) { $0 + $1.confidence } / Float(lines.count), lines: lines)
+    }
+
+    private func scanQRCode(in image: CGImage) async throws -> [String] {
+        let task = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return autoreleasepool { detectQRCodes(image) }
+        }
+        return try await withTaskCancellationHandler {
+            let codes = try await task.value
+            try Task.checkCancellation()
+            return codes
+        } onCancel: { task.cancel() }
+    }
+
     private func recognizeLines(in image: CGImage) async throws -> [OCRTextLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate

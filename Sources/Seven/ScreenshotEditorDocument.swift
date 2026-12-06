@@ -424,13 +424,20 @@ enum ScreenshotEditorGeometry {
     private var cached:[Int:NSImage]=[:]
     private lazy var reduced:CGImage? = {
         var rect=NSRect(origin:.zero,size:base.size)
-        guard let image=base.cgImage(forProposedRect:&rect,context:nil,hints:nil),
+        let bands = base.screenshotBands
+        let image: CGImage?
+        if let bands {
+            image = bands.width * bands.height <= 1_048_576 ? bands.bitmap(rows: 0..<bands.height)?.makeImage() : nil
+        } else { image = base.cgImage(forProposedRect: &rect, context: nil, hints: nil) }
+        guard let pixelWidth = bands?.width ?? image?.width,
               let space=NSColorSpace.genericRGB.cgColorSpace else{return nil}
-        let backingScale=CGFloat(image.width)/base.size.width
+        let backingScale=CGFloat(pixelWidth)/base.size.width
         let factor=CGFloat(Float(1/backingScale)*0.5)
         let width=max(1,Int(base.size.width*factor)),height=max(1,Int(base.size.height*factor))
         guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,space:space,bitmapInfo: .init(alpha: .premultipliedFirst, byteOrder: .order32Little)) else{return nil}
-        context.draw(image,in:CGRect(x:0,y:0,width:base.size.width*factor,height:base.size.height*factor))
+        let destination = CGRect(x: 0, y: 0, width: base.size.width * factor, height: base.size.height * factor)
+        if let image { context.draw(image, in: destination) }
+        else if let bands { bands.drawResampled(in: context, scale: factor) }
         return context.makeImage()
     }()
     init(base:NSImage){self.base=base}
@@ -507,6 +514,25 @@ enum ScreenshotEditorGeometry {
         Design.ScreenshotEditor.highlightFill.withAlphaComponent(stroke.opacity).setFill()
         mask.fill()
     }
+    static func bandImage(base: NSImage, strokes: [ScreenshotEditorStroke], effects: ScreenshotEditorEffects,
+                          effectOrigin: CGPoint, cornerRadiusPixels: CGFloat, forceBands: Bool = false) -> NSImage? {
+        guard let source = ScreenshotBandImage.rasterSource(base, minimumPixels: forceBands ? 0 : 12_000_000) else { return nil }
+        return ScreenshotBandImage(width: source.width, height: source.height, size: source.size,
+                                   drawMargin: strokes.isEmpty ? 0 : 128) { context in
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.scaleBy(x: CGFloat(source.width) / source.size.width, y: CGFloat(source.height) / source.size.height)
+            let bounds = CGRect(origin: .zero, size: source.size)
+            let radius = min(max(0, cornerRadiusPixels), (CGFloat(min(source.width, source.height)) / 2).rounded(.down))
+            if radius > 0 {
+                NSBezierPath(roundedRect: bounds, xRadius: radius * bounds.width / CGFloat(source.width),
+                             yRadius: radius * bounds.height / CGFloat(source.height)).addClip()
+            }
+            source.draw(in: context, rect: bounds)
+            for stroke in strokes { draw(stroke, base: base, effects: effects, effectOrigin: effectOrigin) }
+        }.makeImage()
+    }
+
     static func image(base:NSImage,strokes:[ScreenshotEditorStroke],effects:ScreenshotEditorEffects? = nil,effectOrigin:CGPoint = .zero,cornerRadiusPixels: CGFloat = 0) -> NSImage {
         var proposed=NSRect(origin:.zero,size:base.size)
         let source=base.cgImage(forProposedRect:&proposed,context:nil,hints:nil)

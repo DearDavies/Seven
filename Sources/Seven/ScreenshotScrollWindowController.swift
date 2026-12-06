@@ -43,7 +43,11 @@ private actor ScreenshotScrollProcessor {
     }
 
     var isEmpty: Bool { matcher == nil }
-    func finish() -> CGImage? { matcher?.image }
+    func snapshot() -> ScreenshotScrollPreviewContent? { matcher?.preview }
+    func finish() -> ScreenshotScrollPreviewContent? {
+        defer { matcher = nil }
+        return snapshot()
+    }
 }
 
 /// The selection stays pass-through so the target app scrolls normally.
@@ -545,11 +549,11 @@ private actor ScreenshotScrollProcessor {
         guard !stopped,sharingTask == nil else{return}
         let token=generation,processor=processor
         sharingTask=Task { [weak self,weak sender] in
-            let image=await processor.finish()
+            let content=await processor.snapshot()
             guard let self,!self.stopped,!Task.isCancelled,self.generation == token else{return}
             self.sharingTask=nil
-            if let image,let sender {
-                let output=NSImage(cgImage:image,size:CGSize(width:CGFloat(image.width)/self.scale,height:CGFloat(image.height)/self.scale))
+            if let content,let sender {
+                let output=ScreenshotBandImage(content, scale: self.scale).makeImage()
                 ScreenshotSharingSession.present(output,from:sender,current:&self.sharing,activityChanged:{ [weak self] active in self?.setSharingServiceActive(active) },serviceChosen:{ [weak self] in
                     guard let self,!self.stopped else{return}
                     self.delivered=true;self.playCompletionSound();self.close()
@@ -601,20 +605,21 @@ private actor ScreenshotScrollProcessor {
                 } catch { self.trace?.record(.discarded,sequence:frameID,generation:token) }
             }
             guard !Task.isCancelled else { return }
-            let image = await processor.finish()
+            let content = await processor.finish()
             guard !Task.isCancelled, self.generation == token else { return }
             self.progress.stopAnimation(nil)
             self.toolbar.options.removeArrangedSubview(self.progress); self.progress.removeFromSuperview()
-            if let image {
+            if let content {
                 if let window = self.window {
                     let quartz = CGRect(x: self.screenFrame.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0)-self.screenFrame.maxY, width: self.screenFrame.width, height: self.screenFrame.height)
                     if let background = self.captureBackground(quartz, CGWindowID(window.windowNumber)) { self.backgroundFrame = .init(screenFrame: self.screenFrame, image: background) }
                 }
-                self.trace?.record(.finished,generation:token,pixelWidth:image.width,pixelHeight:image.height)
+                self.trace?.record(.finished,generation:token,pixelWidth:Int(content.size.width),pixelHeight:Int(content.size.height))
                 await self.trace?.flushed()
                 guard !Task.isCancelled,self.generation == token else { return }
                 self.delivered = true
-                self.completed(NSImage(cgImage: image, size: CGSize(width: CGFloat(image.width)/self.scale, height: CGFloat(image.height)/self.scale)))
+                self.preview.content = nil
+                self.completed(ScreenshotBandImage(content, scale: self.scale).makeImage())
                 self.close()
             } else { self.setStatus(.key("noScreenshotIsAvailableExitAndSelect"), error: true) }
         }
@@ -627,6 +632,8 @@ private actor ScreenshotScrollProcessor {
         cleanedUp = true
         if !delivered { trace?.record(.cancelled,generation:generation) }
         stopped = true; generation = UUID(); removeInputs(); clearRecovery()
+        preview.content = nil; preview.viewport = nil
+        processor = ScreenshotScrollProcessor()
         streamBuffer?.finish(discard: true); streamBuffer = nil
         streamTask?.cancel(); streamTask = nil
         if let toolbarObserver {NotificationCenter.default.removeObserver(toolbarObserver);self.toolbarObserver=nil}

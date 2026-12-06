@@ -749,3 +749,6 @@
 "theme.lightTheme" = "라이트 테마";
 "theme.darkTheme" = "다크 테마";
 "theme.systemDefault" = "시스템 기본값";
+
+"longshot.crop" = "자르기";
+"longshot.applyCrop" = "자르기 적용";

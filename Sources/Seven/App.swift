@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ScreenshotPasteboard.finishOwnedCopy()
         model.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()

@@ -60,6 +60,12 @@ final class ScreenshotSavePreferences {
         }.max { $0.pixels < $1.pixels }
     }
     static func data(_ image:NSImage,format:ScreenshotSaveFormat)->Data? {
+        if format == .png, let bands = image.screenshotBands {
+            return try? ScreenshotPNGFile.withTemporaryFile { url in
+                try ScreenshotStreamingPNG.write(bands, to: url)
+                return try Data(contentsOf: url, options: .alwaysMapped)
+            }
+        }
         let bitmap=bitmap(image)
         guard let bitmap else{return nil}
         if format == .png {return bitmap.representation(using:.png,properties:[:])}
@@ -83,9 +89,46 @@ final class ScreenshotSavePreferences {
             catch let error as CocoaError where error.code == .fileWriteFileExists {suffix+=1}
         }
     }
+    static func writePNG(_ image: NSImage, to url: URL) throws {
+        if let bands = image.screenshotBands {
+            try ScreenshotStreamingPNG.write(bands, to: url)
+        } else {
+            guard let bytes = data(image, format: .png) else { throw CocoaError(.fileWriteUnknown) }
+            try bytes.write(to: url, options: .atomic)
+        }
+    }
+
+    private static func write(_ image: NSImage, to url: URL, unique: Bool) throws {
+        let folder = url.deletingLastPathComponent()
+        let staging = folder.appending(path: ".seven-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try writePNG(image, to: staging)
+        if unique {
+            let stem = url.deletingPathExtension().lastPathComponent
+            var destination = url
+            var suffix = 0
+            while link(staging.path, destination.path) != 0 {
+                guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                suffix += 1
+                destination = folder.appending(path: "\(stem)_\(suffix).png")
+            }
+        } else if rename(staging.path, url.path) != 0 {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
     static func save(_ image:NSImage,parent:NSWindow?,preferences:ScreenshotSavePreferences,completed:@escaping()->Void) {
         let format=preferences.format
-        guard let data=data(image,format:format) else{return}
+        func persist(to url: URL, unique: Bool) throws {
+            if format == .png, image.screenshotBands != nil {
+                try write(image, to: url, unique: unique)
+            } else {
+                guard let bytes = data(image, format: format) else { throw CocoaError(.fileWriteUnknown) }
+                if unique {
+                    _ = try writeUnique(bytes, directory: url.deletingLastPathComponent(), name: url.lastPathComponent)
+                } else { try bytes.write(to: url, options: .atomic) }
+            }
+        }
         func failure() {
             let alert = NSAlert()
             alert.alertStyle = .critical
@@ -96,13 +139,13 @@ final class ScreenshotSavePreferences {
             AppAlert.runModal(alert)
         }
         if let directory=preferences.directory {
-            do {_ = try writeUnique(data,directory:directory,name:filename(format:format));completed()}catch{failure()}
+            do {try persist(to: directory.appending(path: filename(format: format)), unique: true); completed()} catch {failure()}
             return
         }
         let panel=makePanel(parent:parent,format:format)
         let finish:(NSApplication.ModalResponse)->Void={result in
             guard result == .OK,let url=panel.url else{return}
-            do {try data.write(to:url,options:.atomic);completed()}catch{failure()}
+            do {try persist(to: url, unique: false); completed()} catch {failure()}
         }
         if let parent {panel.beginSheetModal(for:parent,completionHandler:finish)}else{panel.begin(completionHandler:finish)}
     }

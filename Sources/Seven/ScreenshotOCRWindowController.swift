@@ -546,7 +546,7 @@ import UniformTypeIdentifiers
         cancelImageCompression()
         restoreOriginalIfNeeded()
         let failure = usingAI ? "ocr.aiFailed" : "ocr.recognitionFailed"
-        guard let image, let cg = ScreenshotSaving.cgImage(image) else {
+        guard let image else {
             progressKey = failure; finishRecognition(); return
         }
         let token = generation
@@ -565,7 +565,17 @@ import UniformTypeIdentifiers
                 await imagePreview?.waitForAnalysisToFinish()
                 try Task.checkCancellation()
                 let graphicsBaseline = waitsForFirstText ? OCRResultPresentation.graphicsFootprint() : nil
-                let result = try await worker.recognizeText(in: cg)
+                let result: RecognizedOCRText
+                if let bands = image.screenshotBands, let local = worker as? ScreenshotImageTextRecognizer {
+                    result = try await local.recognizeText(in: bands)
+                } else {
+                    let raster: CGImage?
+                    if let bands = image.screenshotBands, usingAI {
+                        raster = bands.scaledRaster(by: min(1, 2_048 / CGFloat(max(bands.width, bands.height))))
+                    } else { raster = ScreenshotSaving.cgImage(image) }
+                    guard let raster else { throw OCRFailure.imageUnavailable }
+                    result = try await worker.recognizeText(in: raster)
+                }
                 if let graphicsBaseline {
                     try Task.checkCancellation()
                     if self?.window?.isVisible == true {
@@ -797,7 +807,7 @@ import UniformTypeIdentifiers
 
     private func scheduleImageCompression() {
         guard compressionTask == nil, !compressionUnavailable, !isRecognizing,
-              let image, image.representations.count == 1, imagePreview?.hasActiveTextSelection != true else { return }
+              let image, image.screenshotBands == nil, image.representations.count == 1, imagePreview?.hasActiveTextSelection != true else { return }
         compressionTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) }
             catch { return }

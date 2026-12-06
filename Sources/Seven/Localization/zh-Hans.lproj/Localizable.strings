@@ -749,3 +749,6 @@
 "theme.lightTheme" = "浅色主题";
 "theme.darkTheme" = "深色主题";
 "theme.systemDefault" = "系统默认";
+
+"longshot.crop" = "裁切";
+"longshot.applyCrop" = "应用裁切";

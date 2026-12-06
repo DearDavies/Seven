@@ -15,17 +15,54 @@ struct ScreenshotCenteredEditorContext {
 }
 
 @MainActor final class ScreenshotCenteredEditorOverlay: NSView {
-    let selection: CGRect
+    private(set) var selection: CGRect
+    private let viewport: NSScrollView?
+    private let available: CGSize
     init(context: ScreenshotCenteredEditorContext, canvas: ScreenshotEditorCanvas) {
-        selection = context.placement.map { $0.offsetBy(dx:-context.screenFrame.minX,dy:-context.screenFrame.minY) }
-            ?? CGRect(x: (context.screenFrame.width-canvas.bounds.width)/2, y: (context.screenFrame.height-canvas.bounds.height)/2, width: canvas.bounds.width, height: canvas.bounds.height)
+        let inset = Design.ScreenshotScroll.editorInset
+        available = CGSize(width: max(1, context.screenFrame.width - inset * 2),
+                           height: max(1, context.screenFrame.height - inset * 2))
+        let scroll = canvas.image.screenshotBands != nil && context.placement == nil ? NSScrollView() : nil
+        viewport = scroll
+        selection = context.placement.map { $0.offsetBy(dx: -context.screenFrame.minX, dy: -context.screenFrame.minY) } ?? .zero
         background = context.background.map { NSImage(cgImage: $0, size: context.screenFrame.size) }
         super.init(frame: CGRect(origin: .zero, size: context.screenFrame.size))
-        let logicalSize=canvas.bounds.size
-        canvas.frame = selection
-        if context.placement != nil { canvas.setBoundsSize(logicalSize) }
-        addSubview(canvas)
+        if let scroll {
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            OverlayScrollerPolicy.configure(scroll)
+            scroll.documentView = canvas
+            addSubview(scroll)
+            resizeTiledViewport(for: canvas)
+        } else {
+            let logicalSize = canvas.bounds.size
+            if context.placement == nil { selection = centered(logicalSize) }
+            canvas.frame = selection
+            if context.placement != nil { canvas.setBoundsSize(logicalSize) }
+            addSubview(canvas)
+        }
     }
+
+    func resizeTiledViewport(for canvas: ScreenshotEditorCanvas) {
+        guard let viewport else { return }
+        let logical = canvas.image.size
+        let scale = min(1, available.width / max(1, logical.width))
+        let visible = CGSize(width: logical.width * scale, height: min(available.height, logical.height * scale))
+        selection = centered(visible)
+        viewport.frame = selection
+        canvas.frame = CGRect(origin: .zero, size: CGSize(width: visible.width, height: logical.height * scale))
+        canvas.setBoundsSize(logical)
+        let clip = viewport.contentView
+        let top = canvas.isFlipped ? 0 : max(0, canvas.frame.height - clip.bounds.height)
+        clip.scroll(to: CGPoint(x: 0, y: top))
+        viewport.reflectScrolledClipView(clip)
+    }
+
+    private func centered(_ size: CGSize) -> CGRect {
+        CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
+               width: size.width, height: size.height)
+    }
+
     private let background: NSImage?
     required init?(coder: NSCoder) { nil }
     override func draw(_ dirtyRect: NSRect) {

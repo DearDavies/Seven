@@ -11,6 +11,13 @@ final class ScreenshotImageTranslation {
             blocks.contains { $0.translation != nil && $0.translation != $0.original }
         }
 
+        @MainActor func streamingExportImage() -> NSImage {
+            ScreenshotBandImage(width: Int(layout.pixelSize.width), height: Int(layout.pixelSize.height), size: logicalSize,
+                                colorSpace: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()) { context in
+                layout.draw(in: context)
+            }.makeImage()
+        }
+
         func makeExportImage() throws -> NSImage {
             let bitmap = try ImageTranslationRenderer.materialize(layout)
             return NSImage(cgImage: bitmap, size: logicalSize)

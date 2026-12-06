@@ -21,10 +21,9 @@ import AppKit
         sourceWindows=windows.map(WindowState.init);self.activityChanged=activityChanged;self.serviceChosen=serviceChosen
         directory=temporaryDirectory.appending(path: "Seven-Share-\(UUID().uuidString)", directoryHint: .isDirectory)
         fileURL=directory.appending(path: ScreenshotSaving.filename(format:.png), directoryHint: .checkFileSystem)
-        guard let data=ScreenshotSaving.data(image,format:.png) else{throw CocoaError(.fileWriteUnknown)}
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         do {
-            try data.write(to:fileURL,options:.atomic)
+            try ScreenshotSaving.writePNG(image, to: fileURL)
             try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:fileURL.fileSystemPath)
         } catch {try? FileManager.default.removeItem(at:directory);throw error}
         picker=NSSharingServicePicker(items:[fileURL])

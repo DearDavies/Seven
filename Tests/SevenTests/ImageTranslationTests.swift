@@ -1,4 +1,6 @@
 import AppKit
+import CryptoKit
+import ImageIO
 import XCTest
 @testable import Seven
 
@@ -548,8 +550,8 @@ final class ImageTranslationTests: XCTestCase {
         let outcome = try await plan.translate(lines, apple: unexpectedApple)
         let expected = try ImageTranslationRenderer.render(original, blocks: outcome.blocks)
         XCTAssertGreaterThan(expected.replacedCount, 0)
-        XCTAssertEqual(ScreenshotSaving.data(image, format: .png),
-                       ScreenshotSaving.data(NSImage(cgImage: expected.image, size: placement.size), format: .png))
+        XCTAssertEqual(try decodedPNGHash(ScreenshotSaving.data(image, format: .png)),
+                       try decodedPNGHash(ScreenshotSaving.data(NSImage(cgImage: expected.image, size: placement.size), format: .png)))
         XCTAssertEqual(received.width, original.width)
     }
 
@@ -738,7 +740,8 @@ final class ImageTranslationTests: XCTestCase {
         let outcome = try await plan.translate(lines, apple: unexpectedApple)
         let translated = try ImageTranslationRenderer.render(source, blocks: outcome.blocks)
         let data = try Data(contentsOf: XCTUnwrap(items.first))
-        XCTAssertEqual(data, ScreenshotSaving.data(NSImage(cgImage: translated.image, size: size), format: .png))
+        XCTAssertEqual(try decodedPNGHash(data),
+                       try decodedPNGHash(ScreenshotSaving.data(NSImage(cgImage: translated.image, size: size), format: .png)))
     }
 
     @MainActor func testDoubleClickBlankTranslatedCanvasPinsTheRenderedImage() async throws {
@@ -777,7 +780,8 @@ final class ImageTranslationTests: XCTestCase {
         canvas.mouseDown(with: try canvasEvent(.leftMouseDown, in: canvas, at: blank))
         canvas.mouseUp(with: try canvasEvent(.leftMouseUp, in: canvas, at: blank, time: 1.01))
         canvas.mouseDown(with: try canvasEvent(.leftMouseDown, in: canvas, at: blank, time: 1.02, clicks: 2))
-        XCTAssertEqual(pinned.flatMap { ScreenshotSaving.data($0, format: .png) }, expectedPNG)
+        XCTAssertEqual(try decodedPNGHash(pinned.flatMap { ScreenshotSaving.data($0, format: .png) }),
+                       try decodedPNGHash(expectedPNG))
     }
 
     @MainActor func testDraggingBlankTranslatedCanvasMovesAndRetranslatesSelection() async throws {
@@ -1149,6 +1153,13 @@ final class ImageTranslationTests: XCTestCase {
         }
         let original = try XCTUnwrap(context.makeImage())
         return (original, CGRect(x: 49.0 / 400, y: 111.0 / 240, width: 270.0 / 400, height: 52.0 / 240))
+    }
+
+    private func decodedPNGHash(_ data: Data?) throws -> SHA256.Digest {
+        let png = try XCTUnwrap(data)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
+        let raster = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        return SHA256.hash(data: Data(try ScreenshotScrollFrame(image: raster).pixels))
     }
 
     private func fixture() throws -> CGImage {

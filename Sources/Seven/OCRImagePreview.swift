@@ -9,7 +9,7 @@ final class OCRImagePreview: NSView, ImageAnalysisOverlayViewDelegate {
     private(set) var offset = CGPoint.zero
     private var dragPoint: CGPoint?
     private var didPan = false
-    private let imageView = NSImageView()
+    private let imageView = OCRPreviewImageView()
     let textOverlay = ImageAnalysisOverlayView()
     private let analyzer: any OCRImageAnalyzing
     private let clipboardWriter: (String) -> Bool
@@ -266,4 +266,15 @@ final class OCRResultSplitView: NSSplitView, ThemeApplying {
 
     override var dividerThickness: CGFloat { Design.Space.m }
     override func drawDivider(in rect: NSRect) {}
+}
+
+
+private final class OCRPreviewImageView: NSImageView {
+    override func draw(_ dirtyRect: NSRect) {
+        guard let source = image?.screenshotBands, let context = NSGraphicsContext.current?.cgContext else {
+            super.draw(dirtyRect)
+            return
+        }
+        source.draw(in: context, rect: bounds)
+    }
 }

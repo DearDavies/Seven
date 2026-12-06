@@ -749,3 +749,6 @@
 "theme.lightTheme" = "ライトテーマ";
 "theme.darkTheme" = "ダークテーマ";
 "theme.systemDefault" = "システムデフォルト";
+
+"longshot.crop" = "切り抜き";
+"longshot.applyCrop" = "切り抜きを適用";

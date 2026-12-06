@@ -1,0 +1,145 @@
+import AppKit
+import CryptoKit
+import ImageIO
+import XCTest
+@testable import Seven
+
+@MainActor final class ScreenshotBandImageTests: XCTestCase {
+    private func makeFixture() throws -> (ScreenshotBandImage, NSImage) {
+        let width = 96, height = 144
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for y in 0..<height {
+            for x in stride(from: 0, to: width, by: 8) {
+                context.setFillColor(red: CGFloat((y * 11 + x) % 255) / 255,
+                                     green: CGFloat(y % 51) / 51, blue: CGFloat(x % 43) / 43,
+                                     alpha: x < 16 ? 0.57 : 1)
+                context.fill(CGRect(x: x, y: y, width: 8, height: 1))
+            }
+        }
+        let image = try XCTUnwrap(context.makeImage())
+        let ranges = [0..<47, 47..<91, 91..<height]
+        let tiles = try ranges.map { rows in
+            ScreenshotScrollPreviewContent.Tile(origin: rows.lowerBound - 31, image: try XCTUnwrap(
+                image.cropping(to: CGRect(x: 0, y: rows.lowerBound, width: width, height: rows.count))))
+        }
+        let content = ScreenshotScrollPreviewContent(size: CGSize(width: width, height: height), origin: -31, tiles: tiles)
+        return (ScreenshotBandImage(content, scale: 2),
+                NSImage(cgImage: image, size: CGSize(width: width / 2, height: height / 2)))
+    }
+
+    private func pixels(_ data: Data) throws -> [UInt8] {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        return try ScreenshotScrollFrame(image: image).pixels
+    }
+
+    private func encode(_ image: ScreenshotBandImage, bandHeight: Int) throws -> Data {
+        try ScreenshotPNGFile.withTemporaryFile {
+            try ScreenshotStreamingPNG.write(image, to: $0, bandHeight: bandHeight)
+            return try Data(contentsOf: $0)
+        }
+    }
+
+    func testPNGDecodedPixelsMatchFlatRendererAcrossAnnotationMosaicAndCropBoundaries() throws {
+        let (bands, flat) = try makeFixture()
+        let size = bands.size
+        let line = ScreenshotEditorStroke(id: UUID(), tool: .line, start: CGPoint(x: 5, y: 9), end: CGPoint(x: 42, y: 65),
+                                         color: .orange, width: 3, opacity: 1)
+        let mosaic = ScreenshotEditorStroke(id: UUID(), tool: .mosaic, start: CGPoint(x: 12, y: 16), end: CGPoint(x: 35, y: 59),
+                                           color: .black, width: 4, opacity: 1)
+        let flatOutput = ScreenshotEditorRenderer.image(base: flat, strokes: [line, mosaic], cornerRadiusPixels: 9)
+        let tiled = bands.makeImage()
+        let renderedImage = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(base: tiled, strokes: [line, mosaic],
+            effects: ScreenshotEditorEffects(base: tiled), effectOrigin: .zero, cornerRadiusPixels: 9))
+        let renderedBands = try XCTUnwrap(renderedImage.screenshotBands)
+        XCTAssertEqual(renderedBands.size, size)
+        let reference = try pixels(XCTUnwrap(ScreenshotSaving.data(flatOutput, format: .png)))
+        let output = try pixels(encode(renderedBands, bandHeight: 17))
+        XCTAssertEqual(SHA256.hash(data: Data(output)), SHA256.hash(data: Data(reference)),
+                       "First differing byte: \(zip(output, reference).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1)")
+
+        let crop = CGRect(x: 12, y: 21, width: 61, height: 94)
+        let clipped = try XCTUnwrap(renderedBands.cropped(to: crop))
+        let expected = try XCTUnwrap(ScreenshotSaving.cgImage(flatOutput)?.cropping(
+            to: CGRect(x: crop.minX, y: CGFloat(bands.height) - crop.maxY, width: crop.width, height: crop.height)))
+        let referenceCrop = try ScreenshotScrollFrame(image: expected).pixels
+        XCTAssertEqual(SHA256.hash(data: Data(try pixels(encode(clipped, bandHeight: 9)))),
+                       SHA256.hash(data: Data(referenceCrop)))
+    }
+
+    func testPasteboardWaitsForReadAndRetainsSnapshotAfterEditorCloses() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        var draws = 0
+        var image: NSImage? = ScreenshotBandImage(width: 21, height: 27, size: CGSize(width: 21, height: 27)) { context in
+            draws += 1
+            context.setFillColor(gray: 0.8, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 21, height: 27))
+        }.makeImage()
+        XCTAssertTrue(ScreenshotPasteboard.copy(try XCTUnwrap(image), to: pasteboard))
+        image = nil
+        XCTAssertEqual(draws, 0)
+        let bytes = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(try pixels(bytes).count, 21 * 27 * 4)
+        XCTAssertEqual(draws, 1)
+        XCTAssertEqual(pasteboard.data(forType: .png), bytes)
+        XCTAssertEqual(draws, 1)
+    }
+
+    func testPasteboardReplacementAndQuitReleaseSnapshots() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        final class Lifetime {}
+        var sentinel: Lifetime? = Lifetime()
+        weak let retained = sentinel
+        var image: NSImage? = ScreenshotBandImage(width: 12, height: 12, size: CGSize(width: 12, height: 12)) { [sentinel] _ in
+            withExtendedLifetime(sentinel) {}
+        }.makeImage()
+        XCTAssertTrue(ScreenshotPasteboard.copy(try XCTUnwrap(image), to: pasteboard))
+        image = nil
+        sentinel = nil
+        XCTAssertNotNil(retained)
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("replacement", forType: .string))
+        for _ in 0..<60 where retained != nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(retained)
+        ScreenshotPasteboard.finishOwnedCopy(on: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "replacement")
+
+        var draws = 0
+        let promised = ScreenshotBandImage(width: 14, height: 10, size: CGSize(width: 14, height: 10)) { context in
+            draws += 1
+            context.setFillColor(gray: 0.1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 14, height: 10))
+        }.makeImage()
+        XCTAssertTrue(ScreenshotPasteboard.copy(promised, to: pasteboard))
+        XCTAssertEqual(draws, 0)
+        ScreenshotPasteboard.finishOwnedCopy(on: pasteboard)
+        XCTAssertEqual(draws, 1)
+        XCTAssertEqual(try pixels(XCTUnwrap(pasteboard.data(forType: .png))).count, 14 * 10 * 4)
+        XCTAssertEqual(draws, 1)
+    }
+
+    func testClosingDocumentReleasesTilesWhenNoSnapshotRemains() throws {
+        var content: ScreenshotScrollPreviewContent?
+        weak var tile: CGImage?
+        try autoreleasepool {
+            let context = try XCTUnwrap(CGContext(data: nil, width: 12, height: 18, bitsPerComponent: 8,
+                bytesPerRow: 48, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let image = try XCTUnwrap(context.makeImage())
+            tile = image
+            content = .init(size: CGSize(width: 12, height: 18), origin: 0, tiles: [.init(origin: 0, image: image)])
+        }
+        try autoreleasepool {
+            var snapshot: NSImage? = ScreenshotBandImage(try XCTUnwrap(content), scale: 1).makeImage()
+            content = nil
+            XCTAssertNotNil(snapshot?.screenshotBands)
+            XCTAssertNotNil(tile)
+            snapshot = nil
+        }
+        XCTAssertNil(tile)
+    }
+}

@@ -139,7 +139,7 @@ enum ScreenshotPinGeometry {
         window.displayIfNeeded();updateShadow()
     }
     func copyImage(to pasteboard: NSPasteboard = .general) {
-        pasteboard.clearContents(); pasteboard.writeObjects([currentImage])
+        _ = ScreenshotPasteboard.copy(currentImage, to: pasteboard)
     }
     func pngData() -> Data? {ScreenshotSaving.data(currentImage,format:.png)}
     private func saveImage() { ScreenshotSaving.save(currentImage,parent:window,preferences:savePreferences,completed:{}) }
@@ -287,7 +287,13 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
         ThemePalette.clear.setFill();dirtyRect.fill(using:.copy)
         guard !isEditing else{return}
         NSGraphicsContext.saveGraphicsState()
-        image?.draw(in:imageRect,from:.zero,operation:.sourceOver,fraction:displayOpacity,respectFlipped:true,hints:[.interpolation:NSImageInterpolation.high])
+        if let source = image?.screenshotBands, let context = NSGraphicsContext.current?.cgContext {
+            context.saveGState()
+            context.setAlpha(displayOpacity)
+            context.interpolationQuality = .high
+            source.draw(in: context, rect: imageRect)
+            context.restoreGState()
+        } else { image?.draw(in:imageRect,from:.zero,operation:.sourceOver,fraction:displayOpacity,respectFlipped:true,hints:[.interpolation:NSImageInterpolation.high]) }
         NSGraphicsContext.restoreGraphicsState()
     }
     override func updateTrackingAreas() {
