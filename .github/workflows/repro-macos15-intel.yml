@@ -9,26 +9,66 @@ on:
   workflow_dispatch:
 
 jobs:
-  repro-macos-15-intel:
-    runs-on: macos-15-intel
+  build-x86_64:
+    runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Show Environment
+      - name: Show Build Toolchain
         run: |
           sw_vers
-          uname -a
           xcodebuild -version
           swift --version
 
-      - name: Build (Zero Warnings)
-        run: swift build -Xswiftc -warnings-as-errors
+      - name: Build x86_64 Test Bundle (Xcode 26 SDK)
+        run: swift build --arch x86_64 --build-tests -Xswiftc -warnings-as-errors
 
-      - name: Run macOS 15 Settings Menu & History Repro Tests
+      - name: Package x86_64 Test Artifacts
         run: |
-          env -u SEVEN_LIVE_TRANSLATION_TESTS -u SEVEN_LIVE_SPEECH_TESTS -u SEVEN_LIVE_AI_OCR_TESTS -u SEVEN_LIVE_SCROLL_TESTS \
-            swift test --filter "MacOS15SettingsMenuReproTests|SettingsModelMenuTests|HistoryStoreTests"
+          tar -czf x86_64-tests.tar.gz -C .build/x86_64-apple-macosx/debug \
+            SevenPackageTests.xctest Seven_Seven.bundle Sparkle.framework
+
+      - name: Upload x86_64 Test Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: x86_64-tests
+          path: x86_64-tests.tar.gz
+          retention-days: 1
+
+  run-on-macos-15-intel:
+    needs: build-x86_64
+    runs-on: macos-15-intel
+    steps:
+      - name: Download x86_64 Test Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: x86_64-tests
+
+      - name: Extract and Show Runtime Environment
+        run: |
+          tar -xzf x86_64-tests.tar.gz
+          sw_vers
+          uname -a
+          xcodebuild -version
+          lipo -archs SevenPackageTests.xctest/Contents/MacOS/SevenPackageTests
+
+      - name: Run Repro Tests on macOS 15 Intel
+        run: |
+          set +e
+          status=0
+          for suite in \
+            SevenTests.MacOS15SettingsMenuReproTests \
+            SevenTests.SettingsModelMenuTests \
+            SevenTests.HistoryStoreTests; do
+            echo "===== RUNNING $suite ====="
+            env -u SEVEN_LIVE_TRANSLATION_TESTS -u SEVEN_LIVE_SPEECH_TESTS -u SEVEN_LIVE_AI_OCR_TESTS -u SEVEN_LIVE_SCROLL_TESTS \
+              xcrun xctest -XCTest "$suite" SevenPackageTests.xctest
+            code=$?
+            echo "===== $suite exited with $code ====="
+            if [ $code -ne 0 ]; then status=$code; fi
+          done
+          exit $status
 
       - name: Dump Crash Reports If Any
         if: always()
@@ -37,6 +77,6 @@ jobs:
           for f in ~/Library/Logs/DiagnosticReports/*Seven* ~/Library/Logs/DiagnosticReports/*xctest*; do
             if [ -f "$f" ]; then
               echo "===== CRASH REPORT: $f ====="
-              head -n 200 "$f"
+              head -n 250 "$f"
             fi
           done
