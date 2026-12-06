@@ -6,6 +6,15 @@
     <description>Seven for macOS releases</description>
     <!-- Tools/release.sh adds the signed enclosure for each release. -->
     <item>
+      <title>Seven 0.18.1</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.18.1</link>
+      <pubDate>Sun, 06 Dec 2026 10:27:19 GMT</pubDate>
+      <sparkle:version>77</sparkle:version>
+      <sparkle:shortVersionString>0.18.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.18.1/Seven-0.18.1.zip" sparkle:edSignature="DcgeWYhRevET63HKkiJEq2ycCMX152obmRLmx9WEb71jR0aIpj1i65MC3Tlgnr413y/fUTBWBP66h22WxoK7DQ==" length="12635815" type="application/octet-stream" />
+    </item>
+    <item>
       <title>Seven 0.18.0</title>
       <link>https://github.com/crismakes/Seven/releases/tag/v0.18.0</link>
       <pubDate>Sat, 05 Dec 2026 11:20:47 GMT</pubDate>
