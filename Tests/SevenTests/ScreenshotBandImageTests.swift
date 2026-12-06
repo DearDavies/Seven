@@ -61,6 +61,35 @@ import XCTest
                        "First differing byte: \(zip(output, reference).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1)")
     }
 
+    func testSpotlightUnionMatchesFlatPNGAcrossBands() throws {
+        let width = 160, height = 1_024, size = CGSize(width: width, height: height)
+        let bands = ScreenshotBandImage(width: width, height: height, size: size) { context in
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let flat = NSImage(cgImage: try XCTUnwrap(bands.bitmap(rows: 0..<height)?.makeImage()), size: size)
+        let tiled = bands.makeImage()
+        let rects = [CGRect(x: 12, y: 120, width: 66, height: 440),
+                     CGRect(x: 40, y: 260, width: 68, height: 410),
+                     CGRect(x: 115, y: 340, width: 35, height: 400)]
+        let frames = rects.map { rect -> ScreenshotEditorStroke in
+            var stroke = ScreenshotEditorStroke(id: UUID(), tool: .highlight, start: rect.origin,
+                                                end: CGPoint(x: rect.maxX, y: rect.maxY), color: .black, width: 3, opacity: 0.7)
+            stroke.cornerRadius = 0
+            return stroke
+        }
+        let flatPNG = try XCTUnwrap(ScreenshotSaving.data(ScreenshotEditorRenderer.image(base: flat, strokes: frames), format: .png))
+        let output = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(base: tiled, strokes: frames,
+            effects: ScreenshotEditorEffects(base: tiled), effectOrigin: .zero, cornerRadiusPixels: 0)?.screenshotBands)
+        let rendered = try pixels(encode(output, bandHeight: 64))
+        XCTAssertEqual(SHA256.hash(data: Data(rendered)), SHA256.hash(data: Data(try pixels(flatPNG))))
+        func brightness(_ x: Int, _ y: Int) -> UInt8 { rendered[((height - 1 - y) * width + x) * 4] }
+        XCTAssertEqual(brightness(24, 400), 255)
+        XCTAssertEqual(brightness(50, 400), 255)
+        XCTAssertEqual(brightness(130, 400), 255)
+        XCTAssertEqual(Double(brightness(4, 400)), 76, accuracy: 1)
+    }
+
     func testPasteboardWaitsForReadAndRetainsSnapshotAfterEditorCloses() async throws {
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }

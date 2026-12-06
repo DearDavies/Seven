@@ -143,7 +143,7 @@ import XCTest
         canvas.document.undo(); XCTAssertEqual(canvas.document.visible.first?.shapeMode, .fill)
     }
 
-    func testFocusShapesEachParticipateInCreationOrder() throws {
+    func testSpotlightKeepsDisjointAndOverlappingFramesBrightWithOneDimmingPass() throws {
         let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 200, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         let white = NSColor(deviceRed: 1, green: 1, blue: 1, alpha: 1)
         for y in 0..<200 { for x in 0..<300 { rep.setColor(white, atX: x, y: y) } }
@@ -156,16 +156,20 @@ import XCTest
             let image = ScreenshotEditorRenderer.image(base: base, strokes: marks)
             return NSBitmapImageRep(cgImage: try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil)))
         }
-        let single = try pixels([rectangle]), multiple = try pixels([rectangle, ellipse])
+        var disjoint = stroke(.highlight, end: CGPoint(x: 277, y: 165))
+        disjoint.start = CGPoint(x: 246, y: 130); disjoint.opacity = 0.4
+        let single = try pixels([rectangle]), multiple = try pixels([rectangle, ellipse, disjoint])
         func red(_ bitmap: NSBitmapImageRep, _ x: Int, _ y: Int) throws -> CGFloat {
             try XCTUnwrap(bitmap.colorAt(x: x, y: 200-y)?.usingColorSpace(.deviceRGB)).redComponent
         }
-        XCTAssertLessThan(try red(multiple, 280, 180), try red(single, 280, 180))
-        XCTAssertLessThan(try red(multiple, 80, 80), 0.95)
-        XCTAssertLessThan(try red(multiple, 170, 85), 0.95)
-        XCTAssertEqual(try red(multiple, 110, 85), 1, accuracy: 0.01)
-        XCTAssertLessThan(try red(multiple, 31, 31), 0.95, "圆角外仍应压暗")
-        XCTAssertLessThan(try red(multiple, 239, 139), 0.95, "椭圆外仍应压暗")
+        let dim = try red(single, 280, 180)
+        XCTAssertLessThan(dim, 0.95)
+        XCTAssertEqual(try red(multiple, 280, 180), dim, accuracy: 0.01)
+        for point in [(80, 80), (170, 85), (110, 85), (260, 150)] {
+            XCTAssertEqual(try red(multiple, point.0, point.1), 1, accuracy: 0.01)
+        }
+        XCTAssertEqual(try red(multiple, 31, 31), dim, accuracy: 0.01, "Rounded corners outside the frame stay dim.")
+        XCTAssertEqual(try red(multiple, 239, 139), dim, accuracy: 0.01, "Points outside the ellipse stay dim.")
     }
 
     func testBorderStyleExportsFrameWithSolidTextAndNoFill() throws {

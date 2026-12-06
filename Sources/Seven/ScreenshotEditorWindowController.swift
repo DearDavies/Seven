@@ -685,7 +685,7 @@ import AppKit
         arrowPath.setSelectedSegment(canvas.curved ? 1 : 0, animated: false)
         colorWell.color = canvas.color
         textStyleMenu.setSelectedSegment(ScreenshotEditorTextStyle.toolbarCases.firstIndex(of: canvas.textStyle) ?? 0, animated: false)
-        opacityControl.doubleValue = Double(canvas.tool == .highlight ? canvas.highlightOpacity : canvas.opacity)
+        opacityControl.doubleValue = Double(canvas.tool == .highlight ? canvas.visibleSpotlightOpacity : canvas.opacity)
         opacityControl.toolTip = opacityControl.formatValue(opacityControl.doubleValue)
         fitToolbar()
     }
@@ -770,12 +770,17 @@ import AppKit
         saveToolOptions()
     }
     @objc private func changeOpacity(_ sender:NSSlider) {
-        canvas.opacity = CGFloat(sender.doubleValue); canvas.highlightOpacity = canvas.opacity
-        if canvas.tool == .pencil { canvas.rememberPencilOpacity() }
-        if canvas.tool == .rectangle || canvas.tool == .ellipse { canvas.fillOpacity = canvas.opacity }
+        let opacity = CGFloat(sender.doubleValue)
+        if canvas.tool == .highlight {
+            canvas.setSpotlightOpacity(opacity)
+        } else {
+            canvas.opacity = opacity
+            if canvas.tool == .pencil { canvas.rememberPencilOpacity() }
+            if canvas.tool == .rectangle || canvas.tool == .ellipse { canvas.fillOpacity = opacity }
+            canvas.updateSelected { $0.opacity = opacity }
+        }
         sender.toolTip = L10n.format("opacity2", String(describing: Int(sender.doubleValue * 100)))
         (sender as? ScreenshotValueSlider)?.updateValueCaption()
-        canvas.updateSelected { $0.opacity = canvas.opacity }
         saveToolOptions()
     }
     @objc private func changeShapeMode(_ sender: NSSegmentedControl) {
@@ -1611,6 +1616,18 @@ import AppKit
     var opacity:CGFloat=1
     var fillOpacity = Design.ScreenshotEditor.defaultFillOpacity
     var highlightOpacity = Design.ScreenshotEditor.defaultFocusOpacity
+    var visibleSpotlightOpacity: CGFloat {
+        document.visible.last { $0.tool == .highlight && !$0.rect.isEmpty }?.opacity ?? highlightOpacity
+    }
+
+    func setSpotlightOpacity(_ opacity: CGFloat) {
+        highlightOpacity = opacity
+        guard var spotlight = document.visible.last(where: { $0.tool == .highlight && !$0.rect.isEmpty }) else { return }
+        spotlight.opacity = opacity
+        document.commit(spotlight)
+        needsDisplay = true
+        onChange?()
+    }
     var filled=false,rounded=false,blurred=false,curved=false
     var fillHasBorder = false
     var dashed = false
@@ -1747,8 +1764,8 @@ import AppKit
             } else { image.draw(at:.zero,from:.zero,operation:.sourceOver,fraction:1) }
             let strokes = document.visible
             let editingIndex = textStroke.flatMap { text in strokes.firstIndex { $0.id == text.id } }
-            let content = editingIndex.map { Array(strokes.prefix($0 + 1)) } ?? strokes
-            for stroke in content { ScreenshotEditorRenderer.draw(stroke, base: image, effects: effects, effectOrigin: effectOrigin) }
+            let range = editingIndex.map { 0..<($0 + 1) }
+            ScreenshotEditorRenderer.draw(strokes, range: range, base: image, effects: effects, effectOrigin: effectOrigin)
             if let textStroke { ScreenshotEditorTextRendering.drawBackdrop(textStroke) }
             else if placingAnnotation, let preview = document.preview { ScreenshotEditorTextRendering.drawBackdrop(preview) }
         }
@@ -1763,7 +1780,8 @@ import AppKit
         guard let textStroke else { return }
         let strokes = document.visible
         guard let index = strokes.firstIndex(where: { $0.id == textStroke.id }) else { return }
-        for stroke in strokes.dropFirst(index + 1) { ScreenshotEditorRenderer.draw(stroke, base: image, effects: effects, effectOrigin: effectOrigin) }
+        ScreenshotEditorRenderer.draw(strokes, range: (index + 1)..<strokes.count, base: image,
+                                      effects: effects, effectOrigin: effectOrigin)
     }
     private func handleEmptyClick(_ event: NSEvent, at point: CGPoint, isEmpty: Bool) -> Bool {
         let previousClick = lastEmptyClick
@@ -1844,7 +1862,7 @@ import AppKit
             beginRegionDrag(event)
             needsDisplay = true; onChange?(); return
         }
-        var stroke=ScreenshotEditorStroke(id:UUID(),tool:tool,start:anchor,end:anchor,color:color,width:width,opacity:tool == .highlight ? highlightOpacity : opacity,filled:filled,rounded:rounded,blurred:blurred,curved:curved)
+        var stroke=ScreenshotEditorStroke(id:UUID(),tool:tool,start:anchor,end:anchor,color:color,width:width,opacity:tool == .highlight ? visibleSpotlightOpacity : opacity,filled:filled,rounded:rounded,blurred:blurred,curved:curved)
         stroke.arrowStyle = arrowStyle; stroke.pencilMode = pencilMode
         if tool == .line || tool == .arrow { stroke.opacity = 1 }
         if highlighterActive, let line = highlighterLine(at: anchor) {
@@ -2006,7 +2024,7 @@ import AppKit
     private func adoptOptions(from stroke: ScreenshotEditorStroke) {
         tool = stroke.tool; width = stroke.width; color = stroke.color
         filled = stroke.filled; rounded = stroke.rounded; blurred = stroke.blurred; curved = stroke.curved
-        if stroke.tool == .highlight { highlightOpacity = stroke.opacity }
+        if stroke.tool == .highlight { highlightOpacity = visibleSpotlightOpacity }
         opacity = stroke.opacity; fillHasBorder = stroke.fillHasBorder; dashed = stroke.dashed; cornerRadius = stroke.cornerRadius
         if stroke.shapeMode == .fill { fillOpacity = stroke.opacity }
         arrowStyle = stroke.arrowStyle; pencilMode = stroke.pencilMode

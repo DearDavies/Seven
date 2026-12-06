@@ -400,7 +400,7 @@ enum Design {
         static let annotationDotRatio: CGFloat = 0.22
         static let annotationNumberRatio: CGFloat = 0.525
         static let annotationTextGap: CGFloat = 12
-        static let defaultFocusOpacity: CGFloat = 0.5
+        static let defaultFocusOpacity: CGFloat = 0.7
         static let defaultFillOpacity: CGFloat = 0.25
         static let defaultCornerRadius: CGFloat = 8
         static let maximumCornerRadius: CGFloat = 80
