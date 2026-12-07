@@ -227,6 +227,20 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(scroll.canScroll(by: 1))
     }
 
+    func testShelfRowNeverShowsAScrollerOnceCardsAreLoaded() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30, 40, 50, 60, 70, 80, 90] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let scroll = try XCTUnwrap(screenshotDescendants(of: try XCTUnwrap(panel.contentView))
+            .compactMap { $0 as? ScreenshotShelfScrollView }.first)
+        scroll.layoutSubtreeIfNeeded()
+        XCTAssertTrue(scroll.canScroll(by: 1))
+        XCTAssertFalse(scroll.hasHorizontalScroller)
+        XCTAssertFalse(scroll.hasVerticalScroller)
+    }
+
     func testScrollingHoldsHoverUntilThePointerIsCheckedAgain() throws {
         let tile = ScreenshotShelfTile(frame: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize))
         let enter = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,

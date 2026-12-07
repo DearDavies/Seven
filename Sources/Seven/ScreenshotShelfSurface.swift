@@ -173,8 +173,6 @@ final class ScreenshotShelfScrollView: NSScrollView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         drawsBackground = false
-        // The fades and page arrows show where more cards are; a scroller bar would only add noise.
-        hasHorizontalScroller = false
         horizontalScrollElasticity = .allowed
         verticalScrollElasticity = .none
         contentView.postsBoundsChangedNotifications = true
@@ -185,6 +183,18 @@ final class ScreenshotShelfScrollView: NSScrollView {
     required init?(coder: NSCoder) { nil }
 
     @objc private func boundsChanged() { onScroll() }
+
+    // The fades and page arrows show where more cards are, so the row never shows a scroller. NSCollectionView turns the
+    // enclosing scroller back on when it applies a horizontal layout, so the setters are ignored rather than set once.
+    override var hasHorizontalScroller: Bool {
+        get { false }
+        set {}
+    }
+
+    override var hasVerticalScroller: Bool {
+        get { false }
+        set {}
+    }
 
     private var maxOffset: CGFloat { max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width) }
 
