@@ -115,17 +115,18 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         observation = store.$entries.sink { [weak self] in self?.reload($0) }
         let animate = animationsEnabled && !Design.Motion.reduced
         setFrame(targetFrame, display: false)
-        alphaValue = 1
+        // A zero-length group replaces any fade still running from the previous close.
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; animator().alphaValue = 1 }
         placeDrawer(shown: !animate)
         makeKeyAndOrderFront(nil)
         makeFirstResponder(collection)
-        if animate { slideDrawer(shown: true) }
+        if animate { slideDrawerOut() }
         startPointerTracking()
     }
 
     func dismiss(restoreFocus: Bool = true, animated: Bool = false) {
         guard isPresented else {
-            if isVisible, !animated { orderOut(nil); placeDrawer(shown: true) }
+            if isVisible, !animated { orderOut(nil); alphaValue = 1; placeDrawer(shown: true) }
             return
         }
         isPresented = false
@@ -150,12 +151,19 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             guard let self, self.presentationID == id else { return }
             let restore = self.isKeyWindow
             self.orderOut(nil)
+            self.alphaValue = 1
             self.placeDrawer(shown: true)
             self.reload([])
             if restore, windowToRestore?.isVisible == true { windowToRestore?.makeKey() }
         }
         if animated, animationsEnabled, !Design.Motion.reduced {
-            slideDrawer(shown: false, completed: finish)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Design.ScreenshotShelf.hideDuration
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                animator().alphaValue = 0
+            } completionHandler: {
+                MainActor.assumeIsolated { finish() }
+            }
         } else {
             finish()
         }
@@ -273,30 +281,21 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         CATransaction.commit()
     }
 
-    /// Pulls the bar out of its edge on a bounce-free spring, or pushes it back in with a quick ease-in.
+    /// Pulls the bar out of its edge on a bounce-free spring. Closing fades in place instead of retracting,
+    /// because the bar floats clear of the menu bar and Dock, so there is no visible edge to slide back into.
     /// The motion runs on the layer, so it stays smooth while the card row lays out.
-    private func slideDrawer(shown: Bool, completed: (() -> Void)? = nil) {
-        guard let layer = drawer.layer else { completed?(); return }
-        let target = CATransform3DMakeTranslation(0, drawerOffset(shown: shown), 0)
+    private func slideDrawerOut() {
+        guard let layer = drawer.layer else { return }
         let start = layer.presentation()?.sublayerTransform ?? layer.sublayerTransform
-        let animation: CABasicAnimation
-        if shown {
-            let spring = CASpringAnimation(perceptualDuration: Design.ScreenshotShelf.showDuration, bounce: 0)
-            spring.duration = spring.settlingDuration
-            animation = spring
-        } else {
-            animation = CABasicAnimation()
-            animation.duration = Design.ScreenshotShelf.hideDuration
-            animation.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        }
-        animation.keyPath = "sublayerTransform"
-        animation.fromValue = NSValue(caTransform3D: start)
-        animation.toValue = NSValue(caTransform3D: target)
+        let spring = CASpringAnimation(perceptualDuration: Design.ScreenshotShelf.showDuration, bounce: 0)
+        spring.keyPath = "sublayerTransform"
+        spring.duration = spring.settlingDuration
+        spring.fromValue = NSValue(caTransform3D: start)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
         CATransaction.begin()
-        CATransaction.setCompletionBlock { MainActor.assumeIsolated { completed?() } }
         CATransaction.setDisableActions(true)
-        layer.sublayerTransform = target
-        layer.add(animation, forKey: Self.slideKey)
+        layer.sublayerTransform = CATransform3DIdentity
+        layer.add(spring, forKey: Self.slideKey)
         CATransaction.commit()
     }
 

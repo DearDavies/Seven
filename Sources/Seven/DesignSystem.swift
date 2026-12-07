@@ -341,7 +341,8 @@ enum Design {
         static let dragThreshold = Space.xs
         /// Perceived length of the bounce-free spring that pulls the bar out.
         static let showDuration: TimeInterval = 0.3
-        static let hideDuration: TimeInterval = 0.18
+        /// Closing fades the bar out in place.
+        static let hideDuration = Motion.fast
         /// How long the pointer rests on the trigger edge before the shelf opens.
         static let edgeDwell: Duration = .milliseconds(300)
         static let leaveDelay: Duration = .milliseconds(400)
