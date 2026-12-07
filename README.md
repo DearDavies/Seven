@@ -60,7 +60,7 @@
 ### Capture, annotate, and pin
 
 - **Regions, windows, and smart selection** — Freeze the screen to select an area, window, or UI control, combine multiple windows, restore the last region, or copy HEX colors.
-- **Non-destructive annotation** — Add arrows, shapes, numbered callouts, text, pixelation, or a spotlight with undo/redo, full-resolution PNG/JPG export, and macOS Share. The long screenshot editor lets you scroll through the image.
+- **Non-destructive annotation** — Add arrows, shapes, numbered callouts, text, pixelation, or a spotlight with undo/redo, full-resolution PNG/JPG export, and macOS Share with image copying. The long screenshot editor lets you scroll through the image.
 - **Scrolling capture** — Scroll up or down to stitch a long screenshot with a live preview, then annotate, copy, save, pin, or extract text.
 - **Floating pins** — Keep a screenshot, clipboard image, or text above other windows with zoom, opacity controls, and in-place re-annotation.
 
