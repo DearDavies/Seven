@@ -299,14 +299,15 @@ enum Design {
     enum ScreenshotShelf {
         /// Shares the screenshot toolbar's material; corners nest: bar radius = card radius + bar inset.
         static let cardRadius = Radius.block
-        static let barInset = Space.s
+        static let barInset: CGFloat = 10
         static let barRadius = cardRadius + barInset
         static let cardSize = CGSize(width: 156, height: 118)
         /// Gap between the card edge and the picture well; the well's radius stays concentric with the card.
         static let wellInset: CGFloat = 4
         static let captionHeight: CGFloat = 22
+        static let cardFillOpacity: CGFloat = 0.05
         static let captionInset = Space.s
-        static let cardSpacing: CGFloat = 10
+        static let cardSpacing = barInset
         /// Breathing room around the row inside the scroller.
         static let ringRoom: CGFloat = 3
         static let ringWidth: CGFloat = 2
@@ -323,9 +324,6 @@ enum Design {
         static let checkSize: CGFloat = 36
         static let checkGlyphSize: CGFloat = 22
         static let checkLineWidth: CGFloat = 2.2
-        /// The resting card outline, strong enough to separate light screenshots from the bar.
-        static let cardOutlineWidth: CGFloat = 1
-        static let cardOutlineOpacity: CGFloat = 0.45
         /// Selection circle hit area grows by this much on each side so it is easy to click.
         static let badgeHitSlop = Space.xs
         /// Hover buttons sized to the card rather than to the editor toolbar.
@@ -341,9 +339,8 @@ enum Design {
         /// Points moved per line of a classic mouse wheel, which reports lines rather than pixels.
         static let wheelLineStep: CGFloat = 12
         static let dragThreshold = Space.xs
-        static let slideOffset = Space.s
         static let showDuration = Motion.standard
-        static let hideDuration = Motion.fast
+        static let hideDuration = Motion.standard * 0.8
         static let leaveDelay: Duration = .milliseconds(400)
         static let feedbackDelay: Duration = .milliseconds(600)
         /// Quiet time after the row stops moving before hover follows the pointer again.

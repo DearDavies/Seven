@@ -250,8 +250,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     }
 
     private func updateRing() {
-        // One border per card: hover and selection share the accent, keyboard focus alone uses the focus colour,
-        // and the resting outline returns only when none applies.
+        // Hover and selection share the accent; keyboard focus alone uses the focus colour.
         picture.highlight = selectionOrder != nil || hovered ? palette.accent : hasKeyboardFocus ? palette.focusStroke : nil
     }
 
@@ -274,7 +273,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 private final class ScreenshotShelfPicture: NSView {
     var image: NSImage? { didSet { needsDisplay = true } }
     var palette = ThemePalette.system { didSet { needsDisplay = true } }
-    /// Replaces the resting outline with a stronger border in this colour.
+    /// Border colour for hover, selection or keyboard focus; nil leaves the card borderless.
     var highlight: NSColor? { didSet { if highlight != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
@@ -291,14 +290,18 @@ private final class ScreenshotShelfPicture: NSView {
         let shelf = Design.ScreenshotShelf.self
         let hairline = shelf.hairline
         let card = NSBezierPath(roundedRect: bounds, xRadius: shelf.cardRadius, yRadius: shelf.cardRadius)
-        palette.surfaceInset.setFill()
+        // A faint wash of the ink colour reads one step off the bar in light and dark themes alike.
+        palette.ink.withAlphaComponent(shelf.cardFillOpacity).setFill()
         card.fill()
-        let line = highlight == nil ? shelf.cardOutlineWidth : shelf.ringWidth
-        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: line / 2, dy: line / 2),
-                                xRadius: shelf.cardRadius - line / 2, yRadius: shelf.cardRadius - line / 2)
-        (highlight ?? palette.inkMuted.withAlphaComponent(shelf.cardOutlineOpacity)).setStroke()
-        edge.lineWidth = line
-        edge.stroke()
+        // At rest the card is told apart by its fill alone; a border appears only for hover, selection or focus.
+        if let highlight {
+            let line = shelf.ringWidth
+            let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: line / 2, dy: line / 2),
+                                    xRadius: shelf.cardRadius - line / 2, yRadius: shelf.cardRadius - line / 2)
+            highlight.setStroke()
+            edge.lineWidth = line
+            edge.stroke()
+        }
         palette.separator.setStroke()
 
         guard let image, image.size.width > 0, image.size.height > 0 else { return }

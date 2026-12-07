@@ -28,6 +28,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let recognizeImage: (NSImage) -> Void
     private let didDismiss: () -> Void
     private let surface = ScreenshotShelfSurface()
+    /// Clips the bar so it slides out from, and back into, the edge it is attached to.
+    private let drawer = NSView()
     private let collection = NSCollectionView()
     private let layout = NSCollectionViewFlowLayout()
     private var emptyLabel: NSTextField { surface.emptyLabel }
@@ -112,17 +114,18 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         updatePlacement(count: store.entries.count)
         observation = store.$entries.sink { [weak self] in self?.reload($0) }
         let animate = animationsEnabled && !Design.Motion.reduced
-        setFrame(animate ? tuckedFrame : targetFrame, display: false)
-        alphaValue = animate ? 0 : 1
+        setFrame(targetFrame, display: false)
+        alphaValue = 1
+        placeDrawer(shown: !animate)
         makeKeyAndOrderFront(nil)
         makeFirstResponder(collection)
-        if animate { animateFrame(targetFrame, alpha: 1, duration: Design.ScreenshotShelf.showDuration) }
+        if animate { slideDrawer(shown: true, duration: Design.ScreenshotShelf.showDuration) }
         startPointerTracking()
     }
 
     func dismiss(restoreFocus: Bool = true, animated: Bool = false) {
         guard isPresented else {
-            if isVisible, !animated { orderOut(nil); alphaValue = 1 }
+            if isVisible, !animated { orderOut(nil); placeDrawer(shown: true) }
             return
         }
         isPresented = false
@@ -147,12 +150,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             guard let self, self.presentationID == id else { return }
             let restore = self.isKeyWindow
             self.orderOut(nil)
-            self.alphaValue = 1
+            self.placeDrawer(shown: true)
             self.reload([])
             if restore, windowToRestore?.isVisible == true { windowToRestore?.makeKey() }
         }
         if animated, animationsEnabled, !Design.Motion.reduced {
-            animateFrame(tuckedFrame, alpha: 0, duration: Design.ScreenshotShelf.hideDuration, completed: finish)
+            slideDrawer(shown: false, duration: Design.ScreenshotShelf.hideDuration, completed: finish)
         } else {
             finish()
         }
@@ -215,7 +218,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     private func configureContent() {
-        contentView = surface
+        drawer.wantsLayer = true
+        drawer.layer?.masksToBounds = true
+        surface.autoresizingMask = [.width, .height]
+        drawer.addSubview(surface)
+        contentView = drawer
         ThemeManager.shared.register(surface)
         layout.itemSize = Design.ScreenshotShelf.cardSize
         layout.scrollDirection = .horizontal
@@ -250,17 +257,21 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                                                            entryPoint: edgeEntryPoint)
     }
 
-    private var tuckedFrame: CGRect {
-        let offset = Design.ScreenshotShelf.slideOffset
-        return targetFrame.offsetBy(dx: 0, dy: edge == .bottom ? -offset : offset)
+    /// Puts the bar in place, or just past the window edge that faces the screen edge so none of it shows.
+    private func placeDrawer(shown: Bool) {
+        let bounds = drawer.bounds
+        let hidden = edge == .bottom ? -bounds.height : bounds.height
+        surface.frame = CGRect(x: 0, y: shown ? 0 : hidden, width: bounds.width, height: bounds.height)
     }
 
-    private func animateFrame(_ frame: CGRect, alpha: CGFloat, duration: TimeInterval, completed: (() -> Void)? = nil) {
+    /// Pulls the bar out of its edge like a drawer, or pushes it back in.
+    private func slideDrawer(shown: Bool, duration: TimeInterval, completed: (() -> Void)? = nil) {
+        let bounds = drawer.bounds
+        let hidden = edge == .bottom ? -bounds.height : bounds.height
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: alpha > 0 ? .easeOut : .easeIn)
-            animator().setFrame(frame, display: true)
-            animator().alphaValue = alpha
+            context.timingFunction = CAMediaTimingFunction(name: shown ? .easeOut : .easeIn)
+            surface.animator().setFrameOrigin(CGPoint(x: 0, y: shown ? 0 : hidden))
         } completionHandler: {
             MainActor.assumeIsolated { completed?() }
         }
