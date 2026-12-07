@@ -14,11 +14,17 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     struct Limits: Sendable {
-        var count = 50
-        var bytes = 512 * 1_024 * 1_024
+        /// Counts offered in settings; the default keeps 50.
+        static let countOptions = [10, 30, 50, 100]
+        static let defaultCount = 50
+        var count = defaultCount
+        var bytes = byteBudget(forCount: defaultCount)
         var entryBytes = 64 * 1_024 * 1_024
         var pixels = 32_000_000
         var pending = 2
+
+        /// The disk budget grows with the count: 512 MiB for the default 50.
+        static func byteBudget(forCount count: Int) -> Int { count * 512 * 1_024 * 1_024 / defaultCount }
 
         func accepts(width: Int, height: Int) -> Bool {
             width > 0 && height > 0 && width <= pixels / height
@@ -53,7 +59,7 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     @Published private(set) var entries: [Entry] = []
-    let limits: Limits
+    private(set) var limits: Limits
     private let directory: URL
     private let prepare: @Sendable (Image, URL, Int) async throws -> Int
     private var pending: [Write] = []
@@ -74,6 +80,25 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     var totalBytes: Int { entries.reduce(0) { $0 + $1.bytes } }
+
+    /// Entries a count limit would remove, oldest first, counting the byte budget that comes with it.
+    func entriesBeyond(countLimit count: Int) -> Int {
+        var kept = 0
+        var bytes = 0
+        for entry in entries {
+            guard kept < count, bytes + entry.bytes <= Limits.byteBudget(forCount: count) else { break }
+            kept += 1
+            bytes += entry.bytes
+        }
+        return entries.count - kept
+    }
+
+    /// Applies a new retention count and its byte budget, removing the oldest entries beyond it.
+    func setCountLimit(_ count: Int) {
+        limits.count = count
+        limits.bytes = Limits.byteBudget(forCount: count)
+        trim()
+    }
     private var canEnqueue: Bool { acceptingWrites && !draining && pending.count + (writer == nil ? 0 : 1) < limits.pending }
 
     func setAcceptingWrites(_ enabled: Bool) {

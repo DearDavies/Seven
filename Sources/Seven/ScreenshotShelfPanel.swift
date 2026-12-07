@@ -53,7 +53,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private(set) var selection: [UUID] = []
     private var selectionAnchor: UUID?
     /// Keeps the shelf open across copies, drags and pins until the user turns it off or presses Esc.
-    private(set) var keepsOpen = false
+    private(set) var keepsOpen = false { didSet { surface.keepOpenButton.state = keepsOpen ? .on : .off } }
     private var feedback: Task<Void, Never>?
     private var copiedID: UUID?
     private var presentationID = UUID()
@@ -106,6 +106,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         armed = fromEdge
         leftAt = nil
         previousKeyWindow = NSApp.keyWindow
+        updateCount(store.entries.count)
         updatePlacement(count: store.entries.count)
         observation = store.$entries.sink { [weak self] in self?.reload($0) }
         let animate = animationsEnabled && !Design.Motion.reduced
@@ -161,9 +162,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         title = L10n.text("screenshotShelf.title")
         emptyLabel.stringValue = L10n.text("screenshotShelf.empty")
         collection.setAccessibilityLabel(title)
-        let more = L10n.text("screenshotShelf.more")
-        surface.moreButton.toolTip = more
-        surface.moreButton.setAccessibilityLabel(more)
+        for (button, key) in [(surface.keepOpenButton, "screenshotShelf.keepOpen"), (surface.clearButton, "screenshotShelf.clearContext")] {
+            let title = L10n.text(key)
+            button.toolTip = title
+            button.setAccessibilityLabel(title)
+        }
+        updateCount(entries.count)
         if isPresented {
             updatePlacement(count: entries.count)
             setFrame(targetFrame, display: true)
@@ -220,14 +224,16 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collection.delegate = self
         collection.register(ScreenshotShelfCard.self, forItemWithIdentifier: ScreenshotShelfCard.identifier)
         surface.scroll.documentView = collection
-        surface.moreButton.target = self
-        surface.moreButton.action = #selector(showMoreMenu(_:))
+        surface.keepOpenButton.target = self
+        surface.keepOpenButton.action = #selector(toggleKeepOpen)
+        surface.clearButton.target = self
+        surface.clearButton.action = #selector(confirmClear)
         refreshLanguage()
     }
 
     private func updatePlacement(count: Int) {
         guard let screen = anchorScreen else { return }
-        let size = ScreenshotShelfSurface.windowSize(cardCount: count, emptyWidth: ceil(emptyLabel.intrinsicContentSize.width))
+        let size = surface.windowSize(cardCount: count)
         let gutter = Design.ScreenshotShelf.shadowGutter
         let gap = max(0, Design.ScreenshotShelf.edgeGap - (edge == .bottom ? gutter.bottom : gutter.top))
         let dockTop = edge == .bottom ? ScreenshotShelfEdgeWatcher.bottomDockTop(on: screen) : nil
@@ -306,6 +312,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let present = Set(newEntries.map(\.id))
         selection.removeAll { !present.contains($0) }
         if let anchor = selectionAnchor, !present.contains(anchor) { selectionAnchor = nil }
+        updateCount(entries.count)
         if isPresented, countChanged {
             let previousFrame = targetFrame
             updatePlacement(count: entries.count)
@@ -319,6 +326,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             focus(index, scrollIntoView: id == nil)
         }
         emptyLabel.isHidden = !entries.isEmpty
+        surface.needsLayout = true
+    }
+
+    /// The bar's total, which also decides whether Clear is available.
+    private func updateCount(_ count: Int) {
+        surface.countLabel.stringValue = L10n.format("screenshotShelf.count", Int64(count))
+        surface.countLabel.isHidden = count == 0
+        surface.clearButton.isEnabled = count > 0
     }
 
     private func focus(_ index: Int, scrollIntoView: Bool) {
@@ -372,29 +387,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         return menu
     }
 
-    /// The More button's menu: keep the shelf open, and clear everything.
-    func moreMenu() -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        let keep = NSMenuItem(title: L10n.text("screenshotShelf.keepOpen"), action: #selector(toggleKeepOpen), keyEquivalent: "")
-        keep.target = self
-        keep.state = keepsOpen ? .on : .off
-        menu.addItem(keep)
-        menu.addItem(.separator())
-        menu.addItem(clearItem())
-        return menu
-    }
-
     private func clearItem() -> NSMenuItem {
         let item = NSMenuItem(title: L10n.text("screenshotShelf.clearContext"), action: #selector(confirmClear), keyEquivalent: "")
         item.target = self
         item.isEnabled = !entries.isEmpty
         return item
-    }
-
-    @objc private func showMoreMenu(_ sender: NSButton) {
-        let menu = moreMenu()
-        trackContextMenu { menu.popUp(positioning: nil, at: CGPoint(x: 0, y: sender.bounds.maxY + Design.Space.xs), in: sender) }
     }
 
     @objc func toggleKeepOpen() {

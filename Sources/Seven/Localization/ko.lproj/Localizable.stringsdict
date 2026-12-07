@@ -128,5 +128,33 @@
 			<string>선택한 스크린샷 %lld개를 삭제할까요?</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld장</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmLimit</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>가장 오래된 스크린샷 %lld장을 삭제할까요?</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

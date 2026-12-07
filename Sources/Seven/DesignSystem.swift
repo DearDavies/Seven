@@ -310,7 +310,6 @@ enum Design {
         /// Room around each card inside the scroller for the focus and selection rings.
         static let ringRoom: CGFloat = 3
         static let ringWidth: CGFloat = 2
-        static let hoverRingWidth: CGFloat = 1
         static let hairline: CGFloat = 0.5
         static let visibleCards = 6
         /// Window gutters that hold the toolbar shadow (offset downward, so the lower gutter is deeper).
@@ -321,7 +320,12 @@ enum Design {
         static let badgeSize: CGFloat = 18
         static let badgeRim: CGFloat = 1.5
         static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
-        static let checkSize: CGFloat = 30
+        static let checkSize: CGFloat = 36
+        static let checkGlyphSize: CGFloat = 22
+        static let checkLineWidth: CGFloat = 2.2
+        /// The resting card outline, strong enough to separate light screenshots from the bar.
+        static let cardOutlineWidth: CGFloat = 1
+        static let cardOutlineOpacity: CGFloat = 0.45
         /// Selection circle hit area grows by this much on each side so it is easy to click.
         static let badgeHitSlop = Space.xs
         /// Hover buttons sized to the card rather than to the editor toolbar.
@@ -331,6 +335,11 @@ enum Design {
         static let miniBarInset: CGFloat = 2
         static let miniBarMargin = Space.xs
         static let dividerHeight: CGFloat = 40
+        /// Length of the fade at a row end that has more cards beyond it.
+        static let fadeLength: CGFloat = 36
+        static let pageButtonMargin = Space.xs
+        /// Points moved per line of a classic mouse wheel, which reports lines rather than pixels.
+        static let wheelLineStep: CGFloat = 12
         static let dragThreshold = Space.xs
         static let slideOffset = Space.s
         static let showDuration = Motion.standard

@@ -767,6 +767,6 @@
 "screenshotShelf.recognize" = "Reconocer texto";
 "screenshotShelf.saveAs" = "Guardar…";
 "screenshotShelf.clearContext" = "Vaciar capturas recientes…";
-"screenshotShelf.more" = "Más";
+"screenshotShelf.limit" = "Conservar hasta";
 "screenshotShelf.keepOpen" = "Mantener abierto";
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";

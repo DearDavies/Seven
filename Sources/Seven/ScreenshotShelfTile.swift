@@ -13,7 +13,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     private let badge = ScreenshotShelfBadge()
     private let timeLabel = NSTextField(labelWithString: "")
     private let sizeLabel = NSTextField(labelWithString: "")
-    private let check = NSImageView()
+    private let check = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.checkSize / 2)
+    private let checkmark = CheckmarkView()
     private let ring = CALayer()
     private var tracking: NSTrackingArea?
     private var mouseDownPoint: CGPoint?
@@ -83,12 +84,10 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 
         addSubview(badge)
 
-        check.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: Design.Icon.action, weight: .bold))
-        check.imageScaling = .scaleNone
         check.wantsLayer = true
-        check.layer?.cornerRadius = Design.ScreenshotShelf.checkSize / 2
+        check.alphaValue = 0
         check.setAccessibilityElement(false)
+        check.addSubview(checkmark)
         addSubview(check)
 
         setAccessibilityElement(true)
@@ -118,6 +117,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         badge.frame = CGRect(x: well.minX + margin, y: well.minY + margin, width: size, height: size)
         let check = Design.ScreenshotShelf.checkSize
         self.check.frame = CGRect(x: well.midX - check / 2, y: well.midY - check / 2, width: check, height: check)
+        let glyph = Design.ScreenshotShelf.checkGlyphSize
+        checkmark.frame = CGRect(x: (check - glyph) / 2, y: (check - glyph) / 2, width: glyph, height: glyph)
         layoutCaption(below: well)
     }
 
@@ -183,7 +184,23 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         return true
     }
 
-    func showCopied(_ copied: Bool) { check.isHidden = !copied }
+    /// Copy confirmation in Seven's shared style: a disc fades in and an accent checkmark draws itself.
+    func showCopied(_ copied: Bool) {
+        let reduced = Design.Motion.reduced
+        guard copied else {
+            check.alphaValue = 0
+            checkmark.hide(fade: 0)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = reduced ? 0 : Design.Motion.fast
+            check.animator().alphaValue = 1
+        }
+        checkmark.draw(color: palette.accent, lineWidth: Design.ScreenshotShelf.checkLineWidth,
+                       duration: reduced ? 0 : AnimatedSymbolButton.checkmarkDrawDuration,
+                       delay: reduced ? 0 : AnimatedSymbolButton.iconOutDuration * 0.6)
+    }
+
 
     func reset() {
         mouseDownPoint = nil
@@ -238,11 +255,9 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     private func updateRing() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // Selection outranks keyboard focus, which outranks the thinner hover outline.
+        // Hover and selection share the accent outline; keyboard focus alone uses the focus colour.
         ring.isHidden = !hasKeyboardFocus && selectionOrder == nil && !hovered
-        let strong = selectionOrder != nil || hasKeyboardFocus
-        ring.borderWidth = strong ? Design.ScreenshotShelf.ringWidth : Design.ScreenshotShelf.hoverRingWidth
-        ring.borderColor = (selectionOrder != nil ? palette.accent : hasKeyboardFocus ? palette.focusStroke : palette.inkMuted).cgColor
+        ring.borderColor = (selectionOrder != nil || hovered ? palette.accent : palette.focusStroke).cgColor
         CATransaction.commit()
     }
 
@@ -255,10 +270,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     private func refreshColors() {
         timeLabel.textColor = palette.inkSecondary
         sizeLabel.textColor = palette.inkMuted
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            check.layer?.backgroundColor = palette.accent.cgColor
-            check.contentTintColor = palette.onAccent
-        }
+        checkmark.updateStrokeColor(palette.accent)
         updateRing()
     }
 }
@@ -285,11 +297,13 @@ private final class ScreenshotShelfPicture: NSView {
         let card = NSBezierPath(roundedRect: bounds, xRadius: shelf.cardRadius, yRadius: shelf.cardRadius)
         palette.surfaceInset.setFill()
         card.fill()
-        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: hairline / 2, dy: hairline / 2),
-                                xRadius: shelf.cardRadius - hairline / 2, yRadius: shelf.cardRadius - hairline / 2)
-        palette.separator.setStroke()
-        edge.lineWidth = hairline
+        let line = shelf.cardOutlineWidth
+        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: line / 2, dy: line / 2),
+                                xRadius: shelf.cardRadius - line / 2, yRadius: shelf.cardRadius - line / 2)
+        palette.inkMuted.withAlphaComponent(shelf.cardOutlineOpacity).setStroke()
+        edge.lineWidth = line
         edge.stroke()
+        palette.separator.setStroke()
 
         guard let image, image.size.width > 0, image.size.height > 0 else { return }
         let well = Self.wellRect(in: bounds)

@@ -184,6 +184,49 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [])
     }
 
+    func testRetentionLimitPersistsAndLoweringItRemovesTheOldest() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root)
+        for width in [20, 30, 40, 50] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        let ids = store.entries.map(\.id)
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        XCTAssertEqual(preferences.retainedCount, 50)
+        XCTAssertEqual(store.entriesBeyond(countLimit: 2), 2)
+        XCTAssertEqual(store.entriesBeyond(countLimit: 10), 0)
+
+        store.setCountLimit(2)
+        XCTAssertEqual(store.entries.map(\.id), Array(ids[0...1]), "The newest screenshots stay.")
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath)), Set(ids[0...1].map(\.uuidString)))
+
+        preferences.retainedCount = 10
+        XCTAssertEqual(store.limits.count, 10)
+        XCTAssertEqual(store.limits.bytes, ScreenshotShelfStore.Limits.byteBudget(forCount: 10))
+        let reloaded = ScreenshotShelfStore(directory: root, limits: .init(count: 1))
+        let restored = ScreenshotShelfPreferences(store: reloaded, defaults: defaults)
+        XCTAssertEqual(restored.retainedCount, 10)
+        XCTAssertEqual(reloaded.limits.count, 10, "A saved choice replaces the store's starting limit.")
+
+        defaults.set(7, forKey: "screenshotShelf.retainedCount.v1")
+        let fallback = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 3))
+        XCTAssertEqual(ScreenshotShelfPreferences(store: fallback, defaults: defaults).retainedCount, 50)
+        XCTAssertEqual(fallback.limits.count, 3, "An unknown saved value leaves the store's limits alone.")
+    }
+
+    func testVerticalWheelScrollsTheCardRowSideways() throws {
+        let scroll = ScreenshotShelfScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        scroll.documentView = NSView(frame: CGRect(x: 0, y: 0, width: 900, height: 100))
+        XCTAssertFalse(scroll.canScroll(by: -1))
+        XCTAssertTrue(scroll.canScroll(by: 1))
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -80, wheel2: 0, wheel3: 0))
+        scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        XCTAssertGreaterThan(scroll.contentView.bounds.minX, 0, "Scrolling down moves toward older cards.")
+        XCTAssertTrue(scroll.canScroll(by: -1))
+        for _ in 0..<40 { scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel))) }
+        XCTAssertEqual(scroll.contentView.bounds.minX, 600, accuracy: 0.5)
+        XCTAssertFalse(scroll.canScroll(by: 1))
+    }
+
     func testCatalogPublishesOnlyCompleteEntriesAndCleansAbandonedStagingOnLaunch() async throws {
         let root = try directory()
         let gate = ScreenshotShelfWriteGate()
@@ -614,9 +657,9 @@ final class ScreenshotShelfTests: XCTestCase {
         var pointer = CGPoint(x: screen.frame.midX, y: screen.frame.maxY - 1)
         panel.pointerLocation = { pointer }
         panel.show(on: screen, position: .top, fromEdge: true)
-        XCTAssertEqual(panel.moreMenu().items.first?.state, .off)
+        XCTAssertFalse(panel.keepsOpen)
         panel.toggleKeepOpen()
-        XCTAssertEqual(panel.moreMenu().items.first?.state, .on)
+        XCTAssertTrue(panel.keepsOpen)
 
         pointer = CGPoint(x: panel.frame.midX, y: panel.frame.minY - 60)
         let now = ContinuousClock.now
@@ -635,7 +678,7 @@ final class ScreenshotShelfTests: XCTestCase {
         panel.updatePointerDismissal(at: now.advanced(by: .seconds(4)))
         XCTAssertFalse(panel.isVisible)
         panel.show(on: screen, position: .top)
-        XCTAssertEqual(panel.moreMenu().items.first?.state, .off, "Keep Open lasts for one presentation.")
+        XCTAssertFalse(panel.keepsOpen, "Keep Open lasts for one presentation.")
     }
 
     private func tile(for item: Int, in panel: ScreenshotShelfPanel) throws -> ScreenshotShelfTile? {

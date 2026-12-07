@@ -146,5 +146,37 @@
 			<string>Delete the %lld selected screenshots?</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld screenshot</string>
+			<key>other</key>
+			<string>%lld screenshots</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmLimit</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Delete the %lld oldest screenshot?</string>
+			<key>other</key>
+			<string>Delete the %lld oldest screenshots?</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

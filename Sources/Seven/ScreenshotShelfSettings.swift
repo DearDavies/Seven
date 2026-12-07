@@ -10,12 +10,18 @@ struct ScreenshotShelfSettings: View {
     @State private var confirming = false
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
+    @State private var pendingCount: Int?
 
     var body: some View {
         SettingsGroup(L10n.text("screenshotShelf.title")) {
             SettingsToggleRow(L10n.text("screenshotShelf.collect"), isOn: $preferences.collects)
             SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeConflict) {
                 ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
+            }
+            SettingsPickerRow(L10n.text("screenshotShelf.limit"), selection: countSelection) {
+                ForEach(ScreenshotShelfStore.Limits.countOptions, id: \.self) { count in
+                    Text(L10n.format("screenshotShelf.count", Int64(count))).tag(count)
+                }
             }
             SettingsButtonRow(storageSummary) {
                 Button(L10n.text("screenshotShelf.clear")) { confirming = true }
@@ -31,12 +37,32 @@ struct ScreenshotShelfSettings: View {
             Button(L10n.text("cancel"), role: .cancel) {}
             Button(L10n.text("screenshotShelf.clear"), role: .destructive, action: clear)
         }
+        .alert(L10n.format("screenshotShelf.confirmLimit", Int64(pendingRemovals)), isPresented: confirmingCount) {
+            Button(L10n.text("cancel"), role: .cancel) { pendingCount = nil }
+            Button(L10n.text("delete"), role: .destructive) {
+                if let pendingCount { preferences.retainedCount = pendingCount }
+                pendingCount = nil
+            }
+        }
     }
 
     private var storageSummary: String {
         let megabytes = Double(store.totalBytes) / 1_000_000
         let bytes = megabytes.formatted(.number.precision(.fractionLength(0...2)).locale(L10n.locale))
         return L10n.format("screenshotShelf.storage", Int64(store.entries.count), bytes)
+    }
+
+    /// Raising the limit applies at once; a limit that would remove screenshots asks first.
+    private var countSelection: Binding<Int> {
+        Binding(get: { preferences.retainedCount }, set: { count in
+            if store.entriesBeyond(countLimit: count) > 0 { pendingCount = count } else { preferences.retainedCount = count }
+        })
+    }
+
+    private var pendingRemovals: Int { pendingCount.map { store.entriesBeyond(countLimit: $0) } ?? 0 }
+
+    private var confirmingCount: Binding<Bool> {
+        Binding(get: { pendingCount != nil }, set: { if !$0 { pendingCount = nil } })
     }
 
     private func refreshConflict() {

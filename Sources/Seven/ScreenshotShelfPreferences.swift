@@ -14,6 +14,7 @@ enum ScreenshotShelfPosition: String, CaseIterable, Identifiable {
 final class ScreenshotShelfPreferences: ObservableObject {
     private static let enabledKey = "screenshotShelf.collect.v1"
     private static let positionKey = "screenshotShelf.position.v1"
+    private static let countKey = "screenshotShelf.retainedCount.v1"
     private let defaults: UserDefaults
     let store: ScreenshotShelfStore
 
@@ -28,12 +29,25 @@ final class ScreenshotShelfPreferences: ObservableObject {
         didSet { defaults.set(position.rawValue, forKey: Self.positionKey) }
     }
 
+    /// How many screenshots the shelf keeps; lowering it removes the oldest at once.
+    @Published var retainedCount: Int {
+        didSet {
+            defaults.set(retainedCount, forKey: Self.countKey)
+            store.setCountLimit(retainedCount)
+        }
+    }
+
     init(store: ScreenshotShelfStore, defaults: UserDefaults = .standard) {
         self.store = store
         self.defaults = defaults
         collects = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
+        let stored = defaults.object(forKey: Self.countKey) as? Int
+        let count = stored.flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
+        retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
         store.setAcceptingWrites(collects)
+        // Only a saved choice overrides the store's own limits, so a store built with custom limits keeps them.
+        if let count { store.setCountLimit(count) }
     }
 
     static var dockIsAtBottom: Bool {

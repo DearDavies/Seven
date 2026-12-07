@@ -146,5 +146,37 @@
 			<string>¿Eliminar las %lld capturas seleccionadas?</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld captura</string>
+			<key>other</key>
+			<string>%lld capturas</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmLimit</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>¿Eliminar %lld captura más antigua?</string>
+			<key>other</key>
+			<string>¿Eliminar las %lld capturas más antiguas?</string>
+		</dict>
+	</dict>
 </dict>
 </plist>
