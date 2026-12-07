@@ -311,7 +311,7 @@ final class ScreenshotShelfStore: ObservableObject {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: 256
+                kCGImageSourceThumbnailMaxPixelSize: 384
               ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
         let thumbnailURL = stage.appending(path: "Thumbnail.png")
         try writePNG(thumbnail, to: thumbnailURL)

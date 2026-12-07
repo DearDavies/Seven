@@ -63,7 +63,7 @@
 - **Non-destructive annotation** — Add arrows, shapes, numbered callouts, text, pixelation, or a spotlight with undo/redo, full-resolution PNG/JPG export, and macOS Share with image copying. The long screenshot editor lets you scroll through the image.
 - **Scrolling capture** — Scroll up or down to stitch a long screenshot with a live preview, then annotate, copy, save, pin, or extract text.
 - **Floating pins** — Keep a screenshot, clipboard image, or text above other windows with zoom, opacity controls, and in-place re-annotation.
-- **Recent screenshots** — Seven keeps finished regular screenshots on this Mac after you copy, save, or pin them. Open Recent Screenshots from the menu bar or the top edge. Click a card to copy it and close the shelf, drag it out as a PNG, ⌘-click to select several and drag or delete them together, or right-click for more actions. In Screenshot Settings, you can turn off collection, move the shelf to the bottom edge, set a shortcut, or clear the history.
+- **Recent screenshots** — Seven keeps finished regular screenshots on this Mac after you copy, save, or pin them. Open Recent Screenshots from the menu bar or the top edge. Cards show when each screenshot was taken and its pixel size. Click a card to copy it and close the shelf, drag it out as a PNG, ⌘-click to select several and drag or delete them together, or right-click for more actions. In Screenshot Settings, you can turn off collection, move the shelf to the bottom edge, set a shortcut, or clear the history.
 
 <table>
   <tr>

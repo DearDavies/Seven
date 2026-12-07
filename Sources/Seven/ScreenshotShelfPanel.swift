@@ -53,9 +53,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private(set) var keepsOpen = false
     private var feedback: Task<Void, Never>?
     private var copiedID: UUID?
-    private var tooltip: Task<Void, Never>?
-    private var tooltipWindow: NSPanel?
-    private weak var hoveredTile: ScreenshotShelfTile?
     private var presentationID = UUID()
     private var isPresented = false
     private var blocksPointerDismissal: Bool {
@@ -128,7 +125,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let windowToRestore = isKeyWindow && restoreFocus ? previousKeyWindow : nil
         previousKeyWindow = nil
         stopPointerTracking()
-        hideTooltip()
         feedback?.cancel()
         feedback = nil
         copiedID = nil
@@ -303,7 +299,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let id = focusedID
         let previousIndex = focusedIndex
         let countChanged = entries.count != newEntries.count
-        hideTooltip()
         entries = newEntries
         let present = Set(newEntries.map(\.id))
         selection.removeAll { !present.contains($0) }
@@ -346,7 +341,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     func trackContextMenu(_ track: () -> Void) {
-        hideTooltip()
         menuDepth += 1
         leftAt = nil
         defer { menuDepth -= 1 }
@@ -412,7 +406,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func perform(_ action: Action, for id: UUID) {
         guard isPresented, feedback == nil else { return }
-        hideTooltip()
         if action == .delete {
             if !store.delete(id) { presentDeleteFailure() }
             return
@@ -554,7 +547,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             exports.forEach { $0.cancel() }
             throw error
         }
-        hideTooltip()
         activeDrags = exports
         leftAt = nil
         return exports
@@ -606,62 +598,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
 
-    private func showTooltip(for entry: ScreenshotShelfStore.Entry, tile: ScreenshotShelfTile) {
-        hideTooltip()
-        hoveredTile = tile
-        guard !blocksPointerDismissal, feedback == nil else { return }
-        tooltip = Task { [weak self, weak tile] in
-            do { try await Task.sleep(for: Design.ScreenshotShelf.tooltipDelay) } catch { return }
-            guard let self, let tile, self.isPresented, !self.blocksPointerDismissal, self.feedback == nil, self.hoveredTile === tile,
-                  tile.window === self, self.frame.contains(self.pointerLocation()) else { return }
-            self.presentTooltip(entry, tile: tile)
-        }
-    }
-
-    private func presentTooltip(_ entry: ScreenshotShelfStore.Entry, tile: ScreenshotShelfTile) {
-        let date = entry.date.formatted(.relative(presentation: .numeric).locale(L10n.locale))
-        let dimensions = store.pixelDimensions(for: entry.id)
-        let description = dimensions.map { "\(date) · \(Int($0.width))×\(Int($0.height))" } ?? date
-        let label = NSTextField(labelWithString: description)
-        let palette = ThemeManager.shared.palette
-        label.font = Design.Text.note.nsFont
-        label.textColor = palette.inkSecondary
-        label.sizeToFit()
-        let size = CGSize(width: label.frame.width + 2 * Design.Space.s, height: label.frame.height + 2 * Design.Space.xs)
-        let card = convertToScreen(tile.convert(tile.bounds, to: nil))
-        let below = frame.minY - size.height - Design.Space.xs
-        let above = frame.maxY + Design.Space.xs
-        var point = CGPoint(x: card.midX - size.width / 2, y: edge == .bottom ? above : below)
-        let area = anchorScreen?.visibleFrame ?? frame
-        point.x = min(max(point.x, area.minX), max(area.minX, area.maxX - size.width))
-        point.y = min(max(point.y, area.minY), max(area.minY, area.maxY - size.height))
-        let hint = NSPanel(contentRect: CGRect(origin: point, size: size), styleMask: [.borderless, .nonactivatingPanel],
-                           backing: .buffered, defer: false)
-        let box = NSView(frame: CGRect(origin: .zero, size: size))
-        box.wantsLayer = true
-        box.layer?.cornerRadius = Design.Space.xs
-        effectiveAppearance.performAsCurrentDrawingAppearance { box.layer?.backgroundColor = palette.surfaceRaised.cgColor }
-        label.frame.origin = CGPoint(x: Design.Space.s, y: Design.Space.xs)
-        box.addSubview(label)
-        hint.isOpaque = false
-        hint.backgroundColor = .clear
-        hint.ignoresMouseEvents = true
-        hint.contentView = box
-        addChildWindow(hint, ordered: .above)
-        tooltipWindow = hint
-    }
-
-    private func hideTooltip() {
-        tooltip?.cancel()
-        tooltip = nil
-        hoveredTile = nil
-        if let tooltipWindow {
-            removeChildWindow(tooltipWindow)
-            tooltipWindow.orderOut(nil)
-            self.tooltipWindow = nil
-        }
-    }
-
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { entries.count }
 
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
@@ -675,10 +611,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             card.tile?.onPin = { [weak self] in self?.perform(.pin, for: entry.id) }
             card.tile?.onDelete = { [weak self] in self?.perform(.delete, for: entry.id) }
             card.tile?.onDrag = { [weak self] tile, event in self?.startDrag(entry.id, from: tile, event: event) }
-            card.tile?.onHover = { [weak self] tile, inside in
-                if inside { self?.showTooltip(for: entry, tile: tile) }
-                else if self?.hoveredTile === tile { self?.hideTooltip() }
-            }
         }
         return item
     }

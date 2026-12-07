@@ -301,13 +301,17 @@ enum Design {
         static let barRadius = ScreenshotEditor.toolbarRadius
         static let barInset = ScreenshotEditor.toolbarBarInset
         static let cardRadius = Radius.block
-        static let cardSize = CGSize(width: 120, height: 76)
+        static let cardSize = CGSize(width: 156, height: 118)
+        /// Gap between the card edge and the picture well; the well's radius stays concentric with the card.
+        static let wellInset: CGFloat = 4
+        static let captionHeight: CGFloat = 22
+        static let captionInset = Space.s
         static let cardSpacing = ScreenshotEditor.toolbarBarInset
         /// Room around each card inside the scroller for the focus and selection rings.
         static let ringRoom: CGFloat = 3
         static let ringWidth: CGFloat = 2
         static let hairline: CGFloat = 0.5
-        static let visibleCards = 7
+        static let visibleCards = 6
         /// Window gutters that hold the toolbar shadow (offset downward, so the lower gutter is deeper).
         static let shadowGutter = NSEdgeInsets(top: 6, left: 10, bottom: 13, right: 10)
         /// Visible gap between the bar and the menu bar or Dock.
@@ -325,7 +329,6 @@ enum Design {
         static let showDuration = Motion.standard
         static let hideDuration = Motion.fast
         static let leaveDelay: Duration = .milliseconds(400)
-        static let tooltipDelay: Duration = .milliseconds(800)
         static let feedbackDelay: Duration = .milliseconds(600)
     }
 

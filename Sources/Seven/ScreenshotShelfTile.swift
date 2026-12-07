@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-/// One card: the screenshot itself, filled from the top-leading corner, with a hover mini toolbar.
+/// One card: the whole screenshot in a well, a caption with its age and pixel size, and a hover mini toolbar.
 @MainActor
 final class ScreenshotShelfTile: NSView, ThemeApplying {
     var image: NSImage? { didSet { picture.image = image } }
@@ -11,6 +11,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     private let pinButton = ScreenshotToolbarButton(symbol: "pin", title: "", target: nil, action: nil)
     private let deleteButton = ScreenshotToolbarButton(symbol: "trash", title: "", target: nil, action: nil)
     private let badge = ScreenshotShelfBadge()
+    private let timeLabel = NSTextField(labelWithString: "")
+    private let sizeLabel = NSTextField(labelWithString: "")
     private let check = NSImageView()
     private let ring = CALayer()
     private var tracking: NSTrackingArea?
@@ -23,10 +25,16 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     var onPin: () -> Void = {}
     var onDelete: () -> Void = {}
     var onDrag: (ScreenshotShelfTile, NSEvent) -> Void = { _, _ in }
-    var onHover: (ScreenshotShelfTile, Bool) -> Void = { _, _ in }
     var hasKeyboardFocus = false { didSet { updateRing() } }
     /// Position in the multi-selection, starting at 1; nil when the card is not selected.
     var selectionOrder: Int? { didSet { updateSelection() } }
+    /// Caption text: how long ago the screenshot was taken, and its pixel size when known.
+    func setCaption(time: String, size: String?) {
+        timeLabel.stringValue = time
+        sizeLabel.stringValue = size ?? ""
+        needsLayout = true
+    }
+
     var isMiniBarVisible: Bool { miniBar.alphaValue > 0 && !miniBar.isHidden }
 
     override var isFlipped: Bool { true }
@@ -40,6 +48,14 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         ring.borderWidth = Design.ScreenshotShelf.ringWidth
         ring.isHidden = true
         addSubview(picture)
+        timeLabel.font = Design.Text.note.nsFont
+        timeLabel.lineBreakMode = .byTruncatingTail
+        sizeLabel.font = Design.Text.noteDigits.nsFont
+        sizeLabel.alignment = .right
+        for label in [timeLabel, sizeLabel] {
+            label.setAccessibilityElement(false)
+            addSubview(label)
+        }
 
         let stack = NSStackView(views: [editButton, pinButton, deleteButton])
         stack.spacing = 0
@@ -89,14 +105,33 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         CATransaction.setDisableActions(true)
         ring.frame = bounds.insetBy(dx: -room, dy: -room)
         CATransaction.commit()
+        let well = ScreenshotShelfPicture.wellRect(in: bounds)
         let bar = miniBar.fittingSize
         let margin = Design.ScreenshotShelf.miniBarMargin
-        miniBar.frame = CGRect(x: (bounds.width - bar.width) / 2, y: bounds.maxY - margin - bar.height,
+        miniBar.frame = CGRect(x: well.midX - bar.width / 2, y: well.maxY - margin - bar.height,
                                width: bar.width, height: bar.height)
         let size = Design.ScreenshotShelf.badgeSize
-        badge.frame = CGRect(x: margin, y: margin, width: size, height: size)
+        badge.frame = CGRect(x: well.minX + margin, y: well.minY + margin, width: size, height: size)
         let check = Design.ScreenshotShelf.checkSize
-        self.check.frame = CGRect(x: bounds.midX - check / 2, y: bounds.midY - check / 2, width: check, height: check)
+        self.check.frame = CGRect(x: well.midX - check / 2, y: well.midY - check / 2, width: check, height: check)
+        layoutCaption(below: well)
+    }
+
+    /// Room the text field cell keeps on each side of its glyphs.
+    private static let labelPadding: CGFloat = 4
+
+    /// Time on the leading side, pixel size on the trailing side; the size gives way when both do not fit.
+    private func layoutCaption(below well: CGRect) {
+        let inset = Design.ScreenshotShelf.captionInset
+        let line = ceil(timeLabel.intrinsicContentSize.height)
+        let row = CGRect(x: inset - Self.labelPadding / 2, y: well.maxY + (bounds.maxY - well.maxY - line) / 2,
+                         width: max(0, bounds.width - 2 * inset + Self.labelPadding), height: line)
+        let time = ceil(timeLabel.attributedStringValue.size().width) + Self.labelPadding
+        let size = sizeLabel.stringValue.isEmpty ? 0 : ceil(sizeLabel.attributedStringValue.size().width) + Self.labelPadding
+        let fits = size > 0 && time + Design.Space.s + size <= row.width
+        sizeLabel.isHidden = !fits
+        sizeLabel.frame = fits ? CGRect(x: row.maxX - size, y: row.minY, width: size, height: line) : .zero
+        timeLabel.frame = CGRect(x: row.minX, y: row.minY, width: fits ? row.width - size - Design.Space.s : row.width, height: line)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -182,7 +217,6 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             context.duration = Design.Motion.reduced ? 0 : Design.Motion.fast
             miniBar.animator().alphaValue = value ? 1 : 0
         }
-        onHover(self, value)
     }
 
     private func updateRing() {
@@ -200,6 +234,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     }
 
     private func refreshColors() {
+        timeLabel.textColor = palette.inkSecondary
+        sizeLabel.textColor = palette.inkMuted
         effectiveAppearance.performAsCurrentDrawingAppearance {
             check.layer?.backgroundColor = palette.accent.cgColor
             check.contentTintColor = palette.onAccent
@@ -208,7 +244,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     }
 }
 
-/// Draws the thumbnail filling the card, cropped from the top-leading corner where screenshots carry their context.
+/// Draws the card body and the whole screenshot fitted inside its well, so its shape stays recognisable.
 @MainActor
 private final class ScreenshotShelfPicture: NSView {
     var image: NSImage? { didSet { needsDisplay = true } }
@@ -217,24 +253,39 @@ private final class ScreenshotShelfPicture: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+    /// The area above the caption that holds the screenshot.
+    static func wellRect(in bounds: CGRect) -> CGRect {
+        let shelf = Design.ScreenshotShelf.self
+        return CGRect(x: shelf.wellInset, y: shelf.wellInset, width: max(0, bounds.width - 2 * shelf.wellInset),
+                      height: max(0, bounds.height - shelf.wellInset - shelf.captionHeight))
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        let radius = Design.ScreenshotShelf.cardRadius
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
-        NSGraphicsContext.saveGraphicsState()
-        shape.addClip()
+        let shelf = Design.ScreenshotShelf.self
+        let hairline = shelf.hairline
+        let card = NSBezierPath(roundedRect: bounds, xRadius: shelf.cardRadius, yRadius: shelf.cardRadius)
         palette.surfaceInset.setFill()
-        bounds.fill()
-        if let image, image.size.width > 0, image.size.height > 0 {
-            let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
-            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-            image.draw(in: CGRect(origin: .zero, size: size), from: .zero, operation: .sourceOver,
-                       fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        let hairline = Design.ScreenshotShelf.hairline
-        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: hairline / 2, dy: hairline / 2),
-                                   xRadius: radius - hairline / 2, yRadius: radius - hairline / 2)
+        card.fill()
+        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: hairline / 2, dy: hairline / 2),
+                                xRadius: shelf.cardRadius - hairline / 2, yRadius: shelf.cardRadius - hairline / 2)
         palette.separator.setStroke()
+        edge.lineWidth = hairline
+        edge.stroke()
+
+        guard let image, image.size.width > 0, image.size.height > 0 else { return }
+        let well = Self.wellRect(in: bounds)
+        let scale = min(well.width / image.size.width, well.height / image.size.height)
+        let size = CGSize(width: max(1, (image.size.width * scale).rounded()), height: max(1, (image.size.height * scale).rounded()))
+        let frame = CGRect(x: (well.midX - size.width / 2).rounded(), y: (well.midY - size.height / 2).rounded(),
+                           width: size.width, height: size.height)
+        let radius = min(shelf.cardRadius - shelf.wellInset, size.width / 2, size.height / 2)
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius).addClip()
+        image.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                   hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        NSGraphicsContext.restoreGraphicsState()
+        let outline = NSBezierPath(roundedRect: frame.insetBy(dx: hairline / 2, dy: hairline / 2),
+                                   xRadius: max(0, radius - hairline / 2), yRadius: max(0, radius - hairline / 2))
         outline.lineWidth = hairline
         outline.stroke()
     }

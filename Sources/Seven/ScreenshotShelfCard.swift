@@ -35,6 +35,8 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
         let pixels = size.map { "\(Int($0.width))×\(Int($0.height))" }
         tile?.setAccessibilityLabel(pixels.map { "\(time), \($0)" } ?? time)
+        let age = date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
+        tile?.setCaption(time: age, size: pixels)
     }
 
     func loadThumbnail() {
