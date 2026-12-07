@@ -28,6 +28,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let collection = NSCollectionView()
     private let scroll = NSScrollView()
     private let layout = NSCollectionViewFlowLayout()
+    private var scrollTop: NSLayoutConstraint?
+    private var scrollBottom: NSLayoutConstraint?
     private let emptyLabel = NSTextField(labelWithString: L10n.text("screenshotShelf.empty"))
 
     private var entries: [ScreenshotShelfStore.Entry] = []
@@ -75,7 +77,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         isFloatingPanel = true
         hidesOnDeactivate = false
         isMovable = false
-        hasShadow = true
+        hasShadow = false
         level = .floating
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         isOpaque = false
@@ -100,9 +102,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         armed = fromEdge
         leftAt = nil
         previousKeyWindow = NSApp.keyWindow
-        layout.scrollDirection = edge == .top ? .horizontal : .vertical
-        scroll.hasHorizontalScroller = edge == .top
-        scroll.hasVerticalScroller = edge != .top
+        let gutters = ScreenshotShelfSurface.insets(for: edge)
+        scrollTop?.constant = gutters.top
+        scrollBottom?.constant = -gutters.bottom
         updatePlacement(count: store.entries.count)
         observation = store.$entries.sink { [weak self] in self?.reload($0) }
         let animate = animationsEnabled && !Design.Motion.reduced
@@ -189,8 +191,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         case 53: dismiss(animated: true)
         case 36, 76: if !event.isARepeat, let focusedID { perform(.copy, for: focusedID) }
         case 51, 117: if !event.isARepeat, let focusedID { perform(.delete, for: focusedID) }
-        case 123 where edge == .top, 126 where edge != .top: moveFocus(by: -1)
-        case 124 where edge == .top, 125 where edge != .top: moveFocus(by: 1)
+        case 123: moveFocus(by: -1)
+        case 124: moveFocus(by: 1)
         default: return false
         }
         return true
@@ -200,6 +202,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         contentView = surface
         ThemeManager.shared.register(surface)
         layout.itemSize = Design.ScreenshotShelf.cardSize
+        layout.scrollDirection = .horizontal
         layout.minimumLineSpacing = Design.Space.s
         let inset = Design.ScreenshotShelf.inset
         layout.sectionInset = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
@@ -211,6 +214,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collection.register(ScreenshotShelfCard.self, forItemWithIdentifier: ScreenshotShelfCard.identifier)
         scroll.documentView = collection
         scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -220,14 +224,18 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(scroll)
         surface.addSubview(emptyLabel)
+        let shadow = Design.ScreenshotShelf.shadowInset
+        let top = scroll.topAnchor.constraint(equalTo: surface.topAnchor)
+        let bottom = scroll.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
+        scrollTop = top
+        scrollBottom = bottom
         NSLayoutConstraint.activate([
-            scroll.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: surface.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: surface.bottomAnchor),
-            emptyLabel.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
-            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: surface.widthAnchor, constant: -2 * inset)
+            scroll.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: shadow),
+            scroll.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -shadow),
+            top, bottom,
+            emptyLabel.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -2 * inset)
         ])
         surface.emptyLabel = emptyLabel
         refreshLanguage()
@@ -235,29 +243,25 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func updatePlacement(count: Int) {
         guard let screen = anchorScreen else { return }
-        let horizontal = edge == .top
-        let visibleCount = CGFloat(max(1, min(count, horizontal ? 7 : 6)))
+        let visibleCount = CGFloat(max(1, min(count, 7)))
         let card = Design.ScreenshotShelf.cardSize
         let inset = Design.ScreenshotShelf.inset * 2
+        let gutters = ScreenshotShelfSurface.insets(for: edge)
         let spacing = (visibleCount - 1) * Design.Space.s
-        var size = horizontal ? CGSize(width: visibleCount * card.width + spacing + inset, height: card.height + inset)
-            : CGSize(width: Design.ScreenshotShelf.sideWidth, height: visibleCount * card.height + spacing + inset)
-        if count == 0 {
-            size.width = max(size.width, emptyLabel.intrinsicContentSize.width + inset)
-        }
+        let rowWidth = count == 0 ? max(card.width, emptyLabel.intrinsicContentSize.width) : visibleCount * card.width + spacing
+        let size = CGSize(width: rowWidth + inset + gutters.left + gutters.right,
+                          height: card.height + inset + gutters.top + gutters.bottom)
+        let dockTop = edge == .bottom ? ScreenshotShelfEdgeWatcher.bottomDockTop(on: screen) : nil
         targetFrame = ScreenshotShelfGeometry.panelFrame(for: edge, screen: screen.frame, visible: screen.visibleFrame,
-                                                          safeTop: screen.safeAreaInsets.top, size: size)
+                                                          safeTop: screen.safeAreaInsets.top, size: size,
+                                                          edgeGap: Design.ScreenshotShelf.edgeGap, dockTop: dockTop)
         safeFrame = ScreenshotShelfGeometry.safeHoverFrame(panel: targetFrame, screen: screen.frame, edge: edge,
                                                            entryPoint: edgeEntryPoint)
     }
 
     private var tuckedFrame: CGRect {
         let offset = Design.ScreenshotShelf.slideOffset
-        return switch edge {
-        case .left: targetFrame.offsetBy(dx: -offset, dy: 0)
-        case .right: targetFrame.offsetBy(dx: offset, dy: 0)
-        default: targetFrame.offsetBy(dx: 0, dy: offset)
-        }
+        return targetFrame.offsetBy(dx: 0, dy: edge == .bottom ? -offset : offset)
     }
 
     private func animateFrame(_ frame: CGRect, alpha: CGFloat, completed: (() -> Void)? = nil) {
@@ -340,7 +344,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let path = IndexPath(item: index, section: 0)
         collection.selectionIndexPaths = [path]
         if scrollIntoView {
-            collection.scrollToItems(at: [path], scrollPosition: edge == .top ? .nearestHorizontalEdge : .nearestVerticalEdge)
+            collection.scrollToItems(at: [path], scrollPosition: .nearestHorizontalEdge)
         }
     }
 
@@ -501,11 +505,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         label.sizeToFit()
         let size = CGSize(width: label.frame.width + 2 * Design.Space.s, height: label.frame.height + 2 * Design.Space.xs)
         let card = convertToScreen(tile.convert(tile.bounds, to: nil))
-        var point = CGPoint(x: card.midX - size.width / 2, y: frame.minY - size.height - Design.Space.xs)
-        if edge == .left || edge == .right {
-            point = CGPoint(x: edge == .left ? frame.maxX + Design.Space.xs : frame.minX - size.width - Design.Space.xs,
-                            y: card.midY - size.height / 2)
-        }
+        let below = frame.minY - size.height - Design.Space.xs
+        let above = frame.maxY + Design.Space.xs
+        var point = CGPoint(x: card.midX - size.width / 2, y: edge == .bottom ? above : below)
         let area = anchorScreen?.visibleFrame ?? frame
         point.x = min(max(point.x, area.minX), max(area.minX, area.maxX - size.width))
         point.y = min(max(point.y, area.minY), max(area.minY, area.maxY - size.height))
@@ -556,7 +558,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     func collectionView(_ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
-        (item as? ScreenshotShelfCard)?.loadThumbnail()
+        guard let card = item as? ScreenshotShelfCard, let entry = entry(at: indexPath.item) else { return }
+        card.loadThumbnail()
+        card.showDimensions(store.pixelDimensions(for: entry.id), date: entry.date)
     }
 
     func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {

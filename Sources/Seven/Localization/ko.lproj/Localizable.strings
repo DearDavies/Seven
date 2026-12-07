@@ -759,13 +759,11 @@
 "screenshotShelf.collect" = "최근 스크린샷에 저장";
 "screenshotShelf.position" = "열기 위치";
 "screenshotShelf.position.top" = "상단";
-"screenshotShelf.position.left" = "왼쪽";
-"screenshotShelf.position.right" = "오른쪽";
+"screenshotShelf.position.bottom" = "하단";
 "screenshotShelf.position.manual" = "수동으로 열기";
 "screenshotShelf.shortcut" = "보관함 단축키";
 "screenshotShelf.storage" = "%lld장 저장됨 · %@ MB";
-"screenshotShelf.dockConflict" = "Dock이 같은 쪽에 있어 화면 가장자리에서 보관함을 여는 데 방해가 될 수 있습니다.";
-"screenshotShelf.stageManagerConflict" = "스테이지 매니저가 켜져 있어 왼쪽 가장자리에서 보관함을 여는 데 방해가 될 수 있습니다.";
+"screenshotShelf.dockConflict" = "Dock이 하단에 있으면 그 위의 데스크탑 아래쪽 가장자리에 포인터를 잠시 두세요.";
 "screenshotShelf.recognize" = "텍스트 인식";
 "screenshotShelf.saveAs" = "저장…";
 "screenshotShelf.clearContext" = "최근 스크린샷 비우기…";

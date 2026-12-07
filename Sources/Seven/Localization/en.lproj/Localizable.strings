@@ -759,13 +759,11 @@
 "screenshotShelf.collect" = "Keep recent screenshots";
 "screenshotShelf.position" = "Open at";
 "screenshotShelf.position.top" = "Top";
-"screenshotShelf.position.left" = "Left";
-"screenshotShelf.position.right" = "Right";
+"screenshotShelf.position.bottom" = "Bottom";
 "screenshotShelf.position.manual" = "Open manually";
 "screenshotShelf.shortcut" = "Shelf shortcut";
 "screenshotShelf.storage" = "%lld stored · %@ MB";
-"screenshotShelf.dockConflict" = "The Dock is on the same side and may interfere with opening the shelf.";
-"screenshotShelf.stageManagerConflict" = "Stage Manager is on and may interfere with opening the shelf from the left edge.";
+"screenshotShelf.dockConflict" = "With the Dock at the bottom, rest the pointer at the desktop edge just above it.";
 "screenshotShelf.recognize" = "Recognize Text";
 "screenshotShelf.saveAs" = "Save…";
 "screenshotShelf.clearContext" = "Clear Recent Screenshots…";

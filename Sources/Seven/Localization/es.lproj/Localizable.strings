@@ -759,13 +759,11 @@
 "screenshotShelf.collect" = "Guardar capturas recientes";
 "screenshotShelf.position" = "Abrir en";
 "screenshotShelf.position.top" = "Arriba";
-"screenshotShelf.position.left" = "Izquierda";
-"screenshotShelf.position.right" = "Derecha";
+"screenshotShelf.position.bottom" = "Abajo";
 "screenshotShelf.position.manual" = "Abrir manualmente";
 "screenshotShelf.shortcut" = "Atajo de la bandeja";
 "screenshotShelf.storage" = "%lld en el historial · %@ MB";
-"screenshotShelf.dockConflict" = "El Dock está en el mismo lado y puede interferir al abrir la bandeja.";
-"screenshotShelf.stageManagerConflict" = "El Organizador visual está activo y puede interferir al abrir la bandeja desde el borde izquierdo.";
+"screenshotShelf.dockConflict" = "Si el Dock está abajo, deja el puntero en el borde del escritorio justo encima.";
 "screenshotShelf.recognize" = "Reconocer texto";
 "screenshotShelf.saveAs" = "Guardar…";
 "screenshotShelf.clearContext" = "Vaciar capturas recientes…";

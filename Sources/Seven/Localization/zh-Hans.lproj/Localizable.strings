@@ -759,13 +759,11 @@
 "screenshotShelf.collect" = "收录到最近截图";
 "screenshotShelf.position" = "展开位置";
 "screenshotShelf.position.top" = "顶部";
-"screenshotShelf.position.left" = "左侧";
-"screenshotShelf.position.right" = "右侧";
+"screenshotShelf.position.bottom" = "底部";
 "screenshotShelf.position.manual" = "不自动展开";
 "screenshotShelf.shortcut" = "暂存架快捷键";
 "screenshotShelf.storage" = "已存 %lld 张 · %@ MB";
-"screenshotShelf.dockConflict" = "程序坞位于同一侧，可能与暂存架的碰边展开冲突。";
-"screenshotShelf.stageManagerConflict" = "台前调度已开启，可能与暂存架的左侧碰边展开冲突。";
+"screenshotShelf.dockConflict" = "程序坞在底部时，将鼠标停在程序坞上方的桌面下缘。";
 "screenshotShelf.recognize" = "识别文字";
 "screenshotShelf.saveAs" = "保存…";
 "screenshotShelf.clearContext" = "清空最近截图…";

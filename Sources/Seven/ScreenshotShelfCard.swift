@@ -26,9 +26,16 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         self.url = url
         tile?.refreshLanguage()
         tile?.showDate(date)
-        tile?.setAccessibilityLabel(date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale)))
+        showDimensions(nil, date: date)
         tile?.setAccessibilityHelp(L10n.text("screenshotShelf.copyHint"))
         tile?.showCopied(copied)
+    }
+
+    func showDimensions(_ size: CGSize?, date: Date) {
+        let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
+        let pixels = size.map { "\(Int($0.width))×\(Int($0.height))" }
+        tile?.showDimensions(pixels)
+        tile?.setAccessibilityLabel(pixels.map { "\(time), \($0)" } ?? time)
     }
 
     func loadThumbnail() {

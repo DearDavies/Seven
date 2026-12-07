@@ -6,6 +6,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     let thumbnail = NSImageView()
     private let plate = NSView()
     private let timestamp = NSTextField(labelWithString: "")
+    private let dimensions = NSTextField(labelWithString: "")
     private let pinButton = NSButton()
     private let deleteButton = NSButton()
     private let checkmark = NSImageView()
@@ -45,10 +46,15 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         thumbnail.layer?.cornerCurve = .continuous
         thumbnail.layer?.masksToBounds = true
         plate.addSubview(thumbnail)
-        timestamp.font = Design.Text.note.nsFont
+        timestamp.font = Design.ScreenshotShelf.metadataFont
         timestamp.lineBreakMode = .byTruncatingTail
         timestamp.setAccessibilityElement(false)
         plate.addSubview(timestamp)
+        dimensions.font = Design.ScreenshotShelf.metadataFont
+        dimensions.alignment = .right
+        dimensions.lineBreakMode = .byTruncatingTail
+        dimensions.setAccessibilityElement(false)
+        plate.addSubview(dimensions)
         checkmark.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: Design.Icon.action, weight: .semibold))
         checkmark.imageScaling = .scaleNone
@@ -77,8 +83,19 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         let imageInset = Design.ScreenshotShelf.hairline * 2
         thumbnail.frame = CGRect(x: imageInset, y: footer, width: bounds.width - 2 * imageInset,
                                  height: bounds.height - footer - imageInset)
-        timestamp.frame = CGRect(x: Design.Space.s, y: Design.ScreenshotShelf.hairline * 2,
-                                 width: bounds.width - 2 * Design.Space.s, height: footer - Design.Space.xxs)
+        let labelHeight = footer - Design.Space.xxs
+        let margin = Design.Space.xs + Design.Space.xxs
+        let availableWidth = bounds.width - 2 * margin
+        let allowance = Design.ScreenshotShelf.metadataLabelAllowance
+        let timeWidth = ceil(timestamp.attributedStringValue.size().width) + allowance
+        let dimensionsWidth = ceil(dimensions.attributedStringValue.size().width) + allowance
+        let hasRoomForDimensions = !dimensions.stringValue.isEmpty && timeWidth + dimensionsWidth + Design.Space.xs <= availableWidth
+        let dimensionWidth = hasRoomForDimensions ? dimensionsWidth : 0
+        dimensions.isHidden = !hasRoomForDimensions
+        dimensions.frame = CGRect(x: bounds.width - margin - dimensionWidth, y: 0,
+                                  width: dimensionWidth, height: labelHeight)
+        timestamp.frame = CGRect(x: margin, y: 0,
+                                 width: max(0, availableWidth - dimensionWidth - (hasRoomForDimensions ? Design.Space.xs : 0)), height: labelHeight)
         let size = Design.ScreenshotShelf.buttonSize
         deleteButton.frame = CGRect(x: bounds.maxX - size - inset, y: bounds.maxY - size - inset, width: size, height: size)
         pinButton.frame = CGRect(x: inset, y: footer + inset, width: size, height: size)
@@ -129,6 +146,12 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             ? .dateTime.hour().minute()
             : .dateTime.month(.abbreviated).day()
         timestamp.stringValue = date.formatted(format.locale(L10n.locale))
+        needsLayout = true
+    }
+
+    func showDimensions(_ text: String?) {
+        dimensions.stringValue = text ?? ""
+        needsLayout = true
     }
 
     func showCopied(_ copied: Bool) { checkmark.isHidden = !copied }
@@ -197,6 +220,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             plate.layer?.backgroundColor = palette.surfaceRaised.cgColor
             plate.layer?.borderColor = palette.separator.cgColor
             timestamp.textColor = palette.inkSecondary
+            dimensions.textColor = palette.inkMuted
             focusLayer.borderColor = palette.focusStroke.cgColor
             checkmark.layer?.backgroundColor = palette.accent.cgColor
             checkmark.contentTintColor = palette.onAccent

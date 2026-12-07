@@ -2,7 +2,7 @@ import AppKit
 import Combine
 
 enum ScreenshotShelfPosition: String, CaseIterable, Identifiable {
-    case top, left, right, manual
+    case top, bottom, manual
 
     var id: Self { self }
     var panelEdge: Self { self == .manual ? .top : self }
@@ -36,15 +36,13 @@ final class ScreenshotShelfPreferences: ObservableObject {
         store.setAcceptingWrites(collects)
     }
 
+    static var dockIsAtBottom: Bool {
+        let orientation = CFPreferencesCopyAppValue("orientation" as CFString, "com.apple.dock" as CFString) as? String
+        return orientation == nil || orientation == "bottom"
+    }
+
     static func edgeConflict(for position: ScreenshotShelfPosition) -> String? {
-        guard position == .left || position == .right else { return nil }
-        let dockEdge = CFPreferencesCopyAppValue("orientation" as CFString, "com.apple.dock" as CFString) as? String
-        var warnings: [String] = []
-        if dockEdge == position.rawValue { warnings.append(L10n.text("screenshotShelf.dockConflict")) }
-        if position == .left,
-           CFPreferencesCopyAppValue("GloballyEnabled" as CFString, "com.apple.WindowManager" as CFString) as? Bool == true {
-            warnings.append(L10n.text("screenshotShelf.stageManagerConflict"))
-        }
-        return warnings.isEmpty ? nil : warnings.joined(separator: "\n")
+        guard position == .bottom, dockIsAtBottom else { return nil }
+        return L10n.text("screenshotShelf.dockConflict")
     }
 }
