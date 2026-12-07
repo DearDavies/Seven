@@ -16,6 +16,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             case .delete: "delete"
             }
         }
+
+        /// Card menu items; edit, pin and delete live only on the card's hover buttons.
+        static let menuActions: [Action] = [.copy, .recognize, .save]
     }
 
     private let store: ScreenshotShelfStore
@@ -356,7 +359,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             item.target = self
             menu.addItem(item)
         } else if let id {
-            for action in Action.allCases {
+            for action in Action.menuActions {
                 let item = NSMenuItem(title: L10n.text(action.key), action: #selector(runMenuAction(_:)), keyEquivalent: "")
                 item.tag = action.rawValue
                 item.representedObject = id
@@ -478,6 +481,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         for case let card as ScreenshotShelfCard in collection.visibleItems() {
             guard let path = collection.indexPath(for: card), let entry = entry(at: path.item) else { continue }
             card.tile?.selectionOrder = selection.firstIndex(of: entry.id).map { $0 + 1 }
+            card.tile?.selectionActive = !selection.isEmpty
         }
     }
 
@@ -611,6 +615,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             card.tile?.onPin = { [weak self] in self?.perform(.pin, for: entry.id) }
             card.tile?.onDelete = { [weak self] in self?.perform(.delete, for: entry.id) }
             card.tile?.onDrag = { [weak self] tile, event in self?.startDrag(entry.id, from: tile, event: event) }
+            card.tile?.onToggleSelection = { [weak self] in self?.handleClick(on: entry.id, modifiers: .command) }
+            card.tile?.selectionActive = !selection.isEmpty
         }
         return item
     }

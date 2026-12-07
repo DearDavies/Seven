@@ -298,18 +298,19 @@ enum Design {
 
     enum ScreenshotShelf {
         /// Shares the screenshot toolbar's material; corners nest: bar radius = card radius + bar inset.
-        static let barRadius = ScreenshotEditor.toolbarRadius
-        static let barInset = ScreenshotEditor.toolbarBarInset
         static let cardRadius = Radius.block
+        static let barInset = Space.s
+        static let barRadius = cardRadius + barInset
         static let cardSize = CGSize(width: 156, height: 118)
         /// Gap between the card edge and the picture well; the well's radius stays concentric with the card.
         static let wellInset: CGFloat = 4
         static let captionHeight: CGFloat = 22
         static let captionInset = Space.s
-        static let cardSpacing = ScreenshotEditor.toolbarBarInset
+        static let cardSpacing: CGFloat = 10
         /// Room around each card inside the scroller for the focus and selection rings.
         static let ringRoom: CGFloat = 3
         static let ringWidth: CGFloat = 2
+        static let hoverRingWidth: CGFloat = 1
         static let hairline: CGFloat = 0.5
         static let visibleCards = 6
         /// Window gutters that hold the toolbar shadow (offset downward, so the lower gutter is deeper).
@@ -321,6 +322,12 @@ enum Design {
         static let badgeRim: CGFloat = 1.5
         static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         static let checkSize: CGFloat = 30
+        /// Selection circle hit area grows by this much on each side so it is easy to click.
+        static let badgeHitSlop = Space.xs
+        /// Hover buttons sized to the card rather than to the editor toolbar.
+        static let miniButtonSize: CGFloat = 22
+        static let miniSymbolSize: CGFloat = 12
+        static let miniButtonRadius: CGFloat = 5
         static let miniBarInset: CGFloat = 2
         static let miniBarMargin = Space.xs
         static let dividerHeight: CGFloat = 40

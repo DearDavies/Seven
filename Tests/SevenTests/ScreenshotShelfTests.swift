@@ -464,7 +464,7 @@ final class ScreenshotShelfTests: XCTestCase {
         defer { panel.dismiss(); app.ocrWindowController?.close(); app.screenshotEditors.forEach { $0.close() } }
         let screen = try XCTUnwrap(NSScreen.main)
         panel.show(on: screen, position: .top)
-        activate(.edit, from: panel.contextMenu(for: id))
+        try XCTUnwrap(tile(for: 0, in: panel)).onEdit()
         let editor = try XCTUnwrap(app.screenshotEditors.last)
         XCTAssertTrue(editor.window?.isVisible == true)
         await store.waitForWrites()
@@ -488,9 +488,10 @@ final class ScreenshotShelfTests: XCTestCase {
         defer { panel.dismiss() }
         panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
         let id = try XCTUnwrap(store.entries.first?.id)
-        activate(.delete, from: panel.contextMenu(for: id))
+        try XCTUnwrap(tile(for: 0, in: panel)).onDelete()
         XCTAssertNil(panel.attachedSheet)
         XCTAssertEqual(store.entries.count, 1)
+        XCTAssertFalse(store.entries.contains { $0.id == id })
 
         panel.contextMenu(for: nil).performActionForItem(at: 0)
         let sheet = try XCTUnwrap(panel.attachedSheet)
@@ -523,7 +524,13 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(panel.dragIDs(startingAt: ids[0]), [ids[2], ids[0], ids[3]])
         XCTAssertEqual(panel.dragIDs(startingAt: ids[1]), [ids[1]])
         XCTAssertEqual(panel.contextMenu(for: ids[3]).items.count, 1, "A selection offers only deletion.")
-        XCTAssertEqual(panel.contextMenu(for: ids[1]).items.count, ScreenshotShelfPanel.Action.allCases.count)
+        XCTAssertEqual(panel.contextMenu(for: ids[1]).items.map(\.tag), ScreenshotShelfPanel.Action.menuActions.map(\.rawValue),
+                       "The card menu leaves edit, pin and delete to the hover buttons.")
+
+        try XCTUnwrap(tile(for: 1, in: panel)).onToggleSelection()
+        XCTAssertEqual(panel.selection, [ids[2], ids[0], ids[3], ids[1]], "The selection circle picks a card like a Command-click.")
+        try XCTUnwrap(tile(for: 1, in: panel)).onToggleSelection()
+        XCTAssertTrue(copied.isEmpty)
 
         panel.handleClick(on: ids[1], modifiers: [])
         XCTAssertTrue(panel.selection.isEmpty)
@@ -629,6 +636,13 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(panel.isVisible)
         panel.show(on: screen, position: .top)
         XCTAssertEqual(panel.moreMenu().items.first?.state, .off, "Keep Open lasts for one presentation.")
+    }
+
+    private func tile(for item: Int, in panel: ScreenshotShelfPanel) throws -> ScreenshotShelfTile? {
+        let collection = try XCTUnwrap(screenshotDescendants(of: try XCTUnwrap(panel.contentView))
+            .compactMap { $0 as? NSCollectionView }.first)
+        collection.layoutSubtreeIfNeeded()
+        return (collection.item(at: IndexPath(item: item, section: 0)) as? ScreenshotShelfCard)?.tile
     }
 
     private func activate(_ action: ScreenshotShelfPanel.Action, from menu: NSMenu) {

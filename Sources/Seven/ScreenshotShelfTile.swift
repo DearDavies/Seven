@@ -6,10 +6,10 @@ import QuartzCore
 final class ScreenshotShelfTile: NSView, ThemeApplying {
     var image: NSImage? { didSet { picture.image = image } }
     private let picture = ScreenshotShelfPicture()
-    private let miniBar = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarButtonRadius + Design.ScreenshotShelf.miniBarInset)
-    private let editButton = ScreenshotToolbarButton(symbol: "pencil", title: "", target: nil, action: nil)
-    private let pinButton = ScreenshotToolbarButton(symbol: "pin", title: "", target: nil, action: nil)
-    private let deleteButton = ScreenshotToolbarButton(symbol: "trash", title: "", target: nil, action: nil)
+    private let miniBar = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.miniButtonRadius + Design.ScreenshotShelf.miniBarInset)
+    private let editButton = ScreenshotShelfTile.miniButton("pencil")
+    private let pinButton = ScreenshotShelfTile.miniButton("pin")
+    private let deleteButton = ScreenshotShelfTile.miniButton("trash")
     private let badge = ScreenshotShelfBadge()
     private let timeLabel = NSTextField(labelWithString: "")
     private let sizeLabel = NSTextField(labelWithString: "")
@@ -25,6 +25,10 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     var onPin: () -> Void = {}
     var onDelete: () -> Void = {}
     var onDrag: (ScreenshotShelfTile, NSEvent) -> Void = { _, _ in }
+    /// Clicking the selection circle adds or removes the card, like a Command-click.
+    var onToggleSelection: () -> Void = {}
+    /// True while any card is selected, so every card shows its circle.
+    var selectionActive = false { didSet { updateSelection() } }
     var hasKeyboardFocus = false { didSet { updateRing() } }
     /// Position in the multi-selection, starting at 1; nil when the card is not selected.
     var selectionOrder: Int? { didSet { updateSelection() } }
@@ -108,7 +112,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         let well = ScreenshotShelfPicture.wellRect(in: bounds)
         let bar = miniBar.fittingSize
         let margin = Design.ScreenshotShelf.miniBarMargin
-        miniBar.frame = CGRect(x: well.midX - bar.width / 2, y: well.maxY - margin - bar.height,
+        miniBar.frame = CGRect(x: well.maxX - margin - bar.width, y: well.minY + margin,
                                width: bar.width, height: bar.height)
         let size = Design.ScreenshotShelf.badgeSize
         badge.frame = CGRect(x: well.minX + margin, y: well.minY + margin, width: size, height: size)
@@ -157,7 +161,11 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 
     override func mouseUp(with event: NSEvent) {
         defer { mouseDownPoint = nil }
-        if mouseDownPoint != nil, bounds.contains(convert(event.locationInWindow, from: nil)) {
+        guard let start = mouseDownPoint, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        let slop = Design.ScreenshotShelf.badgeHitSlop
+        if !badge.isHidden, badge.frame.insetBy(dx: -slop, dy: -slop).contains(start) {
+            onToggleSelection()
+        } else {
             onClick(event.modifierFlags.intersection([.command, .shift, .option, .control]))
         }
     }
@@ -182,6 +190,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         hovered = false
         miniBar.alphaValue = 0
         selectionOrder = nil
+        selectionActive = false
         hasKeyboardFocus = false
         showCopied(false)
     }
@@ -217,19 +226,29 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             context.duration = Design.Motion.reduced ? 0 : Design.Motion.fast
             miniBar.animator().alphaValue = value ? 1 : 0
         }
+        updateSelection()
+    }
+
+    private static func miniButton(_ symbol: String) -> ScreenshotToolbarButton {
+        let shelf = Design.ScreenshotShelf.self
+        return ScreenshotToolbarButton(symbol: symbol, title: "", target: nil, action: nil, size: shelf.miniButtonSize,
+                                       symbolSize: shelf.miniSymbolSize, cornerRadius: shelf.miniButtonRadius)
     }
 
     private func updateRing() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        ring.isHidden = !hasKeyboardFocus && selectionOrder == nil
-        ring.borderColor = (selectionOrder != nil ? palette.accent : palette.focusStroke).cgColor
+        // Selection outranks keyboard focus, which outranks the thinner hover outline.
+        ring.isHidden = !hasKeyboardFocus && selectionOrder == nil && !hovered
+        let strong = selectionOrder != nil || hasKeyboardFocus
+        ring.borderWidth = strong ? Design.ScreenshotShelf.ringWidth : Design.ScreenshotShelf.hoverRingWidth
+        ring.borderColor = (selectionOrder != nil ? palette.accent : hasKeyboardFocus ? palette.focusStroke : palette.inkMuted).cgColor
         CATransaction.commit()
     }
 
     private func updateSelection() {
         badge.text = selectionOrder.map(String.init) ?? ""
-        badge.isHidden = selectionOrder == nil
+        badge.isHidden = selectionOrder == nil && !selectionActive && !hovered
         updateRing()
     }
 
@@ -300,6 +319,21 @@ private final class ScreenshotShelfBadge: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        let rim = Design.ScreenshotShelf.badgeRim
+        guard !text.isEmpty else {
+            // A white ring over a light scrim reads on both bright and dark screenshots, whatever the theme.
+            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: rim, dy: rim))
+            NSColor.black.withAlphaComponent(0.18).setFill()
+            circle.fill()
+            NSColor.white.setStroke()
+            circle.lineWidth = rim
+            circle.stroke()
+            let edge = NSBezierPath(ovalIn: bounds.insetBy(dx: Design.ScreenshotShelf.hairline / 2, dy: Design.ScreenshotShelf.hairline / 2))
+            NSColor.black.withAlphaComponent(0.25).setStroke()
+            edge.lineWidth = Design.ScreenshotShelf.hairline
+            edge.stroke()
+            return
+        }
         // A rim of the bar colour keeps the disc legible on thumbnails that share the accent hue.
         palette.surfaceRaised.setFill()
         NSBezierPath(ovalIn: bounds).fill()
