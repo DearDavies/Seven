@@ -227,6 +227,26 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(scroll.canScroll(by: 1))
     }
 
+    func testScrollingHoldsHoverUntilThePointerIsCheckedAgain() throws {
+        let tile = ScreenshotShelfTile(frame: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize))
+        let enter = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+                                                         windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        tile.mouseEntered(with: enter)
+        XCTAssertTrue(tile.hovered)
+        tile.hoverSuppressed = true
+        XCTAssertFalse(tile.hovered, "A card that scrolls away from the pointer drops its hover at once.")
+        tile.mouseEntered(with: enter)
+        XCTAssertFalse(tile.hovered, "Cards sliding under a still pointer stay quiet while the row moves.")
+        tile.updateHover(pointerInWindow: CGPoint(x: 10, y: 10))
+        XCTAssertFalse(tile.hovered)
+
+        tile.hoverSuppressed = false
+        tile.updateHover(pointerInWindow: CGPoint(x: -10, y: 10))
+        XCTAssertFalse(tile.hovered)
+        tile.updateHover(pointerInWindow: CGPoint(x: 10, y: 10))
+        XCTAssertTrue(tile.hovered, "Once the row settles only the card under the pointer lights up.")
+    }
+
     func testCatalogPublishesOnlyCompleteEntriesAndCleansAbandonedStagingOnLaunch() async throws {
         let root = try directory()
         let gate = ScreenshotShelfWriteGate()

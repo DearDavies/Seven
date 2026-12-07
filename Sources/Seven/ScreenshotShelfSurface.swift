@@ -13,6 +13,8 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     private let backButton = ScreenshotShelfPageButton(symbol: "chevron.left")
     private let forwardButton = ScreenshotShelfPageButton(symbol: "chevron.right")
     private let fade = CAGradientLayer()
+    /// Called whenever the card row moves.
+    var onScroll: () -> Void = {}
 
     override var isFlipped: Bool { true }
 
@@ -31,7 +33,10 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
         scroll.layer?.mask = fade
-        scroll.onScroll = { [weak self] in self?.updateScrollAffordances() }
+        scroll.onScroll = { [weak self] in
+            self?.updateScrollAffordances()
+            self?.onScroll()
+        }
         backButton.onPress = { [weak self] in self?.scroll.page(by: -1) }
         forwardButton.onPress = { [weak self] in self?.scroll.page(by: 1) }
         for view in [scroll, emptyLabel, divider, countLabel, keepOpenButton, clearButton, backButton, forwardButton] { addSubview(view) }
@@ -168,9 +173,8 @@ final class ScreenshotShelfScrollView: NSScrollView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         drawsBackground = false
-        hasHorizontalScroller = true
-        autohidesScrollers = true
-        scrollerStyle = .overlay
+        // The fades and page arrows show where more cards are; a scroller bar would only add noise.
+        hasHorizontalScroller = false
         horizontalScrollElasticity = .allowed
         verticalScrollElasticity = .none
         contentView.postsBoundsChangedNotifications = true

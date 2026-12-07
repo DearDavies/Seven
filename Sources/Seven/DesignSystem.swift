@@ -307,7 +307,7 @@ enum Design {
         static let captionHeight: CGFloat = 22
         static let captionInset = Space.s
         static let cardSpacing: CGFloat = 10
-        /// Room around each card inside the scroller for the focus and selection rings.
+        /// Breathing room around the row inside the scroller.
         static let ringRoom: CGFloat = 3
         static let ringWidth: CGFloat = 2
         static let hairline: CGFloat = 0.5
@@ -346,6 +346,8 @@ enum Design {
         static let hideDuration = Motion.fast
         static let leaveDelay: Duration = .milliseconds(400)
         static let feedbackDelay: Duration = .milliseconds(600)
+        /// Quiet time after the row stops moving before hover follows the pointer again.
+        static let hoverResumeDelay: Duration = .milliseconds(150)
     }
 
     enum ScreenshotPin {

@@ -15,10 +15,9 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     private let sizeLabel = NSTextField(labelWithString: "")
     private let check = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.checkSize / 2)
     private let checkmark = CheckmarkView()
-    private let ring = CALayer()
     private var tracking: NSTrackingArea?
     private var mouseDownPoint: CGPoint?
-    private var hovered = false
+    private(set) var hovered = false
     private var palette = ThemePalette.system
 
     var onClick: (NSEvent.ModifierFlags) -> Void = { _ in }
@@ -47,11 +46,6 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.addSublayer(ring)
-        ring.cornerCurve = .continuous
-        ring.cornerRadius = Design.ScreenshotShelf.cardRadius + Design.ScreenshotShelf.ringRoom
-        ring.borderWidth = Design.ScreenshotShelf.ringWidth
-        ring.isHidden = true
         addSubview(picture)
         timeLabel.font = Design.Text.note.nsFont
         timeLabel.lineBreakMode = .byTruncatingTail
@@ -103,11 +97,6 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     override func layout() {
         super.layout()
         picture.frame = bounds
-        let room = Design.ScreenshotShelf.ringRoom
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        ring.frame = bounds.insetBy(dx: -room, dy: -room)
-        CATransaction.commit()
         let well = ScreenshotShelfPicture.wellRect(in: bounds)
         let bar = miniBar.fittingSize
         let margin = Design.ScreenshotShelf.miniBarMargin
@@ -153,7 +142,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         addTrackingArea(area)
     }
 
-    override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    override func mouseEntered(with event: NSEvent) { if !hoverSuppressed { setHovered(true) } }
     override func mouseExited(with event: NSEvent) { setHovered(false) }
 
     override func mouseDown(with event: NSEvent) {
@@ -236,6 +225,14 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     @objc private func pin() { onPin() }
     @objc private func remove() { onDelete() }
 
+    /// While the row scrolls, cards sliding under the pointer must not light up; the panel restores hover afterwards.
+    var hoverSuppressed = false { didSet { if hoverSuppressed { setHovered(false) } } }
+
+    /// Sets hover from the real pointer position, for when tracking events were skipped during a scroll.
+    func updateHover(pointerInWindow point: CGPoint) {
+        setHovered(!hoverSuppressed && !isHiddenOrHasHiddenAncestor && bounds.contains(convert(point, from: nil)))
+    }
+
     private func setHovered(_ value: Bool) {
         guard hovered != value else { return }
         hovered = value
@@ -253,12 +250,9 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     }
 
     private func updateRing() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        // Hover and selection share the accent outline; keyboard focus alone uses the focus colour.
-        ring.isHidden = !hasKeyboardFocus && selectionOrder == nil && !hovered
-        ring.borderColor = (selectionOrder != nil || hovered ? palette.accent : palette.focusStroke).cgColor
-        CATransaction.commit()
+        // One border per card: hover and selection share the accent, keyboard focus alone uses the focus colour,
+        // and the resting outline returns only when none applies.
+        picture.highlight = selectionOrder != nil || hovered ? palette.accent : hasKeyboardFocus ? palette.focusStroke : nil
     }
 
     private func updateSelection() {
@@ -280,6 +274,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 private final class ScreenshotShelfPicture: NSView {
     var image: NSImage? { didSet { needsDisplay = true } }
     var palette = ThemePalette.system { didSet { needsDisplay = true } }
+    /// Replaces the resting outline with a stronger border in this colour.
+    var highlight: NSColor? { didSet { if highlight != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -297,10 +293,10 @@ private final class ScreenshotShelfPicture: NSView {
         let card = NSBezierPath(roundedRect: bounds, xRadius: shelf.cardRadius, yRadius: shelf.cardRadius)
         palette.surfaceInset.setFill()
         card.fill()
-        let line = shelf.cardOutlineWidth
+        let line = highlight == nil ? shelf.cardOutlineWidth : shelf.ringWidth
         let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: line / 2, dy: line / 2),
                                 xRadius: shelf.cardRadius - line / 2, yRadius: shelf.cardRadius - line / 2)
-        palette.inkMuted.withAlphaComponent(shelf.cardOutlineOpacity).setStroke()
+        (highlight ?? palette.inkMuted.withAlphaComponent(shelf.cardOutlineOpacity)).setStroke()
         edge.lineWidth = line
         edge.stroke()
         palette.separator.setStroke()

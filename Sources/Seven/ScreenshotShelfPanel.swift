@@ -53,6 +53,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private(set) var selection: [UUID] = []
     private var selectionAnchor: UUID?
     /// Keeps the shelf open across copies, drags and pins until the user turns it off or presses Esc.
+    private var hoverResume: Task<Void, Never>?
+    private var hoverSuspended = false
     private(set) var keepsOpen = false { didSet { surface.keepOpenButton.state = keepsOpen ? .on : .off } }
     private var feedback: Task<Void, Never>?
     private var copiedID: UUID?
@@ -132,6 +134,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         feedback?.cancel()
         feedback = nil
         copiedID = nil
+        hoverResume?.cancel()
+        hoverResume = nil
+        hoverSuspended = false
         keepsOpen = false
         selection = []
         selectionAnchor = nil
@@ -224,6 +229,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collection.delegate = self
         collection.register(ScreenshotShelfCard.self, forItemWithIdentifier: ScreenshotShelfCard.identifier)
         surface.scroll.documentView = collection
+        surface.onScroll = { [weak self] in self?.suspendHover() }
         surface.keepOpenButton.target = self
         surface.keepOpenButton.action = #selector(toggleKeepOpen)
         surface.clearButton.target = self
@@ -443,6 +449,33 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
 
+    // MARK: Hover while scrolling
+
+    /// Cards sliding under a still pointer would light up one after another; hold hover until the row settles.
+    private func suspendHover() {
+        hoverSuspended = true
+        for tile in visibleTiles { tile.hoverSuppressed = true }
+        hoverResume?.cancel()
+        hoverResume = Task { [weak self] in
+            do { try await Task.sleep(for: Design.ScreenshotShelf.hoverResumeDelay) } catch { return }
+            self?.resumeHover()
+        }
+    }
+
+    private func resumeHover() {
+        hoverResume = nil
+        hoverSuspended = false
+        let pointer = mouseLocationOutsideOfEventStream
+        for tile in visibleTiles {
+            tile.hoverSuppressed = false
+            tile.updateHover(pointerInWindow: pointer)
+        }
+    }
+
+    private var visibleTiles: [ScreenshotShelfTile] {
+        collection.visibleItems().compactMap { ($0 as? ScreenshotShelfCard)?.tile }
+    }
+
     // MARK: Multi-selection
 
     /// Plain clicks copy one card and drop the selection; ⌘ toggles a card, ⇧ extends from the last picked card.
@@ -614,6 +647,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             card.tile?.onDrag = { [weak self] tile, event in self?.startDrag(entry.id, from: tile, event: event) }
             card.tile?.onToggleSelection = { [weak self] in self?.handleClick(on: entry.id, modifiers: .command) }
             card.tile?.selectionActive = !selection.isEmpty
+            card.tile?.hoverSuppressed = hoverSuspended
         }
         return item
     }
