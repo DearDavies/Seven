@@ -751,7 +751,7 @@
 "theme.systemDefault" = "Predeterminado del sistema";
 
 "screenshotShelf.title" = "Capturas recientes";
-"screenshotShelf.empty" = "No hay capturas recientes";
+"screenshotShelf.empty" = "Las capturas aparecerán aquí";
 "screenshotShelf.pin" = "Fijar";
 "screenshotShelf.clear" = "Vaciar";
 "screenshotShelf.confirmClear" = "¿Vaciar todas las capturas recientes?";
@@ -766,3 +766,7 @@
 "screenshotShelf.storage" = "%lld en el historial · %@ MB";
 "screenshotShelf.dockConflict" = "El Dock está en el mismo lado y puede interferir al abrir la bandeja.";
 "screenshotShelf.stageManagerConflict" = "El Organizador visual está activo y puede interferir al abrir la bandeja desde el borde izquierdo.";
+"screenshotShelf.recognize" = "Reconocer texto";
+"screenshotShelf.saveAs" = "Guardar…";
+"screenshotShelf.clearContext" = "Vaciar capturas recientes…";
+"screenshotShelf.copyHint" = "Haz clic para copiar. Arrastra para exportar un PNG.";

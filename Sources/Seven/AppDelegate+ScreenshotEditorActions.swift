@@ -1,13 +1,13 @@
 import AppKit
 
 enum ScreenshotEditorSource: CaseIterable {
-    case screenshot, scrollingScreenshot, imageTranslation, importedImage, pin
+    case screenshot, scrollingScreenshot, imageTranslation, importedImage, pin, shelf
 }
 
 extension AppDelegate {
     func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
                                    captureRect: CGRect? = nil) {
-        if source == .screenshot {
+        if source == .screenshot || source == .shelf {
             editor.canOfferScreenshotShelfExport = { [weak self] in self?.screenshotShelfPreferences.collects == true }
             editor.onScreenshotShelfExport = { [weak self] _, image in self?.screenshotShelfPreferences.store.enqueue(image) }
         }

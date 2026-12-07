@@ -751,7 +751,7 @@
 "theme.systemDefault" = "系統預設";
 
 "screenshotShelf.title" = "最近截圖";
-"screenshotShelf.empty" = "沒有最近截圖";
+"screenshotShelf.empty" = "截圖後會顯示在這裡";
 "screenshotShelf.pin" = "釘圖";
 "screenshotShelf.clear" = "清空";
 "screenshotShelf.confirmClear" = "清空最近截圖？";
@@ -766,3 +766,7 @@
 "screenshotShelf.storage" = "已存 %lld 張 · %@ MB";
 "screenshotShelf.dockConflict" = "Dock 位於同一側，可能與暫存架的碰邊展開衝突。";
 "screenshotShelf.stageManagerConflict" = "幕前調度已開啟，可能與暫存架的左側碰邊展開衝突。";
+"screenshotShelf.recognize" = "辨識文字";
+"screenshotShelf.saveAs" = "儲存…";
+"screenshotShelf.clearContext" = "清空最近截圖…";
+"screenshotShelf.copyHint" = "按一下複製，拖曳匯出 PNG。";

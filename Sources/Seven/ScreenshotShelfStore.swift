@@ -135,6 +135,21 @@ final class ScreenshotShelfStore: ObservableObject {
         recordDirectory(entry.id).appending(path: "Thumbnail.png")
     }
 
+    func makeDragExport(for id: UUID, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> ScreenshotShelfDragExport {
+        guard entries.contains(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+        return try ScreenshotShelfDragExport(source: recordDirectory(id).appending(path: "Image.png"),
+                                            filename: ScreenshotSaving.filename(format: .png),
+                                            temporaryDirectory: temporaryDirectory)
+    }
+
+    func pixelDimensions(for id: UUID) -> CGSize? {
+        guard let source = CGImageSourceCreateWithURL(recordDirectory(id).appending(path: "Image.png") as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
     func image(for id: UUID) -> NSImage? {
         guard let entry = entries.first(where: { $0.id == id }),
               let source = CGImageSourceCreateWithURL(recordDirectory(id).appending(path: "Image.png") as CFURL, nil),

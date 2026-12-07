@@ -296,6 +296,25 @@ enum Design {
     }
     enum ScreenshotSave { static let jpegBackground = NSColor.white }
 
+    enum ScreenshotShelf {
+        static let cardSize = CGSize(width: 112, height: 76)
+        static let inset = Layout.cardInset
+        static let sideWidth: CGFloat = 136
+        static let radius: CGFloat = 14
+        static let cardRadius: CGFloat = 8
+        static let focusWidth: CGFloat = 2
+        static let lift: CGFloat = 3
+        static let hoverScale: CGFloat = 1.03
+        static let slideOffset = Space.m
+        static let buttonSize: CGFloat = 22
+        static let buttonInset = Space.xs
+        static let dragThreshold = Space.xs
+        static let slideDuration: TimeInterval = 0.18
+        static let leaveDelay: Duration = .milliseconds(400)
+        static let tooltipDelay: Duration = .milliseconds(800)
+        static let feedbackDelay: Duration = .milliseconds(600)
+    }
+
     enum ScreenshotPin {
         /// Transparent alignment padding allowing Retina pinned screenshots to nudge by a single physical pixel within integer window coordinates.
         static let drawingInset: CGFloat = 1

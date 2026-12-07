@@ -751,7 +751,7 @@
 "theme.systemDefault" = "系统默认";
 
 "screenshotShelf.title" = "最近截图";
-"screenshotShelf.empty" = "暂无最近截图";
+"screenshotShelf.empty" = "截图后会出现在这里";
 "screenshotShelf.pin" = "钉图";
 "screenshotShelf.clear" = "清空";
 "screenshotShelf.confirmClear" = "清空最近截图？";
@@ -766,3 +766,7 @@
 "screenshotShelf.storage" = "已存 %lld 张 · %@ MB";
 "screenshotShelf.dockConflict" = "程序坞位于同一侧，可能与暂存架的碰边展开冲突。";
 "screenshotShelf.stageManagerConflict" = "台前调度已开启，可能与暂存架的左侧碰边展开冲突。";
+"screenshotShelf.recognize" = "识别文字";
+"screenshotShelf.saveAs" = "保存…";
+"screenshotShelf.clearContext" = "清空最近截图…";
+"screenshotShelf.copyHint" = "单击复制，拖动导出 PNG。";

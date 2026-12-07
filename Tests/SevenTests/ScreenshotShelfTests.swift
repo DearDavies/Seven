@@ -64,7 +64,7 @@ final class ScreenshotShelfTests: XCTestCase {
                                        clipboardWriter: clipboard ?? { _ in true }, soundPlayer: {})
     }
 
-    func testOnlySuccessfulOrdinaryCopySaveAndPinEnterTheShelf() async throws {
+    func testOnlySuccessfulCopySaveAndPinFromEligibleEditorsEnterTheShelf() async throws {
         _ = NSApplication.shared
         let app = try application(in: directory())
         let store = app.screenshotShelfPreferences.store
@@ -80,7 +80,7 @@ final class ScreenshotShelfTests: XCTestCase {
                 let before = store.entries.count
                 editor.performScrollAction(action)
                 await store.waitForWrites()
-                let shouldCollect = source == .screenshot && action != .ocr
+                let shouldCollect = (source == .screenshot || source == .shelf) && action != .ocr
                 XCTAssertEqual(store.entries.count, before + (shouldCollect ? 1 : 0), "\(source) / \(action)")
                 if action != .copy { XCTAssertTrue(didOutput) }
                 editor.close()
@@ -269,55 +269,240 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(ScreenshotShelfStore(directory: ScreenshotShelfStore.directory(home: root, variant: nil)).entries.isEmpty)
     }
 
-    func testSelectingShelfCardDoesNotCopyUntilReturnOrCommandC() async throws {
+    func testShelfDismissesAfterPointerEntersThenLeaves() async throws {
         _ = NSApplication.shared
+        let store = ScreenshotShelfStore(directory: try directory())
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.animationsEnabled = false
+        panel.show(on: screen, position: .top)
+        var pointer = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        panel.pointerLocation = { pointer }
+        try await Task.sleep(for: .milliseconds(100))
+        pointer = CGPoint(x: panel.frame.midX, y: panel.frame.minY - 50)
+        try await Task.sleep(for: .milliseconds(650))
+        XCTAssertFalse(panel.isVisible, "Leaving the shelf without changing key window should dismiss it.")
+    }
+
+    func testManualOpenWaitsForEntryAndEdgeOpenKeepsTheMenuBarCorridor() throws {
+        let panel = try makePanel()
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        var pointer = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
+        panel.pointerLocation = { pointer }
+        panel.show(on: screen, position: .top)
+        let now = ContinuousClock.now
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(1)))
+        XCTAssertTrue(panel.isVisible)
+        panel.dismiss()
+
+        pointer = CGPoint(x: screen.frame.midX, y: screen.frame.maxY - 1)
+        panel.show(on: screen, position: .top, fromEdge: true)
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(1)))
+        XCTAssertTrue(panel.isVisible)
+
+        pointer = CGPoint(x: panel.frame.midX, y: panel.frame.minY - 30)
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(2)))
+        panel.updatePointerDismissal(at: now.advanced(by: .milliseconds(2399)))
+        XCTAssertTrue(panel.isVisible)
+        panel.updatePointerDismissal(at: now.advanced(by: .milliseconds(2400)))
+        XCTAssertFalse(panel.isVisible)
+    }
+
+    func testOutsideClickDismissesManualOpenBeforePointerEnters() throws {
+        let panel = try makePanel()
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.pointerLocation = { CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
+        panel.show(on: screen, position: .top)
+        panel.handleOutsideClick()
+        XCTAssertFalse(panel.isVisible)
+    }
+
+    func testMenuDragAndClearConfirmationHoldOpenOutsideTheShelf() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top, fromEdge: true)
+        let outside = CGPoint(x: panel.frame.midX, y: panel.frame.minY - 40)
+        panel.pointerLocation = { outside }
+        let now = ContinuousClock.now
+        func waitOutside(from offset: Int) {
+            panel.updatePointerDismissal(at: now.advanced(by: .seconds(offset)))
+            panel.updatePointerDismissal(at: now.advanced(by: .seconds(offset + 1)))
+            XCTAssertTrue(panel.isVisible)
+        }
+        panel.trackContextMenu { waitOutside(from: 0) }
+        let export = try XCTUnwrap(panel.beginDragExport(for: id))
+        waitOutside(from: 2)
+        panel.endDrag(accepted: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: export.stagedFile.fileSystemPath))
+        panel.contextMenu(for: nil).performActionForItem(at: 0)
+        let sheet = try XCTUnwrap(panel.attachedSheet)
+        waitOutside(from: 4)
+        panel.endSheet(sheet, returnCode: .cancel)
+        XCTAssertEqual(store.entries.count, 1)
+    }
+
+    func testClickCopiesThenDismissesAndArrowKeysOnlyMoveFocus() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         let first = try image()
         let second = try image(width: 40)
         store.enqueue(first)
         store.enqueue(second)
         await store.waitForWrites()
-        var copiedSizes: [CGSize] = []
-        let panel = ScreenshotShelfPanel(store: store, copyImage: { copiedSizes.append($0.size); return true },
-                                        pinImage: { _ in }, didDismiss: {})
+        var copied: [CGSize] = []
+        let dismissed = expectation(description: "Copy feedback ends and the shelf closes")
+        let panel = try makePanel(store: store, copy: { copied.append($0.size); return true },
+                                  didDismiss: { dismissed.fulfill() })
         defer { panel.dismiss() }
         panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
-        let views = screenshotDescendants(of: try XCTUnwrap(panel.contentView))
-        let collection = try XCTUnwrap(views.compactMap { $0 as? NSCollectionView }.first)
-        collection.selectionIndexPaths = [IndexPath(item: 1, section: 0)]
-        XCTAssertTrue(copiedSizes.isEmpty)
+        try press(124, on: panel)
+        XCTAssertTrue(copied.isEmpty)
 
-        func press(_ keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags = []) throws {
-            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
-                timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: characters,
-                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
-            panel.sendEvent(event)
-        }
-        try press(36, characters: "\r")
-        try press(123, characters: "")
-        try press(8, characters: "c", modifiers: .command)
-        XCTAssertEqual(copiedSizes, [first.size, second.size])
-        XCTAssertEqual(store.entries.count, 2)
-        try press(53, characters: "")
+        let collection = try XCTUnwrap(screenshotDescendants(of: try XCTUnwrap(panel.contentView))
+            .compactMap { $0 as? NSCollectionView }.first)
+        collection.layoutSubtreeIfNeeded()
+        let card = try XCTUnwrap(collection.item(at: IndexPath(item: 0, section: 0)) as? ScreenshotShelfCard)
+        let tile = try XCTUnwrap(card.tile)
+        let point = tile.convert(CGPoint(x: tile.bounds.midX, y: tile.bounds.midY), to: nil)
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        panel.sendEvent(down)
+        panel.sendEvent(up)
+        XCTAssertEqual(copied, [second.size])
+        XCTAssertTrue(panel.isVisible)
+        await fulfillment(of: [dismissed], timeout: 2)
         XCTAssertFalse(panel.isVisible)
+        XCTAssertEqual(store.entries.count, 2)
     }
 
-    func testShelfClearActionTracksWhetherRecordsExist() async throws {
-        _ = NSApplication.shared
+    func testReturnAndCommandCCopyTheKeyboardFocusedCard() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
-        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        let older = try image()
+        let newer = try image(width: 40)
+        store.enqueue(older)
+        store.enqueue(newer)
+        await store.waitForWrites()
+        var copied: [CGSize] = []
+        let panel = try makePanel(store: store, copy: { copied.append($0.size); return true })
         defer { panel.dismiss() }
-        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
-        let views = screenshotDescendants(of: try XCTUnwrap(panel.contentView))
-        let clear = try XCTUnwrap(views.compactMap { $0 as? NSButton }
-            .first { $0.title == L10n.text("screenshotShelf.clear") })
-        XCTAssertFalse(clear.isEnabled)
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .right)
+        try press(125, on: panel)
+        try press(36, on: panel)
+        XCTAssertEqual(copied, [older.size])
+        panel.dismiss()
 
+        panel.show(on: screen, position: .top)
+        try press(8, on: panel, modifiers: .command, characters: "c")
+        XCTAssertEqual(copied, [older.size, newer.size])
+    }
+
+    func testSuccessfulDragDismissesAndPromisedPNGOutlivesRecordUntilDelivery() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
         store.enqueue(try image())
         await store.waitForWrites()
-        XCTAssertTrue(clear.isEnabled)
-        XCTAssertTrue(store.delete(try XCTUnwrap(store.entries.first).id))
-        XCTAssertFalse(clear.isEnabled)
+        let id = try XCTUnwrap(store.entries.first?.id)
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .left)
+        let export = try XCTUnwrap(panel.beginDragExport(for: id))
+        let promise = export.promise()
+        let bytes = try Data(contentsOf: export.stagedFile)
+        panel.endDrag(accepted: true)
+        XCTAssertFalse(panel.isVisible)
+        XCTAssertTrue(store.delete(id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: export.stagedFile.fileSystemPath))
+
+        let delivered = try directory().appending(path: "Delivered.png")
+        var deliveryError: Error?
+        export.filePromiseProvider(promise, writePromiseTo: delivered) { deliveryError = $0 }
+        XCTAssertNil(deliveryError)
+        XCTAssertEqual(try Data(contentsOf: delivered), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: export.stagedFile.fileSystemPath))
+    }
+
+    func testShelfEditAndOCRReuseExistingWindowsWithoutArchivingTheOpen() async throws {
+        _ = NSApplication.shared
+        let app = try application(in: directory())
+        let store = app.screenshotShelfPreferences.store
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in },
+                                        editImage: { app.editScreenshotFromShelf($0) },
+                                        recognizeImage: { app.showScreenshotOCR($0) }, didDismiss: {})
+        panel.animationsEnabled = false
+        defer { panel.dismiss(); app.ocrWindowController?.close(); app.screenshotEditors.forEach { $0.close() } }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .top)
+        activate(.edit, from: panel.contextMenu(for: id))
+        let editor = try XCTUnwrap(app.screenshotEditors.last)
+        XCTAssertTrue(editor.window?.isVisible == true)
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.id), [id])
+        editor.close()
+
+        panel.show(on: screen, position: .top)
+        activate(.recognize, from: panel.contextMenu(for: id))
+        XCTAssertNotNil(app.ocrWindowController)
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.id), [id])
+    }
+
+    func testDeleteDoesNotConfirmAndEmptyAreaClearRequiresConfirmation() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        let fixture = try image()
+        store.enqueue(fixture)
+        store.enqueue(fixture)
+        await store.waitForWrites()
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let id = try XCTUnwrap(store.entries.first?.id)
+        activate(.delete, from: panel.contextMenu(for: id))
+        XCTAssertNil(panel.attachedSheet)
+        XCTAssertEqual(store.entries.count, 1)
+
+        panel.contextMenu(for: nil).performActionForItem(at: 0)
+        let sheet = try XCTUnwrap(panel.attachedSheet)
+        XCTAssertEqual(store.entries.count, 1)
+        panel.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        await Task.yield()
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(panel.contextMenu(for: nil).items.first).isEnabled)
+    }
+
+    private func activate(_ action: ScreenshotShelfPanel.Action, from menu: NSMenu) {
+        let index = menu.indexOfItem(withTag: action.rawValue)
+        if index >= 0 { menu.performActionForItem(at: index) }
+        else { XCTFail("Missing action: \(action)") }
+    }
+
+    private func press(_ keyCode: UInt16, on panel: ScreenshotShelfPanel,
+                       modifiers: NSEvent.ModifierFlags = [], characters: String = "") throws {
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+            timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
+        panel.sendEvent(event)
+    }
+
+    private func makePanel(store: ScreenshotShelfStore? = nil, copy: ((NSImage) -> Bool)? = nil,
+                           didDismiss: @escaping () -> Void = {}) throws -> ScreenshotShelfPanel {
+        _ = NSApplication.shared
+        let store = try store ?? ScreenshotShelfStore(directory: directory())
+        let panel = ScreenshotShelfPanel(store: store, copyImage: copy, pinImage: { _ in }, didDismiss: didDismiss)
+        panel.animationsEnabled = false
+        return panel
     }
 
     func testNotchedDesktopMaximizedWindowAllowsTopEdge() {

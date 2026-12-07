@@ -751,7 +751,7 @@
 "theme.systemDefault" = "System Default";
 
 "screenshotShelf.title" = "Recent Screenshots";
-"screenshotShelf.empty" = "No recent screenshots";
+"screenshotShelf.empty" = "Screenshots will appear here";
 "screenshotShelf.pin" = "Pin";
 "screenshotShelf.clear" = "Clear";
 "screenshotShelf.confirmClear" = "Clear all recent screenshots?";
@@ -766,3 +766,7 @@
 "screenshotShelf.storage" = "%lld stored · %@ MB";
 "screenshotShelf.dockConflict" = "The Dock is on the same side and may interfere with opening the shelf.";
 "screenshotShelf.stageManagerConflict" = "Stage Manager is on and may interfere with opening the shelf from the left edge.";
+"screenshotShelf.recognize" = "Recognize Text";
+"screenshotShelf.saveAs" = "Save…";
+"screenshotShelf.clearContext" = "Clear Recent Screenshots…";
+"screenshotShelf.copyHint" = "Click to copy. Drag to export a PNG.";

@@ -2,37 +2,28 @@ import AppKit
 import ImageIO
 
 @MainActor
-final class ScreenshotShelfCard: NSCollectionViewItem, ThemeApplying {
+final class ScreenshotShelfCard: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ScreenshotShelfCard")
+    var tile: ScreenshotShelfTile? { view as? ScreenshotShelfTile }
     private var url: URL?
-    private var accent = NSColor.controlAccentColor
 
     override func loadView() {
-        let view = NSBox()
-        view.boxType = .custom
-        view.titlePosition = .noTitle
-        view.borderWidth = 2
-        view.cornerRadius = 6
-        let image = NSImageView()
-        image.imageScaling = .scaleProportionallyUpOrDown
-        image.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(image)
-        NSLayoutConstraint.activate([
-            image.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 4),
-            image.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -4),
-            image.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
-            image.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4)
-        ])
-        self.view = view
-        self.imageView = image
-        ThemeManager.shared.register(self)
+        let tile = ScreenshotShelfTile()
+        view = tile
+        imageView = tile.thumbnail
+        ThemeManager.shared.register(tile)
     }
 
-    override var isSelected: Bool { didSet { updateSelection() } }
+    override var isSelected: Bool {
+        didSet { if isViewLoaded { tile?.hasKeyboardFocus = isSelected } }
+    }
 
-    func setImageURL(_ url: URL, label: String) {
+    func configure(url: URL, label: String, copied: Bool) {
         self.url = url
-        view.setAccessibilityLabel(label)
+        tile?.refreshLanguage()
+        tile?.setAccessibilityLabel(label)
+        tile?.setAccessibilityHelp(L10n.text("screenshotShelf.copyHint"))
+        tile?.showCopied(copied)
     }
 
     func loadThumbnail() {
@@ -41,14 +32,9 @@ final class ScreenshotShelfCard: NSCollectionViewItem, ThemeApplying {
         imageView?.image = NSImage(cgImage: raster, size: .zero)
     }
 
-    func applyTheme(_ palette: ThemePalette) {
-        accent = palette.accent
-        updateSelection()
-    }
-
-    private func updateSelection() {
-        guard isViewLoaded, let view = view as? NSBox else { return }
-        view.borderColor = isSelected ? accent : .clear
-        view.fillColor = isSelected ? accent.withAlphaComponent(0.12) : .clear
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        imageView?.image = nil
+        tile?.reset()
     }
 }

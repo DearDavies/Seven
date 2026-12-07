@@ -16,8 +16,12 @@ enum ScreenshotSaveFormat: String, CaseIterable, Identifiable {
 final class ScreenshotSavePreferences {
     static let locationKey="screenshotSave.location.v1",folderKey="screenshotSave.folder.v1",formatKey="screenshotSave.format.v1"
     private let defaults:UserDefaults?
-    init(defaults:UserDefaults? = nil){self.defaults=defaults}
-    var location:ScreenshotSaveLocation {defaults?.string(forKey:Self.locationKey).flatMap(ScreenshotSaveLocation.init(rawValue:)) ?? .ask}
+    private let alwaysAsk: Bool
+    init(defaults: UserDefaults? = nil, alwaysAsk: Bool = false) {
+        self.defaults = defaults
+        self.alwaysAsk = alwaysAsk
+    }
+    var location:ScreenshotSaveLocation {alwaysAsk ? .ask : defaults?.string(forKey:Self.locationKey).flatMap(ScreenshotSaveLocation.init(rawValue:)) ?? .ask}
     var format:ScreenshotSaveFormat {defaults?.string(forKey:Self.formatKey).flatMap(ScreenshotSaveFormat.init(rawValue:)) ?? .png}
     var folder:URL? {defaults?.string(forKey:Self.folderKey).map {URL(filePath: $0, directoryHint: .isDirectory)}}
     var directory:URL? {switch location {case .ask:return nil;case .desktop:return FileManager.default.urls(for:.desktopDirectory,in:.userDomainMask).first;case .folder:return folder}}

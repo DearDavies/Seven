@@ -751,7 +751,7 @@
 "theme.systemDefault" = "시스템 기본값";
 
 "screenshotShelf.title" = "최근 스크린샷";
-"screenshotShelf.empty" = "최근 스크린샷이 없습니다";
+"screenshotShelf.empty" = "촬영한 스크린샷이 여기에 표시됩니다";
 "screenshotShelf.pin" = "화면 고정";
 "screenshotShelf.clear" = "비우기";
 "screenshotShelf.confirmClear" = "최근 스크린샷을 모두 비울까요?";
@@ -766,3 +766,7 @@
 "screenshotShelf.storage" = "%lld장 저장됨 · %@ MB";
 "screenshotShelf.dockConflict" = "Dock이 같은 쪽에 있어 화면 가장자리에서 보관함을 여는 데 방해가 될 수 있습니다.";
 "screenshotShelf.stageManagerConflict" = "스테이지 매니저가 켜져 있어 왼쪽 가장자리에서 보관함을 여는 데 방해가 될 수 있습니다.";
+"screenshotShelf.recognize" = "텍스트 인식";
+"screenshotShelf.saveAs" = "저장…";
+"screenshotShelf.clearContext" = "최근 스크린샷 비우기…";
+"screenshotShelf.copyHint" = "클릭하여 복사하고 드래그하여 PNG로 내보냅니다.";

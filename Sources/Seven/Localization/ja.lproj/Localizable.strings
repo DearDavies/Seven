@@ -751,7 +751,7 @@
 "theme.systemDefault" = "システムデフォルト";
 
 "screenshotShelf.title" = "最近のスクリーンショット";
-"screenshotShelf.empty" = "最近のスクリーンショットはありません";
+"screenshotShelf.empty" = "撮影したスクリーンショットがここに表示されます";
 "screenshotShelf.pin" = "ピン留め";
 "screenshotShelf.clear" = "消去";
 "screenshotShelf.confirmClear" = "最近のスクリーンショットをすべて消去しますか？";
@@ -766,3 +766,7 @@
 "screenshotShelf.storage" = "保存済み %lld 枚 · %@ MB";
 "screenshotShelf.dockConflict" = "Dock が同じ側にあるため、画面端からシェルフを開けない場合があります。";
 "screenshotShelf.stageManagerConflict" = "ステージマネージャが有効なため、画面の左端からシェルフを開けない場合があります。";
+"screenshotShelf.recognize" = "テキストを認識";
+"screenshotShelf.saveAs" = "保存…";
+"screenshotShelf.clearContext" = "最近のスクリーンショットを消去…";
+"screenshotShelf.copyHint" = "クリックでコピー、ドラッグで PNG を書き出します。";

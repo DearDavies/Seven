@@ -25,6 +25,31 @@ enum ScreenshotShelfGeometry {
         }
     }
 
+    static func safeHoverFrame(panel: CGRect, screen: CGRect, edge: ScreenshotShelfPosition,
+                               entryPoint: CGPoint?) -> CGRect {
+        var safe = panel
+        switch edge.panelEdge {
+        case .top:
+            if let entryPoint {
+                safe = safe.union(CGRect(x: entryPoint.x, y: safe.minY, width: 1, height: safe.height))
+            }
+            safe.size.height = screen.maxY - safe.minY + 1
+        case .left:
+            if let entryPoint {
+                safe = safe.union(CGRect(x: safe.minX, y: entryPoint.y, width: safe.width, height: 1))
+            }
+            safe.size.width = safe.maxX - screen.minX
+            safe.origin.x = screen.minX
+        case .right:
+            if let entryPoint {
+                safe = safe.union(CGRect(x: safe.minX, y: entryPoint.y, width: safe.width, height: 1))
+            }
+            safe.size.width = screen.maxX - safe.minX + 1
+        case .manual: break
+        }
+        return safe
+    }
+
     static func panelFrame(for position: ScreenshotShelfPosition, screen: CGRect, visible: CGRect,
                            safeTop: CGFloat, size: CGSize) -> CGRect {
         let top = min(visible.maxY, screen.maxY - safeTop)
