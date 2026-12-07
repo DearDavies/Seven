@@ -765,6 +765,7 @@
 "screenshotShelf.storage" = "保存済み %lld 枚 · %@ MB";
 "screenshotShelf.dockConflict" = "Dock が下にある場合は、その上にあるデスクトップの下端でポインタを止めてください。";
 "screenshotShelf.recognize" = "テキストを認識";
+"screenshotShelf.reveal" = "Finderに表示";
 "screenshotShelf.saveAs" = "保存…";
 "screenshotShelf.clearContext" = "最近のスクリーンショットを消去…";
 "screenshotShelf.limit" = "保存する上限";

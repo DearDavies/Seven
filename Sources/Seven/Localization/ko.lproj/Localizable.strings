@@ -765,6 +765,7 @@
 "screenshotShelf.storage" = "%lld장 저장됨 · %@ MB";
 "screenshotShelf.dockConflict" = "Dock이 하단에 있으면 그 위의 데스크탑 아래쪽 가장자리에 포인터를 잠시 두세요.";
 "screenshotShelf.recognize" = "텍스트 인식";
+"screenshotShelf.reveal" = "Finder에서 보기";
 "screenshotShelf.saveAs" = "저장…";
 "screenshotShelf.clearContext" = "최근 스크린샷 비우기…";
 "screenshotShelf.limit" = "보관 한도";

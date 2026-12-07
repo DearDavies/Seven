@@ -74,7 +74,7 @@ final class ScreenshotShelfTests: XCTestCase {
                 let editor = try editor(with: fixture)
                 app.configureScreenshotEditor(editor, source: source)
                 var didOutput = false
-                editor.saveOutput = { _, _, _, completed in didOutput = true; completed() }
+                editor.saveOutput = { _, _, _, completed in didOutput = true; completed(URL(filePath: "/tmp/Seven.png")) }
                 editor.onPin = { _, _ in didOutput = true }
                 editor.onOCR = { _ in didOutput = true }
                 let before = store.entries.count
@@ -108,20 +108,22 @@ final class ScreenshotShelfTests: XCTestCase {
                 // A cancelled panel never writes. The accepted destination fails to write in the other case.
                 if response == .OK {
                     let missingParent = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-                    if (try? Data([1]).write(to: missingParent.appending(path: "Image.png"))) != nil { completed() }
+                    let target = missingParent.appending(path: "Image.png")
+                    if (try? Data([1]).write(to: target)) != nil { completed(target) }
                 }
             }
             editor.performScrollAction(.save)
         }
         await store.waitForWrites()
         XCTAssertTrue(store.entries.isEmpty)
-        var successfulSave: (() -> Void)?
+        var successfulSave: ((URL) -> Void)?
         editor.saveOutput = { _, _, _, completed in successfulSave = completed }
         editor.performScrollAction(.save)
         XCTAssertTrue(store.entries.isEmpty)
-        try XCTUnwrap(successfulSave)()
+        try XCTUnwrap(successfulSave)(URL(filePath: "/tmp/Seven.png"))
         await store.waitForWrites()
         XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries.first?.savedFile?.path, "/tmp/Seven.png", "The shelf remembers where the save went.")
     }
 
     func testFailedMosaicRenderingNeverReachesDiskEvenWhenCopySucceeds() async throws {
@@ -300,6 +302,71 @@ final class ScreenshotShelfTests: XCTestCase {
         let reopened = ScreenshotShelfStore(directory: root)
         XCTAssertEqual(reopened.entries, [valid])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [valid.id.uuidString])
+    }
+
+    func testSavedFileSurvivesRelaunchAndRecordsWithoutOneStillLoad() async throws {
+        let root = try directory()
+        let saved = try directory().appending(path: "Saved Shot.png")
+        try Data([1]).write(to: saved)
+        let store = ScreenshotShelfStore(directory: root)
+        store.enqueue(try image(), savedFile: saved)
+        await store.waitForWrites()
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let (copied, savedEntry) = (store.entries[0], store.entries[1])
+        XCTAssertEqual(savedEntry.savedFile?.standardizedFileURL, saved.standardizedFileURL)
+        XCTAssertNil(copied.savedFile)
+
+        // A record written before saves were remembered has no path and still loads.
+        let legacy = root.appending(path: copied.id.uuidString).appending(path: "Record.json")
+        let legacyRecord = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: legacy)) as? [String: Any])
+        XCTAssertNil(legacyRecord["savedPath"])
+        let reopened = ScreenshotShelfStore(directory: root)
+        XCTAssertEqual(reopened.entries, store.entries)
+        XCTAssertNotNil(reopened.existingSavedFile(for: savedEntry.id))
+
+        let later = saved.deletingLastPathComponent().appending(path: "Later.png")
+        try Data([2]).write(to: later)
+        reopened.recordSavedFile(later, for: copied.id)
+        XCTAssertEqual(ScreenshotShelfStore(directory: root).existingSavedFile(for: copied.id)?.lastPathComponent, "Later.png")
+        try FileManager.default.removeItem(at: saved)
+        XCTAssertNil(reopened.existingSavedFile(for: savedEntry.id), "A moved or deleted save is not offered.")
+        XCTAssertEqual(reopened.totalBytes, try FileManager.default.subpathsOfDirectory(atPath: root.fileSystemPath)
+            .compactMap { try root.appending(path: $0).resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]) }
+            .filter { $0.isRegularFile == true }.reduce(0) { $0 + ($1.fileSize ?? 0) })
+    }
+
+    func testCardMenuRevealsOnlyAnExistingSaveAndRemembersShelfSaves() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        var revealed: [URL] = []
+        var translated = 0
+        _ = NSApplication.shared
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, translateImage: { _ in translated += 1 },
+                                         revealFile: { revealed.append($0) }, didDismiss: {})
+        panel.animationsEnabled = false
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .top)
+        XCTAssertEqual(panel.contextMenu(for: id).items.map(\.tag),
+                       ScreenshotShelfPanel.Action.menuActions.filter { $0 != .reveal }.map(\.rawValue))
+
+        let saved = try directory().appending(path: "Shelf Save.png")
+        panel.saveImage = { _, _, completed in
+            try? Data([1]).write(to: saved)
+            completed(saved)
+        }
+        activate(.save, from: panel.contextMenu(for: id))
+        activate(.reveal, from: panel.contextMenu(for: id))
+        XCTAssertEqual(revealed.map(\.lastPathComponent), ["Shelf Save.png"])
+        XCTAssertFalse(panel.isVisible, "Finder comes forward, so the shelf closes.")
+
+        panel.show(on: screen, position: .top)
+        activate(.translate, from: panel.contextMenu(for: id))
+        XCTAssertEqual(translated, 1)
+        XCTAssertFalse(panel.isVisible)
     }
 
     func testClearInvalidatesAlreadyPreparedWriteAndDropsWaitingWrite() async throws {
@@ -601,7 +668,8 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(panel.dragIDs(startingAt: ids[0]), [ids[2], ids[0], ids[3]])
         XCTAssertEqual(panel.dragIDs(startingAt: ids[1]), [ids[1]])
         XCTAssertEqual(panel.contextMenu(for: ids[3]).items.count, 1, "A selection offers only deletion.")
-        XCTAssertEqual(panel.contextMenu(for: ids[1]).items.map(\.tag), ScreenshotShelfPanel.Action.menuActions.map(\.rawValue),
+        XCTAssertEqual(panel.contextMenu(for: ids[1]).items.map(\.tag),
+                       ScreenshotShelfPanel.Action.menuActions.filter { $0 != .reveal }.map(\.rawValue),
                        "The card menu leaves edit, pin and delete to the hover buttons.")
 
         try XCTUnwrap(tile(for: 1, in: panel)).onToggleSelection()

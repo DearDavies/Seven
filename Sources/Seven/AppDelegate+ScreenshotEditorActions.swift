@@ -9,7 +9,9 @@ extension AppDelegate {
                                    captureRect: CGRect? = nil) {
         if source == .screenshot || source == .shelf {
             editor.canOfferScreenshotShelfExport = { [weak self] in self?.screenshotShelfPreferences.collects == true }
-            editor.onScreenshotShelfExport = { [weak self] _, image in self?.screenshotShelfPreferences.store.enqueue(image) }
+            editor.onScreenshotShelfExport = { [weak self] _, image, savedFile in
+                self?.screenshotShelfPreferences.store.enqueue(image, savedFile: savedFile)
+            }
         }
         let screen = frozenScreenshotCapture.lastCaptureScreenFrame
         editor.onExportSuccess = { [weak self, weak editor] in

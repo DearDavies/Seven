@@ -765,6 +765,7 @@
 "screenshotShelf.storage" = "已存 %lld 張 · %@ MB";
 "screenshotShelf.dockConflict" = "Dock 位於底部時，將滑鼠停在 Dock 上方的桌面下緣。";
 "screenshotShelf.recognize" = "辨識文字";
+"screenshotShelf.reveal" = "在 Finder 中顯示";
 "screenshotShelf.saveAs" = "儲存…";
 "screenshotShelf.clearContext" = "清空最近截圖…";
 "screenshotShelf.limit" = "保留上限";

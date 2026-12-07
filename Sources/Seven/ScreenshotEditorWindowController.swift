@@ -17,9 +17,10 @@ enum ScreenshotShelfExportAction {
     var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> Void)?
     var onScroll: ((NSImage)->Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
-    var onScreenshotShelfExport: ((ScreenshotShelfExportAction, NSImage) -> Void)?
+    /// The URL is the file a save wrote, so the shelf can reveal it later.
+    var onScreenshotShelfExport: ((ScreenshotShelfExportAction, NSImage, URL?) -> Void)?
     var canOfferScreenshotShelfExport: () -> Bool = { true }
-    var saveOutput: (NSImage, NSWindow?, ScreenshotSavePreferences, @escaping () -> Void) -> Void = ScreenshotSaving.save
+    var saveOutput: (NSImage, NSWindow?, ScreenshotSavePreferences, @escaping (URL) -> Void) -> Void = ScreenshotSaving.save
     var onPinUpdate: ((NSImage,ScreenshotEditorDocument)->Void)?
     var onEditingEnded: (()->Void)?
     weak var sharingCompanionWindow:NSWindow?
@@ -869,9 +870,10 @@ enum ScreenshotShelfExportAction {
         return image.map { ($0, archive) }
     }
 
-    private func completeShelfAction(_ action: ScreenshotShelfExportAction, output: (image: NSImage, archive: Bool)) {
+    private func completeShelfAction(_ action: ScreenshotShelfExportAction, output: (image: NSImage, archive: Bool),
+                                     savedFile: URL? = nil) {
         guard !editingFinished else { return }
-        if output.archive { onScreenshotShelfExport?(action, output.image) }
+        if output.archive { onScreenshotShelfExport?(action, output.image, savedFile) }
         didExport(output.image)
     }
 
@@ -887,7 +889,9 @@ enum ScreenshotShelfExportAction {
     }
     @objc private func saveImage() {
         guard let output = outputForShelfAction(.save) else { return }
-        saveOutput(output.image, window, savePreferences) { [weak self] in self?.completeShelfAction(.save, output: output) }
+        saveOutput(output.image, window, savePreferences) { [weak self] url in
+            self?.completeShelfAction(.save, output: output, savedFile: url)
+        }
     }
     @objc private func pinImage() {
         guard let onPin, let output = outputForShelfAction(.pin) else { return }

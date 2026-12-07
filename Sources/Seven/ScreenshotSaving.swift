@@ -102,7 +102,7 @@ final class ScreenshotSavePreferences {
         }
     }
 
-    private static func write(_ image: NSImage, to url: URL, unique: Bool) throws {
+    private static func write(_ image: NSImage, to url: URL, unique: Bool) throws -> URL {
         let folder = url.deletingLastPathComponent()
         let staging = folder.appending(path: ".seven-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: staging) }
@@ -116,22 +116,26 @@ final class ScreenshotSavePreferences {
                 suffix += 1
                 destination = folder.appending(path: "\(stem)_\(suffix).png")
             }
+            return destination
         } else if rename(staging.path, url.path) != 0 {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+        return url
     }
 
-    static func save(_ image:NSImage,parent:NSWindow?,preferences:ScreenshotSavePreferences,completed:@escaping()->Void) {
+    /// `completed` receives the file that was written, which may carry a numbered suffix in a fixed folder.
+    static func save(_ image:NSImage,parent:NSWindow?,preferences:ScreenshotSavePreferences,completed:@escaping(URL)->Void) {
         let format=preferences.format
-        func persist(to url: URL, unique: Bool) throws {
+        func persist(to url: URL, unique: Bool) throws -> URL {
             if format == .png, image.screenshotBands != nil {
-                try write(image, to: url, unique: unique)
-            } else {
-                guard let bytes = data(image, format: format) else { throw CocoaError(.fileWriteUnknown) }
-                if unique {
-                    _ = try writeUnique(bytes, directory: url.deletingLastPathComponent(), name: url.lastPathComponent)
-                } else { try bytes.write(to: url, options: .atomic) }
+                return try write(image, to: url, unique: unique)
             }
+            guard let bytes = data(image, format: format) else { throw CocoaError(.fileWriteUnknown) }
+            if unique {
+                return try writeUnique(bytes, directory: url.deletingLastPathComponent(), name: url.lastPathComponent)
+            }
+            try bytes.write(to: url, options: .atomic)
+            return url
         }
         func failure() {
             let alert = NSAlert()
@@ -143,13 +147,13 @@ final class ScreenshotSavePreferences {
             AppAlert.runModal(alert)
         }
         if let directory=preferences.directory {
-            do {try persist(to: directory.appending(path: filename(format: format)), unique: true); completed()} catch {failure()}
+            do {completed(try persist(to: directory.appending(path: filename(format: format)), unique: true))} catch {failure()}
             return
         }
         let panel=makePanel(parent:parent,format:format)
         let finish:(NSApplication.ModalResponse)->Void={result in
             guard result == .OK,let url=panel.url else{return}
-            do {try persist(to: url, unique: false); completed()} catch {failure()}
+            do {completed(try persist(to: url, unique: false))} catch {failure()}
         }
         if let parent {panel.beginSheetModal(for:parent,completionHandler:finish)}else{panel.begin(completionHandler:finish)}
     }

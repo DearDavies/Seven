@@ -321,9 +321,9 @@ enum Design {
         static let badgeSize: CGFloat = 18
         static let badgeRim: CGFloat = 1.5
         static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
-        static let checkSize: CGFloat = 36
-        static let checkGlyphSize: CGFloat = 22
-        static let checkLineWidth: CGFloat = 2.2
+        static let checkSize: CGFloat = 26
+        static let checkGlyphSize: CGFloat = 14
+        static let checkLineWidth: CGFloat = 2
         /// Selection circle hit area grows by this much on each side so it is easy to click.
         static let badgeHitSlop = Space.xs
         /// Hover buttons sized to the card rather than to the editor toolbar.

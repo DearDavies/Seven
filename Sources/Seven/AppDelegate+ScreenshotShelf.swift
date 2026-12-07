@@ -33,13 +33,15 @@ extension AppDelegate {
                 pinImage: { [weak self] image in self?.showScreenshotPin(image) },
                 editImage: { [weak self] image in self?.editScreenshotFromShelf(image) },
                 recognizeImage: { [weak self] image in self?.showScreenshotOCR(image) },
+                translateImage: { [weak self] image in self?.editScreenshotFromShelf(image, translate: true) },
                 didDismiss: { [weak self] in self?.screenshotShelfEdgeWatcher.suppressReopen() }
             )
         }
         screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.position, fromEdge: fromEdge)
     }
 
-    func editScreenshotFromShelf(_ image: NSImage) {
+    /// `translate` opens the editor straight into image translation, as the capture shortcut does.
+    func editScreenshotFromShelf(_ image: NSImage, translate: Bool = false) {
         guard canOpenImageEntry,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         else { return }
@@ -47,6 +49,7 @@ extension AppDelegate {
         let context = ScreenshotCenteredEditorContext(screenFrame: screen.frame, background: nil)
         let editor = ScreenshotEditorWindowController(image: image, context: .centered(context), outputCornerRadius: 0)
         configureScreenshotEditor(editor, source: .shelf)
+        if translate { editor.beginImageTranslation() }
         presentScreenshotEditor(editor)
     }
 

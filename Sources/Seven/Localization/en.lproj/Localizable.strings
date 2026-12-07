@@ -765,6 +765,7 @@
 "screenshotShelf.storage" = "%lld stored · %@ MB";
 "screenshotShelf.dockConflict" = "With the Dock at the bottom, rest the pointer at the desktop edge just above it.";
 "screenshotShelf.recognize" = "Recognize Text";
+"screenshotShelf.reveal" = "Show in Finder";
 "screenshotShelf.saveAs" = "Save…";
 "screenshotShelf.clearContext" = "Clear Recent Screenshots…";
 "screenshotShelf.limit" = "Keep Up To";

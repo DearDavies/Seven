@@ -765,6 +765,7 @@
 "screenshotShelf.storage" = "已存 %lld 张 · %@ MB";
 "screenshotShelf.dockConflict" = "程序坞在底部时，将鼠标停在程序坞上方的桌面下缘。";
 "screenshotShelf.recognize" = "识别文字";
+"screenshotShelf.reveal" = "在访达中显示";
 "screenshotShelf.saveAs" = "保存…";
 "screenshotShelf.clearContext" = "清空最近截图…";
 "screenshotShelf.limit" = "保留上限";

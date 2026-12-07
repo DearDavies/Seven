@@ -11,6 +11,8 @@ final class ScreenshotShelfStore: ObservableObject {
         let date: Date
         let size: CGSize
         let bytes: Int
+        /// The file the user saved this screenshot to, if any; it may since have been moved or deleted.
+        var savedFile: URL?
     }
 
     struct Limits: Sendable {
@@ -39,7 +41,12 @@ final class ScreenshotShelfStore: ObservableObject {
     private struct Record: Codable {
         let date: Date
         let size: CGSize
+        /// Absent in records written before saves were remembered.
+        var savedPath: String?
     }
+
+    /// Room for the date, size and one saved path of up to `PATH_MAX` bytes.
+    nonisolated private static let recordByteLimit = 2_048
 
     private enum Removal { case removed, staged, failed }
 
@@ -52,6 +59,7 @@ final class ScreenshotShelfStore: ObservableObject {
         let id: UUID
         let date: Date
         let source: Source
+        let savedFile: URL?
     }
 
     nonisolated static func directory(home: URL = FileManager.default.homeDirectoryForCurrentUser, variant: String?) -> URL {
@@ -106,18 +114,55 @@ final class ScreenshotShelfStore: ObservableObject {
         if !enabled { invalidatePendingWrites() }
     }
 
-    func enqueue(_ image: NSImage) {
-        enqueue(.screenshot(image))
+    /// `savedFile` is the file a save wrote, remembered so the card can show it in Finder.
+    func enqueue(_ image: NSImage, savedFile: URL? = nil) {
+        enqueue(.screenshot(image), savedFile: savedFile)
     }
 
-    func enqueue(_ image: Image) {
-        enqueue(.raster(image))
+    func enqueue(_ image: Image, savedFile: URL? = nil) {
+        enqueue(.raster(image), savedFile: savedFile)
     }
 
-    private func enqueue(_ source: Source) {
+    private func enqueue(_ source: Source, savedFile: URL?) {
         guard canEnqueue else { return }
-        pending.append(Write(id: UUID(), date: Date(), source: source))
+        pending.append(Write(id: UUID(), date: Date(), source: source, savedFile: savedFile))
         startNextWrite()
+    }
+
+    /// Remembers a later save of an existing entry; the newest save replaces the previous one.
+    func recordSavedFile(_ url: URL, for id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), let path = Self.savedPath(url) else { return }
+        let entry = entries[index]
+        let recordURL = recordDirectory(id).appending(path: "Record.json")
+        guard let previous = try? Self.fileSize(recordURL), previous > 0,
+              let metadata = try? Self.encode(Record(date: entry.date, size: entry.size, savedPath: path)),
+              (try? metadata.write(to: recordURL, options: .atomic)) != nil else { return }
+        entries[index] = Entry(id: entry.id, date: entry.date, size: entry.size,
+                               bytes: entry.bytes - previous + metadata.count, savedFile: URL(filePath: path))
+    }
+
+    /// The remembered save, only while a regular file is still at that path.
+    func existingSavedFile(for id: UUID) -> URL? {
+        // Checked on disk each time: URL resource values are cached and would outlive a move or delete.
+        var isDirectory: ObjCBool = false
+        guard let url = entries.first(where: { $0.id == id })?.savedFile,
+              FileManager.default.fileExists(atPath: url.fileSystemPath, isDirectory: &isDirectory),
+              !isDirectory.boolValue else { return nil }
+        return url
+    }
+
+    nonisolated private static func savedPath(_ url: URL?) -> String? {
+        guard let url, url.isFileURL else { return nil }
+        let path = url.standardizedFileURL.path(percentEncoded: false)
+        return path.hasPrefix("/") && path.utf8.count < Int(PATH_MAX) ? path : nil
+    }
+
+    nonisolated private static func encode(_ record: Record) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let data = try encoder.encode(record)
+        guard data.count <= recordByteLimit else { throw CocoaError(.fileWriteUnknown) }
+        return data
     }
 
     private func rasterize(_ source: Source) -> Image? {
@@ -245,13 +290,15 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     private func publish(_ write: Write, size: CGSize, imageBytes: Int, stage: URL) throws {
-        let metadata = try JSONEncoder().encode(Record(date: write.date, size: size))
+        let savedPath = Self.savedPath(write.savedFile)
+        let metadata = try Self.encode(Record(date: write.date, size: size, savedPath: savedPath))
         let bytes = imageBytes + metadata.count
         guard bytes <= min(limits.entryBytes, limits.bytes) else { return }
         try metadata.write(to: stage.appending(path: "Record.json"), options: .atomic)
         let destination = recordDirectory(write.id)
         try FileManager.default.moveItem(at: stage, to: destination)
-        entries.insert(Entry(id: write.id, date: write.date, size: size, bytes: bytes), at: 0)
+        entries.insert(Entry(id: write.id, date: write.date, size: size, bytes: bytes,
+                             savedFile: savedPath.map { URL(filePath: $0) }), at: 0)
         trim()
         if entries.count > limits.count || totalBytes > limits.bytes { _ = delete(write.id) }
     }
@@ -300,7 +347,7 @@ final class ScreenshotShelfStore: ObservableObject {
                   let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
                   values.isDirectory == true, values.isSymbolicLink != true else { return nil }
             let metadataURL = folder.appending(path: "Record.json")
-            guard let metadataSize = try? Self.fileSize(metadataURL), (1...1024).contains(metadataSize),
+            guard let metadataSize = try? Self.fileSize(metadataURL), (1...Self.recordByteLimit).contains(metadataSize),
                   let data = try? Data(contentsOf: metadataURL),
                   let record = try? JSONDecoder().decode(Record.self, from: data),
                   record.size.width > 0, record.size.height > 0,
@@ -311,7 +358,8 @@ final class ScreenshotShelfStore: ObservableObject {
                 _ = discardDirectory(folder)
                 return nil
             }
-            return Entry(id: id, date: record.date, size: record.size, bytes: data.count + imageBytes + thumbnailBytes)
+            return Entry(id: id, date: record.date, size: record.size, bytes: data.count + imageBytes + thumbnailBytes,
+                         savedFile: Self.savedPath(record.savedPath.map { URL(filePath: $0) }).map { URL(filePath: $0) })
         }.sorted { $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date }
         trim()
     }
