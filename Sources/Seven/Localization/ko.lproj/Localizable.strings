@@ -749,3 +749,20 @@
 "theme.lightTheme" = "라이트 테마";
 "theme.darkTheme" = "다크 테마";
 "theme.systemDefault" = "시스템 기본값";
+
+"screenshotShelf.title" = "최근 스크린샷";
+"screenshotShelf.empty" = "최근 스크린샷이 없습니다";
+"screenshotShelf.pin" = "화면 고정";
+"screenshotShelf.clear" = "비우기";
+"screenshotShelf.confirmClear" = "최근 스크린샷을 모두 비울까요?";
+"screenshotShelf.deleteFailed" = "일부 스크린샷을 삭제할 수 없습니다.";
+"screenshotShelf.collect" = "최근 스크린샷에 저장";
+"screenshotShelf.position" = "열기 위치";
+"screenshotShelf.position.top" = "상단";
+"screenshotShelf.position.left" = "왼쪽";
+"screenshotShelf.position.right" = "오른쪽";
+"screenshotShelf.position.manual" = "수동으로 열기";
+"screenshotShelf.shortcut" = "보관함 단축키";
+"screenshotShelf.storage" = "%lld장 저장됨 · %@ MB";
+"screenshotShelf.dockConflict" = "Dock이 같은 쪽에 있어 화면 가장자리에서 보관함을 여는 데 방해가 될 수 있습니다.";
+"screenshotShelf.stageManagerConflict" = "스테이지 매니저가 켜져 있어 왼쪽 가장자리에서 보관함을 여는 데 방해가 될 수 있습니다.";

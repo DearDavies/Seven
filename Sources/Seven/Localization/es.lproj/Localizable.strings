@@ -749,3 +749,20 @@
 "theme.lightTheme" = "Tema claro";
 "theme.darkTheme" = "Tema oscuro";
 "theme.systemDefault" = "Predeterminado del sistema";
+
+"screenshotShelf.title" = "Capturas recientes";
+"screenshotShelf.empty" = "No hay capturas recientes";
+"screenshotShelf.pin" = "Fijar";
+"screenshotShelf.clear" = "Vaciar";
+"screenshotShelf.confirmClear" = "¿Vaciar todas las capturas recientes?";
+"screenshotShelf.deleteFailed" = "No se pudieron eliminar algunas capturas.";
+"screenshotShelf.collect" = "Guardar capturas recientes";
+"screenshotShelf.position" = "Abrir en";
+"screenshotShelf.position.top" = "Arriba";
+"screenshotShelf.position.left" = "Izquierda";
+"screenshotShelf.position.right" = "Derecha";
+"screenshotShelf.position.manual" = "Abrir manualmente";
+"screenshotShelf.shortcut" = "Atajo de la bandeja";
+"screenshotShelf.storage" = "%lld en el historial · %@ MB";
+"screenshotShelf.dockConflict" = "El Dock está en el mismo lado y puede interferir al abrir la bandeja.";
+"screenshotShelf.stageManagerConflict" = "El Organizador visual está activo y puede interferir al abrir la bandeja desde el borde izquierdo.";

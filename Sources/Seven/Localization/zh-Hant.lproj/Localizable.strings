@@ -749,3 +749,20 @@
 "theme.lightTheme" = "淺色主題";
 "theme.darkTheme" = "深色主題";
 "theme.systemDefault" = "系統預設";
+
+"screenshotShelf.title" = "最近截圖";
+"screenshotShelf.empty" = "沒有最近截圖";
+"screenshotShelf.pin" = "釘圖";
+"screenshotShelf.clear" = "清空";
+"screenshotShelf.confirmClear" = "清空最近截圖？";
+"screenshotShelf.deleteFailed" = "部分截圖無法刪除。";
+"screenshotShelf.collect" = "收錄到最近截圖";
+"screenshotShelf.position" = "展開位置";
+"screenshotShelf.position.top" = "頂部";
+"screenshotShelf.position.left" = "左側";
+"screenshotShelf.position.right" = "右側";
+"screenshotShelf.position.manual" = "不自動展開";
+"screenshotShelf.shortcut" = "暫存架快速鍵";
+"screenshotShelf.storage" = "已存 %lld 張 · %@ MB";
+"screenshotShelf.dockConflict" = "Dock 位於同一側，可能與暫存架的碰邊展開衝突。";
+"screenshotShelf.stageManagerConflict" = "幕前調度已開啟，可能與暫存架的左側碰邊展開衝突。";

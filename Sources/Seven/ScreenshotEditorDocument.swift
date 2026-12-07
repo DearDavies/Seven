@@ -441,6 +441,12 @@ enum ScreenshotEditorGeometry {
         return context.makeImage()
     }()
     init(base:NSImage){self.base=base}
+    func canRenderMosaics(_ strokes: [ScreenshotEditorStroke]) -> Bool {
+        strokes.allSatisfy { stroke in
+            stroke.tool != .mosaic || image(level: Int(stroke.width), blurred: stroke.blurred) != nil
+        }
+    }
+
     func image(level:Int,blurred:Bool)->NSImage? {
         let level=max(1,min(10,level)),key=level+(blurred ? 10 : 0)
         if let image=cached[key]{return image}
@@ -561,11 +567,15 @@ enum ScreenshotEditorGeometry {
         }.makeImage()
     }
 
-    static func image(base:NSImage,strokes:[ScreenshotEditorStroke],effects:ScreenshotEditorEffects? = nil,effectOrigin:CGPoint = .zero,cornerRadiusPixels: CGFloat = 0) -> NSImage {
+    static func image(base:NSImage,strokes:[ScreenshotEditorStroke],effects:ScreenshotEditorEffects? = nil,effectOrigin:CGPoint = .zero,cornerRadiusPixels: CGFloat = 0,
+                      archiveValidation: ((Bool) -> Void)? = nil) -> NSImage {
         var proposed=NSRect(origin:.zero,size:base.size)
         let source=base.cgImage(forProposedRect:&proposed,context:nil,hints:nil)
         let pixelWidth=source?.width ?? Int(base.size.width),pixelHeight=source?.height ?? Int(base.size.height)
-        guard let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixelWidth,pixelsHigh:pixelHeight,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),let context=NSGraphicsContext(bitmapImageRep:bitmap) else{return base}
+        guard let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixelWidth,pixelsHigh:pixelHeight,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),let context=NSGraphicsContext(bitmapImageRep:bitmap) else {
+            archiveValidation?(false)
+            return base
+        }
         bitmap.size=base.size
         NSGraphicsContext.saveGraphicsState();NSGraphicsContext.current=context
         context.cgContext.clear(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
@@ -576,6 +586,7 @@ enum ScreenshotEditorGeometry {
         }
         base.draw(at:.zero,from:.zero,operation:.copy,fraction:1)
         let effects = effects ?? ScreenshotEditorEffects(base: base)
+        archiveValidation?(effects.canRenderMosaics(strokes))
         draw(strokes, base: base, effects: effects, effectOrigin: effectOrigin)
         NSGraphicsContext.restoreGraphicsState()
         let output=NSImage(size:base.size);output.addRepresentation(bitmap);return output

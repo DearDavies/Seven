@@ -1,0 +1,319 @@
+import AppKit
+import XCTest
+@testable import Seven
+
+private actor ScreenshotShelfWriteGate {
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var ready: CheckedContinuation<Void, Never>?
+
+    func holdPreparedWrite() async {
+        await withCheckedContinuation { continuation in
+            waiting = continuation
+            ready?.resume()
+            ready = nil
+        }
+    }
+
+    func waitUntilPrepared() async {
+        if waiting == nil { await withCheckedContinuation { ready = $0 } }
+    }
+
+    func release() {
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
+@MainActor
+final class ScreenshotShelfTests: XCTestCase {
+    private func directory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    private func image(width: Int = 24, height: Int = 16, noise: Bool = false) throws -> ScreenshotShelfStore.Image {
+        var seed: UInt32 = 42
+        var bytes = [UInt8](repeating: 255, count: width * height * 4)
+        if noise {
+            for index in bytes.indices where index % 4 != 3 {
+                seed = seed &* 1_664_525 &+ 1_013_904_223
+                bytes[index] = UInt8(truncatingIfNeeded: seed >> 24)
+            }
+        }
+        let provider = try XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData))
+        let raster = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        return .init(raster: raster, size: CGSize(width: width / 2, height: height / 2))
+    }
+
+    private func application(in root: URL) throws -> AppDelegate {
+        let app = AppDelegate()
+        app.screenshotShelfPreferences = ScreenshotShelfPreferences(
+            store: ScreenshotShelfStore(directory: root), defaults: try XCTUnwrap(isolatedDefaults())
+        )
+        return app
+    }
+
+    private func editor(with image: ScreenshotShelfStore.Image, clipboard: ((NSImage) -> Bool)? = nil) throws -> ScreenshotEditorWindowController {
+        makeScreenshotEditorForTesting(image: NSImage(cgImage: image.raster, size: image.size),
+                                       preferences: ScreenshotToolPreferences(defaults: try XCTUnwrap(isolatedDefaults())),
+                                       clipboardWriter: clipboard ?? { _ in true }, soundPlayer: {})
+    }
+
+    func testOnlySuccessfulOrdinaryCopySaveAndPinEnterTheShelf() async throws {
+        _ = NSApplication.shared
+        let app = try application(in: directory())
+        let store = app.screenshotShelfPreferences.store
+        let fixture = try image()
+        for source in ScreenshotEditorSource.allCases {
+            for action in [ScreenshotScrollAction.copy, .save, .pin, .ocr] {
+                let editor = try editor(with: fixture)
+                app.configureScreenshotEditor(editor, source: source)
+                var didOutput = false
+                editor.saveOutput = { _, _, _, completed in didOutput = true; completed() }
+                editor.onPin = { _, _ in didOutput = true }
+                editor.onOCR = { _ in didOutput = true }
+                let before = store.entries.count
+                editor.performScrollAction(action)
+                await store.waitForWrites()
+                let shouldCollect = source == .screenshot && action != .ocr
+                XCTAssertEqual(store.entries.count, before + (shouldCollect ? 1 : 0), "\(source) / \(action)")
+                if action != .copy { XCTAssertTrue(didOutput) }
+                editor.close()
+            }
+        }
+        let entry = try XCTUnwrap(store.entries.first)
+        let result = try XCTUnwrap(store.image(for: entry.id))
+        let pixels = try XCTUnwrap(ScreenshotSaving.cgImage(result))
+        XCTAssertEqual(result.size, fixture.size)
+        XCTAssertEqual(pixels.width, fixture.raster.width)
+        XCTAssertEqual(pixels.height, fixture.raster.height)
+    }
+
+    func testSaveCancellationFailureAndClipboardRejectionDoNotArchive() async throws {
+        _ = NSApplication.shared
+        let app = try application(in: directory())
+        let store = app.screenshotShelfPreferences.store
+        let fixture = try image()
+        let editor = try editor(with: fixture, clipboard: { _ in false })
+        defer { editor.close() }
+        app.configureScreenshotEditor(editor, source: .screenshot)
+        editor.performScrollAction(.copy)
+        for response in [NSApplication.ModalResponse.cancel, .OK] {
+            editor.saveOutput = { _, _, _, completed in
+                // A cancelled panel never writes. The accepted destination fails to write in the other case.
+                if response == .OK {
+                    let missingParent = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                    if (try? Data([1]).write(to: missingParent.appending(path: "Image.png"))) != nil { completed() }
+                }
+            }
+            editor.performScrollAction(.save)
+        }
+        await store.waitForWrites()
+        XCTAssertTrue(store.entries.isEmpty)
+        var successfulSave: (() -> Void)?
+        editor.saveOutput = { _, _, _, completed in successfulSave = completed }
+        editor.performScrollAction(.save)
+        XCTAssertTrue(store.entries.isEmpty)
+        try XCTUnwrap(successfulSave)()
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.count, 1)
+    }
+
+    func testFailedMosaicRenderingNeverReachesDiskEvenWhenCopySucceeds() async throws {
+        _ = NSApplication.shared
+        let root = try directory()
+        let app = try application(in: root)
+        var copied = false
+        let editor = try editor(with: image(), clipboard: { _ in copied = true; return true })
+        defer { editor.close() }
+        app.configureScreenshotEditor(editor, source: .screenshot)
+        let content = try XCTUnwrap(editor.window?.contentView)
+        let canvas = try XCTUnwrap(screenshotDescendants(of: content).compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        canvas.document.commit(ScreenshotEditorStroke(id: UUID(), tool: .mosaic, start: CGPoint(x: 1, y: 1),
+                                                      end: CGPoint(x: 8, y: 5), color: .black, width: 4, opacity: 1))
+        // An empty frozen source has no raster for the mosaic filter, but the editor still has its normal base image.
+        canvas.useFrozenEffects(NSImage(size: .zero), origin: .zero)
+        editor.performScrollAction(.copy)
+        await app.screenshotShelfPreferences.store.waitForWrites()
+        XCTAssertTrue(copied)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [])
+    }
+
+    func testOversizeImageAndEncodedFileDoNotEvictCommittedEntry() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root, limits: .init(count: 1, entryBytes: 2_000, pixels: 20_000))
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let original = try XCTUnwrap(store.entries.first)
+        store.enqueue(try image(width: 142, height: 142))
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.id), [original.id])
+        store.enqueue(try image(width: 128, height: 128, noise: true))
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.id), [original.id])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [original.id.uuidString])
+    }
+
+    func testCountAndByteLimitsEvictOldestAndDeletionRemovesFiles() async throws {
+        let root = try directory()
+        let fixture = try image()
+        let countLimited = ScreenshotShelfStore(directory: root, limits: .init(count: 1))
+        countLimited.enqueue(fixture)
+        await countLimited.waitForWrites()
+        let first = try XCTUnwrap(countLimited.entries.first)
+        countLimited.enqueue(fixture)
+        await countLimited.waitForWrites()
+        let second = try XCTUnwrap(countLimited.entries.first)
+        XCTAssertNotEqual(first.id, second.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: countLimited.thumbnailURL(for: first).fileSystemPath))
+
+        let byteLimited = ScreenshotShelfStore(directory: root, limits: .init(count: 50, bytes: second.bytes + 10))
+        byteLimited.enqueue(fixture)
+        await byteLimited.waitForWrites()
+        let third = try XCTUnwrap(byteLimited.entries.first)
+        XCTAssertEqual(byteLimited.entries.count, 1)
+        XCTAssertNotEqual(second.id, third.id)
+        XCTAssertLessThanOrEqual(byteLimited.totalBytes, second.bytes + 10)
+        XCTAssertTrue(byteLimited.delete(third.id))
+        XCTAssertTrue(byteLimited.entries.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [])
+    }
+
+    func testCatalogPublishesOnlyCompleteEntriesAndCleansAbandonedStagingOnLaunch() async throws {
+        let root = try directory()
+        let gate = ScreenshotShelfWriteGate()
+        let store = ScreenshotShelfStore(directory: root) { image, stage, limit in
+            let bytes = try await ScreenshotShelfStore.prepare(image, stage: stage, limit: limit)
+            await gate.holdPreparedWrite()
+            return bytes
+        }
+        store.enqueue(try image())
+        await gate.waitUntilPrepared()
+        XCTAssertTrue(store.entries.isEmpty)
+        let stage = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath).first)
+        XCTAssertTrue(stage.hasPrefix(".pending-"))
+        await gate.release()
+        await store.waitForWrites()
+        let entry = try XCTUnwrap(store.entries.first)
+        let abandoned = root.appending(path: ".pending-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: false)
+        let reopened = ScreenshotShelfStore(directory: root)
+        XCTAssertEqual(reopened.entries, [entry])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [entry.id.uuidString])
+    }
+
+    func testClearInvalidatesAlreadyPreparedWriteAndDropsWaitingWrite() async throws {
+        let root = try directory()
+        let gate = ScreenshotShelfWriteGate()
+        let store = ScreenshotShelfStore(directory: root) { image, stage, limit in
+            let bytes = try await ScreenshotShelfStore.prepare(image, stage: stage, limit: limit)
+            await gate.holdPreparedWrite()
+            return bytes
+        }
+        let fixture = try image()
+        store.enqueue(fixture)
+        await gate.waitUntilPrepared()
+        store.enqueue(fixture)
+        XCTAssertTrue(store.clear())
+        await gate.release()
+        await store.waitForWrites()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [])
+        XCTAssertTrue(store.entries.isEmpty)
+    }
+
+    func testDisablingCollectionLeavesExistingRecordsAndDropsNewExports() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        let prefs = ScreenshotShelfPreferences(store: store, defaults: try XCTUnwrap(isolatedDefaults()))
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let original = store.entries
+        prefs.collects = false
+        store.enqueue(try image())
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries, original)
+        XCTAssertFalse(original.isEmpty)
+    }
+
+    func testArchiveIsIsolatedByApplicationVariant() async throws {
+        let root = try directory()
+        let variant = AppDataPaths.variant(bundleIdentifier: "\(AppDataPaths.bundleIdentifier).shelf")
+        let release = ScreenshotShelfStore(directory: ScreenshotShelfStore.directory(home: root, variant: nil))
+        let preview = ScreenshotShelfStore(directory: ScreenshotShelfStore.directory(home: root, variant: variant))
+        preview.enqueue(try image())
+        await preview.waitForWrites()
+        XCTAssertTrue(release.entries.isEmpty)
+        XCTAssertEqual(preview.entries.count, 1)
+        XCTAssertTrue(ScreenshotShelfStore(directory: ScreenshotShelfStore.directory(home: root, variant: nil)).entries.isEmpty)
+    }
+
+    func testSelectingShelfCardDoesNotCopyUntilReturnOrCommandC() async throws {
+        _ = NSApplication.shared
+        let store = ScreenshotShelfStore(directory: try directory())
+        let first = try image()
+        let second = try image(width: 40)
+        store.enqueue(first)
+        store.enqueue(second)
+        await store.waitForWrites()
+        var copiedSizes: [CGSize] = []
+        let panel = ScreenshotShelfPanel(store: store, copyImage: { copiedSizes.append($0.size); return true },
+                                        pinImage: { _ in }, didDismiss: {})
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let views = screenshotDescendants(of: try XCTUnwrap(panel.contentView))
+        let collection = try XCTUnwrap(views.compactMap { $0 as? NSCollectionView }.first)
+        collection.selectionIndexPaths = [IndexPath(item: 1, section: 0)]
+        XCTAssertTrue(copiedSizes.isEmpty)
+
+        func press(_ keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags = []) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
+            panel.sendEvent(event)
+        }
+        try press(36, characters: "\r")
+        try press(123, characters: "")
+        try press(8, characters: "c", modifiers: .command)
+        XCTAssertEqual(copiedSizes, [first.size, second.size])
+        XCTAssertEqual(store.entries.count, 2)
+        try press(53, characters: "")
+        XCTAssertFalse(panel.isVisible)
+    }
+
+    func testTriggerIsRestrictedToTheMiddleOfAnExteriorEdge() throws {
+        let screen = CGRect(x: 0, y: 0, width: 900, height: 600)
+        let above = CGRect(x: 800, y: 600, width: 800, height: 600)
+        let right = CGRect(x: 900, y: 0, width: 800, height: 600)
+        let separated = right.offsetBy(dx: 4, dy: 0)
+        let top = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen, otherScreens: [right]))
+        XCTAssertTrue(top.contains(CGPoint(x: 450, y: 600)))
+        XCTAssertFalse(top.contains(CGPoint(x: 50, y: 600)))
+        XCTAssertFalse(top.contains(CGPoint(x: 450, y: 570)))
+        XCTAssertNil(ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen, otherScreens: [above]))
+        XCTAssertNil(ScreenshotShelfGeometry.triggerRect(for: .right, screen: screen, otherScreens: [right]))
+        XCTAssertNotNil(ScreenshotShelfGeometry.triggerRect(for: .right, screen: screen, otherScreens: [separated]))
+        let left = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(for: .left, screen: screen, otherScreens: [right]))
+        XCTAssertTrue(left.contains(CGPoint(x: 0, y: 300)))
+        XCTAssertFalse(left.contains(CGPoint(x: 0, y: 550)))
+        XCTAssertNil(ScreenshotShelfGeometry.triggerRect(for: .manual, screen: screen, otherScreens: []))
+    }
+
+    func testPanelAvoidsMenuBarNotchAndDockOnOffsetDisplay() {
+        let screen = CGRect(x: -1200, y: 80, width: 1200, height: 900)
+        let visible = CGRect(x: -1160, y: 130, width: 1160, height: 826)
+        let size = CGSize(width: 400, height: 150)
+        let top = ScreenshotShelfGeometry.panelFrame(for: .top, screen: screen, visible: visible, safeTop: 40, size: size)
+        XCTAssertEqual(top.maxY, screen.maxY - 40)
+        XCTAssertEqual(top.midX, screen.midX)
+        XCTAssertEqual(ScreenshotShelfGeometry.panelFrame(for: .manual, screen: screen, visible: visible, safeTop: 0, size: size).maxY,
+                       visible.maxY)
+        XCTAssertEqual(ScreenshotShelfGeometry.panelFrame(for: .left, screen: screen, visible: visible, safeTop: 0, size: size).minX,
+                       visible.minX)
+        XCTAssertEqual(ScreenshotShelfGeometry.panelFrame(for: .right, screen: screen, visible: visible, safeTop: 0, size: size).maxX,
+                       visible.maxX)
+    }
+}

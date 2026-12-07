@@ -749,3 +749,20 @@
 "theme.lightTheme" = "ライトテーマ";
 "theme.darkTheme" = "ダークテーマ";
 "theme.systemDefault" = "システムデフォルト";
+
+"screenshotShelf.title" = "最近のスクリーンショット";
+"screenshotShelf.empty" = "最近のスクリーンショットはありません";
+"screenshotShelf.pin" = "ピン留め";
+"screenshotShelf.clear" = "消去";
+"screenshotShelf.confirmClear" = "最近のスクリーンショットをすべて消去しますか？";
+"screenshotShelf.deleteFailed" = "一部のスクリーンショットを削除できませんでした。";
+"screenshotShelf.collect" = "最近のスクリーンショットを保存";
+"screenshotShelf.position" = "表示位置";
+"screenshotShelf.position.top" = "上";
+"screenshotShelf.position.left" = "左";
+"screenshotShelf.position.right" = "右";
+"screenshotShelf.position.manual" = "手動で開く";
+"screenshotShelf.shortcut" = "シェルフのショートカット";
+"screenshotShelf.storage" = "保存済み %lld 枚 · %@ MB";
+"screenshotShelf.dockConflict" = "Dock が同じ側にあるため、画面端からシェルフを開けない場合があります。";
+"screenshotShelf.stageManagerConflict" = "ステージマネージャが有効なため、画面の左端からシェルフを開けない場合があります。";

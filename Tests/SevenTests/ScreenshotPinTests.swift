@@ -192,7 +192,7 @@ final class ScreenshotPinTests: XCTestCase {
         )
         defer { editor.close() }
         let delegate = AppDelegate()
-        delegate.configureScreenshotEditor(editor)
+        delegate.configureScreenshotEditor(editor, source: .pin)
         editor.performScrollAction(.pin)
         let pin = try XCTUnwrap(NSApp.windows.compactMap { $0.windowController as? ScreenshotPinWindowController }.last { !$0.isClosed })
         XCTAssertEqual(pin.contentFrame.minX, placement.minX, accuracy: 1)
@@ -217,7 +217,7 @@ final class ScreenshotPinTests: XCTestCase {
         )
         defer { editor.close() }
         let delegate = AppDelegate()
-        delegate.configureScreenshotEditor(editor)
+        delegate.configureScreenshotEditor(editor, source: .pin)
         editor.performScrollAction(.pin)
         let pin = try XCTUnwrap(NSApp.windows.compactMap { $0.windowController as? ScreenshotPinWindowController }.last { !$0.isClosed })
         XCTAssertLessThanOrEqual(pin.contentFrame.height, screen.visibleFrame.height)

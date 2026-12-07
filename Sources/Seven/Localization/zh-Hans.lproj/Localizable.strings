@@ -749,3 +749,20 @@
 "theme.lightTheme" = "浅色主题";
 "theme.darkTheme" = "深色主题";
 "theme.systemDefault" = "系统默认";
+
+"screenshotShelf.title" = "最近截图";
+"screenshotShelf.empty" = "暂无最近截图";
+"screenshotShelf.pin" = "钉图";
+"screenshotShelf.clear" = "清空";
+"screenshotShelf.confirmClear" = "清空最近截图？";
+"screenshotShelf.deleteFailed" = "部分截图无法删除。";
+"screenshotShelf.collect" = "收录到最近截图";
+"screenshotShelf.position" = "展开位置";
+"screenshotShelf.position.top" = "顶部";
+"screenshotShelf.position.left" = "左侧";
+"screenshotShelf.position.right" = "右侧";
+"screenshotShelf.position.manual" = "不自动展开";
+"screenshotShelf.shortcut" = "暂存架快捷键";
+"screenshotShelf.storage" = "已存 %lld 张 · %@ MB";
+"screenshotShelf.dockConflict" = "程序坞位于同一侧，可能与暂存架的碰边展开冲突。";
+"screenshotShelf.stageManagerConflict" = "台前调度已开启，可能与暂存架的左侧碰边展开冲突。";

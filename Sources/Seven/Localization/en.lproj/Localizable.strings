@@ -749,3 +749,20 @@
 "theme.lightTheme" = "Light Theme";
 "theme.darkTheme" = "Dark Theme";
 "theme.systemDefault" = "System Default";
+
+"screenshotShelf.title" = "Recent Screenshots";
+"screenshotShelf.empty" = "No recent screenshots";
+"screenshotShelf.pin" = "Pin";
+"screenshotShelf.clear" = "Clear";
+"screenshotShelf.confirmClear" = "Clear all recent screenshots?";
+"screenshotShelf.deleteFailed" = "Some screenshots couldn’t be deleted.";
+"screenshotShelf.collect" = "Keep recent screenshots";
+"screenshotShelf.position" = "Open at";
+"screenshotShelf.position.top" = "Top";
+"screenshotShelf.position.left" = "Left";
+"screenshotShelf.position.right" = "Right";
+"screenshotShelf.position.manual" = "Open manually";
+"screenshotShelf.shortcut" = "Shelf shortcut";
+"screenshotShelf.storage" = "%lld stored · %@ MB";
+"screenshotShelf.dockConflict" = "The Dock is on the same side and may interfere with opening the shelf.";
+"screenshotShelf.stageManagerConflict" = "Stage Manager is on and may interfere with opening the shelf from the left edge.";

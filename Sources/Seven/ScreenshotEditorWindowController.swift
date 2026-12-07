@@ -1,5 +1,9 @@
 import AppKit
 
+enum ScreenshotShelfExportAction {
+    case copy, save, pin
+}
+
 @MainActor final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelegate {
     var onPin: ((NSImage, CGRect?)->Void)?
     var onOCR: ((NSImage)->Void)?
@@ -13,6 +17,9 @@ import AppKit
     var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> Void)?
     var onScroll: ((NSImage)->Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
+    var onScreenshotShelfExport: ((ScreenshotShelfExportAction, NSImage) -> Void)?
+    var canOfferScreenshotShelfExport: () -> Bool = { true }
+    var saveOutput: (NSImage, NSWindow?, ScreenshotSavePreferences, @escaping () -> Void) -> Void = ScreenshotSaving.save
     var onPinUpdate: ((NSImage,ScreenshotEditorDocument)->Void)?
     var onEditingEnded: (()->Void)?
     weak var sharingCompanionWindow:NSWindow?
@@ -822,9 +829,14 @@ import AppKit
     }
     @objc private func undo(){dismissColorPanel();canvas.undoEdit();saveToolOptions();updateControls()}
     @objc private func redo(){dismissColorPanel();canvas.redoEdit();saveToolOptions();updateControls()}
-    private func flatOutput()->NSImage{dismissColorPanel();canvas.commitText();return canvas.renderedImage()}
-    private func output() -> NSImage {
-        let image = flatOutput()
+    private func flatOutput(archiveValidation: ((Bool) -> Void)? = nil) -> NSImage {
+        dismissColorPanel()
+        canvas.commitText()
+        return canvas.untranslatedImage(archiveValidation: archiveValidation)
+    }
+
+    private func output(archiveValidation: ((Bool) -> Void)? = nil) -> NSImage {
+        let image = flatOutput(archiveValidation: archiveValidation)
         guard !isPinEditing, !imageTranslation.showsTranslation else { return image }
         return ScreenshotShadowRendering.image(image, style: shadowStyle)
     }
@@ -838,17 +850,35 @@ import AppKit
         case .pin: pinImage()
         }
     }
-    private func exportOutput() -> NSImage? {
+    private func exportOutput(archiveValidation: ((Bool) -> Void)? = nil) -> NSImage? {
         if imageTranslation.showsTranslation { return imageTranslation.result?.streamingExportImage() }
         if isImageTranslationActive, imageTranslation.result != nil {
             dismissColorPanel()
             canvas.commitText()
             return ScreenshotShadowRendering.image(canvas.untranslatedImage(forceBands: true), style: shadowStyle)
         }
-        return output()
+        return output(archiveValidation: archiveValidation)
     }
 
-    @objc private func copyImage(){if let image = exportOutput(), clipboardWriter(image) {didExport(image)}}
+    private func outputForShelfAction(_ action: ScreenshotShelfExportAction) -> (image: NSImage, archive: Bool)? {
+        var archive = false
+        let validate: ((Bool) -> Void)? = onScreenshotShelfExport != nil && !isImageTranslationActive
+            && !isPinEditing && canOfferScreenshotShelfExport() ? { archive = $0 } : nil
+        let image = action == .pin && !imageTranslation.showsTranslation
+            ? flatOutput(archiveValidation: validate) : exportOutput(archiveValidation: validate)
+        return image.map { ($0, archive) }
+    }
+
+    private func completeShelfAction(_ action: ScreenshotShelfExportAction, output: (image: NSImage, archive: Bool)) {
+        guard !editingFinished else { return }
+        if output.archive { onScreenshotShelfExport?(action, output.image) }
+        didExport(output.image)
+    }
+
+    @objc private func copyImage() {
+        guard let output = outputForShelfAction(.copy), clipboardWriter(output.image) else { return }
+        completeShelfAction(.copy, output: output)
+    }
     @objc private func shareImage(_ sender:NSButton) {
         guard let image = exportOutput() else { return }
         ScreenshotSharingSession.present(image,from:sender,current:&sharing,additionalWindows:sharingCompanionWindow.map{[$0]} ?? [],serviceChosen:{ [weak self] in
@@ -856,16 +886,16 @@ import AppKit
         })
     }
     @objc private func saveImage() {
-        guard let image = exportOutput() else { return }
-        ScreenshotSaving.save(image,parent:window,preferences:savePreferences) { [weak self] in self?.didExport(image) }
+        guard let output = outputForShelfAction(.save) else { return }
+        saveOutput(output.image, window, savePreferences) { [weak self] in self?.completeShelfAction(.save, output: output) }
     }
     @objc private func pinImage() {
-        guard let onPin, let image = imageTranslation.showsTranslation ? exportOutput() : flatOutput() else { return }
+        guard let onPin, let output = outputForShelfAction(.pin) else { return }
         let placement = canvas.enclosingScrollView == nil
             ? window.map { $0.convertToScreen(canvas.convert(canvas.bounds, to: nil)) }
             : nil
-        onPin(image, placement)
-        didExport(image)
+        onPin(output.image, placement)
+        completeShelfAction(.pin, output: output)
     }
     @objc private func ocrImage(){if let onOCR {let image=flatOutput();onOCR(image);didExport(image)}}
     @objc private func scrollImage(){onScroll?(output())}
@@ -1716,11 +1746,17 @@ import AppKit
     func renderedImage() -> NSImage {
         untranslatedImage()
     }
-    func untranslatedImage(forceBands: Bool = false) -> NSImage {
-        ScreenshotEditorRenderer.bandImage(base: image, strokes: document.visible, effects: effects,
-                                            effectOrigin: effectOrigin, cornerRadiusPixels: outputCornerRadius, forceBands: forceBands)
-            ?? ScreenshotEditorRenderer.image(base: image, strokes: document.visible, effects: effects,
-                                               effectOrigin: effectOrigin, cornerRadiusPixels: outputCornerRadius)
+    func untranslatedImage(forceBands: Bool = false, archiveValidation: ((Bool) -> Void)? = nil) -> NSImage {
+        let strokes = document.visible
+        if let bandImage = ScreenshotEditorRenderer.bandImage(base: image, strokes: strokes, effects: effects,
+                                                               effectOrigin: effectOrigin, cornerRadiusPixels: outputCornerRadius,
+                                                               forceBands: forceBands) {
+            archiveValidation?(effects.canRenderMosaics(strokes))
+            return bandImage
+        }
+        return ScreenshotEditorRenderer.image(base: image, strokes: strokes, effects: effects,
+                                               effectOrigin: effectOrigin, cornerRadiusPixels: outputCornerRadius,
+                                               archiveValidation: archiveValidation)
     }
     func replaceImage(_ image: NSImage, rebasing delta: CGPoint) {
         commitText()

@@ -27,6 +27,10 @@ extension SettingsView {
                     SettingsShadowColorRow(title:L10n.text("color"),hex:$screenshotShadowColor)
                 }
             }
+            if let screenshotShelfPreferences, let screenshotShelfHotKey {
+                ScreenshotShelfSettings(preferences: screenshotShelfPreferences, store: screenshotShelfPreferences.store,
+                                        shortcut: screenshotShelfHotKey, allManagers: allHotKeyManagers)
+            }
             SettingsGroup(L10n.text("captureAids")) {
                 SettingsToggleRow(L10n.text("playCaptureSound"),isOn:$screenshotCompletionSound)
                 SettingsToggleRow(L10n.text("showCrosshair"),isOn:$showScreenshotCrosshair)

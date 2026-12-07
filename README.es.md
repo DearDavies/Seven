@@ -63,6 +63,7 @@
 - **Anotación no destructiva** — Añade flechas, formas, llamadas numeradas, texto, pixelado o foco destacado con deshacer/rehacer, exportación PNG/JPG a resolución original y menú Compartir de macOS con opción de copiar la imagen. En el editor de capturas con desplazamiento puedes recorrer la imagen.
 - **Captura con desplazamiento** — Desplázate arriba o abajo para unir una captura larga con vista previa en vivo, y después anota, copia, guarda, fija o extrae texto.
 - **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto sobre otras ventanas con zoom, opacidad y reanotación en el sitio.
+- **Capturas recientes** — Seven guarda en este Mac las capturas normales después de copiarlas, guardarlas o fijarlas. Abre Capturas recientes desde la barra de menús o el borde superior para copiar, fijar o eliminar una imagen. En los ajustes de captura puedes desactivar el historial, cambiar el borde de apertura, asignar un atajo o vaciarlo.
 
 <table>
   <tr>
