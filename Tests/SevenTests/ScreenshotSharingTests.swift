@@ -18,21 +18,54 @@ import XCTest
         XCTAssertTrue(session.fileURL.lastPathComponent.hasPrefix("Seven_"));XCTAssertEqual(session.fileURL.pathExtension,"png")
         let mode=try FileManager.default.attributesOfItem(atPath:session.fileURL.path)[.posixPermissions] as? NSNumber
         XCTAssertEqual(mode?.intValue,0o600)
-        session.sharingServicePicker(NSSharingServicePicker(items:[]),didChoose:nil)
+        session.hostDidExit()
         XCTAssertTrue(session.isFinished);XCTAssertFalse(FileManager.default.fileExists(atPath:session.fileURL.deletingLastPathComponent().path))
     }
-    func testShareCleanupOnCompletionFailureAndRelease() throws {
-        let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
-        defer {try? FileManager.default.removeItem(at:folder)}
-        let service=try XCTUnwrap(NSSharingService(named:.composeEmail))
-        let success=try ScreenshotSharingSession(image:image(),temporaryDirectory:folder)
-        success.sharingService(service,didShareItems:[success.fileURL]);XCTAssertFalse(FileManager.default.fileExists(atPath:success.fileURL.path))
-        let failure=try ScreenshotSharingSession(image:image(),temporaryDirectory:folder)
-        failure.sharingService(service,didFailToShareItems:[failure.fileURL],error:CocoaError(.userCancelled))
-        XCTAssertFalse(FileManager.default.fileExists(atPath:failure.fileURL.path))
-        var unused:ScreenshotSharingSession?=try ScreenshotSharingSession(image:image(),temporaryDirectory:folder)
-        let path=try XCTUnwrap(unused).fileURL;unused=nil
-        XCTAssertFalse(FileManager.default.fileExists(atPath:path.path))
+    func testShareFileRemainsAvailableUntilHostExits() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let finished = expectation(description: "Sharing host exited")
+        var events: [Bool] = []
+        var sharedPath = ""
+        let session = try ScreenshotSharingSession(image: image(), activityChanged: { active in
+            events.append(active)
+            if active { XCTAssertTrue(FileManager.default.fileExists(atPath: sharedPath)) }
+            else { finished.fulfill() }
+        })
+        sharedPath = session.fileURL.path
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", #"printf '\001\002\002'"#]
+        try session.start(process, from: window)
+        await fulfillment(of: [finished], timeout: 3)
+        XCTAssertEqual(events, [true, false])
+        XCTAssertTrue(session.isFinished)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.fileURL.path))
+    }
+
+    func testClosingSourceWindowEndsPendingShareHost() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let session = try ScreenshotSharingSession(image: image())
+        let exited = expectation(description: "Host observes its input closing")
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", #"printf '\001'; read -r line"#]
+        process.terminationHandler = { _ in exited.fulfill() }
+        try session.start(process, from: window)
+        defer { if process.isRunning { process.terminate() } }
+        window.close()
+        await fulfillment(of: [exited], timeout: 3)
+    }
+
+    func testUnstartedShareRemovesTemporaryFileOnRelease() throws {
+        var session: ScreenshotSharingSession? = try ScreenshotSharingSession(image: image())
+        let path = try XCTUnwrap(session).fileURL.path
+        session = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
     }
 }
 

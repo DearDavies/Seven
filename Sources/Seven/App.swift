@@ -184,6 +184,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 @main
 enum SevenApp {
     @MainActor static func main() {
+        let arguments = CommandLine.arguments.dropFirst()
+        if arguments.first == ScreenshotShareHost.launchArgument {
+            ScreenshotShareHost.run(arguments: Array(arguments.dropFirst()))
+            return
+        }
         let defaults = UserDefaults.standard
         let bundleIdentifier = Bundle.main.bundleIdentifier
         PreferencesDomainMigration.migrateIfNeeded(bundleIdentifier: bundleIdentifier, defaults: defaults)

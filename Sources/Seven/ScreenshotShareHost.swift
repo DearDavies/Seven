@@ -1,0 +1,124 @@
+import AppKit
+
+/// Presents AppKit's share picker in a process that can exit without stopping the main app.
+@MainActor final class ScreenshotShareHost: NSObject, NSApplicationDelegate, @preconcurrency NSSharingServicePickerDelegate, NSSharingServiceDelegate {
+    static let launchArgument = "--screenshot-share-host"
+    enum Event: UInt8 { case presented = 1, selected }
+
+    private let fileURL: URL
+    private let anchor: AnchorWindow
+    private var picker: NSSharingServicePicker?
+    private var escapeMonitor: Any?
+    private var selected = false
+    private var finished = false
+
+    private final class AnchorWindow: NSPanel {
+        override var canBecomeKey: Bool { true }
+    }
+
+    private init(fileURL: URL, frame: NSRect, level: Int) {
+        self.fileURL = fileURL
+        anchor = AnchorWindow(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        anchor.isOpaque = false
+        anchor.backgroundColor = .clear
+        anchor.hasShadow = false
+        anchor.hidesOnDeactivate = false
+        anchor.isReleasedWhenClosed = false
+        anchor.ignoresMouseEvents = true
+        anchor.animationBehavior = .none
+        anchor.level = NSWindow.Level(rawValue: level)
+        anchor.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        anchor.contentView = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        super.init()
+    }
+
+    static func run(arguments: [String]) {
+        guard arguments.count == 4,
+              let id = UUID(uuidString: arguments[0]), let level = Int(arguments[3]) else { return }
+        let name = arguments[1]
+        let frame = NSRectFromString(arguments[2])
+        guard name.hasPrefix("Seven_"), name.hasSuffix(".png"), !name.contains("/"),
+              !frame.isEmpty, [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite) else { return }
+        let directory = ScreenshotSharingSession.directory(id: id, in: FileManager.default.temporaryDirectory)
+        let fileURL = directory.appending(path: name)
+        guard FileManager.default.isReadableFile(atPath: fileURL.path) else { return }
+
+        // If Seven exits while the picker is open, writing an event must not abort cleanup.
+        signal(SIGPIPE, SIG_IGN)
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let host = ScreenshotShareHost(fileURL: fileURL, frame: frame, level: level)
+        app.delegate = host
+        withExtendedLifetime(host) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        FileHandle.standardInput.readabilityHandler = { [weak self] handle in
+            guard handle.availableData.isEmpty else { return }
+            handle.readabilityHandler = nil
+            DispatchQueue.main.async { self?.finish() }
+        }
+        guard let content = anchor.contentView else { finish(); return }
+        let picker = NSSharingServicePicker(items: [fileURL])
+        picker.delegate = self
+        self.picker = picker
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard Self.isEscape(event) else { return event }
+            let cancelled = MainActor.assumeIsolated { self?.cancelPicker() == true }
+            return cancelled ? nil : event
+        }
+        anchor.orderFrontRegardless()
+        anchor.makeKey()
+        picker.show(relativeTo: content.bounds, of: content, preferredEdge: .minY)
+        send(.presented)
+    }
+
+    func sharingServicePicker(_ picker: NSSharingServicePicker, delegateFor service: NSSharingService) -> (any NSSharingServiceDelegate)? { self }
+
+    func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        if service == nil { finish() }
+        else { selectService() }
+    }
+
+    func sharingService(_ service: NSSharingService, willShareItems items: [Any]) { selectService() }
+    func sharingService(_ service: NSSharingService, didShareItems items: [Any]) { finish() }
+    func sharingService(_ service: NSSharingService, didFailToShareItems items: [Any], error: Error) { finish() }
+
+    private nonisolated static func isEscape(_ event: NSEvent) -> Bool {
+        event.keyCode == 53 && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+    }
+
+    @discardableResult private func cancelPicker() -> Bool {
+        guard !selected, !finished else { return false }
+        finish()
+        return true
+    }
+
+    private func selectService() {
+        guard !finished, !selected else { return }
+        selected = true
+        send(.selected)
+    }
+
+    private func send(_ event: Event) {
+        do { try FileHandle.standardOutput.write(contentsOf: Data([event.rawValue])) }
+        catch { finish() }
+    }
+
+    private func finish() {
+        guard !finished else { return }
+        finished = true
+        FileHandle.standardInput.readabilityHandler = nil
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
+        // Let AppKit finish unwinding the delegate callback before closing its interface.
+        DispatchQueue.main.async {
+            self.picker?.delegate = nil
+            self.picker?.close()
+            self.picker = nil
+            self.anchor.close()
+            try? FileManager.default.removeItem(at: self.fileURL.deletingLastPathComponent())
+            NSApp.terminate(nil)
+        }
+    }
+}
