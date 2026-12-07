@@ -34,6 +34,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var observation: AnyCancellable?
     private weak var previousKeyWindow: NSWindow?
     private var edge: ScreenshotShelfPosition = .top
+    private var showsKeyboardFocus = false
     private var targetFrame = CGRect.zero
     private var safeFrame = CGRect.zero
     private var anchorScreen: NSScreen?
@@ -92,6 +93,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         presentationID = UUID()
         ignoresMouseEvents = false
         edge = position.panelEdge
+        showsKeyboardFocus = false
         surface.edge = edge
         anchorScreen = screen
         edgeEntryPoint = fromEdge ? pointerLocation() : nil
@@ -164,6 +166,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     override func sendEvent(_ event: NSEvent) {
         if !showingConfirmation, attachedSheet == nil {
             if event.type == .keyDown, routeKey(event) { return }
+            if event.type == .leftMouseDown || event.type == .rightMouseDown { showKeyboardFocus(false) }
             if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
                 let point = collection.convert(event.locationInWindow, from: nil)
                 let id = collection.indexPathForItem(at: point).flatMap { entry(at: $0.item)?.id }
@@ -343,7 +346,16 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func moveFocus(by offset: Int) {
         guard !entries.isEmpty else { return }
+        showKeyboardFocus(true)
         focus(max(0, min(entries.count - 1, (focusedIndex ?? 0) + offset)), scrollIntoView: true)
+    }
+
+    private func showKeyboardFocus(_ visible: Bool) {
+        guard showsKeyboardFocus != visible else { return }
+        showsKeyboardFocus = visible
+        for case let card as ScreenshotShelfCard in collection.visibleItems() {
+            card.showsKeyboardFocus = visible
+        }
     }
 
     func trackContextMenu(_ track: () -> Void) {
@@ -429,9 +441,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         alert.beginSheetModal(for: self) { [weak self] _ in self?.showingConfirmation = false }
     }
 
-    func beginDragExport(for id: UUID) throws -> ScreenshotShelfDragExport? {
+    func beginDragExport(for id: UUID,
+                         temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> ScreenshotShelfDragExport? {
         guard isPresented, feedback == nil, activeDrag == nil else { return nil }
-        let export = try store.makeDragExport(for: id)
+        let export = try store.makeDragExport(for: id, temporaryDirectory: temporaryDirectory)
         hideTooltip()
         activeDrag = export
         leftAt = nil
@@ -441,7 +454,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func startDrag(_ id: UUID, from tile: ScreenshotShelfTile, event: NSEvent) {
         do {
             guard let export = try beginDragExport(for: id) else { return }
-            let item = NSDraggingItem(pasteboardWriter: export.promise())
+            let item = NSDraggingItem(pasteboardWriter: export.pasteboardWriter())
             item.setDraggingFrame(tile.bounds, contents: tile.thumbnail.image)
             tile.beginDraggingSession(with: [item], event: event, source: self)
         } catch { NSSound.beep() }
@@ -457,8 +470,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let export = activeDrag
         activeDrag = nil
         leftAt = nil
-        if accepted { dismiss(animated: true) }
-        else { export?.cancel() }
+        if accepted {
+            export?.retainForReceiver()
+            dismiss(animated: true)
+        } else {
+            export?.cancel()
+        }
     }
 
     private func showTooltip(for entry: ScreenshotShelfStore.Entry, tile: ScreenshotShelfTile) {
@@ -524,8 +541,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: ScreenshotShelfCard.identifier, for: indexPath)
         if let card = item as? ScreenshotShelfCard, let entry = entry(at: indexPath.item) {
-            card.configure(url: store.thumbnailURL(for: entry),
-                           label: entry.date.formatted(date: .abbreviated, time: .standard), copied: copiedID == entry.id)
+            card.showsKeyboardFocus = showsKeyboardFocus
+            card.configure(url: store.thumbnailURL(for: entry), date: entry.date, copied: copiedID == entry.id)
             card.tile?.onCopy = { [weak self] in self?.perform(.copy, for: entry.id) }
             card.tile?.onPin = { [weak self] in self?.perform(.pin, for: entry.id) }
             card.tile?.onDelete = { [weak self] in self?.perform(.delete, for: entry.id) }

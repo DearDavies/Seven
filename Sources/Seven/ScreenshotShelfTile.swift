@@ -5,6 +5,7 @@ import QuartzCore
 final class ScreenshotShelfTile: NSView, ThemeApplying {
     let thumbnail = NSImageView()
     private let plate = NSView()
+    private let timestamp = NSTextField(labelWithString: "")
     private let pinButton = NSButton()
     private let deleteButton = NSButton()
     private let checkmark = NSImageView()
@@ -27,7 +28,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         plate.wantsLayer = true
         plate.layer?.cornerCurve = .continuous
         plate.layer?.cornerRadius = Design.ScreenshotShelf.cardRadius
-        plate.layer?.borderWidth = Design.Layout.dividerWidth
+        plate.layer?.borderWidth = Design.ScreenshotShelf.hairline
         plate.layer?.shadowColor = NSColor.black.cgColor
         plate.layer?.shadowOffset = CGSize(width: 0, height: -1)
         plate.layer?.shadowRadius = Design.ScreenshotShelf.lift
@@ -39,7 +40,15 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         focusLayer.isHidden = true
 
         thumbnail.imageScaling = .scaleProportionallyUpOrDown
+        thumbnail.wantsLayer = true
+        thumbnail.layer?.cornerRadius = Design.ScreenshotShelf.cardRadius - Design.Space.xxs
+        thumbnail.layer?.cornerCurve = .continuous
+        thumbnail.layer?.masksToBounds = true
         plate.addSubview(thumbnail)
+        timestamp.font = Design.Text.note.nsFont
+        timestamp.lineBreakMode = .byTruncatingTail
+        timestamp.setAccessibilityElement(false)
+        plate.addSubview(timestamp)
         checkmark.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: Design.Icon.action, weight: .semibold))
         checkmark.imageScaling = .scaleNone
@@ -63,13 +72,18 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         super.layout()
         plate.frame = bounds
         focusLayer.frame = bounds.insetBy(dx: -Design.ScreenshotShelf.focusWidth, dy: -Design.ScreenshotShelf.focusWidth)
-        thumbnail.frame = plate.bounds.insetBy(dx: Design.Space.xs, dy: Design.Space.xs)
-        let size = Design.ScreenshotShelf.buttonSize
         let inset = Design.ScreenshotShelf.buttonInset
+        let footer = Design.ScreenshotShelf.metadataHeight
+        let imageInset = Design.ScreenshotShelf.hairline * 2
+        thumbnail.frame = CGRect(x: imageInset, y: footer, width: bounds.width - 2 * imageInset,
+                                 height: bounds.height - footer - imageInset)
+        timestamp.frame = CGRect(x: Design.Space.s, y: Design.ScreenshotShelf.hairline * 2,
+                                 width: bounds.width - 2 * Design.Space.s, height: footer - Design.Space.xxs)
+        let size = Design.ScreenshotShelf.buttonSize
         deleteButton.frame = CGRect(x: bounds.maxX - size - inset, y: bounds.maxY - size - inset, width: size, height: size)
-        pinButton.frame = CGRect(x: inset, y: inset, width: size, height: size)
+        pinButton.frame = CGRect(x: inset, y: footer + inset, width: size, height: size)
         let checkSize = Design.Space.l * 2
-        checkmark.frame = CGRect(x: bounds.midX - checkSize / 2, y: bounds.midY - checkSize / 2, width: checkSize, height: checkSize)
+        checkmark.frame = CGRect(x: bounds.midX - checkSize / 2, y: thumbnail.frame.midY - checkSize / 2, width: checkSize, height: checkSize)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -108,6 +122,13 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     override func accessibilityPerformPress() -> Bool {
         onCopy()
         return true
+    }
+
+    func showDate(_ date: Date) {
+        let format: Date.FormatStyle = Calendar.current.isDateInToday(date)
+            ? .dateTime.hour().minute()
+            : .dateTime.month(.abbreviated).day()
+        timestamp.stringValue = date.formatted(format.locale(L10n.locale))
     }
 
     func showCopied(_ copied: Bool) { checkmark.isHidden = !copied }
@@ -167,7 +188,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         CATransaction.setAnimationDuration(Design.Motion.fast)
         let scale = isHovered && !Design.Motion.reduced ? Design.ScreenshotShelf.hoverScale : 1
         plate.layer?.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-        plate.layer?.shadowOpacity = isHovered ? 0.28 : 0.13
+        plate.layer?.shadowOpacity = isHovered ? 0.16 : 0.05
         CATransaction.commit()
     }
 
@@ -175,6 +196,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             plate.layer?.backgroundColor = palette.surfaceRaised.cgColor
             plate.layer?.borderColor = palette.separator.cgColor
+            timestamp.textColor = palette.inkSecondary
             focusLayer.borderColor = palette.focusStroke.cgColor
             checkmark.layer?.backgroundColor = palette.accent.cgColor
             checkmark.contentTintColor = palette.onAccent

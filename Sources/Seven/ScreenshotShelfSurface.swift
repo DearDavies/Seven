@@ -25,7 +25,7 @@ final class ScreenshotShelfSurface: NSView, ThemeApplying {
             style: .continuous
         )
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let stroke = Design.Layout.dividerWidth
+        let stroke = Design.ScreenshotShelf.hairline
         let path = shape.path(in: bounds.insetBy(dx: stroke / 2, dy: stroke / 2)).cgPath
         context.addPath(path)
         context.setFillColor(palette.surface.cgColor)

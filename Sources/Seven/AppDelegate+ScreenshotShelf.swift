@@ -2,6 +2,7 @@ import AppKit
 
 extension AppDelegate {
     func startScreenshotShelf() {
+        Task.detached(priority: .utility) { ScreenshotShelfDragExport.removeExpired() }
         screenshotShelfEdgeWatcher.canOpen = { [weak self] in
             guard let self else { return false }
             return self.canOpenScreenshotShelf && self.screenshotShelfPanel?.isVisible != true

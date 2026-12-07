@@ -407,28 +407,47 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(copied, [older.size, newer.size])
     }
 
-    func testSuccessfulDragDismissesAndPromisedPNGOutlivesRecordUntilDelivery() async throws {
+    func testShelfDragExposesReadablePNGToFileURLReceivers() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        let export = try store.makeDragExport(for: id, temporaryDirectory: directory())
+        defer { export.cancel() }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(pasteboard.writeObjects([export.pasteboardWriter()]))
+        let files = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        let received = try XCTUnwrap(files?.first, "The drag pasteboard must contain a local PNG file URL.")
+        XCTAssertEqual(files?.count, 1)
+        XCTAssertTrue(received.isFileURL)
+        XCTAssertEqual(received.pathExtension, "png")
+        XCTAssertEqual(try Data(contentsOf: received), try Data(contentsOf: export.stagedFile))
+    }
+
+    func testSuccessfulDragDismissesAndFileURLSurvivesHistoryDeletionUntilExpiry() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root.appending(path: "History"))
         store.enqueue(try image())
         await store.waitForWrites()
         let id = try XCTUnwrap(store.entries.first?.id)
         let panel = try makePanel(store: store)
         defer { panel.dismiss() }
         panel.show(on: try XCTUnwrap(NSScreen.main), position: .left)
-        let export = try XCTUnwrap(panel.beginDragExport(for: id))
-        let promise = export.promise()
-        let bytes = try Data(contentsOf: export.stagedFile)
+        var export = try panel.beginDragExport(for: id, temporaryDirectory: root)
+        let file = try XCTUnwrap(export?.stagedFile)
+        let bytes = try Data(contentsOf: file)
         panel.endDrag(accepted: true)
+        export = nil
         XCTAssertFalse(panel.isVisible)
         XCTAssertTrue(store.delete(id))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: export.stagedFile.fileSystemPath))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
 
-        let delivered = try directory().appending(path: "Delivered.png")
-        var deliveryError: Error?
-        export.filePromiseProvider(promise, writePromiseTo: delivered) { deliveryError = $0 }
-        XCTAssertNil(deliveryError)
-        XCTAssertEqual(try Data(contentsOf: delivered), bytes)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: export.stagedFile.fileSystemPath))
+        ScreenshotShelfDragExport.removeExpired(from: root, now: Date().addingTimeInterval(23 * 60 * 60))
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        ScreenshotShelfDragExport.removeExpired(from: root, now: Date().addingTimeInterval(25 * 60 * 60))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.fileSystemPath))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "History").fileSystemPath))
     }
 
     func testShelfEditAndOCRReuseExistingWindowsWithoutArchivingTheOpen() async throws {

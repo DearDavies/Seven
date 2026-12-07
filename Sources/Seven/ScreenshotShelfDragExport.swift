@@ -1,20 +1,18 @@
 import AppKit
-import UniformTypeIdentifiers
-import os
 
-/// The drag and its destination own a snapshot independently of the history record.
-final class ScreenshotShelfDragExport: NSObject, NSFilePromiseProviderDelegate, Sendable {
+/// A materialized PNG for destinations that read a dropped file by URL.
+@MainActor
+final class ScreenshotShelfDragExport {
+    nonisolated private static let prefix = "Seven-ShelfDrag-"
+    nonisolated private static let retentionSeconds: TimeInterval = 24 * 60 * 60
     private let directory: URL
-    private let filename: String
-    private let available = OSAllocatedUnfairLock(initialState: true)
-    private static let transferQueue = OperationQueue()
+    private var retained = false
 
-    var stagedFile: URL { directory.appending(path: filename) }
+    let stagedFile: URL
 
     init(source: URL, filename: String, temporaryDirectory: URL) throws {
-        self.filename = filename
-        directory = temporaryDirectory.appending(path: "Seven-ShelfDrag-\(UUID())", directoryHint: .isDirectory)
-        super.init()
+        directory = temporaryDirectory.appending(path: Self.prefix + UUID().uuidString, directoryHint: .isDirectory)
+        stagedFile = directory.appending(path: filename)
         let files = FileManager.default
         try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
@@ -25,47 +23,44 @@ final class ScreenshotShelfDragExport: NSObject, NSFilePromiseProviderDelegate, 
         }
     }
 
-    deinit { try? FileManager.default.removeItem(at: directory) }
-
-    @MainActor func promise() -> NSFilePromiseProvider {
-        let provider = NSFilePromiseProvider(fileType: UTType.png.identifier, delegate: self)
-        // AppKit retains userInfo while the destination owns the promise. Its delegate reference is weak.
-        provider.userInfo = self
-        return provider
+    deinit {
+        if !retained { try? FileManager.default.removeItem(at: directory) }
     }
 
-    func deliver(to url: URL) throws {
-        try available.withLock { available in
-            guard available else { throw CocoaError(.fileNoSuchFile) }
-            defer {
-                available = false
-                try? FileManager.default.removeItem(at: directory)
+    func pasteboardWriter() -> NSURL { stagedFile as NSURL }
+
+    func retainForReceiver() {
+        guard !retained else { return }
+        retained = true
+        let directory = self.directory
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: directory.fileSystemPath)
+        Task.detached(priority: .utility) {
+            do {
+                try await Task.sleep(for: .seconds(Self.retentionSeconds))
+                try FileManager.default.removeItem(at: directory)
+            } catch {
+                // Startup cleanup also covers interrupted cleanup tasks.
             }
-            try FileManager.default.copyItem(at: stagedFile, to: url)
         }
     }
 
-    func cancel() {
-        available.withLock { available in
-            guard available else { return }
-            available = false
-            try? FileManager.default.removeItem(at: directory)
-        }
-    }
+    func cancel() { try? FileManager.default.removeItem(at: directory) }
 
-    func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, fileNameForType fileType: String) -> String {
-        filename
-    }
-
-    func operationQueue(for filePromiseProvider: NSFilePromiseProvider) -> OperationQueue { Self.transferQueue }
-
-    nonisolated func filePromiseProvider(_ filePromiseProvider: NSFilePromiseProvider, writePromiseTo url: URL,
-                                        completionHandler: @escaping (Error?) -> Void) {
-        do {
-            try deliver(to: url)
-            completionHandler(nil)
-        } catch {
-            completionHandler(error)
+    nonisolated static func removeExpired(
+        from temporaryDirectory: URL = FileManager.default.temporaryDirectory, now: Date = Date()
+    ) {
+        let files = FileManager.default
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]
+        guard let folders = try? files.contentsOfDirectory(at: temporaryDirectory, includingPropertiesForKeys: Array(keys))
+        else { return }
+        let cutoff = now.addingTimeInterval(-retentionSeconds)
+        for folder in folders {
+            let name = folder.lastPathComponent
+            guard name.hasPrefix(prefix), UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
+                  let values = try? folder.resourceValues(forKeys: keys), values.isDirectory == true,
+                  values.isSymbolicLink != true, let modified = values.contentModificationDate,
+                  modified <= cutoff else { continue }
+            try? files.removeItem(at: folder)
         }
     }
 }

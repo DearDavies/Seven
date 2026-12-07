@@ -297,14 +297,16 @@ enum Design {
     enum ScreenshotSave { static let jpegBackground = NSColor.white }
 
     enum ScreenshotShelf {
-        static let cardSize = CGSize(width: 112, height: 76)
+        static let cardSize = CGSize(width: 112, height: 88)
+        static let metadataHeight: CGFloat = 18
+        static let hairline: CGFloat = 0.5
         static let inset = Layout.cardInset
         static let sideWidth: CGFloat = 136
         static let radius: CGFloat = 14
         static let cardRadius: CGFloat = 8
         static let focusWidth: CGFloat = 2
         static let lift: CGFloat = 3
-        static let hoverScale: CGFloat = 1.03
+        static let hoverScale: CGFloat = 1.02
         static let slideOffset = Space.m
         static let buttonSize: CGFloat = 22
         static let buttonInset = Space.xs

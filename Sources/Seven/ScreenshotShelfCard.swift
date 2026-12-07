@@ -14,14 +14,19 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         ThemeManager.shared.register(tile)
     }
 
-    override var isSelected: Bool {
-        didSet { if isViewLoaded { tile?.hasKeyboardFocus = isSelected } }
+    var showsKeyboardFocus = false { didSet { updateFocus() } }
+
+    override var isSelected: Bool { didSet { updateFocus() } }
+
+    private func updateFocus() {
+        if isViewLoaded { tile?.hasKeyboardFocus = showsKeyboardFocus && isSelected }
     }
 
-    func configure(url: URL, label: String, copied: Bool) {
+    func configure(url: URL, date: Date, copied: Bool) {
         self.url = url
         tile?.refreshLanguage()
-        tile?.setAccessibilityLabel(label)
+        tile?.showDate(date)
+        tile?.setAccessibilityLabel(date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale)))
         tile?.setAccessibilityHelp(L10n.text("screenshotShelf.copyHint"))
         tile?.showCopied(copied)
     }
