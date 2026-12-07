@@ -119,7 +119,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         placeDrawer(shown: !animate)
         makeKeyAndOrderFront(nil)
         makeFirstResponder(collection)
-        if animate { slideDrawer(shown: true, duration: Design.ScreenshotShelf.showDuration) }
+        if animate { slideDrawer(shown: true) }
         startPointerTracking()
     }
 
@@ -155,7 +155,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             if restore, windowToRestore?.isVisible == true { windowToRestore?.makeKey() }
         }
         if animated, animationsEnabled, !Design.Motion.reduced {
-            slideDrawer(shown: false, duration: Design.ScreenshotShelf.hideDuration, completed: finish)
+            slideDrawer(shown: false, completed: finish)
         } else {
             finish()
         }
@@ -257,25 +257,50 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                                                            entryPoint: edgeEntryPoint)
     }
 
-    /// Puts the bar in place, or just past the window edge that faces the screen edge so none of it shows.
-    private func placeDrawer(shown: Bool) {
-        let bounds = drawer.bounds
-        let hidden = edge == .bottom ? -bounds.height : bounds.height
-        surface.frame = CGRect(x: 0, y: shown ? 0 : hidden, width: bounds.width, height: bounds.height)
+    /// Offset that hides the bar just past the window edge facing the screen edge (layer space, y up).
+    private func drawerOffset(shown: Bool) -> CGFloat {
+        shown ? 0 : (edge == .bottom ? -drawer.bounds.height : drawer.bounds.height)
     }
 
-    /// Pulls the bar out of its edge like a drawer, or pushes it back in.
-    private func slideDrawer(shown: Bool, duration: TimeInterval, completed: (() -> Void)? = nil) {
-        let bounds = drawer.bounds
-        let hidden = edge == .bottom ? -bounds.height : bounds.height
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = duration
-            context.timingFunction = CAMediaTimingFunction(name: shown ? .easeOut : .easeIn)
-            surface.animator().setFrameOrigin(CGPoint(x: 0, y: shown ? 0 : hidden))
-        } completionHandler: {
-            MainActor.assumeIsolated { completed?() }
-        }
+    /// Puts the bar in place, or fully tucked into its edge, without animating.
+    private func placeDrawer(shown: Bool) {
+        surface.frame = drawer.bounds
+        guard let layer = drawer.layer else { return }
+        layer.removeAnimation(forKey: Self.slideKey)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.sublayerTransform = CATransform3DMakeTranslation(0, drawerOffset(shown: shown), 0)
+        CATransaction.commit()
     }
+
+    /// Pulls the bar out of its edge on a bounce-free spring, or pushes it back in with a quick ease-in.
+    /// The motion runs on the layer, so it stays smooth while the card row lays out.
+    private func slideDrawer(shown: Bool, completed: (() -> Void)? = nil) {
+        guard let layer = drawer.layer else { completed?(); return }
+        let target = CATransform3DMakeTranslation(0, drawerOffset(shown: shown), 0)
+        let start = layer.presentation()?.sublayerTransform ?? layer.sublayerTransform
+        let animation: CABasicAnimation
+        if shown {
+            let spring = CASpringAnimation(perceptualDuration: Design.ScreenshotShelf.showDuration, bounce: 0)
+            spring.duration = spring.settlingDuration
+            animation = spring
+        } else {
+            animation = CABasicAnimation()
+            animation.duration = Design.ScreenshotShelf.hideDuration
+            animation.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        }
+        animation.keyPath = "sublayerTransform"
+        animation.fromValue = NSValue(caTransform3D: start)
+        animation.toValue = NSValue(caTransform3D: target)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { completed?() } }
+        CATransaction.setDisableActions(true)
+        layer.sublayerTransform = target
+        layer.add(animation, forKey: Self.slideKey)
+        CATransaction.commit()
+    }
+
+    private static let slideKey = "slide"
 
     private func startPointerTracking() {
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in

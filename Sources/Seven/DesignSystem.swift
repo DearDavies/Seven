@@ -339,8 +339,11 @@ enum Design {
         /// Points moved per line of a classic mouse wheel, which reports lines rather than pixels.
         static let wheelLineStep: CGFloat = 12
         static let dragThreshold = Space.xs
-        static let showDuration = Motion.standard
-        static let hideDuration = Motion.standard * 0.8
+        /// Perceived length of the bounce-free spring that pulls the bar out.
+        static let showDuration: TimeInterval = 0.3
+        static let hideDuration: TimeInterval = 0.18
+        /// How long the pointer rests on the trigger edge before the shelf opens.
+        static let edgeDwell: Duration = .milliseconds(300)
         static let leaveDelay: Duration = .milliseconds(400)
         static let feedbackDelay: Duration = .milliseconds(600)
         /// Quiet time after the row stops moving before hover follows the pointer again.

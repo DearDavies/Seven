@@ -93,7 +93,7 @@ final class ScreenshotShelfEdgeWatcher {
         resetDwell()
         candidate = id
         dwell = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            do { try await Task.sleep(for: Design.ScreenshotShelf.edgeDwell) } catch { return }
             guard let self else { return }
             self.resetDwell()
             guard self.hitDisplay(edge: edge) == id, NSEvent.pressedMouseButtons == 0, !self.isHoverSuppressed(), self.canOpen(),
