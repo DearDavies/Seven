@@ -767,4 +767,6 @@
 "screenshotShelf.recognize" = "テキストを認識";
 "screenshotShelf.saveAs" = "保存…";
 "screenshotShelf.clearContext" = "最近のスクリーンショットを消去…";
-"screenshotShelf.copyHint" = "クリックでコピー、ドラッグで PNG を書き出します。";
+"screenshotShelf.more" = "その他";
+"screenshotShelf.keepOpen" = "開いたままにする";
+"screenshotShelf.copyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグで PNG を書き出します。";

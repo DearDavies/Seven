@@ -114,5 +114,37 @@
 			<string>%lld seconds</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.deleteSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Delete %lld Screenshot</string>
+			<key>other</key>
+			<string>Delete %lld Screenshots</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmDeleteSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Delete %lld selected screenshot?</string>
+			<key>other</key>
+			<string>Delete the %lld selected screenshots?</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

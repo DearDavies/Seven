@@ -767,4 +767,6 @@
 "screenshotShelf.recognize" = "识别文字";
 "screenshotShelf.saveAs" = "保存…";
 "screenshotShelf.clearContext" = "清空最近截图…";
-"screenshotShelf.copyHint" = "单击复制，拖动导出 PNG。";
+"screenshotShelf.more" = "更多";
+"screenshotShelf.keepOpen" = "保持展开";
+"screenshotShelf.copyHint" = "单击复制，⌘ 单击多选，拖动导出 PNG。";

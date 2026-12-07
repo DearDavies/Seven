@@ -100,5 +100,33 @@
 			<string>%lld초</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.deleteSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld개 삭제</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmDeleteSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>선택한 스크린샷 %lld개를 삭제할까요?</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

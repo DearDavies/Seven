@@ -297,27 +297,33 @@ enum Design {
     enum ScreenshotSave { static let jpegBackground = NSColor.white }
 
     enum ScreenshotShelf {
-        static let cardSize = CGSize(width: 120, height: 83)
-        static let metadataHeight: CGFloat = 17
-        static let metadataFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        static let metadataLabelAllowance: CGFloat = 6
+        /// Shares the screenshot toolbar's material; corners nest: bar radius = card radius + bar inset.
+        static let barRadius = ScreenshotEditor.toolbarRadius
+        static let barInset = ScreenshotEditor.toolbarBarInset
+        static let cardRadius = Radius.block
+        static let cardSize = CGSize(width: 120, height: 76)
+        static let cardSpacing = ScreenshotEditor.toolbarBarInset
+        /// Room around each card inside the scroller for the focus and selection rings.
+        static let ringRoom: CGFloat = 3
+        static let ringWidth: CGFloat = 2
         static let hairline: CGFloat = 0.5
-        static let inset: CGFloat = 7
-        static let edgeGap = Space.xxs
-        static let nearEdgeRadius: CGFloat = 8
-        static let farEdgeRadius: CGFloat = 14
-        static let shadowInset: CGFloat = 5
-        static let shadowBlur: CGFloat = 5
+        static let visibleCards = 7
+        /// Window gutters that hold the toolbar shadow (offset downward, so the lower gutter is deeper).
+        static let shadowGutter = NSEdgeInsets(top: 6, left: 10, bottom: 13, right: 10)
+        /// Visible gap between the bar and the menu bar or Dock.
+        static let edgeGap = Space.s
         static let dockEdgeTolerance = Space.xl
-        static let cardRadius: CGFloat = 8
-        static let focusWidth: CGFloat = 2
-        static let lift: CGFloat = 3
-        static let hoverScale: CGFloat = 1.02
-        static let slideOffset = Space.m
-        static let buttonSize: CGFloat = 22
-        static let buttonInset = Space.xs
+        static let badgeSize: CGFloat = 18
+        static let badgeRim: CGFloat = 1.5
+        static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        static let checkSize: CGFloat = 30
+        static let miniBarInset: CGFloat = 2
+        static let miniBarMargin = Space.xs
+        static let dividerHeight: CGFloat = 40
         static let dragThreshold = Space.xs
-        static let slideDuration: TimeInterval = 0.18
+        static let slideOffset = Space.s
+        static let showDuration = Motion.standard
+        static let hideDuration = Motion.fast
         static let leaveDelay: Duration = .milliseconds(400)
         static let tooltipDelay: Duration = .milliseconds(800)
         static let feedbackDelay: Duration = .milliseconds(600)

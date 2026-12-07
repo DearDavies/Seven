@@ -10,7 +10,6 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     override func loadView() {
         let tile = ScreenshotShelfTile()
         view = tile
-        imageView = tile.thumbnail
         ThemeManager.shared.register(tile)
     }
 
@@ -22,31 +21,31 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         if isViewLoaded { tile?.hasKeyboardFocus = showsKeyboardFocus && isSelected }
     }
 
-    func configure(url: URL, date: Date, copied: Bool) {
+    func configure(url: URL, entry: ScreenshotShelfStore.Entry, copied: Bool, selectionOrder: Int?) {
         self.url = url
         tile?.refreshLanguage()
-        tile?.showDate(date)
-        showDimensions(nil, date: date)
+        showDimensions(nil, date: entry.date)
         tile?.setAccessibilityHelp(L10n.text("screenshotShelf.copyHint"))
         tile?.showCopied(copied)
+        tile?.selectionOrder = selectionOrder
+        updateFocus()
     }
 
     func showDimensions(_ size: CGSize?, date: Date) {
         let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
         let pixels = size.map { "\(Int($0.width))×\(Int($0.height))" }
-        tile?.showDimensions(pixels)
         tile?.setAccessibilityLabel(pixels.map { "\(time), \($0)" } ?? time)
     }
 
     func loadThumbnail() {
         guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let raster = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
-        imageView?.image = NSImage(cgImage: raster, size: .zero)
+        tile?.image = NSImage(cgImage: raster, size: .zero)
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        imageView?.image = nil
+        tile?.image = nil
         tile?.reset()
     }
 }

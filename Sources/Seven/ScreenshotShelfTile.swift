@@ -1,73 +1,80 @@
 import AppKit
 import QuartzCore
 
+/// One card: the screenshot itself, filled from the top-leading corner, with a hover mini toolbar.
 @MainActor
 final class ScreenshotShelfTile: NSView, ThemeApplying {
-    let thumbnail = NSImageView()
-    private let plate = NSView()
-    private let timestamp = NSTextField(labelWithString: "")
-    private let dimensions = NSTextField(labelWithString: "")
-    private let pinButton = NSButton()
-    private let deleteButton = NSButton()
-    private let checkmark = NSImageView()
-    private let focusLayer = CALayer()
+    var image: NSImage? { didSet { picture.image = image } }
+    private let picture = ScreenshotShelfPicture()
+    private let miniBar = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarButtonRadius + Design.ScreenshotShelf.miniBarInset)
+    private let editButton = ScreenshotToolbarButton(symbol: "pencil", title: "", target: nil, action: nil)
+    private let pinButton = ScreenshotToolbarButton(symbol: "pin", title: "", target: nil, action: nil)
+    private let deleteButton = ScreenshotToolbarButton(symbol: "trash", title: "", target: nil, action: nil)
+    private let badge = ScreenshotShelfBadge()
+    private let check = NSImageView()
+    private let ring = CALayer()
     private var tracking: NSTrackingArea?
     private var mouseDownPoint: CGPoint?
     private var hovered = false
     private var palette = ThemePalette.system
 
-    var onCopy: () -> Void = {}
+    var onClick: (NSEvent.ModifierFlags) -> Void = { _ in }
+    var onEdit: () -> Void = {}
     var onPin: () -> Void = {}
     var onDelete: () -> Void = {}
     var onDrag: (ScreenshotShelfTile, NSEvent) -> Void = { _, _ in }
     var onHover: (ScreenshotShelfTile, Bool) -> Void = { _, _ in }
-    var hasKeyboardFocus = false { didSet { focusLayer.isHidden = !hasKeyboardFocus } }
+    var hasKeyboardFocus = false { didSet { updateRing() } }
+    /// Position in the multi-selection, starting at 1; nil when the card is not selected.
+    var selectionOrder: Int? { didSet { updateSelection() } }
+    var isMiniBarVisible: Bool { miniBar.alphaValue > 0 && !miniBar.isHidden }
+
+    override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        plate.wantsLayer = true
-        plate.layer?.cornerCurve = .continuous
-        plate.layer?.cornerRadius = Design.ScreenshotShelf.cardRadius
-        plate.layer?.borderWidth = Design.ScreenshotShelf.hairline
-        plate.layer?.shadowColor = NSColor.black.cgColor
-        plate.layer?.shadowOffset = CGSize(width: 0, height: -1)
-        plate.layer?.shadowRadius = Design.ScreenshotShelf.lift
-        addSubview(plate)
-        layer?.addSublayer(focusLayer)
-        focusLayer.cornerCurve = .continuous
-        focusLayer.cornerRadius = Design.ScreenshotShelf.cardRadius + Design.ScreenshotShelf.focusWidth
-        focusLayer.borderWidth = Design.ScreenshotShelf.focusWidth
-        focusLayer.isHidden = true
+        layer?.addSublayer(ring)
+        ring.cornerCurve = .continuous
+        ring.cornerRadius = Design.ScreenshotShelf.cardRadius + Design.ScreenshotShelf.ringRoom
+        ring.borderWidth = Design.ScreenshotShelf.ringWidth
+        ring.isHidden = true
+        addSubview(picture)
 
-        thumbnail.imageScaling = .scaleProportionallyUpOrDown
-        thumbnail.wantsLayer = true
-        thumbnail.layer?.cornerRadius = Design.ScreenshotShelf.cardRadius - Design.Space.xxs
-        thumbnail.layer?.cornerCurve = .continuous
-        thumbnail.layer?.masksToBounds = true
-        plate.addSubview(thumbnail)
-        timestamp.font = Design.ScreenshotShelf.metadataFont
-        timestamp.lineBreakMode = .byTruncatingTail
-        timestamp.setAccessibilityElement(false)
-        plate.addSubview(timestamp)
-        dimensions.font = Design.ScreenshotShelf.metadataFont
-        dimensions.alignment = .right
-        dimensions.lineBreakMode = .byTruncatingTail
-        dimensions.setAccessibilityElement(false)
-        plate.addSubview(dimensions)
-        checkmark.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: Design.Icon.action, weight: .semibold))
-        checkmark.imageScaling = .scaleNone
-        checkmark.wantsLayer = true
-        checkmark.layer?.cornerRadius = Design.Space.l
-        checkmark.setAccessibilityElement(false)
-        plate.addSubview(checkmark)
-        configure(deleteButton, symbol: "xmark", action: #selector(remove))
-        configure(pinButton, symbol: "pin", action: #selector(pin))
+        let stack = NSStackView(views: [editButton, pinButton, deleteButton])
+        stack.spacing = 0
+        stack.edgeInsets = NSEdgeInsets(top: Design.ScreenshotShelf.miniBarInset, left: Design.ScreenshotShelf.miniBarInset,
+                                        bottom: Design.ScreenshotShelf.miniBarInset, right: Design.ScreenshotShelf.miniBarInset)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        miniBar.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: miniBar.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: miniBar.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: miniBar.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: miniBar.bottomAnchor)
+        ])
+        miniBar.wantsLayer = true
+        miniBar.alphaValue = 0
+        addSubview(miniBar)
+        for (button, action) in [(editButton, #selector(edit)), (pinButton, #selector(pin)), (deleteButton, #selector(remove))] {
+            button.target = self
+            button.action = action
+        }
+
+        addSubview(badge)
+
+        check.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: Design.Icon.action, weight: .bold))
+        check.imageScaling = .scaleNone
+        check.wantsLayer = true
+        check.layer?.cornerRadius = Design.ScreenshotShelf.checkSize / 2
+        check.setAccessibilityElement(false)
+        addSubview(check)
+
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        showCopied(false)
-        applyHover(false)
+        refreshLanguage()
+        reset()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -76,36 +83,26 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 
     override func layout() {
         super.layout()
-        plate.frame = bounds
-        focusLayer.frame = bounds.insetBy(dx: -Design.ScreenshotShelf.focusWidth, dy: -Design.ScreenshotShelf.focusWidth)
-        let inset = Design.ScreenshotShelf.buttonInset
-        let footer = Design.ScreenshotShelf.metadataHeight
-        let imageInset = Design.ScreenshotShelf.hairline * 2
-        thumbnail.frame = CGRect(x: imageInset, y: footer, width: bounds.width - 2 * imageInset,
-                                 height: bounds.height - footer - imageInset)
-        let labelHeight = footer - Design.Space.xxs
-        let margin = Design.Space.xs + Design.Space.xxs
-        let availableWidth = bounds.width - 2 * margin
-        let allowance = Design.ScreenshotShelf.metadataLabelAllowance
-        let timeWidth = ceil(timestamp.attributedStringValue.size().width) + allowance
-        let dimensionsWidth = ceil(dimensions.attributedStringValue.size().width) + allowance
-        let hasRoomForDimensions = !dimensions.stringValue.isEmpty && timeWidth + dimensionsWidth + Design.Space.xs <= availableWidth
-        let dimensionWidth = hasRoomForDimensions ? dimensionsWidth : 0
-        dimensions.isHidden = !hasRoomForDimensions
-        dimensions.frame = CGRect(x: bounds.width - margin - dimensionWidth, y: 0,
-                                  width: dimensionWidth, height: labelHeight)
-        timestamp.frame = CGRect(x: margin, y: 0,
-                                 width: max(0, availableWidth - dimensionWidth - (hasRoomForDimensions ? Design.Space.xs : 0)), height: labelHeight)
-        let size = Design.ScreenshotShelf.buttonSize
-        deleteButton.frame = CGRect(x: bounds.maxX - size - inset, y: bounds.maxY - size - inset, width: size, height: size)
-        pinButton.frame = CGRect(x: inset, y: footer + inset, width: size, height: size)
-        let checkSize = Design.Space.l * 2
-        checkmark.frame = CGRect(x: bounds.midX - checkSize / 2, y: thumbnail.frame.midY - checkSize / 2, width: checkSize, height: checkSize)
+        picture.frame = bounds
+        let room = Design.ScreenshotShelf.ringRoom
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ring.frame = bounds.insetBy(dx: -room, dy: -room)
+        CATransaction.commit()
+        let bar = miniBar.fittingSize
+        let margin = Design.ScreenshotShelf.miniBarMargin
+        miniBar.frame = CGRect(x: (bounds.width - bar.width) / 2, y: bounds.maxY - margin - bar.height,
+                               width: bar.width, height: bar.height)
+        let size = Design.ScreenshotShelf.badgeSize
+        badge.frame = CGRect(x: margin, y: margin, width: size, height: size)
+        let check = Design.ScreenshotShelf.checkSize
+        self.check.frame = CGRect(x: bounds.midX - check / 2, y: bounds.midY - check / 2, width: check, height: check)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        return hit === deleteButton || hit === pinButton ? hit : self
+        if isMiniBarVisible, hit === editButton || hit === pinButton || hit === deleteButton { return hit }
+        return self
     }
 
     override func updateTrackingAreas() {
@@ -125,7 +122,9 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 
     override func mouseUp(with event: NSEvent) {
         defer { mouseDownPoint = nil }
-        if mouseDownPoint != nil, bounds.contains(convert(event.locationInWindow, from: nil)) { onCopy() }
+        if mouseDownPoint != nil, bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onClick(event.modifierFlags.intersection([.command, .shift, .option, .control]))
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -137,33 +136,25 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        onCopy()
+        onClick([])
         return true
     }
 
-    func showDate(_ date: Date) {
-        let format: Date.FormatStyle = Calendar.current.isDateInToday(date)
-            ? .dateTime.hour().minute()
-            : .dateTime.month(.abbreviated).day()
-        timestamp.stringValue = date.formatted(format.locale(L10n.locale))
-        needsLayout = true
-    }
-
-    func showDimensions(_ text: String?) {
-        dimensions.stringValue = text ?? ""
-        needsLayout = true
-    }
-
-    func showCopied(_ copied: Bool) { checkmark.isHidden = !copied }
+    func showCopied(_ copied: Bool) { check.isHidden = !copied }
 
     func reset() {
         mouseDownPoint = nil
-        setHovered(false)
+        hovered = false
+        miniBar.alphaValue = 0
+        selectionOrder = nil
+        hasKeyboardFocus = false
         showCopied(false)
     }
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
+        picture.palette = palette
+        badge.palette = palette
         refreshColors()
     }
 
@@ -173,61 +164,100 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     }
 
     func refreshLanguage() {
-        let pin = L10n.text("screenshotShelf.pin")
-        let delete = L10n.text("delete")
-        pinButton.toolTip = pin
-        pinButton.setAccessibilityLabel(pin)
-        deleteButton.toolTip = delete
-        deleteButton.setAccessibilityLabel(delete)
+        for (button, key) in [(editButton, "edit"), (pinButton, "screenshotShelf.pin"), (deleteButton, "delete")] {
+            let title = L10n.text(key)
+            button.toolTip = title
+            button.setAccessibilityLabel(title)
+        }
     }
 
-    private func configure(_ button: NSButton, symbol: String, action: Selector) {
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: Design.Text.note.size, weight: .semibold))
-        button.imagePosition = .imageOnly
-        button.isBordered = false
-        button.wantsLayer = true
-        button.layer?.cornerRadius = Design.ScreenshotShelf.buttonSize / 2
-        button.target = self
-        button.action = action
-        plate.addSubview(button)
-    }
-
-    @objc private func remove() { onDelete() }
+    @objc private func edit() { onEdit() }
     @objc private func pin() { onPin() }
+    @objc private func remove() { onDelete() }
 
     private func setHovered(_ value: Bool) {
         guard hovered != value else { return }
         hovered = value
-        applyHover(value)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Design.Motion.reduced ? 0 : Design.Motion.fast
+            miniBar.animator().alphaValue = value ? 1 : 0
+        }
         onHover(self, value)
     }
 
-    private func applyHover(_ isHovered: Bool) {
-        deleteButton.isHidden = !isHovered
-        pinButton.isHidden = !isHovered
+    private func updateRing() {
         CATransaction.begin()
-        CATransaction.setDisableActions(Design.Motion.reduced)
-        CATransaction.setAnimationDuration(Design.Motion.fast)
-        let scale = isHovered && !Design.Motion.reduced ? Design.ScreenshotShelf.hoverScale : 1
-        plate.layer?.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-        plate.layer?.shadowOpacity = isHovered ? 0.16 : 0.05
+        CATransaction.setDisableActions(true)
+        ring.isHidden = !hasKeyboardFocus && selectionOrder == nil
+        ring.borderColor = (selectionOrder != nil ? palette.accent : palette.focusStroke).cgColor
         CATransaction.commit()
+    }
+
+    private func updateSelection() {
+        badge.text = selectionOrder.map(String.init) ?? ""
+        badge.isHidden = selectionOrder == nil
+        updateRing()
     }
 
     private func refreshColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            plate.layer?.backgroundColor = palette.surfaceRaised.cgColor
-            plate.layer?.borderColor = palette.separator.cgColor
-            timestamp.textColor = palette.inkSecondary
-            dimensions.textColor = palette.inkMuted
-            focusLayer.borderColor = palette.focusStroke.cgColor
-            checkmark.layer?.backgroundColor = palette.accent.cgColor
-            checkmark.contentTintColor = palette.onAccent
-            for button in [pinButton, deleteButton] {
-                button.layer?.backgroundColor = palette.surface.cgColor
-                button.contentTintColor = palette.ink
-            }
+            check.layer?.backgroundColor = palette.accent.cgColor
+            check.contentTintColor = palette.onAccent
         }
+        updateRing()
+    }
+}
+
+/// Draws the thumbnail filling the card, cropped from the top-leading corner where screenshots carry their context.
+@MainActor
+private final class ScreenshotShelfPicture: NSView {
+    var image: NSImage? { didSet { needsDisplay = true } }
+    var palette = ThemePalette.system { didSet { needsDisplay = true } }
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = Design.ScreenshotShelf.cardRadius
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        NSGraphicsContext.saveGraphicsState()
+        shape.addClip()
+        palette.surfaceInset.setFill()
+        bounds.fill()
+        if let image, image.size.width > 0, image.size.height > 0 {
+            let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            image.draw(in: CGRect(origin: .zero, size: size), from: .zero, operation: .sourceOver,
+                       fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let hairline = Design.ScreenshotShelf.hairline
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: hairline / 2, dy: hairline / 2),
+                                   xRadius: radius - hairline / 2, yRadius: radius - hairline / 2)
+        palette.separator.setStroke()
+        outline.lineWidth = hairline
+        outline.stroke()
+    }
+}
+
+/// The accent disc that numbers a card's place in the multi-selection.
+@MainActor
+private final class ScreenshotShelfBadge: NSView {
+    var text = "" { didSet { needsDisplay = true } }
+    var palette = ThemePalette.system { didSet { needsDisplay = true } }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // A rim of the bar colour keeps the disc legible on thumbnails that share the accent hue.
+        palette.surfaceRaised.setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+        palette.accent.setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: Design.ScreenshotShelf.badgeRim, dy: Design.ScreenshotShelf.badgeRim)).fill()
+        let label = NSAttributedString(string: text, attributes: [
+            .font: Design.ScreenshotShelf.badgeFont, .foregroundColor: palette.onAccent
+        ])
+        let size = label.size()
+        label.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
     }
 }

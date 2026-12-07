@@ -100,5 +100,33 @@
 			<string>%lld 秒</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.deleteSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>刪除 %lld 張</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmDeleteSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>刪除所選的 %lld 張截圖？</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

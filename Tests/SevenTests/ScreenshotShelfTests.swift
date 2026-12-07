@@ -501,6 +501,136 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(panel.contextMenu(for: nil).items.first).isEnabled)
     }
 
+    func testModifierClicksBuildAnOrderedSelectionThatOnlyDragsAndDeletes() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30, 40, 50] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        await store.waitForWrites()
+        let ids = store.entries.map(\.id)
+        var copied: [CGSize] = []
+        let panel = try makePanel(store: store, copy: { copied.append($0.size); return true })
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+
+        panel.handleClick(on: ids[2], modifiers: .command)
+        panel.handleClick(on: ids[0], modifiers: .command)
+        XCTAssertEqual(panel.selection, [ids[2], ids[0]])
+        panel.handleClick(on: ids[3], modifiers: .shift)
+        XCTAssertEqual(panel.selection, [ids[2], ids[0], ids[1], ids[3]], "Shift extends from the last picked card.")
+        panel.handleClick(on: ids[1], modifiers: .command)
+        XCTAssertEqual(panel.selection, [ids[2], ids[0], ids[3]])
+        XCTAssertTrue(copied.isEmpty)
+
+        XCTAssertEqual(panel.dragIDs(startingAt: ids[0]), [ids[2], ids[0], ids[3]])
+        XCTAssertEqual(panel.dragIDs(startingAt: ids[1]), [ids[1]])
+        XCTAssertEqual(panel.contextMenu(for: ids[3]).items.count, 1, "A selection offers only deletion.")
+        XCTAssertEqual(panel.contextMenu(for: ids[1]).items.count, ScreenshotShelfPanel.Action.allCases.count)
+
+        panel.handleClick(on: ids[1], modifiers: [])
+        XCTAssertTrue(panel.selection.isEmpty)
+        XCTAssertEqual(copied.count, 1, "A plain click copies only the clicked card.")
+    }
+
+    func testMultiCardDragStagesEveryFileAndCleansUpOnFailureOrCancel() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root.appending(path: "History"))
+        for width in [20, 30, 40] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        await store.waitForWrites()
+        let ids = store.entries.map(\.id)
+        let staging = root.appending(path: "Drag", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+
+        XCTAssertThrowsError(try panel.beginDragExports(for: [ids[0], UUID()], temporaryDirectory: staging))
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: staging.fileSystemPath).isEmpty)
+
+        panel.handleClick(on: ids[2], modifiers: .command)
+        panel.handleClick(on: ids[0], modifiers: .command)
+        var exports = try panel.beginDragExports(for: panel.dragIDs(startingAt: ids[0]), temporaryDirectory: staging)
+        XCTAssertEqual(exports.count, 2)
+        XCTAssertEqual(try exports.map { try Data(contentsOf: $0.stagedFile) },
+                       try [ids[2], ids[0]].map { try Data(contentsOf: root.appending(path: "History/\($0.uuidString)/Image.png")) })
+        let files = exports.map(\.stagedFile)
+        panel.endDrag(accepted: false)
+        exports = []
+        XCTAssertTrue(files.allSatisfy { !FileManager.default.fileExists(atPath: $0.fileSystemPath) })
+        XCTAssertEqual(panel.selection, [ids[2], ids[0]], "A cancelled drag keeps the selection for another try.")
+
+        panel.toggleKeepOpen()
+        exports = try panel.beginDragExports(for: panel.dragIDs(startingAt: ids[2]), temporaryDirectory: staging)
+        panel.endDrag(accepted: true)
+        XCTAssertTrue(exports.allSatisfy { FileManager.default.fileExists(atPath: $0.stagedFile.fileSystemPath) })
+        XCTAssertTrue(panel.selection.isEmpty)
+        XCTAssertTrue(panel.isVisible, "Keep Open holds the shelf after a drop.")
+    }
+
+    func testDeleteKeyConfirmsOnlyForSeveralSelectedCards() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30, 40, 50] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        await store.waitForWrites()
+        let ids = store.entries.map(\.id)
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+
+        panel.handleClick(on: ids[3], modifiers: .command)
+        try press(51, on: panel)
+        XCTAssertNil(panel.attachedSheet)
+        XCTAssertEqual(store.entries.map(\.id), Array(ids[0...2]))
+
+        panel.handleClick(on: ids[0], modifiers: .command)
+        panel.handleClick(on: ids[2], modifiers: .command)
+        try press(51, on: panel)
+        var sheet = try XCTUnwrap(panel.attachedSheet)
+        panel.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        await Task.yield()
+        XCTAssertEqual(store.entries.count, 3)
+
+        panel.contextMenu(for: ids[2]).performActionForItem(at: 0)
+        sheet = try XCTUnwrap(panel.attachedSheet)
+        panel.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        await Task.yield()
+        XCTAssertEqual(store.entries.map(\.id), [ids[1]])
+        XCTAssertTrue(panel.selection.isEmpty)
+    }
+
+    func testKeepOpenHoldsTheShelfAfterLeavingAndCopying() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        var copies = 0
+        let panel = try makePanel(store: store, copy: { _ in copies += 1; return true })
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        var pointer = CGPoint(x: screen.frame.midX, y: screen.frame.maxY - 1)
+        panel.pointerLocation = { pointer }
+        panel.show(on: screen, position: .top, fromEdge: true)
+        XCTAssertEqual(panel.moreMenu().items.first?.state, .off)
+        panel.toggleKeepOpen()
+        XCTAssertEqual(panel.moreMenu().items.first?.state, .on)
+
+        pointer = CGPoint(x: panel.frame.midX, y: panel.frame.minY - 60)
+        let now = ContinuousClock.now
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(2)))
+        panel.handleOutsideClick()
+        XCTAssertTrue(panel.isVisible)
+
+        panel.handleClick(on: id, modifiers: [])
+        try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay + .milliseconds(200))
+        XCTAssertEqual(copies, 1)
+        XCTAssertTrue(panel.isVisible)
+
+        panel.toggleKeepOpen()
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(3)))
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(4)))
+        XCTAssertFalse(panel.isVisible)
+        panel.show(on: screen, position: .top)
+        XCTAssertEqual(panel.moreMenu().items.first?.state, .off, "Keep Open lasts for one presentation.")
+    }
+
     private func activate(_ action: ScreenshotShelfPanel.Action, from menu: NSMenu) {
         let index = menu.indexOfItem(withTag: action.rawValue)
         if index >= 0 { menu.performActionForItem(at: index) }
