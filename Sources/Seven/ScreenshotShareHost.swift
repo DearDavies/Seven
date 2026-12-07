@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// Presents AppKit's share picker in a process that can exit without stopping the main app.
 @MainActor final class ScreenshotShareHost: NSObject, NSApplicationDelegate, @preconcurrency NSSharingServicePickerDelegate, NSSharingServiceDelegate {
@@ -52,6 +53,17 @@ import AppKit
         withExtendedLifetime(host) { app.run() }
     }
 
+    static func shareItem(for fileURL: URL) -> NSItemProvider {
+        let item = NSItemProvider()
+        item.suggestedName = fileURL.lastPathComponent
+        // Expose the PNG through a file representation so Copy receives image content and file destinations can still attach it.
+        item.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all) { completion in
+            completion(fileURL, false, nil)
+            return nil
+        }
+        return item
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         FileHandle.standardInput.readabilityHandler = { [weak self] handle in
             guard handle.availableData.isEmpty else { return }
@@ -59,7 +71,7 @@ import AppKit
             DispatchQueue.main.async { self?.finish() }
         }
         guard let content = anchor.contentView else { finish(); return }
-        let picker = NSSharingServicePicker(items: [fileURL])
+        let picker = NSSharingServicePicker(items: [Self.shareItem(for: fileURL)])
         picker.delegate = self
         self.picker = picker
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in

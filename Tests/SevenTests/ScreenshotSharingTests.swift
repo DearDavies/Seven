@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import Seven
 
@@ -21,6 +22,30 @@ import XCTest
         session.hostDidExit()
         XCTAssertTrue(session.isFinished);XCTAssertFalse(FileManager.default.fileExists(atPath:session.fileURL.deletingLastPathComponent().path))
     }
+    func testShareItemProvidesOriginalPNGAsImageDataAndFile() async throws {
+        let session = try ScreenshotSharingSession(image: image())
+        let png = try Data(contentsOf: session.fileURL)
+        let item = ScreenshotShareHost.shareItem(for: session.fileURL)
+        XCTAssertEqual(item.suggestedName, session.fileURL.lastPathComponent)
+        XCTAssertTrue(item.hasItemConformingToTypeIdentifier(UTType.image.identifier))
+
+        let imageLoaded = expectation(description: "PNG image data delivered")
+        item.loadDataRepresentation(forTypeIdentifier: UTType.png.identifier) { data, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(data, png)
+            imageLoaded.fulfill()
+        }
+        let fileLoaded = expectation(description: "PNG file delivered")
+        item.loadFileRepresentation(forTypeIdentifier: UTType.png.identifier) { url, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(url?.pathExtension, "png")
+            XCTAssertEqual(url.flatMap { try? Data(contentsOf: $0) }, png)
+            fileLoaded.fulfill()
+        }
+        await fulfillment(of: [imageLoaded, fileLoaded], timeout: 3)
+        session.hostDidExit()
+    }
+
     func testShareFileRemainsAvailableUntilHostExits() async throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80),
                               styleMask: .titled, backing: .buffered, defer: false)
