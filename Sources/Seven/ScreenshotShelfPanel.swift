@@ -195,6 +195,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func updateActions() {
         pin.isEnabled = selectedID != nil
+        clear.isEnabled = !entries.isEmpty
     }
 
     private func copySelection() {
@@ -216,7 +217,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     @objc private func confirmClear() {
-        guard !showingConfirmation else { return }
+        guard !entries.isEmpty, !showingConfirmation else { return }
         showingConfirmation = true
         let alert = NSAlert()
         alert.messageText = L10n.text("screenshotShelf.confirmClear")

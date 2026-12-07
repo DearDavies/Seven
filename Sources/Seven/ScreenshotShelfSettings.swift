@@ -19,6 +19,7 @@ struct ScreenshotShelfSettings: View {
             }
             SettingsButtonRow(storageSummary) {
                 Button(L10n.text("screenshotShelf.clear")) { confirming = true }
+                    .disabled(store.entries.isEmpty)
             }
             SettingsShortcutRow(title: L10n.text("screenshotShelf.shortcut"),
                                 manager: shortcut, allManagers: allManagers, isRecording: $recording)

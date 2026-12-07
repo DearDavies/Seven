@@ -10,7 +10,7 @@ final class ScreenshotShelfEdgeWatcher {
     private var spaceObservation: AnyCancellable?
     private var dwell: Task<Void, Never>?
     private var candidate: CGDirectDisplayID?
-    private var cooldown: ContinuousClock.Instant = .now
+    private var reopenAfter: ContinuousClock.Instant?
     private var sensors: [(id: CGDirectDisplayID, rect: CGRect)] = []
     var menuIsTracking = false {
         didSet { if menuIsTracking { resetDwell() } }
@@ -41,9 +41,13 @@ final class ScreenshotShelfEdgeWatcher {
         resetDwell()
     }
 
-    func suppressReopen() {
-        cooldown = .now.advanced(by: .seconds(1))
+    func suppressReopen(at now: ContinuousClock.Instant = .now) {
+        reopenAfter = now.advanced(by: .seconds(1))
         resetDwell()
+    }
+
+    func isHoverSuppressed(at now: ContinuousClock.Instant = .now) -> Bool {
+        menuIsTracking || reopenAfter.map { now < $0 } == true
     }
 
     private func configure(_ position: ScreenshotShelfPosition) {
@@ -83,7 +87,7 @@ final class ScreenshotShelfEdgeWatcher {
 
     private func pointer(_ event: NSEvent, edge: ScreenshotShelfPosition) {
         guard event.type == .mouseMoved else { resetDwell(); return }
-        guard NSEvent.pressedMouseButtons == 0, !menuIsTracking, ContinuousClock.now >= cooldown,
+        guard NSEvent.pressedMouseButtons == 0, !isHoverSuppressed(),
               let id = hitDisplay(), canOpen() else { resetDwell(); return }
         guard id != candidate else { return }
         resetDwell()
@@ -92,9 +96,9 @@ final class ScreenshotShelfEdgeWatcher {
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             guard let self else { return }
             self.resetDwell()
-            guard self.hitDisplay() == id, NSEvent.pressedMouseButtons == 0, !self.menuIsTracking, self.canOpen(),
+            guard self.hitDisplay() == id, NSEvent.pressedMouseButtons == 0, !self.isHoverSuppressed(), self.canOpen(),
                   let screen = NSScreen.screens.first(where: { Self.displayID($0) == id }),
-                  !Self.systemUIHasPriority(edge: edge, screen: screen, display: id) else { return }
+                  !Self.systemUIHasPriority(edge: edge, display: id) else { return }
             self.open(screen)
         }
     }
@@ -114,24 +118,38 @@ final class ScreenshotShelfEdgeWatcher {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
-    private static func systemUIHasPriority(edge: ScreenshotShelfPosition, screen: NSScreen, display: CGDirectDisplayID) -> Bool {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-            as? [[String: Any]] else { return edge == .top }
-        let displayBounds = CGDisplayBounds(display)
+    private static func systemUIHasPriority(edge: ScreenshotShelfPosition, display: CGDirectDisplayID) -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]]
+        return systemUIHasPriority(edge: edge, displayBounds: CGDisplayBounds(display), windows: windows,
+                                   presentation: NSApp.currentSystemPresentationOptions,
+                                   frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+    }
+
+    static func systemUIHasPriority(edge: ScreenshotShelfPosition, displayBounds: CGRect, windows: [[String: Any]]?,
+                                    presentation: NSApplication.PresentationOptions, frontmostPID: pid_t?) -> Bool {
+        let windows = windows ?? []
         let menuLayer = CGWindowLevelForKey(.popUpMenuWindow)
+        if windows.contains(where: { window in
+            window[kCGWindowLayer as String] as? Int32 == menuLayer
+                && windowBounds(window)?.intersects(displayBounds) == true
+        }) { return true }
+
+        // AppKit reports the active app's presentation mode. The front-to-back window list
+        // locates that app's foreground window for separate display Spaces.
+        guard edge == .top, presentation.contains(.fullScreen) else { return false }
+        guard let frontmostPID else { return true }
         let normalLayer = CGWindowLevelForKey(.normalWindow)
-        return windows.contains { window in
-            guard let layer = window[kCGWindowLayer as String] as? Int32,
-                  let value = window[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: value as CFDictionary),
-                  bounds.intersects(displayBounds) else { return false }
-            if layer == menuLayer { return true }
-            // A full-screen Space can reveal its menu bar during the dwell. Use the visible application
-            // surface, rather than a transient change in visibleFrame, to preserve system priority.
-            return edge == .top && layer == normalLayer
-                && bounds.minX <= displayBounds.minX + 1 && bounds.maxX >= displayBounds.maxX - 1
-                && bounds.minY <= displayBounds.minY + screen.safeAreaInsets.top + 1
-                && bounds.maxY >= displayBounds.maxY - 1
-        }
+        let foregroundWindow = windows.lazy.filter {
+            $0[kCGWindowOwnerPID as String] as? pid_t == frontmostPID
+                && $0[kCGWindowLayer as String] as? Int32 == normalLayer
+        }.compactMap { windowBounds($0) }.first { !$0.isEmpty }
+        guard let foregroundWindow else { return true }
+        return displayBounds.contains(CGPoint(x: foregroundWindow.midX, y: foregroundWindow.midY))
+    }
+
+    private static func windowBounds(_ window: [String: Any]) -> CGRect? {
+        guard let value = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
+        return CGRect(dictionaryRepresentation: value as CFDictionary)
     }
 }

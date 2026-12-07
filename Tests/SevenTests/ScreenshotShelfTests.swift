@@ -207,6 +207,24 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [entry.id.uuidString])
     }
 
+    func testCatalogRemovesDeletedAndCorruptRecordDirectoriesOnLaunch() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root)
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let valid = try XCTUnwrap(store.entries.first)
+        let deleted = root.appending(path: ".deleted-\(UUID().uuidString)")
+        let corrupt = root.appending(path: UUID().uuidString)
+        for folder in [deleted, corrupt] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try Data("invalid record metadata".utf8).write(to: folder.appending(path: "Record.json"))
+        }
+
+        let reopened = ScreenshotShelfStore(directory: root)
+        XCTAssertEqual(reopened.entries, [valid])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [valid.id.uuidString])
+    }
+
     func testClearInvalidatesAlreadyPreparedWriteAndDropsWaitingWrite() async throws {
         let root = try directory()
         let gate = ScreenshotShelfWriteGate()
@@ -282,6 +300,90 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 2)
         try press(53, characters: "")
         XCTAssertFalse(panel.isVisible)
+    }
+
+    func testShelfClearActionTracksWhetherRecordsExist() async throws {
+        _ = NSApplication.shared
+        let store = ScreenshotShelfStore(directory: try directory())
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let views = screenshotDescendants(of: try XCTUnwrap(panel.contentView))
+        let clear = try XCTUnwrap(views.compactMap { $0 as? NSButton }
+            .first { $0.title == L10n.text("screenshotShelf.clear") })
+        XCTAssertFalse(clear.isEnabled)
+
+        store.enqueue(try image())
+        await store.waitForWrites()
+        XCTAssertTrue(clear.isEnabled)
+        XCTAssertTrue(store.delete(try XCTUnwrap(store.entries.first).id))
+        XCTAssertFalse(clear.isEnabled)
+    }
+
+    func testNotchedDesktopMaximizedWindowAllowsTopEdge() {
+        let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notchHeight: CGFloat = 38
+        let maximized = CGRect(x: 0, y: notchHeight, width: display.width, height: display.height - notchHeight)
+        let windows = [windowInfo(layer: .normalWindow, bounds: maximized, pid: 42)]
+        XCTAssertFalse(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
+            edge: .top, displayBounds: display, windows: windows, presentation: [.autoHideDock], frontmostPID: 42
+        ), "A maximized desktop window above an auto-hidden Dock must not block the shelf.")
+    }
+
+    func testNativeFullscreenBlocksTopEdgeOnTheForegroundDisplay() {
+        let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let otherDisplay = display.offsetBy(dx: display.width, dy: 0)
+        let windows = [
+            windowInfo(layer: .normalWindow, bounds: otherDisplay, pid: 73),
+            windowInfo(layer: .normalWindow,
+                       bounds: CGRect(x: 0, y: 38, width: display.width / 2, height: display.height - 38), pid: 42),
+            windowInfo(layer: .normalWindow, bounds: otherDisplay, pid: 42)
+        ]
+        XCTAssertTrue(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
+            edge: .top, displayBounds: display, windows: windows, presentation: [.fullScreen], frontmostPID: 42
+        ))
+        XCTAssertFalse(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
+            edge: .top, displayBounds: otherDisplay, windows: windows, presentation: [.fullScreen], frontmostPID: 42
+        ))
+        XCTAssertFalse(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
+            edge: .left, displayBounds: display, windows: windows, presentation: [.fullScreen], frontmostPID: 42
+        ))
+    }
+
+    func testPopupMenuBlocksHoverOnlyOnItsDisplay() {
+        let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let menu = windowInfo(layer: .popUpMenuWindow, bounds: CGRect(x: 300, y: 36, width: 180, height: 260))
+        for edge in [ScreenshotShelfPosition.top, .left, .right] {
+            XCTAssertTrue(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
+                edge: edge, displayBounds: display, windows: [menu], presentation: [], frontmostPID: nil
+            ))
+            XCTAssertFalse(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
+                edge: edge, displayBounds: display.offsetBy(dx: display.width, dy: 0),
+                windows: [menu], presentation: [], frontmostPID: nil
+            ))
+        }
+    }
+
+    func testHoverRemainsSuppressedForOneSecondAfterDismissal() {
+        let watcher = ScreenshotShelfEdgeWatcher()
+        let dismissedAt = ContinuousClock.now
+        watcher.suppressReopen(at: dismissedAt)
+        XCTAssertTrue(watcher.isHoverSuppressed(at: dismissedAt))
+        XCTAssertTrue(watcher.isHoverSuppressed(at: dismissedAt.advanced(by: .milliseconds(999))))
+        let cooldownEnd = dismissedAt.advanced(by: .seconds(1))
+        XCTAssertFalse(watcher.isHoverSuppressed(at: cooldownEnd))
+        watcher.menuIsTracking = true
+        XCTAssertTrue(watcher.isHoverSuppressed(at: cooldownEnd))
+        watcher.menuIsTracking = false
+        XCTAssertFalse(watcher.isHoverSuppressed(at: cooldownEnd))
+    }
+
+    private func windowInfo(layer: CGWindowLevelKey, bounds: CGRect, pid: pid_t = 0) -> [String: Any] {
+        [
+            kCGWindowLayer as String: CGWindowLevelForKey(layer),
+            kCGWindowBounds as String: bounds.dictionaryRepresentation,
+            kCGWindowOwnerPID as String: pid
+        ]
     }
 
     func testTriggerIsRestrictedToTheMiddleOfAnExteriorEdge() throws {
