@@ -21,19 +21,20 @@ extension AppDelegate {
     @objc func clipboardOCR() { openClipboard(forOCR: true) }
     private func openClipboard(forOCR: Bool) {
         guard canOpenImageEntry else { return }
-        do { presentImportedImage(try ImageImport.clipboard(.general), forOCR: forOCR) }
+        do { presentImportedImage(try ImageImport.clipboard(.general), forOCR: forOCR, fromLocalFile: false) }
         catch { showImageImportError(error as? ImageImportError ?? .unreadable) }
     }
     func openImageFiles(_ urls: [URL], forOCR: Bool = true) {
         guard canOpenImageEntry else { return }
         guard urls.count == 1, let url = urls.first else { showImageImportError(.multipleFiles); return }
-        do { presentImportedImage(try ImageImport.file(url), forOCR: forOCR) }
+        do { presentImportedImage(try ImageImport.file(url), forOCR: forOCR, fromLocalFile: true) }
         catch { showImageImportError(error as? ImageImportError ?? .unreadable) }
     }
-    func presentImportedImage(_ image: NSImage, forOCR: Bool) {
+    private func presentImportedImage(_ image: NSImage, forOCR: Bool, fromLocalFile: Bool) {
         inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
         if forOCR { showScreenshotOCR(image); return }
-        ocrWindowController?.hide()
+        if fromLocalFile { ocrWindowController?.hideIfUnpinned() }
+        else { ocrWindowController?.hide() }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
         let context = ScreenshotCenteredEditorContext(screenFrame: screen.frame, background: nil)
         let editor = ScreenshotEditorWindowController(image: image, context: .centered(context))

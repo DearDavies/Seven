@@ -521,6 +521,41 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertFalse(coordinator.isCapturing)
     }
 
+    func testSelectionTreatsPointerJitterAsClickAndStartsDragPastThreshold() throws {
+        _ = NSApplication.shared
+        let screen = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let candidate = FrozenWindowCandidate(id: 1, frame: CGRect(x: 10, y: 10, width: 50, height: 50))
+        let frozen = try image(width: 100, height: 80)
+        let anchor = CGPoint(x: 20, y: 20)
+        let jitter = CGPoint(x: 21, y: 21)
+        let threshold = CGPoint(x: 24, y: 20)
+        let beyond = CGPoint(x: 25, y: 26)
+        func event(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        for points in [[jitter], [jitter, threshold], [jitter, beyond], [jitter, beyond, jitter]] {
+            var selectedRect: CGRect?
+            var selectedWindow: FrozenWindowCandidate?
+            let view = FrozenSelectionView(frame: screen, image: frozen, screenFrame: screen, candidates: [candidate],
+                                           fullScreen: {}, previousArea: {}, toggleWindow: { _ in }, finishWindows: {}) {
+                selectedRect = $0
+                selectedWindow = $1
+            }
+            view.mouseDown(with: try event(.leftMouseDown, at: anchor))
+            for point in points { view.mouseDragged(with: try event(.leftMouseDragged, at: point)) }
+            let end = try XCTUnwrap(points.last)
+            view.mouseUp(with: try event(.leftMouseUp, at: end))
+            if points.contains(beyond) {
+                XCTAssertNil(selectedWindow)
+                XCTAssertEqual(selectedRect, CGRect(x: anchor.x, y: anchor.y, width: end.x - anchor.x, height: end.y - anchor.y))
+            } else {
+                XCTAssertNil(selectedRect)
+                XCTAssertEqual(selectedWindow, candidate)
+            }
+        }
+    }
+
     func testCommandClicksToggleWindowsAndOnlyReleaseFinishesSelection() throws {
         _ = NSApplication.shared
         let first = FrozenWindowCandidate(id: 1, frame: CGRect(x: 10, y: 10, width: 20, height: 20))
@@ -603,6 +638,155 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
             XCTAssertEqual(pixel.redComponent, sample.redComponent, accuracy: 0.03)
             XCTAssertEqual(pixel.blueComponent, sample.blueComponent, accuracy: 0.03)
             XCTAssertEqual(pixel.alphaComponent, 1, accuracy: 0.01)
+        }
+    }
+
+    func testTransparentWindowCaptureUsesPixelsFromItsFrozenDesktopRegion() async throws {
+        let screen = CGRect(x: -80, y: 12, width: 100, height: 80)
+        let candidate = FrozenWindowCandidate(id: 1, frame: CGRect(x: -92, y: 65, width: 30, height: 20))
+        let desktop = try XCTUnwrap(CGContext(data: nil, width: 200, height: 160, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        desktop.setFillColor(NSColor.blue.cgColor)
+        desktop.fill(CGRect(x: 0, y: 0, width: 200, height: 160))
+        desktop.setFillColor(NSColor.red.cgColor)
+        desktop.fill(CGRect(x: 0, y: 100, width: 50, height: 60))
+        let frame = FrozenScreenshotFrame(screenFrame: screen, image: try XCTUnwrap(desktop.makeImage()))
+        let capture = FrozenCaptureFixture()
+        capture.frames = [frame]
+        let windows = IndependentWindowFixture()
+        windows.image = try solid(NSColor(deviceRed: 0, green: 0, blue: 0, alpha: 0), size: candidate.frame.size)
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCapture: windows)
+        var result: Result<NSImage, ScreenshotTranslationError>?
+        let completion = expectation(description: "Window capture completed")
+        coordinator.captureWindows([candidate], on: screen) {
+            result = $0
+            XCTAssertEqual(coordinator.lastSelectionContext?.localSelection, CGRect(x: 0, y: 53, width: 18, height: 20))
+            completion.fulfill()
+        }
+        await fulfillment(of: [completion], timeout: 2)
+        let output = try XCTUnwrap(result).get()
+        XCTAssertEqual(output.size, CGSize(width: 18, height: 20))
+        let bitmap = try XCTUnwrap(ScreenshotSaving.bitmap(output))
+        XCTAssertEqual(bitmap.pixelsWide, 36)
+        XCTAssertEqual(bitmap.pixelsHigh, 40)
+        let pixel = try XCTUnwrap(bitmap.colorAt(x: 10, y: 10)?.usingColorSpace(.deviceRGB))
+        XCTAssertEqual(pixel.alphaComponent, 1, accuracy: 0.01)
+        XCTAssertEqual(pixel.redComponent, 1, accuracy: 0.01)
+        XCTAssertEqual(pixel.blueComponent, 0, accuracy: 0.01)
+    }
+
+    func testVisiblePixelKeepsIndependentWindowPixelsAndTheirTransparency() async throws {
+        let screen = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let candidate = FrozenWindowCandidate(id: 1, frame: CGRect(x: 30, y: 20, width: 20, height: 20))
+        let capture = FrozenCaptureFixture()
+        capture.frames = [.init(screenFrame: screen, image: try image(width: 200, height: 160))]
+        let window = try XCTUnwrap(CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        window.setFillColor(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1 / 255).cgColor)
+        window.fill(CGRect(x: 39, y: 0, width: 1, height: 1))
+        let windows = IndependentWindowFixture()
+        windows.image = NSImage(cgImage: try XCTUnwrap(window.makeImage()), size: candidate.frame.size)
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCapture: windows)
+        var result: Result<NSImage, ScreenshotTranslationError>?
+        let completion = expectation(description: "Window capture completed")
+        coordinator.captureWindows([candidate], on: screen) {
+            result = $0
+            completion.fulfill()
+        }
+        await fulfillment(of: [completion], timeout: 2)
+        let bitmap = try XCTUnwrap(ScreenshotSaving.bitmap(try XCTUnwrap(result).get()))
+        XCTAssertEqual(try XCTUnwrap(bitmap.colorAt(x: 10, y: 10)).alphaComponent, 0)
+        let visible = try XCTUnwrap(bitmap.colorAt(x: 39, y: 39))
+        XCTAssertGreaterThan(visible.alphaComponent, 0)
+        XCTAssertLessThan(visible.alphaComponent, 0.01)
+    }
+
+    func testScreenshotEntriesFreezeBeforeHidingEitherOCRWindowState() async throws {
+        _ = NSApplication.shared
+        let capture = SuspendedFrozenCapture()
+        defer { capture.finishOutstandingRequests() }
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true }, defaults: defaults)
+        let screen = CGRect(x: 0, y: 0, width: 100, height: 80)
+        coordinator.rememberArea(CGRect(x: 20, y: 20, width: 40, height: 30), on: screen)
+        let delegate = AppDelegate(frozenScreenshotCapture: coordinator)
+        let entries: [(String, (AppDelegate) -> Void)] = [
+            ("region", { $0.captureScreenshot() }), ("full screen", { $0.captureFullScreen() }),
+            ("previous area", { $0.capturePreviousArea() }), ("image translation", { $0.captureImageTranslation() }),
+            ("scroll", { $0.captureLongScreenshot() }), ("screenshot translation", { $0.screenshotTranslate() })
+        ]
+        for pinned in [false, true] {
+            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            defer { ocr.close() }
+            if pinned { ocr.togglePin() }
+            delegate.ocrWindowController = ocr
+            for (label, start) in entries {
+                ocr.showWindow(nil)
+                let freeze = expectation(description: label)
+                var request: Int?
+                capture.onRequest = { index in
+                    request = index
+                    XCTAssertTrue(ocr.window?.isVisible == true, "\(label), pinned: \(pinned)")
+                    freeze.fulfill()
+                }
+                start(delegate)
+                await fulfillment(of: [freeze], timeout: 2)
+                delegate.cancelScreenshotWork()
+                if let request { capture.complete(request, with: []) }
+            }
+        }
+    }
+
+    func testStandaloneOCRHidesOnlyTheUnpinnedWindowBeforeFreeze() async throws {
+        _ = NSApplication.shared
+        let capture = SuspendedFrozenCapture()
+        defer { capture.finishOutstandingRequests() }
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()))
+        let delegate = AppDelegate(frozenScreenshotCapture: coordinator)
+        for pinned in [false, true] {
+            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            defer { ocr.close() }
+            if pinned { ocr.togglePin() }
+            delegate.ocrWindowController = ocr
+            ocr.showWindow(nil)
+            let freeze = expectation(description: "Standalone OCR freezes the screen")
+            capture.onRequest = { _ in
+                XCTAssertEqual(ocr.window?.isVisible, pinned)
+                freeze.fulfill()
+            }
+            delegate.captureOCR()
+            await fulfillment(of: [freeze], timeout: 2)
+            delegate.cancelScreenshotWork()
+            capture.finishOutstandingRequests()
+        }
+    }
+
+    func testFrozenSelectionTakingFocusHidesOnlyTheUnpinnedOCRWindow() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let panel = ScreenshotEditorOverlayPanel(
+            contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let frozen = try image(width: 100, height: 80)
+        let backdrop = FrozenScreenshotBackdrop(frame: frame, image: frozen)
+        panel.contentView = backdrop
+        let selection = FrozenSelectionView(frame: frame, image: frozen, screenFrame: frame, candidates: [],
+            fullScreen: {}, previousArea: {}, toggleWindow: { _ in }, finishWindows: {}) { _, _ in }
+        backdrop.install(selection)
+
+        for pinned in [false, true] {
+            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            defer { ocr.close() }
+            if pinned { ocr.togglePin() }
+            ocr.showWindow(nil)
+            XCTAssertTrue(ocr.window?.isVisible == true)
+            // Deliver AppKit's focus event without depending on which application owns the desktop.
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: panel)
+            XCTAssertEqual(ocr.window?.isVisible, pinned)
         }
     }
 
@@ -725,13 +909,14 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
 
 extension FrozenScreenshotCaptureTests {
     func testExplicitTranslationWindowCanBeSelectedWithoutAllowingDockOverlays() {
-        func item(_ id: Int, layer: Int) -> [String: Any] {
+        func item(_ id: Int, layer: Int, alpha: Double = 1) -> [String: Any] {
             [kCGWindowNumber as String: NSNumber(value: id), kCGWindowLayer as String: layer,
-             kCGWindowBounds as String: ["X": 10, "Y": 10, "Width": 300, "Height": 200]]
+             kCGWindowAlpha as String: alpha, kCGWindowBounds as String: ["X": 10, "Y": 10, "Width": 300, "Height": 200]]
         }
         let items = [item(1, layer: Int(NSWindow.Level.statusBar.rawValue)),
-                     item(2, layer: Int(CGWindowLevelForKey(.dockWindow))), item(3, layer: 0)]
-        let candidates = FrozenWindowCandidate.candidates(from: items, primaryScreenTop: 1000, includingWindowIDs: [1])
+                     item(2, layer: Int(CGWindowLevelForKey(.dockWindow))), item(3, layer: 0),
+                     item(4, layer: 0, alpha: 0), item(5, layer: Int(NSWindow.Level.statusBar.rawValue), alpha: 0)]
+        let candidates = FrozenWindowCandidate.candidates(from: items, primaryScreenTop: 1000, includingWindowIDs: [1, 5])
         XCTAssertEqual(candidates.map(\.id), [1, 3])
     }
 

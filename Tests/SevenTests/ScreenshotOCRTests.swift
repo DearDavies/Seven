@@ -58,6 +58,55 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         }
     }
 
+    func testEmptyOCRWindowUsesThemeInkAfterAsyncRecognition() async throws {
+        _ = NSApplication.shared
+        let theme = ThemeManager.shared
+        let previousMode = theme.appearanceMode
+        let storedMode = UserDefaults.standard.object(forKey: AppearanceMode.storageKey)
+        theme.selectAppearanceMode(.dark)
+        XCTAssertEqual(theme.palette.variant, .dark)
+        defer {
+            theme.selectAppearanceMode(previousMode)
+            UserDefaults.standard.set(storedMode, forKey: AppearanceMode.storageKey)
+        }
+
+        let recognizer = HeldScreenshotRecognizer()
+        let controller = ScreenshotOCRWindowController(
+            image: try fixture(), recognizer: recognizer, defaults: nil, copy: { _ in true })
+        defer { controller.close() }
+        XCTAssertEqual(controller.textView.textStorage?.length, 0)
+        for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
+        await recognizer.release()
+        for _ in 0..<100 where controller.isRecognizing { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(controller.textView.string, "late result")
+        let storage = try XCTUnwrap(controller.textView.textStorage)
+        XCTAssertGreaterThan(storage.length, 0)
+        guard storage.length > 0 else { return }
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, theme.palette.ink)
+        XCTAssertEqual(storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont, controller.textView.font)
+        XCTAssertEqual(controller.textView.typingAttributes[.foregroundColor] as? NSColor, theme.palette.ink)
+    }
+
+    func testOpeningLocalImageForEditingHidesOnlyTheUnpinnedOCRWindow() throws {
+        _ = NSApplication.shared
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
+        try XCTUnwrap(fixture().tiffRepresentation).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        for pinned in [false, true] {
+            let delegate = AppDelegate()
+            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            defer { ocr.close() }
+            if pinned { ocr.togglePin() }
+            ocr.showWindow(nil)
+            delegate.ocrWindowController = ocr
+            delegate.openImageFiles([url], forOCR: false)
+            let editor = try XCTUnwrap(delegate.screenshotEditors.first)
+            defer { editor.close() }
+            XCTAssertTrue(editor.window?.isVisible == true)
+            XCTAssertEqual(ocr.window?.isVisible, pinned)
+        }
+    }
+
     func testClosingOCRWindowCancelsRecognitionAndDiscardsItsLateResult() async throws {
         _ = NSApplication.shared
         for closeNatively in [false, true] {

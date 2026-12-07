@@ -214,6 +214,33 @@ extension ScreenshotEditorTests {
         return NSImage(cgImage: try XCTUnwrap(context.makeImage()), size: CGSize(width: 100, height: 50))
     }
 
+    func testSelectionClipsOverflowingAnnotationsInTheEditorAndExport() throws {
+        let canvas = ScreenshotEditorCanvas(image: try outputFixture())
+        let parent = NSView(frame: CGRect(x: 0, y: 0, width: 160, height: 90))
+        parent.addSubview(canvas)
+        let overflowingText = NSView(frame: CGRect(x: 90, y: 35, width: 40, height: 15))
+        canvas.addSubview(overflowingText)
+        XCTAssertEqual(overflowingText.visibleRect.maxX, 10)
+
+        let annotation = ScreenshotEditorStroke(id: UUID(), tool: .rectangle, start: CGPoint(x: 90, y: -10),
+            end: CGPoint(x: 120, y: 20), color: .blue, width: 3, opacity: 1, filled: true)
+        canvas.document.commit(annotation)
+        canvas.outputCornerRadius = 20
+        let mask = try XCTUnwrap(canvas.layer?.mask as? CAShapeLayer)
+        let path = try XCTUnwrap(mask.path)
+        XCTAssertFalse(path.contains(CGPoint(x: 99, y: 1)))
+        XCTAssertTrue(path.contains(CGPoint(x: 99, y: 12)))
+
+        let bitmap = try XCTUnwrap(ScreenshotSaving.bitmap(canvas.renderedImage()))
+        XCTAssertEqual(bitmap.pixelsWide, 200)
+        XCTAssertEqual(bitmap.pixelsHigh, 100)
+        XCTAssertEqual(try XCTUnwrap(bitmap.colorAt(x: 198, y: 98)).alphaComponent, 0, accuracy: 0.01)
+        let inside = try XCTUnwrap(bitmap.colorAt(x: 198, y: 76)?.usingColorSpace(.deviceRGB))
+        XCTAssertEqual(inside.alphaComponent, 1, accuracy: 0.01)
+        XCTAssertEqual(inside.blueComponent, 1, accuracy: 0.01)
+        XCTAssertEqual(inside.redComponent, 0, accuracy: 0.01)
+    }
+
     func testExportCutsAllLayersIntoTransparentRetinaCornersWithoutChangingSize() throws {
         let canvas = ScreenshotEditorCanvas(image: try outputFixture())
         let square = ScreenshotEditorStroke(id: UUID(), tool: .rectangle, start: .zero, end: CGPoint(x: 100, y: 50), color: .blue, width: 3, opacity: 1, filled: true)

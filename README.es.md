@@ -60,9 +60,9 @@
 ### Captura, anota y fija en pantalla
 
 - **Regiones, ventanas y selección inteligente** — Congela la pantalla para seleccionar áreas, ventanas o controles de la interfaz, combinar varias ventanas, restaurar la última región o copiar colores HEX.
-- **Anotación no destructiva** — Añade flechas, formas, llamadas numeradas, texto, pixelado o foco destacado con deshacer/rehacer, exportación PNG/JPG a resolución original y menú Compartir de macOS con opción de copiar la imagen. En el editor de capturas con desplazamiento puedes recorrer la imagen.
+- **Anotación no destructiva** — Añade flechas, formas, llamadas numeradas, texto, pixelado o foco destacado con deshacer/rehacer, exportación PNG/JPG a resolución original y menú Compartir de macOS con opción de copiar la imagen. En el editor de capturas con desplazamiento puedes recorrer la imagen. Las anotaciones se recortan al área seleccionada en el editor y al exportar.
 - **Captura con desplazamiento** — Desplázate arriba o abajo para unir una captura larga con vista previa en vivo, y después anota, copia, guarda, fija o extrae texto.
-- **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto sobre otras ventanas con zoom, opacidad y reanotación en el sitio.
+- **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto sobre otras ventanas con zoom, opacidad y reanotación en el sitio. Fijar una captura desde el editor es silencioso.
 
 <table>
   <tr>
@@ -79,7 +79,7 @@
 
 ### OCR local y personalización
 
-- **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión, con selección directa sobre la imagen original, reorganización de párrafos, copia silenciosa al portapapeles e importación desde Finder, arrastrar y soltar o portapapeles. En los ajustes de OCR puedes desactivar la detección automática de códigos QR, la copia automática de resultados o la selección de texto en la imagen original.
+- **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión, con selección directa sobre la imagen original, reorganización de párrafos, copia silenciosa al portapapeles e importación desde Finder, arrastrar y soltar o portapapeles. En los ajustes de OCR puedes desactivar la detección automática de códigos QR, la copia automática de resultados o la selección de texto en la imagen original. Las capturas pueden incluir la ventana de OCR. Al iniciar OCR de forma independiente o abrir una imagen local para editarla, la ventana de OCR permanece visible si está fijada.
 - **OCR visual con IA (opcional)** — El reconocimiento inicial y el OCR silencioso siempre usan Apple Vision en local; también puedes añadir modelos con visión en Ajustes y la imagen actual solo se envía al endpoint elegido cuando seleccionas ese servicio o vuelves a ejecutarlo.
 - **Temas y preferencias** — Configura atajos globales, orden de servicios de traducción y OCR, barra de captura y seis idiomas de interfaz; elige temas distintos para modo claro y oscuro mientras Ajustes conserva el aspecto nativo de macOS con el color de acento del tema.
 

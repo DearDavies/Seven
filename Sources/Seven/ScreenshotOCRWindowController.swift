@@ -154,6 +154,8 @@ import UniformTypeIdentifiers
         contentFontObserver = contentFontSize.$points.sink { [weak self] in self?.applyContentFontSize($0) }
         ThemeManager.shared.register(self)
         window.delegate = self; restoreGeometry()
+        NotificationCenter.default.addObserver(self, selector: #selector(captureOverlayDidBecomeKey(_:)),
+            name: NSWindow.didBecomeKeyNotification, object: nil)
         if let layoutSource {
             localResults[language] = layoutSource
             textView.string = layoutSource.formatted(as: layoutMode)
@@ -175,6 +177,7 @@ import UniformTypeIdentifiers
         window?.backgroundColor = palette.windowBackground
         split.applyTheme(palette)
         textView.textColor = palette.ink
+        textView.typingAttributes[.foregroundColor] = palette.ink
         textView.applyThemeSelection(palette)
         progressLabel.textColor = statusTextColor(in: palette)
         textPanel.fillColor = palette.blockFill
@@ -307,6 +310,12 @@ import UniformTypeIdentifiers
             MainActor.assumeIsolated { self?.dismissForOutsideClick(nil) }
         }
     }
+    @objc private func captureOverlayDidBecomeKey(_ notification: Notification) {
+        guard let overlay = notification.object as? ScreenshotEditorOverlayPanel, overlay.frozenBackdrop != nil else { return }
+        // Screenshot overlays become key only after the frozen desktop is available.
+        dismissForOutsideClick(overlay)
+    }
+
     func dismissForOutsideClick(_ clickedWindow: NSWindow?) {
         guard !isPinned, !menuTracking, window?.isVisible == true, window?.attachedSheet == nil,
               NSApp.modalWindow == nil else { return }
@@ -692,7 +701,9 @@ import UniformTypeIdentifiers
             replacingText = false
         }
         guard textView.shouldChangeText(in: range, replacementString: text) else { return false }
-        storage.replaceCharacters(in: range, with: text)
+        var attributes: [NSAttributedString.Key: Any] = [.foregroundColor: ThemeManager.shared.palette.ink]
+        attributes[.font] = textView.font
+        storage.replaceCharacters(in: range, with: NSAttributedString(string: text, attributes: attributes))
         textView.didChangeText()
         return true
     }
@@ -756,6 +767,11 @@ import UniformTypeIdentifiers
         cancelButton.isHidden = !isRecognizing
         statusOverlay.isHidden = progressLabel.stringValue.isEmpty
     }
+    func hideIfUnpinned() {
+        guard !isPinned, window?.isVisible == true else { return }
+        hide()
+    }
+
     /// Hiding retains the current OCR session so it can be reopened, and stops any explicit AI request.
     func hide() {
         saveGeometry(); window?.orderOut(nil); stopOutsideMonitoring()

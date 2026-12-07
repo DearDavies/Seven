@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var replacementMenuItem: NSMenuItem!
     internal var inputMenuItem: NSMenuItem!
     internal let selectionReader = SelectionReader()
-    internal let frozenScreenshotCapture = FrozenScreenshotCaptureCoordinator()
+    internal let frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator
     internal var scrollCapture: ScreenshotScrollWindowController?
     internal var screenshotEditors: [ScreenshotEditorWindowController] = []
     internal let textRecognizer: TextRecognizing = VisionTextRecognizer()
@@ -79,8 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal private(set) lazy var updater = AppUpdater.makeForCurrentApp(defaults: .standard)
     internal private(set) var onboardingWindowController: OnboardingWindowController?
 
-    init(onboarding: OnboardingFlow? = nil) {
+    init(onboarding: OnboardingFlow? = nil, frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator? = nil) {
         self.onboarding = onboarding
+        self.frozenScreenshotCapture = frozenScreenshotCapture ?? FrozenScreenshotCaptureCoordinator()
         super.init()
     }
 

@@ -521,10 +521,13 @@ import AppKit
         if toolbarPanel.frame.origin != main.origin { toolbarPanel.setFrameOrigin(main.origin) }
         if sizePanel.frame.origin != placement.dimensions.origin { sizePanel.setFrameOrigin(placement.dimensions.origin) }
     }
-    private func didExport(_ image:NSImage? = nil) {
+    private func didExport(_ image:NSImage? = nil, playsCompletionSound: Bool = true) {
         guard !editingFinished else{return}
         if isPinEditing { onPinUpdate?(image ?? output(),canvas.document) }
-        if !isPinEditing,!playedCompletionSound,capturePreferences.completionSound {playedCompletionSound=true;soundPlayer()}
+        if playsCompletionSound, !isPinEditing, !playedCompletionSound, capturePreferences.completionSound {
+            playedCompletionSound = true
+            soundPlayer()
+        }
         onExportSuccess?(); close()
     }
     @objc private func updatePin() { didExport() }
@@ -865,7 +868,7 @@ import AppKit
             ? window.map { $0.convertToScreen(canvas.convert(canvas.bounds, to: nil)) }
             : nil
         onPin(image, placement)
-        didExport(image)
+        didExport(image, playsCompletionSound: false)
     }
     @objc private func ocrImage(){if let onOCR {let image=flatOutput();onOCR(image);didExport(image)}}
     @objc private func scrollImage(){onScroll?(output())}
@@ -1668,6 +1671,7 @@ import AppKit
         self.lineRecognizer = lineRecognizer
         self.image=image; self.effects=ScreenshotEditorEffects(base:image)
         super.init(frame:NSRect(origin:.zero,size:image.size))
+        clipsToBounds = true
         wantsLayer = image.screenshotBands == nil
         layersOverlay.frame = bounds
         layersOverlay.autoresizingMask = [.width, .height]

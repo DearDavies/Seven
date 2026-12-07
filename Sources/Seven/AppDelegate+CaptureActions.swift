@@ -18,7 +18,6 @@ extension AppDelegate {
     @objc func captureLongScreenshot() {
         guard canOpenImageEntry else { return }
         inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
-        ocrWindowController?.hide()
         let token = screenshotGate.begin()
         frozenScreenshotCapture.start(purpose: .scroll) { [weak self] result in
             guard let self, self.screenshotGate.finish(token) else { return }
@@ -39,7 +38,6 @@ extension AppDelegate {
         inputReplacement.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()
-        ocrWindowController?.hide()
         screenshotEditors.removeAll { $0.window?.isVisible != true }
         let completion: FrozenScreenshotCaptureCoordinator.Completion = { [weak self] result in
             guard let self else { return }
@@ -118,7 +116,6 @@ extension AppDelegate {
         cancelSelectionWork()
         cancelScreenshotWork()
         model.cancel()
-        ocrWindowController?.hide()
         let generation = screenshotGate.begin()
         let anchor = NSEvent.mouseLocation
         Task { await logger.record(.info, "screenshot_requested", metadata: [

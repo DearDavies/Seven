@@ -323,13 +323,29 @@ final class FrozenScreenshotCaptureCoordinator {
         windowCaptureTask = Task { [weak self] in
             guard let self else { return }
             do {
+                var resolvedCandidates = candidates
                 var images: [NSImage] = []
-                for candidate in candidates {
+                for (index, candidate) in candidates.enumerated() {
                     try Task.checkCancellation()
-                    images.append(try await self.windowCapture.capture(candidate))
+                    let image = try await self.windowCapture.capture(candidate)
+                    try Task.checkCancellation()
+                    guard let raster = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                        throw ScreenshotTranslationError.captureFailed
+                    }
+                    guard FrozenMultiWindowComposition.isFullyTransparent(raster) else {
+                        images.append(image)
+                        continue
+                    }
+                    guard let backgroundImage else { throw ScreenshotTranslationError.captureFailed }
+                    let visibleFrame = candidate.frame.intersection(screenFrame)
+                    let localRect = visibleFrame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY)
+                    let desktop = FrozenScreenshotFrame(screenFrame: screenFrame, image: backgroundImage)
+                    guard let crop = desktop.croppedImage(in: localRect) else { throw ScreenshotTranslationError.captureFailed }
+                    resolvedCandidates[index] = FrozenWindowCandidate(id: candidate.id, frame: visibleFrame, ownerPID: candidate.ownerPID)
+                    images.append(crop)
                 }
                 guard self.captureGeneration == token, !Task.isCancelled else { return }
-                guard let context = FrozenMultiWindowComposition.selectionContext(candidates: candidates, images: images, screenFrame: screenFrame, backgroundImage: backgroundImage),
+                guard let context = FrozenMultiWindowComposition.selectionContext(candidates: resolvedCandidates, images: images, screenFrame: screenFrame, backgroundImage: backgroundImage),
                       let image = context.croppedImage(in: context.localSelection) else { throw ScreenshotTranslationError.captureFailed }
                 self.lastCaptureRect = nil; self.lastCaptureScreenFrame = nil
                 self.finish(.success(image), token: token, editorContext: context)
@@ -417,6 +433,7 @@ final class FrozenSelectionView: ThemedDrawingView {
     private var anchor: CGPoint?
     private var dragged = false
     private var awaitingWindowCapture = false
+    private static let dragThreshold: CGFloat = 4
     private(set) var selection = CGRect.zero
     private var tracking: NSTrackingArea?
     private let outputCornerRadius: CGFloat
@@ -626,6 +643,7 @@ final class FrozenSelectionView: ThemedDrawingView {
     override func mouseDragged(with event: NSEvent) {
         guard !awaitingWindowCapture, let anchor else { return }
         let point = convert(event.locationInWindow, from: nil)
+        guard dragged || hypot(point.x - anchor.x, point.y - anchor.y) > Self.dragThreshold else { return }
         dragged = true
         smartTarget = nil
         hovered = nil

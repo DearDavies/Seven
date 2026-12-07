@@ -103,6 +103,31 @@ import XCTest
         XCTAssertTrue(title.hasSuffix("\t\(close.shortcut.displayName)"))
         XCTAssertTrue(pin.handleKey(try key("k",code:UInt16(kVK_ANSI_K),flags:[.command,.option])));XCTAssertTrue(pin.isClosed)
     }
+    func testPinExportIsSilentWhileCopyPlaysTheEnabledCompletionSound() throws {
+        let name = "CaptureSound." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: ScreenshotCapturePreferences.completionSoundKey)
+        let preferences = ScreenshotToolPreferences(defaults: defaults)
+        var sounds = 0
+        var pins = 0
+        var copies = 0
+        let pin = makeScreenshotEditorForTesting(image: image(), preferences: preferences, soundPlayer: { sounds += 1 })
+        defer { pin.close() }
+        pin.onPin = { _, _ in pins += 1 }
+        pin.performScrollAction(.pin)
+        XCTAssertEqual(pins, 1)
+        XCTAssertEqual(sounds, 0)
+
+        let copy = makeScreenshotEditorForTesting(image: image(), preferences: preferences,
+            clipboardWriter: { _ in copies += 1
+                return true }, soundPlayer: { sounds += 1 })
+        defer { copy.close() }
+        copy.performScrollAction(.copy)
+        XCTAssertEqual(copies, 1)
+        XCTAssertEqual(sounds, 1)
+    }
+
     func testCompletionSoundOnlyPlaysOnSuccessfulCaptureAndCanBeDisabled() throws {
         let name="CaptureSound.\(UUID().uuidString)",defaults=try XCTUnwrap(UserDefaults(suiteName:name));defer{defaults.removePersistentDomain(forName:name)}
         defaults.set(true, forKey: ScreenshotCapturePreferences.completionSoundKey)
