@@ -519,6 +519,37 @@ final class CrashAnalyticsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: retiredDir.path))
     }
 
+    func testSymlinkCacheRootRefusesEnumerationAndPreservesExternalUUIDSentinel() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "SevenTests.SentrySymlink.\(UUID().uuidString)", directoryHint: .isDirectory)
+        let externalTarget = root.appending(path: "ExternalTarget", directoryHint: .isDirectory)
+        let externalUUID = UUID().uuidString
+        let externalUUIDDir = externalTarget.appending(path: externalUUID, directoryHint: .isDirectory)
+        let externalSentinel = externalUUIDDir.appending(path: "keep.txt")
+        let symlinkCacheRoot = root.appending(path: "SentryCache", directoryHint: .isDirectory)
+
+        try FileManager.default.createDirectory(at: externalUUIDDir, withIntermediateDirectories: true)
+        try Data("precious".utf8).write(to: externalSentinel)
+        try FileManager.default.createSymbolicLink(at: symlinkCacheRoot, withDestinationURL: externalTarget)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let backend = SentryCrashAnalyticsBackend(cacheDirectory: symlinkCacheRoot)
+        let remaining = backend.purgeRetiredGenerations([externalUUID], activeGenerationID: nil)
+        XCTAssertEqual(remaining, [externalUUID], "Symlinked cache root must not be followed or cleared")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: externalSentinel.path),
+            "External UUID directory behind a symlinked cache root must remain untouched"
+        )
+
+        // Starting into a symlinked cache root must also refuse to create directories inside the external target.
+        let newGen = UUID().uuidString
+        backend.start(configuration: configuration(dsn: "https://testkey@example.invalid/12345"), consentGenerationID: newGen)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: externalTarget.appending(path: newGen).path),
+            "start() must refuse to follow a symlinked cache root"
+        )
+    }
+
     func testRevokedTokenOverlappingStopLoadingDoesNotDeliverErrorAfterStopLoading() {
         let request = URLRequest(url: URL(string: "https://example.invalid/api/12345/envelope/")!)
         let client = StopOnReceiveURLProtocolClient()

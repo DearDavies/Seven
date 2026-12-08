@@ -552,7 +552,9 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
     }
 
     func start(configuration: CrashAnalyticsConfiguration, consentGenerationID: String) {
-        guard let generationDirectory = directory(forGenerationID: consentGenerationID) else {
+        guard !Self.isSymlink(cacheDirectory),
+              let generationDirectory = directory(forGenerationID: consentGenerationID),
+              !Self.isSymlink(generationDirectory) else {
             return
         }
         let forwardSession = makeForwardSession()
@@ -567,6 +569,12 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         // Use a stable private cache subdirectory per consent generation so crashes replay and INSTALLATION stays stable
         // across restarts during the same consent period, while re-enabling after opt-out always starts in a fresh root.
         try? FileManager.default.createDirectory(at: generationDirectory, withIntermediateDirectories: true)
+        guard Self.isRealDirectory(cacheDirectory), Self.isRealDirectory(generationDirectory) else {
+            CrashAnalyticsTransportGate.shared.revoke(token: token)
+            activeToken = nil
+            activeSession = nil
+            return
+        }
 
         let cachePath = generationDirectory.path
         SentrySDK.start { options in
@@ -621,7 +629,20 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         where id != normalizedActive && !candidates.contains(id) {
             candidates.append(id)
         }
-        // Also sweep any orphaned UUID generation subdirectories left behind by an interrupted opt-out.
+
+        // Refuse to follow a symlinked cache root; never enumerate or delete anything through a symlink.
+        var rootStat = stat()
+        if lstat(cacheDirectory.path, &rootStat) != 0 {
+            if errno == ENOENT {
+                return []
+            }
+            return candidates
+        }
+        guard (rootStat.st_mode & S_IFMT) == S_IFDIR else {
+            return candidates
+        }
+
+        // Also sweep any orphaned real UUID generation subdirectories left behind by an interrupted opt-out.
         if let entries = try? manager.contentsOfDirectory(atPath: cacheDirectory.path) {
             for entry in entries {
                 if let valid = CrashAnalyticsController.validatedGenerationID(entry),
@@ -635,6 +656,18 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         var remaining: [String] = []
         for id in candidates {
             guard let directory = directory(forGenerationID: id) else { continue }
+            var childStat = stat()
+            if lstat(directory.path, &childStat) != 0 {
+                if errno == ENOENT {
+                    continue
+                }
+                remaining.append(id)
+                continue
+            }
+            // Only remove real direct subdirectories; never follow or remove unexpected symlinks/files.
+            guard (childStat.st_mode & S_IFMT) == S_IFDIR else {
+                continue
+            }
             do {
                 try manager.removeItem(at: directory)
             } catch let error as NSError where Self.isNotFoundError(error) {
@@ -652,6 +685,18 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         let candidate = root.appending(path: valid, directoryHint: .isDirectory).standardizedFileURL
         guard candidate.deletingLastPathComponent().path == root.path else { return nil }
         return candidate
+    }
+
+    private static func isRealDirectory(_ url: URL) -> Bool {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFDIR
+    }
+
+    private static func isSymlink(_ url: URL) -> Bool {
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFLNK
     }
 
     private static func isNotFoundError(_ error: NSError) -> Bool {
