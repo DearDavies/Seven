@@ -8,7 +8,8 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     let scroll = ScreenshotShelfScrollView()
     let emptyLabel = NSTextField(labelWithString: "")
     let countLabel = NSTextField(labelWithString: "")
-    let keepOpenButton = ScreenshotToolbarButton(symbol: "lock", title: "", target: nil, action: nil)
+    /// Seven's window pin: an outline pin that fills, turns accent and wiggles when the shelf is kept open.
+    let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"))
     let clearButton = ScreenshotToolbarButton(symbol: "trash", title: "", target: nil, action: nil)
     private let divider = NSView()
     private let backButton = ScreenshotShelfPageButton(symbol: "chevron.left")
@@ -43,7 +44,6 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         countLabel.font = Design.Text.noteDigits.nsFont
         countLabel.alignment = .right
         divider.wantsLayer = true
-        keepOpenButton.setButtonType(.pushOnPushOff)
         for button in [keepOpenButton, clearButton] { button.translatesAutoresizingMaskIntoConstraints = true }
         scroll.wantsLayer = true
         scroll.layer?.mask = fade
@@ -176,6 +176,14 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     }
 
     private var hairline: CGFloat { 1 / (window?.backingScaleFactor ?? 2) }
+
+    /// Shows Keep Open the way Seven's other windows show pinning.
+    func setKeepOpen(_ on: Bool, animated: Bool) {
+        keepOpenButton.setSymbol(on ? "pin.fill" : "pin", animated: animated)
+        if animated, on { keepOpenButton.wiggle() }
+        keepOpenButton.setThemeTint(on ? .accent : .inkSecondary)
+        keepOpenButton.setAccessibilityValue(L10n.text(on ? "pinned" : "unpinned"))
+    }
 
     /// Fades the row's ends and shows a page button only toward content that is out of view.
     func updateScrollAffordances() {

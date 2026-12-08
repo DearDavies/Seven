@@ -62,7 +62,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// Keeps the shelf open across copies, drags and pins until the user turns it off or presses Esc.
     private var hoverResume: Task<Void, Never>?
     private var hoverSuspended = false
-    private(set) var keepsOpen = false { didSet { surface.keepOpenButton.state = keepsOpen ? .on : .off } }
+    private(set) var keepsOpen = false {
+        didSet { if keepsOpen != oldValue { surface.setKeepOpen(keepsOpen, animated: isPresented && animationsEnabled) } }
+    }
     private var feedback: Task<Void, Never>?
     private var copiedID: UUID?
     private var presentationID = UUID()
@@ -194,11 +196,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         title = L10n.text("screenshotShelf.title")
         emptyLabel.stringValue = L10n.text("screenshotShelf.empty")
         collection.setAccessibilityLabel(title)
-        for (button, key) in [(surface.keepOpenButton, "screenshotShelf.keepOpen"), (surface.clearButton, "screenshotShelf.clearContext")] {
-            let title = L10n.text(key)
-            button.toolTip = title
-            button.setAccessibilityLabel(title)
-        }
+        surface.keepOpenButton.updateLocalizedLabel(L10n.text("screenshotShelf.keepOpen"))
+        surface.keepOpenButton.setAccessibilityValue(L10n.text(keepsOpen ? "pinned" : "unpinned"))
+        let clear = L10n.text("screenshotShelf.clearContext")
+        surface.clearButton.toolTip = clear
+        surface.clearButton.setAccessibilityLabel(clear)
         updateCount(entries.count)
         if isPresented {
             updatePlacement(count: entries.count)
