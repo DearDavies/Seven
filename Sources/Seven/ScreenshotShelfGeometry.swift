@@ -71,6 +71,30 @@ enum ScreenshotShelfGeometry {
         }
     }
 
+    /// The window frame that keeps up to `room` on the edge side for a bar travelling toward its edge, and where the
+    /// bar sits inside it. The room ends at the panel's own screen, so it never reaches over a neighboring display;
+    /// the bar is cut off at the screen edge instead.
+    static func travelFrame(panel: CGRect, edge: ScreenshotShelfPosition, room: CGFloat,
+                            screen: CGRect) -> (frame: CGRect, bar: CGRect) {
+        let available = switch edge {
+        case .left: panel.minX - screen.minX
+        case .right: screen.maxX - panel.maxX
+        case .top, .manual: screen.maxY - panel.maxY
+        }
+        let room = min(room, max(0, available))
+        var frame = panel
+        var bar = CGRect(origin: .zero, size: panel.size)
+        switch edge {
+        case .left:
+            frame.origin.x -= room
+            frame.size.width += room
+            bar.origin.x = room
+        case .right: frame.size.width += room
+        case .top, .manual: frame.size.height += room
+        }
+        return (frame, bar)
+    }
+
     /// Room for the column along a side edge, used to fit whole cards rather than cut one off.
     static func sideColumnRoom(screen: CGRect, visible: CGRect, safeTop: CGFloat, edgeGap: CGFloat) -> CGFloat {
         max(0, min(visible.maxY, screen.maxY - safeTop) - visible.minY - 2 * edgeGap)

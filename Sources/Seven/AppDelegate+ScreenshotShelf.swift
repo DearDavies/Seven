@@ -6,7 +6,7 @@ extension AppDelegate {
         screenshotShelfEdgeWatcher.canOpen = { [weak self] in
             guard let self else { return false }
             return self.screenshotShelfPreferences.isEnabled && self.canOpenScreenshotShelf
-                && self.screenshotShelfPanel?.isVisible != true
+                && self.screenshotShelfPanel?.isPresented != true
                 && !self.screenshotShelfPreferences.store.entries.isEmpty
         }
         screenshotShelfEdgeWatcher.open = { [weak self] screen in self?.showScreenshotShelf(on: screen, fromEdge: true) }
@@ -29,7 +29,8 @@ extension AppDelegate {
     }
 
     @objc func toggleScreenshotShelf() {
-        if screenshotShelfPanel?.isVisible == true {
+        // A shelf still fading out counts as closed, so the shortcut turns it around.
+        if screenshotShelfPanel?.isPresented == true {
             hideScreenshotShelf()
         } else if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
             showScreenshotShelf(on: screen)

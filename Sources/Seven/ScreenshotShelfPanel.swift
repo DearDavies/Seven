@@ -71,7 +71,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var travelRoom: CGFloat = 0
     /// Set from an animated close until its fade ends; an opening in between turns the bar around.
     private var isClosing = false
-    private var isPresented = false
+    /// False from the moment a close begins, while the bar may still be fading out.
+    private(set) var isPresented = false
     private var blocksPointerDismissal: Bool {
         keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil
     }
@@ -321,18 +322,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// so a bar moving toward its edge is never cut off by the window frame. At rest the room is zero.
     private func applyFrame(room: CGFloat) {
         travelRoom = room
-        var frame = targetFrame
-        var bar = CGRect(origin: .zero, size: targetFrame.size)
-        switch edge {
-        case .left:
-            frame.origin.x -= room
-            frame.size.width += room
-            bar.origin.x = room
-        case .right: frame.size.width += room
-        case .top, .manual: frame.size.height += room
-        }
-        setFrame(frame, display: isVisible)
-        surface.frame = bar
+        let travel = ScreenshotShelfGeometry.travelFrame(panel: targetFrame, edge: edge, room: room,
+                                                         screen: anchorScreen?.frame ?? targetFrame)
+        setFrame(travel.frame, display: isVisible)
+        surface.frame = travel.bar
     }
 
     /// Ends any motion and shows the bar at full opacity in place.
@@ -597,7 +590,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func finishCopyFeedback() {
         feedback = nil
-        guard keepsOpen else { dismiss(animated: true); return }
+        // A menu, confirmation or drag the user started meanwhile keeps the shelf open.
+        guard keepsOpen || blocksPointerDismissal else { dismiss(animated: true); return }
         let id = copiedID
         copiedID = nil
         if let index = entries.firstIndex(where: { $0.id == id }) {
@@ -765,15 +759,20 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             let exports = try beginDragExports(for: ids)
             guard !exports.isEmpty else { return }
             let offset = Design.Space.xs
+            let images = dragImages(for: ids, grabbed: id, grabbedImage: tile.image)
             let items = exports.enumerated().map { index, export in
                 let item = NSDraggingItem(pasteboardWriter: export.pasteboardWriter())
                 let frame = tile.bounds.offsetBy(dx: CGFloat(index) * offset, dy: CGFloat(index) * offset)
-                let image = index == 0 ? tile.image : thumbnail(for: ids[index])
-                item.setDraggingFrame(frame, contents: image)
+                item.setDraggingFrame(frame, contents: images[index])
                 return item
             }
             tile.beginDraggingSession(with: items, event: event, source: self)
         } catch { NSSound.beep() }
+    }
+
+    /// The picture each dragged file shows: the grabbed card's own for its file, saved thumbnails for the rest.
+    func dragImages(for ids: [UUID], grabbed id: UUID, grabbedImage: NSImage?) -> [NSImage?] {
+        ids.map { $0 == id ? grabbedImage : thumbnail(for: $0) }
     }
 
     private func thumbnail(for id: UUID) -> NSImage? {

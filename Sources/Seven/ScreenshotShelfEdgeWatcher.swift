@@ -26,9 +26,11 @@ final class ScreenshotShelfEdgeWatcher {
     var isMonitoring: Bool { global != nil || local != nil }
 
     func start(preferences: ScreenshotShelfPreferences) {
-        positionObservation = preferences.$position.removeDuplicates().sink { [weak self] position in
-            self?.configure(position)
-        }
+        // With the feature off no edge opens the shelf, so no pointer monitor runs.
+        positionObservation = preferences.$position.combineLatest(preferences.$isEnabled)
+            .map { position, enabled in enabled ? position : .manual }
+            .removeDuplicates()
+            .sink { [weak self] position in self?.configure(position) }
         screenObservation = NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self, weak preferences] _ in
                 guard let preferences else { return }

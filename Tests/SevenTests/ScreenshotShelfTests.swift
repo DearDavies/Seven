@@ -428,6 +428,66 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(barOnScreen(), moving, "The bar's resting place does not shift when the travel room is released.")
     }
 
+    func testShortcutWhileTheShelfIsClosingTurnsItAround() async throws {
+        guard !Design.Motion.reduced else { throw XCTSkip("Reduce Motion closes the shelf at once.") }
+        _ = NSApplication.shared
+        let app = try application(in: directory())
+        let store = app.screenshotShelfPreferences.store
+        store.enqueue(try image())
+        await store.waitForWrites()
+        app.startScreenshotShelf()
+        defer { app.screenshotShelfEdgeWatcher.stop(); app.hideScreenshotShelf() }
+        app.toggleScreenshotShelf()
+        let panel = try XCTUnwrap(app.screenshotShelfPanel)
+        try await Task.sleep(for: .milliseconds(600))
+
+        panel.dismiss(animated: true)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertTrue(panel.isVisible, "The bar is still fading out.")
+        app.toggleScreenshotShelf()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(panel.isVisible, "The shortcut during a close opens the shelf again instead of cutting the close short.")
+        app.toggleScreenshotShelf()
+        XCTAssertFalse(panel.isVisible)
+    }
+
+    func testConfirmationOpenedDuringCopyFeedbackKeepsTheShelfOpen() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        let ids = store.entries.map(\.id)
+        let panel = try makePanel(store: store, copy: { _ in true })
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let trash = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
+            .compactMap { $0 as? ScreenshotShelfSurface }.first?.clearButton)
+
+        panel.handleClick(on: ids[0], modifiers: [])
+        trash.performClick(nil)
+        let sheet = try XCTUnwrap(panel.attachedSheet)
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertTrue(panel.attachedSheet === sheet, "The copy finishing meanwhile leaves the confirmation to the user.")
+        XCTAssertTrue(panel.isVisible)
+        panel.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        XCTAssertEqual(store.entries.map(\.id), ids)
+    }
+
+    func testTravelRoomStaysOnThePanelsOwnScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        func travel(_ panel: CGRect, _ edge: ScreenshotShelfPosition) -> (frame: CGRect, bar: CGRect) {
+            ScreenshotShelfGeometry.travelFrame(panel: panel, edge: edge, room: 24, screen: screen)
+        }
+        XCTAssertEqual(travel(CGRect(x: 400, y: 600, width: 200, height: 150), .top).frame,
+                       CGRect(x: 400, y: 600, width: 200, height: 174), "Under a menu bar the whole travel fits.")
+        // A display without a menu bar may have another display right above it.
+        XCTAssertEqual(travel(CGRect(x: 400, y: 640, width: 200, height: 150), .top).frame.maxY, screen.maxY)
+        let left = travel(CGRect(x: 4, y: 300, width: 200, height: 150), .left)
+        XCTAssertEqual(left.frame, CGRect(x: 0, y: 300, width: 204, height: 150))
+        XCTAssertEqual(left.bar, CGRect(x: 4, y: 0, width: 200, height: 150), "The bar keeps its place on screen.")
+        let right = travel(CGRect(x: 796, y: 300, width: 200, height: 150), .right)
+        XCTAssertEqual(right.frame, CGRect(x: 796, y: 300, width: 204, height: 150))
+        XCTAssertEqual(right.bar.origin, .zero)
+    }
+
     func testLeavingAHoverButtonKeepsTheCardHovered() throws {
         let tile = ScreenshotShelfTile(frame: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize))
         let button = try XCTUnwrap(screenshotDescendants(of: tile).compactMap { $0 as? ScreenshotToolbarButton }.first)
@@ -586,9 +646,12 @@ final class ScreenshotShelfTests: XCTestCase {
         app.toggleScreenshotShelf()
         XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
 
+        XCTAssertTrue(app.screenshotShelfEdgeWatcher.isMonitoring)
+
         prefs.isEnabled = false
         XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true, "Turning it off closes an open shelf.")
         XCTAssertFalse(app.screenshotShelfHotKey.isRegistered)
+        XCTAssertFalse(app.screenshotShelfEdgeWatcher.isMonitoring, "No pointer monitor runs for a feature that is off.")
         app.toggleScreenshotShelf()
         XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true)
         XCTAssertFalse(app.screenshotShelfEdgeWatcher.canOpen())
@@ -598,6 +661,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(original.isEmpty)
 
         prefs.isEnabled = true
+        XCTAssertTrue(app.screenshotShelfEdgeWatcher.isMonitoring)
         app.toggleScreenshotShelf()
         XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
     }
@@ -869,6 +933,10 @@ final class ScreenshotShelfTests: XCTestCase {
 
         XCTAssertEqual(panel.dragIDs(startingAt: ids[0]), [ids[2], ids[0], ids[3]])
         XCTAssertEqual(panel.dragIDs(startingAt: ids[1]), [ids[1]])
+        let grabbed = NSImage(size: CGSize(width: 1, height: 1))
+        let pictures = panel.dragImages(for: panel.dragIDs(startingAt: ids[0]), grabbed: ids[0], grabbedImage: grabbed)
+        XCTAssertEqual(pictures.map { $0 === grabbed }, [false, true, false], "Each dragged file shows its own picture.")
+        XCTAssertFalse(pictures.contains { $0 == nil })
         XCTAssertEqual(panel.contextMenu(for: ids[3]).items.count, 1, "A selection offers only deletion.")
         XCTAssertEqual(panel.contextMenu(for: ids[1]).items.map(\.tag),
                        ScreenshotShelfPanel.Action.menuActions.map(\.rawValue),
