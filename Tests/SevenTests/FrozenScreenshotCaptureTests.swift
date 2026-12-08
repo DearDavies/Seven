@@ -82,6 +82,61 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertEqual(result.width, 60)
         XCTAssertEqual(result.height, 80)
     }
+    func testScreenshotShelfHidesBeforeFreezeAndCannotOpenDuringCapture() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let screen = try XCTUnwrap(NSScreen.main)
+        let capture = FrozenCaptureFixture()
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen.frame, image: try image(width: 200, height: 160))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        let app = AppDelegate(frozenScreenshotCapture: coordinator)
+        app.screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore(directory: root),
+                                                                     defaults: try XCTUnwrap(isolatedDefaults()))
+        defer { coordinator.cancel(); app.hideScreenshotShelf() }
+        app.toggleScreenshotShelf()
+        XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
+        app.captureScreenshot()
+        XCTAssertTrue(coordinator.isCapturing)
+        XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true)
+        app.toggleScreenshotShelf()
+        XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true)
+        await waitForSelectionPanel()
+        XCTAssertEqual(capture.calls, 1)
+        coordinator.cancel()
+        app.toggleScreenshotShelf()
+        XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
+    }
+
+    func testEdgeWatcherLeavesThePointerAloneDuringCaptureAndReturnsAfterward() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let screen = try XCTUnwrap(NSScreen.main)
+        let capture = FrozenCaptureFixture()
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen.frame, image: try image(width: 200, height: 160))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        let app = AppDelegate(frozenScreenshotCapture: coordinator)
+        app.screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore(directory: root),
+                                                                     defaults: try XCTUnwrap(isolatedDefaults()))
+        app.startScreenshotShelf()
+        let watcher = app.screenshotShelfEdgeWatcher
+        defer { coordinator.cancel(); watcher.stop() }
+        XCTAssertTrue(watcher.isMonitoring, "The top edge is watched by default.")
+
+        app.captureScreenshot()
+        XCTAssertTrue(coordinator.isCapturing)
+        XCTAssertFalse(watcher.isMonitoring, "Pointer monitors make the frozen capture's tracking stutter.")
+        watcher.resumeIfIdle()
+        XCTAssertFalse(watcher.isMonitoring, "Monitors stay away while the capture runs.")
+
+        await waitForSelectionPanel()
+        coordinator.cancel()
+        XCTAssertFalse(coordinator.isCapturing)
+        watcher.resumeIfIdle()
+        XCTAssertTrue(watcher.isMonitoring, "Edge opening returns once the capture ends.")
+    }
+
     func testCancellingVisibleSelectionDetachesFrozenPixelsFromItsWindow() async throws {
         _ = NSApplication.shared
         let capture = FrozenCaptureFixture()

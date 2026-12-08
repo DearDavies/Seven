@@ -81,6 +81,7 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
     private var hoverTrackingArea: NSTrackingArea?
     private var isHovering = false { didSet { if isHovering != oldValue { needsDisplay = true } } }
     var isDragHandle = false { didSet { updateTint() } }
+    private let cornerRadius: CGFloat
 
     override var state: NSControl.StateValue { didSet { updateTint() } }
 
@@ -96,12 +97,16 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
 
     // Tool icons have no system button bezel; prevent native alignment insets from stretching the square frame.
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
-    init(symbol: String, title: String, target: AnyObject?, action: Selector?) {
+    init(symbol: String, title: String, target: AnyObject?, action: Selector?,
+         size: CGFloat = Design.ScreenshotEditor.toolbarButtonSize,
+         symbolSize: CGFloat = Design.ScreenshotEditor.toolbarSymbolSize,
+         cornerRadius: CGFloat = Design.ScreenshotEditor.toolbarButtonRadius) {
+        self.cornerRadius = cornerRadius
         super.init(frame: .zero)
         cell = ScreenshotToolbarButtonCell(textCell: "")
         self.title = title
         image = Design.Icon.symbol(symbol, description: title)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: Design.ScreenshotEditor.toolbarSymbolSize, weight: .regular))
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular))
         imagePosition = .imageOnly
         setButtonType(.momentaryPushIn)
         isBordered = false
@@ -111,8 +116,8 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
         toolTip = title
         setAccessibilityLabel(title)
         NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarButtonSize),
-            heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarButtonSize)
+            widthAnchor.constraint(equalToConstant: size),
+            heightAnchor.constraint(equalToConstant: size)
         ])
     }
     required init?(coder: NSCoder) { nil }
@@ -149,8 +154,7 @@ class ScreenshotToolbarButton: NSButton, ThemeApplying {
             else { fill = isHovering ? palette.toolbarHoverFill : nil }
             if let fill {
                 fill.setFill()
-                let radius = Design.ScreenshotEditor.toolbarButtonRadius
-                NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+                NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
             }
         }
         super.draw(dirtyRect)

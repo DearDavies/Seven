@@ -296,6 +296,67 @@ enum Design {
     }
     enum ScreenshotSave { static let jpegBackground = NSColor.white }
 
+    enum ScreenshotShelf {
+        /// Shares the screenshot toolbar's material; corners nest: bar radius = card radius + bar inset.
+        static let cardRadius = Radius.block
+        static let barInset: CGFloat = 10
+        static let barRadius = cardRadius + barInset
+        static let cardSize = CGSize(width: 156, height: 118)
+        /// Gap between the card edge and the picture well; the well's radius stays concentric with the card.
+        static let wellInset: CGFloat = 4
+        static let captionHeight: CGFloat = 22
+        static let cardFillOpacity: CGFloat = 0.05
+        static let captionInset = Space.s
+        static let cardSpacing = barInset
+        /// Breathing room around the row inside the scroller.
+        static let ringRoom: CGFloat = 3
+        static let ringWidth: CGFloat = 2
+        static let hairline: CGFloat = 0.5
+        static let visibleCards = 6
+        /// Window gutters that hold the toolbar shadow (offset downward, so the lower gutter is deeper).
+        static let shadowGutter = NSEdgeInsets(top: 6, left: 10, bottom: 13, right: 10)
+        /// Visible gap between the bar and the menu bar or Dock.
+        static let edgeGap = Space.s
+        static let dockEdgeTolerance = Space.xl
+        static let badgeSize: CGFloat = 18
+        static let badgeRim: CGFloat = 1.5
+        static let badgeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        static let checkSize: CGFloat = 26
+        static let checkGlyphSize: CGFloat = 14
+        static let checkLineWidth: CGFloat = 2
+        /// Selection circle hit area grows by this much on each side so it is easy to click.
+        static let badgeHitSlop = Space.xs
+        /// Hover buttons sized to the card rather than to the editor toolbar.
+        static let miniButtonSize: CGFloat = 22
+        static let miniSymbolSize: CGFloat = 12
+        static let miniButtonRadius: CGFloat = 5
+        static let miniBarInset: CGFloat = 2
+        static let miniBarMargin = Space.xs
+        /// Length of the fade at a row end that has more cards beyond it.
+        static let fadeLength: CGFloat = 36
+        static let pageButtonMargin = Space.xs
+        /// Points moved per line of a classic mouse wheel, which reports lines rather than pixels.
+        static let wheelLineStep: CGFloat = 12
+        static let dragThreshold = Space.xs
+        /// Perceived length of the bounce-free spring that brings the bar in from its edge.
+        static let showDuration: TimeInterval = 0.3
+        /// How far the bar travels in from its edge while it fades in; short enough to read as arriving, not sliding.
+        static let showTravel: CGFloat = 24
+        /// Fade-in alongside the spring, done before the spring settles.
+        static let showFadeDuration: TimeInterval = 0.2
+        /// Closing retreats a little toward the edge it came from while fading out, accelerating away.
+        static let hideTravel: CGFloat = 14
+        static let hideDuration: TimeInterval = 0.18
+        /// How long the pointer rests on the trigger edge before the shelf opens.
+        static let edgeDwell: Duration = .milliseconds(300)
+        /// How often a paused edge watcher checks whether Seven's capture or editor has ended.
+        static let busyPollInterval: TimeInterval = 0.25
+        static let leaveDelay: Duration = .milliseconds(400)
+        static let feedbackDelay: Duration = .milliseconds(600)
+        /// Quiet time after the row stops moving before hover follows the pointer again.
+        static let hoverResumeDelay: Duration = .milliseconds(150)
+    }
+
     enum ScreenshotPin {
         /// Transparent alignment padding allowing Retina pinned screenshots to nudge by a single physical pixel within integer window coordinates.
         static let drawingInset: CGFloat = 1

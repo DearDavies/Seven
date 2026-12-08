@@ -34,6 +34,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         storageKey: "imageTranslation.hotKey.v1", identifierID: 20, actionLabel: "原图翻译", allowsUnset: true
     )
     internal let regionCaptureHotKeyManager = HotKeyManager.regionCapture()
+    let screenshotShelfHotKey = HotKeyManager(storageKey: "screenshotShelf.hotKey.v1", identifierID: 21,
+                                              actionLabel: "截图历史", allowsUnset: true)
+    lazy var screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore())
+    let screenshotShelfEdgeWatcher = ScreenshotShelfEdgeWatcher()
+    var screenshotShelfPanel: ScreenshotShelfPanel?
     internal let fullCaptureHotKeyManager = HotKeyManager(storageKey:"fullCaptureHotKey.v1",identifierID:8,actionLabel:"全屏截图",allowsUnset:true)
     internal let previousCaptureHotKeyManager = HotKeyManager(storageKey:"previousCaptureHotKey.v1",identifierID:9,actionLabel:"截图上次区域",allowsUnset:true)
     internal let pinVisibilityHotKeyManager = HotKeyManager(storageKey: "pinVisibilityHotKey.v1", identifierID: 5, actionLabel: "隐藏／显示钉图", allowsUnset: true)
@@ -83,6 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.onboarding = onboarding
         self.frozenScreenshotCapture = frozenScreenshotCapture ?? FrozenScreenshotCaptureCoordinator()
         super.init()
+        self.frozenScreenshotCapture.willCapture = { [weak self] in
+            self?.hideScreenshotShelf()
+            self?.screenshotShelfEdgeWatcher.pauseWhileBusy()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -93,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         setupAuxiliaryWindows()
         connectModelActions()
         setupHotKeys()
+        startScreenshotShelf()
         NotificationCenter.default.addObserver(
             self, selector: #selector(interfaceLanguageDidChange(_:)),
             name: InterfaceLanguageState.didChange, object: InterfaceLanguageState.shared
@@ -110,13 +120,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        screenshotTermination.requestTermination {
+        screenshotTermination.requestTermination(drainWrites: {
+            if self.imageEntriesReady { await self.screenshotShelfPreferences.store.drain() }
+        }) {
             cancelScreenshotWork()
             inputReplacement.terminate()
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        screenshotShelfEdgeWatcher.stop()
+        screenshotShelfHotKey.stop()
+        if imageEntriesReady { screenshotShelfPreferences.store.stopPendingWrites() }
         ScreenshotPasteboard.finishOwnedCopy()
         model.cancel()
         cancelSelectionWork()
@@ -148,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ocrShortcuts:ocrShortcuts, imageEntryShortcuts:imageEntryShortcuts,
             closePinHotKeyManager:closePinHotKeyManager,closeAllPinsHotKeyManager:closeAllPinsHotKeyManager,
             regionCaptureHotKeyManager:regionCaptureHotKeyManager,fullCaptureHotKeyManager:fullCaptureHotKeyManager,previousCaptureHotKeyManager:previousCaptureHotKeyManager,
+            screenshotShelfPreferences: screenshotShelfPreferences, screenshotShelfHotKey: screenshotShelfHotKey,
             launchAtLogin: launchAtLogin,
             history: historyStore,
             dictionaryManager: dictionaryManager,

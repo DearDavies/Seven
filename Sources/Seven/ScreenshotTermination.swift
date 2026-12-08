@@ -49,7 +49,7 @@ final class ScreenshotTerminationCoordinator {
         self.reply = reply
     }
 
-    func requestTermination(cancelCapture: () -> Void) -> NSApplication.TerminateReply {
+    func requestTermination(drainWrites: (() async -> Void)? = nil, cancelCapture: () -> Void) -> NSApplication.TerminateReply {
         switch phase {
         case .waiting: return .terminateLater
         case .ready: return .terminateNow
@@ -60,6 +60,7 @@ final class ScreenshotTerminationCoordinator {
         cancelCapture()
         let barrier = restorations.beginTermination()
         Task { [weak self] in
+            await drainWrites?()
             await barrier.value
             self?.complete()
         }

@@ -149,7 +149,7 @@ enum ScreenshotPinGeometry {
         _ = ScreenshotPasteboard.copy(currentImage, to: pasteboard)
     }
     func pngData() -> Data? {ScreenshotSaving.data(currentImage,format:.png)}
-    private func saveImage() { ScreenshotSaving.save(currentImage,parent:window,preferences:savePreferences,completed:{}) }
+    private func saveImage() { ScreenshotSaving.save(currentImage,parent:window,preferences:savePreferences,completed:{ _ in }) }
     func makeEditor(preferences:ScreenshotToolPreferences = ScreenshotToolPreferences(defaults:.standard),clipboardWriter:((NSImage)->Bool)? = nil)->ScreenshotEditorWindowController? {
         guard !isClosed,activeEditor==nil,let context=editingContext,let view=window?.contentView as? ScreenshotPinnedImageView else{return nil}
         let editor=ScreenshotEditorWindowController(image:originalImage,context: .centered(context),preferences:preferences,pinDocument:annotationDocument,toolbarPreferences:toolbarPreferences,savePreferences:savePreferences,clipboardWriter:clipboardWriter)

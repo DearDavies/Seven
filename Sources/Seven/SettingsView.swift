@@ -154,6 +154,8 @@ struct SettingsView: View {
     let ocrShortcuts:OCRShortcuts
     let imageEntryShortcuts:ImageEntryShortcuts
     @ObservedObject var toolbarPreferences:ScreenshotToolbarPreferences
+    let screenshotShelfPreferences: ScreenshotShelfPreferences?
+    let screenshotShelfHotKey: HotKeyManager?
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @ObservedObject var history: HistoryStore
     @ObservedObject var dictionaryManager: ECDictionaryManager
@@ -234,7 +236,7 @@ struct SettingsView: View {
 #endif
     @State var screenCaptureTrusted = CGPreflightScreenCaptureAccess()
 
-    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers }
+    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers + [screenshotShelfHotKey].compactMap { $0 } }
 
     /// The settings window hosts this in `ChromeHostingView`, which supplies the chrome-scoped theme.
     var body: some View { navigation }

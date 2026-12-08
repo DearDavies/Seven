@@ -97,6 +97,7 @@ final class FrozenScreenshotCaptureCoordinator {
     /// Handed off to the editor only inside the successful capture callback; full-screen pixel buffers stay owned by the session or editor.
     private(set) var lastSelectionContext: FrozenSelectionContext?
     var isCapturing: Bool { captureGeneration != nil }
+    var willCapture: (() -> Void)?
 
     init(capture: FrozenScreenshotCapturing? = nil,
          hasPermission: @escaping () -> Bool = CGPreflightScreenCaptureAccess,
@@ -259,6 +260,7 @@ final class FrozenScreenshotCaptureCoordinator {
         // The cancel callback may synchronously start another session.
         guard captureGeneration == nil else { completion(.failure(.cancelled)); return false }
         guard hasPermission() else { completion(.failure(.permissionDenied)); return false }
+        willCapture?()
         return true
     }
 

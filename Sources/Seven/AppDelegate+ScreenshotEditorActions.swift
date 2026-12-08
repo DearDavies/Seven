@@ -1,7 +1,18 @@
 import AppKit
 
+enum ScreenshotEditorSource: CaseIterable {
+    case screenshot, scrollingScreenshot, imageTranslation, importedImage, pin, shelf
+}
+
 extension AppDelegate {
-    func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, captureRect: CGRect? = nil) {
+    func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
+                                   captureRect: CGRect? = nil) {
+        if source == .screenshot || source == .scrollingScreenshot || source == .shelf {
+            editor.canOfferScreenshotShelfExport = { [weak self] in self?.screenshotShelfPreferences.isEnabled == true }
+            editor.onScreenshotShelfExport = { [weak self] _, image, savedFile in
+                self?.screenshotShelfPreferences.store.enqueue(image, savedFile: savedFile)
+            }
+        }
         let screen = frozenScreenshotCapture.lastCaptureScreenFrame
         editor.onExportSuccess = { [weak self, weak editor] in
             guard let self, let finalRect = editor?.captureRect ?? captureRect, let screen else { return }
@@ -13,7 +24,7 @@ extension AppDelegate {
             guard let self else { return }
             // The translated bitmap already includes the source annotations and output clip.
             let editor = ScreenshotEditorWindowController(image: image, context: .centered(context), outputCornerRadius: 0)
-            self.configureScreenshotEditor(editor)
+            self.configureScreenshotEditor(editor, source: .imageTranslation)
             if let captureRect {
                 editor.onExportSuccess = { [weak self] in
                     self?.frozenScreenshotCapture.rememberArea(captureRect, on: context.screenFrame)
@@ -40,13 +51,14 @@ extension AppDelegate {
 
     }
     func startScrollCapture(in rect: CGRect) {
+        hideScreenshotShelf()
         let activeID = UUID()
         let controller = ScreenshotScrollWindowController(rect: rect, sessionID: activeID) { [weak self] image in
             guard let self, let capture = self.scrollCapture, capture.sessionID == activeID else { return }
             let screen = capture.backgroundFrame?.screenFrame ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) })?.frame ?? rect
             let context = ScreenshotCenteredEditorContext(screenFrame: screen, background: capture.backgroundFrame?.image)
             let result = ScreenshotEditorWindowController(image: image, context: .centered(context))
-            self.configureScreenshotEditor(result)
+            self.configureScreenshotEditor(result, source: .scrollingScreenshot)
             let action = capture.outputAction
             self.presentScreenshotEditor(result); result.performScrollAction(action)
         }
@@ -108,11 +120,11 @@ extension AppDelegate {
             AppAlert.runModal(alert)
         }
     }
-    private func showScreenshotPin(_ image: NSImage, placement: CGRect? = nil) {
+    func showScreenshotPin(_ image: NSImage, placement: CGRect? = nil) {
         let controller = ScreenshotPinWindowController(image:image,placement:placement,closeShortcut:closePinHotKeyManager,closeAllShortcut:closeAllPinsHotKeyManager)
         controller.onAnnotate = { [weak self, weak controller] image in
             guard let self, let editor = controller?.makeEditor() else { return }
-            self.configureScreenshotEditor(editor)
+            self.configureScreenshotEditor(editor, source: .pin)
             editor.onOCR={ [weak self,weak controller] image in self?.showScreenshotOCR(image,level:controller?.window?.level) }
             self.presentScreenshotEditor(editor)
             editor.window?.makeKey() // Only let the non-activating editor panel receive input without raising normal windows like Settings.
