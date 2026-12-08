@@ -224,7 +224,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertLessThan(drawn, 80_000 / 128, "Clearing stops the write between bands.")
     }
 
-    func testCountAndByteLimitsEvictOldestAndDeletionRemovesFiles() async throws {
+    func testCountLimitEvictsOldestAndDeletionRemovesFiles() async throws {
         let root = try directory()
         let fixture = try image()
         let countLimited = ScreenshotShelfStore(directory: root, limits: .init(count: 1))
@@ -237,16 +237,41 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertNotEqual(first.id, second.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: countLimited.thumbnailURL(for: first).fileSystemPath))
 
-        let byteLimited = ScreenshotShelfStore(directory: root, limits: .init(count: 50, bytes: second.bytes + 10))
-        byteLimited.enqueue(fixture)
-        await byteLimited.waitForWrites()
-        let third = try XCTUnwrap(byteLimited.entries.first)
-        XCTAssertEqual(byteLimited.entries.count, 1)
-        XCTAssertNotEqual(second.id, third.id)
-        XCTAssertLessThanOrEqual(byteLimited.totalBytes, second.bytes + 10)
-        XCTAssertTrue(byteLimited.delete(third.id))
-        XCTAssertTrue(byteLimited.entries.isEmpty)
+        XCTAssertTrue(countLimited.delete(second.id))
+        XCTAssertTrue(countLimited.entries.isEmpty)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [])
+    }
+
+    func testLowFreeSpacePausesCollectionWithoutRemovingScreenshots() async throws {
+        let root = try directory()
+        var free: Int64? = 6 * 1_024 * 1_024 * 1_024
+        var asked: [URL] = []
+        let store = ScreenshotShelfStore(directory: root.appending(path: "Screenshots"), limits: .init(count: 2),
+                                         freeBytes: { url in
+                                             asked.append(url)
+                                             return free
+                                         })
+        let fixture = try image()
+        store.enqueue(fixture)
+        await store.waitForWrites()
+        let kept = try XCTUnwrap(store.entries.first)
+        XCTAssertEqual(asked.last?.lastPathComponent, "Screenshots")
+
+        free = 4 * 1_024 * 1_024 * 1_024
+        store.enqueue(fixture)
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.id), [kept.id], "Nothing new is written and nothing old is evicted.")
+
+        free = nil
+        store.enqueue(fixture)
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.count, 2, "An unknown free space does not stop collection.")
+        // Many large entries no longer push out older ones: only the chosen count does.
+        store.enqueue(try image(width: 300, height: 300, noise: true))
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.count, 2)
+        XCTAssertNotEqual(store.entries.last?.id, kept.id)
+        XCTAssertNotNil(ScreenshotShelfStore.freeBytes(near: root.appending(path: "Missing/Screenshots")))
     }
 
     func testRetentionLimitPersistsAndLoweringItRemovesTheOldest() async throws {
@@ -266,15 +291,16 @@ final class ScreenshotShelfTests: XCTestCase {
 
         preferences.retainedCount = 10
         XCTAssertEqual(store.limits.count, 10)
-        XCTAssertEqual(store.limits.bytes, ScreenshotShelfStore.Limits.byteBudget(forCount: 10))
         let reloaded = ScreenshotShelfStore(directory: root, limits: .init(count: 1))
         let restored = ScreenshotShelfPreferences(store: reloaded, defaults: defaults)
         XCTAssertEqual(restored.retainedCount, 10)
         XCTAssertEqual(reloaded.limits.count, 10, "A saved choice replaces the store's starting limit.")
 
-        defaults.set(7, forKey: "screenshotShelf.retainedCount.v1")
+        XCTAssertEqual(ScreenshotShelfStore.Limits.countOptions, [10, 20, 30, 40, 50])
+        defaults.set(100, forKey: "screenshotShelf.retainedCount.v1")
         let fallback = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 3))
-        XCTAssertEqual(ScreenshotShelfPreferences(store: fallback, defaults: defaults).retainedCount, 50)
+        XCTAssertEqual(ScreenshotShelfPreferences(store: fallback, defaults: defaults).retainedCount, 50,
+                       "A count no longer offered falls back to the default.")
         XCTAssertEqual(fallback.limits.count, 3, "An unknown saved value leaves the store's limits alone.")
     }
 
@@ -410,9 +436,6 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertNotNil(reopened.existingSavedFile(for: savedEntry.id))
         try FileManager.default.removeItem(at: saved)
         XCTAssertNil(reopened.existingSavedFile(for: savedEntry.id), "A moved or deleted save is not offered.")
-        XCTAssertEqual(reopened.totalBytes, try FileManager.default.subpathsOfDirectory(atPath: root.fileSystemPath)
-            .compactMap { try root.appending(path: $0).resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]) }
-            .filter { $0.isRegularFile == true }.reduce(0) { $0 + ($1.fileSize ?? 0) })
     }
 
     func testCardMenuShowsTheSavedCopyInFinderOrElseTheArchivedImage() async throws {

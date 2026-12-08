@@ -10,24 +10,21 @@ final class ScreenshotShelfStore: ObservableObject {
         let id: UUID
         let date: Date
         let size: CGSize
-        let bytes: Int
         /// The file the user saved this screenshot to, if any; it may since have been moved or deleted.
         var savedFile: URL?
     }
 
     struct Limits: Sendable {
-        /// Counts offered in settings; the default keeps 50.
-        static let countOptions = [10, 30, 50, 100]
+        /// Counts offered in settings; the default keeps 50. Retention is by count alone, so the user sees the whole rule.
+        static let countOptions = [10, 20, 30, 40, 50]
         static let defaultCount = 50
         var count = defaultCount
-        var bytes = byteBudget(forCount: defaultCount)
         var entryBytes = 256 * 1_024 * 1_024
         /// Matches the long screenshot cap, so every long screenshot fits.
         var pixels = ScreenshotScrollPolicy.maximumPixels
         var pending = 2
-
-        /// The disk budget grows with the count: 512 MiB for the default 50.
-        static func byteBudget(forCount count: Int) -> Int { count * 512 * 1_024 * 1_024 / defaultCount }
+        /// Below this much free space on the volume new screenshots are skipped; existing ones are kept.
+        var minimumFreeBytes: Int64 = 5 * 1_024 * 1_024 * 1_024
 
         func accepts(width: Int, height: Int) -> Bool {
             width > 0 && height > 0 && width <= pixels / height
@@ -71,6 +68,7 @@ final class ScreenshotShelfStore: ObservableObject {
     private(set) var limits: Limits
     private let directory: URL
     private let prepare: @Sendable (Image, URL, Int) async throws -> Int
+    private let freeBytes: (URL) -> Int64?
     private var pending: [Write] = []
     private var writer: Task<Void, Never>?
     private var revision = UUID()
@@ -80,33 +78,33 @@ final class ScreenshotShelfStore: ObservableObject {
     init(
         directory: URL = ScreenshotShelfStore.directory(variant: AppDataPaths.variant(bundleIdentifier: Bundle.main.bundleIdentifier)),
         limits: Limits = Limits(),
-        prepare: (@Sendable (Image, URL, Int) async throws -> Int)? = nil
+        prepare: (@Sendable (Image, URL, Int) async throws -> Int)? = nil,
+        freeBytes: @escaping (URL) -> Int64? = ScreenshotShelfStore.freeBytes(near:)
     ) {
         self.directory = directory
         self.limits = limits
         self.prepare = prepare ?? { try await Self.prepare($0, stage: $1, limit: $2) }
+        self.freeBytes = freeBytes
         load()
     }
 
-    var totalBytes: Int { entries.reduce(0) { $0 + $1.bytes } }
+    /// Entries a count limit would remove, oldest first.
+    func entriesBeyond(countLimit count: Int) -> Int { max(0, entries.count - count) }
 
-    /// Entries a count limit would remove, oldest first, counting the byte budget that comes with it.
-    func entriesBeyond(countLimit count: Int) -> Int {
-        var kept = 0
-        var bytes = 0
-        for entry in entries {
-            guard kept < count, bytes + entry.bytes <= Limits.byteBudget(forCount: count) else { break }
-            kept += 1
-            bytes += entry.bytes
-        }
-        return entries.count - kept
-    }
-
-    /// Applies a new retention count and its byte budget, removing the oldest entries beyond it.
+    /// Applies a new retention count, removing the oldest entries beyond it.
     func setCountLimit(_ count: Int) {
         limits.count = count
-        limits.bytes = Limits.byteBudget(forCount: count)
         trim()
+    }
+
+    /// Free space for important use on the volume holding `url`, measured at its nearest existing folder.
+    nonisolated static func freeBytes(near url: URL) -> Int64? {
+        var folder = url
+        while !FileManager.default.fileExists(atPath: folder.fileSystemPath), folder.pathComponents.count > 1 {
+            folder = folder.deletingLastPathComponent()
+        }
+        return try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
     }
     private var canEnqueue: Bool { acceptingWrites && !draining && pending.count + (writer == nil ? 0 : 1) < limits.pending }
 
@@ -249,14 +247,17 @@ final class ScreenshotShelfStore: ObservableObject {
         let revision = revision
         let stage = directory.appending(path: ".pending-\(write.id.uuidString)", directoryHint: .isDirectory)
         let prepare = prepare
-        let byteLimit = min(limits.entryBytes, limits.bytes)
+        let byteLimit = limits.entryBytes
+        let freeBytes = freeBytes
+        let minimumFreeBytes = limits.minimumFreeBytes
         writer = Task { [self] in
             defer {
                 try? FileManager.default.removeItem(at: stage)
                 writer = nil
                 startNextWrite()
             }
-            guard !Task.isCancelled else { return }
+            // An unknown free space does not block writing; a known low one pauses collection until space returns.
+            guard !Task.isCancelled, freeBytes(directory).map({ $0 >= minimumFreeBytes }) ?? true else { return }
             // Long screenshots stay banded: flattening one would hold the main actor for the whole image.
             let bands = streamedBands(write.source)
             let image = bands == nil ? rasterize(write.source) : nil
@@ -297,18 +298,18 @@ final class ScreenshotShelfStore: ObservableObject {
         let savedPath = Self.savedPath(write.savedFile)
         let metadata = try Self.encode(Record(date: write.date, size: size, savedPath: savedPath))
         let bytes = imageBytes + metadata.count
-        guard bytes <= min(limits.entryBytes, limits.bytes) else { return }
+        guard bytes <= limits.entryBytes else { return }
         try metadata.write(to: stage.appending(path: "Record.json"), options: .atomic)
         let destination = recordDirectory(write.id)
         try FileManager.default.moveItem(at: stage, to: destination)
-        entries.insert(Entry(id: write.id, date: write.date, size: size, bytes: bytes,
+        entries.insert(Entry(id: write.id, date: write.date, size: size,
                              savedFile: savedPath.map { URL(filePath: $0) }), at: 0)
         trim()
-        if entries.count > limits.count || totalBytes > limits.bytes { _ = delete(write.id) }
+        if entries.count > limits.count { _ = delete(write.id) }
     }
 
     private func trim() {
-        while let oldest = entries.last, entries.count > limits.count || totalBytes > limits.bytes {
+        while let oldest = entries.last, entries.count > limits.count {
             _ = delete(oldest.id)
             if entries.last?.id == oldest.id { return }
         }
@@ -362,7 +363,7 @@ final class ScreenshotShelfStore: ObservableObject {
                 _ = discardDirectory(folder)
                 return nil
             }
-            return Entry(id: id, date: record.date, size: record.size, bytes: data.count + imageBytes + thumbnailBytes,
+            return Entry(id: id, date: record.date, size: record.size,
                          savedFile: Self.savedPath(record.savedPath.map { URL(filePath: $0) }).map { URL(filePath: $0) })
         }.sorted { $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date }
         trim()
