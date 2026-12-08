@@ -65,7 +65,7 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     @Published private(set) var entries: [Entry] = []
-    private(set) var limits: Limits
+    @Published private(set) var limits: Limits
     private let directory: URL
     private let prepare: @Sendable (Image, URL, Int) async throws -> Int
     private let freeBytes: (URL) -> Int64?

@@ -771,4 +771,5 @@
 "screenshotShelf.clearContext" = "清空最近截图…";
 "screenshotShelf.limit" = "保留上限";
 "screenshotShelf.keepOpen" = "保持展开";
+"screenshotShelf.countOfLimit" = "最近截图：%lld / %lld 张";
 "screenshotShelf.copyHint" = "单击复制，⌘ 单击多选，拖动导出 PNG。";

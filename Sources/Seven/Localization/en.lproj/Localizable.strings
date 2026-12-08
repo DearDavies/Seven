@@ -771,4 +771,5 @@
 "screenshotShelf.clearContext" = "Clear Recent Screenshots…";
 "screenshotShelf.limit" = "Keep Up To";
 "screenshotShelf.keepOpen" = "Keep Open";
+"screenshotShelf.countOfLimit" = "Screenshots: %lld of %lld kept";
 "screenshotShelf.copyHint" = "Click to copy. ⌘-click to select several. Drag to export PNGs.";

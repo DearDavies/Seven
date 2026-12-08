@@ -771,4 +771,5 @@
 "screenshotShelf.clearContext" = "最近のスクリーンショットを消去…";
 "screenshotShelf.limit" = "保存する上限";
 "screenshotShelf.keepOpen" = "開いたままにする";
+"screenshotShelf.countOfLimit" = "スクリーンショット：%lld / %lld 枚";
 "screenshotShelf.copyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグで PNG を書き出します。";

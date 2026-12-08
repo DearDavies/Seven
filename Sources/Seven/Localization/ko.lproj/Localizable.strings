@@ -771,4 +771,5 @@
 "screenshotShelf.clearContext" = "최근 스크린샷 비우기…";
 "screenshotShelf.limit" = "보관 한도";
 "screenshotShelf.keepOpen" = "열어 두기";
+"screenshotShelf.countOfLimit" = "스크린샷: %lld/%lld장";
 "screenshotShelf.copyHint" = "클릭하여 복사하고 ⌘-클릭으로 여러 개를 선택하며 드래그하여 PNG로 내보냅니다.";

@@ -352,6 +352,24 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(tile.hovered, "Once the row settles only the card under the pointer lights up.")
     }
 
+    func testBarCountShowsTheTotalAgainstTheRetentionLimit() async throws {
+        _ = NSApplication.shared
+        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 20))
+        for _ in 0..<3 { store.enqueue(try image()); await store.waitForWrites() }
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        panel.animationsEnabled = false
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let surface = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
+            .compactMap { $0 as? ScreenshotShelfSurface }.first)
+        XCTAssertEqual(surface.countLabel.stringValue, "3/20")
+        XCTAssertEqual(surface.countLabel.accessibilityLabel(), L10n.format("screenshotShelf.countOfLimit", Int64(3), Int64(20)))
+        store.setCountLimit(30)
+        XCTAssertEqual(surface.countLabel.stringValue, "3/30", "Raising the limit removes nothing but still updates the bar.")
+        store.setCountLimit(2)
+        XCTAssertEqual(surface.countLabel.stringValue, "2/2")
+    }
+
     func testLeavingAHoverButtonKeepsTheCardHovered() throws {
         let tile = ScreenshotShelfTile(frame: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize))
         let button = try XCTUnwrap(screenshotDescendants(of: tile).compactMap { $0 as? ScreenshotToolbarButton }.first)

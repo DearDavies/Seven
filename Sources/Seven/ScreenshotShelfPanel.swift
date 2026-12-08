@@ -39,6 +39,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private var entries: [ScreenshotShelfStore.Entry] = []
     private var observation: AnyCancellable?
+    private var limitObservation: AnyCancellable?
     private weak var previousKeyWindow: NSWindow?
     private var edge: ScreenshotShelfPosition = .top
     private var showsKeyboardFocus = false
@@ -124,6 +125,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         updateCount(store.entries.count)
         updatePlacement(count: store.entries.count)
         observation = store.$entries.sink { [weak self] in self?.reload($0) }
+        // Published before the store's own value changes, so the new limit comes from the event.
+        limitObservation = store.$limits.dropFirst().sink { [weak self] limits in
+            guard let self else { return }
+            updateCount(entries.count, limit: limits.count)
+        }
         let animate = animationsEnabled && !Design.Motion.reduced
         setFrame(targetFrame, display: false)
         // A zero-length group replaces any fade still running from the previous close.
@@ -156,6 +162,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         selection = []
         selectionAnchor = nil
         observation = nil
+        limitObservation = nil
         if let attachedSheet { endSheet(attachedSheet, returnCode: .cancel) }
         ignoresMouseEvents = true
         let finish: () -> Void = { [weak self, weak windowToRestore] in
@@ -394,9 +401,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.needsLayout = true
     }
 
-    /// The bar's total, which also decides whether Clear is available.
-    private func updateCount(_ count: Int) {
-        surface.countLabel.stringValue = L10n.format("screenshotShelf.count", Int64(count))
+    /// The bar's total against the retention limit, which also decides whether Clear is available.
+    /// Digits alone read the same in every language; the tooltip and VoiceOver say what they mean.
+    private func updateCount(_ count: Int, limit: Int? = nil) {
+        let limit = limit ?? store.limits.count
+        surface.countLabel.stringValue = "\(count)/\(limit)"
+        let spoken = L10n.format("screenshotShelf.countOfLimit", Int64(count), Int64(limit))
+        surface.countLabel.toolTip = spoken
+        surface.countLabel.setAccessibilityLabel(spoken)
         surface.countLabel.isHidden = count == 0
         surface.clearButton.isEnabled = count > 0
     }
