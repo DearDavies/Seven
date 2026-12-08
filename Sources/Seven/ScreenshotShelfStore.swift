@@ -21,8 +21,9 @@ final class ScreenshotShelfStore: ObservableObject {
         static let defaultCount = 50
         var count = defaultCount
         var bytes = byteBudget(forCount: defaultCount)
-        var entryBytes = 64 * 1_024 * 1_024
-        var pixels = 32_000_000
+        var entryBytes = 256 * 1_024 * 1_024
+        /// Matches the long screenshot cap, so every long screenshot fits.
+        var pixels = ScreenshotScrollPolicy.maximumPixels
         var pending = 2
 
         /// The disk budget grows with the count: 512 MiB for the default 50.
@@ -171,14 +172,7 @@ final class ScreenshotShelfStore: ObservableObject {
         case .raster(let raster):
             image = raster
         case .screenshot(let screenshot):
-            let raster: CGImage?
-            if let bands = screenshot.screenshotBands {
-                guard limits.accepts(width: bands.width, height: bands.height) else { return nil }
-                raster = bands.scaledRaster(by: 1)
-            } else {
-                raster = ScreenshotSaving.cgImage(screenshot)
-            }
-            guard let raster else { return nil }
+            guard let raster = ScreenshotSaving.cgImage(screenshot) else { return nil }
             image = Image(raster: raster, size: screenshot.size)
         }
         guard limits.accepts(width: image.raster.width, height: image.raster.height),
@@ -266,23 +260,37 @@ final class ScreenshotShelfStore: ObservableObject {
                 writer = nil
                 startNextWrite()
             }
-            guard !Task.isCancelled, let image = rasterize(write.source) else { return }
+            guard !Task.isCancelled else { return }
+            // Long screenshots stay banded: flattening one would hold the main actor for the whole image.
+            let bands = streamedBands(write.source)
+            let image = bands == nil ? rasterize(write.source) : nil
+            guard bands != nil || image != nil else { return }
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
                 try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false,
                                                         attributes: [.posixPermissions: 0o700])
-                let job = Task.detached(priority: .utility) {
-                    try await prepare(image, stage, byteLimit)
-                }
-                let imageBytes = try await withTaskCancellationHandler {
-                    try await job.value
-                } onCancel: {
-                    job.cancel()
+                let size: CGSize
+                let imageBytes: Int
+                if let bands {
+                    size = bands.size
+                    imageBytes = try await Self.stream(bands, stage: stage, limit: byteLimit)
+                } else if let image {
+                    size = image.size
+                    let job = Task.detached(priority: .utility) {
+                        try await prepare(image, stage, byteLimit)
+                    }
+                    imageBytes = try await withTaskCancellationHandler {
+                        try await job.value
+                    } onCancel: {
+                        job.cancel()
+                    }
+                } else {
+                    return
                 }
                 guard !Task.isCancelled, revision == self.revision, acceptingWrites,
                       imageBytes > 0, imageBytes <= byteLimit else { return }
-                try publish(write, size: image.size, imageBytes: imageBytes, stage: stage)
+                try publish(write, size: size, imageBytes: imageBytes, stage: stage)
             } catch {
                 // Archiving does not change the outcome of the user's copy, save, or pin.
             }
@@ -369,6 +377,39 @@ final class ScreenshotShelfStore: ObservableObject {
         return values.isRegularFile == true && values.isSymbolicLink != true ? values.fileSize ?? 0 : 0
     }
 
+    private func streamedBands(_ source: Source) -> ScreenshotBandImage? {
+        guard case .screenshot(let screenshot) = source, let bands = screenshot.screenshotBands,
+              limits.accepts(width: bands.width, height: bands.height),
+              bands.size.width.isFinite, bands.size.height.isFinite, bands.size.width > 0, bands.size.height > 0
+        else { return nil }
+        return bands
+    }
+
+    /// Encodes one band at a time and yields the main actor between short slices, so the interface stays responsive.
+    private static func stream(_ bands: ScreenshotBandImage, stage: URL, limit: Int) async throws -> Int {
+        let url = stage.appending(path: "Image.png")
+        let writer = try ScreenshotStreamingPNG.Writer(bands, to: url, thumbnailSide: thumbnailSide)
+        let clock = ContinuousClock()
+        var slice = clock.now
+        while try writer.writeNextBand() {
+            guard writer.bytesWritten < limit else { throw CocoaError(.fileWriteOutOfSpace) }
+            if clock.now - slice > .milliseconds(8) {
+                try await Task.sleep(for: .milliseconds(1))
+                slice = clock.now
+            }
+        }
+        try writer.finish()
+        let bytes = try fileSize(url)
+        guard bytes > 0, bytes < limit, let thumbnail = writer.thumbnail?.makeImage() else {
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        let thumbnailURL = stage.appending(path: "Thumbnail.png")
+        try writePNG(thumbnail, to: thumbnailURL)
+        return bytes + (try fileSize(thumbnailURL))
+    }
+
+    nonisolated private static let thumbnailSide = 384
+
     nonisolated static func prepare(_ image: Image, stage: URL, limit: Int) async throws -> Int {
         try Task.checkCancellation()
         let url = stage.appending(path: "Image.png")
@@ -384,7 +425,7 @@ final class ScreenshotShelfStore: ObservableObject {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: 384
+                kCGImageSourceThumbnailMaxPixelSize: thumbnailSide
               ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
         let thumbnailURL = stage.appending(path: "Thumbnail.png")
         try writePNG(thumbnail, to: thumbnailURL)

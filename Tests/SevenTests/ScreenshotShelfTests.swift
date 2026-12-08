@@ -80,7 +80,7 @@ final class ScreenshotShelfTests: XCTestCase {
                 let before = store.entries.count
                 editor.performScrollAction(action)
                 await store.waitForWrites()
-                let shouldCollect = (source == .screenshot || source == .shelf) && action != .ocr
+                let shouldCollect = [.screenshot, .scrollingScreenshot, .shelf].contains(source) && action != .ocr
                 XCTAssertEqual(store.entries.count, before + (shouldCollect ? 1 : 0), "\(source) / \(action)")
                 if action != .copy { XCTAssertTrue(didOutput) }
                 editor.close()
@@ -159,6 +159,69 @@ final class ScreenshotShelfTests: XCTestCase {
         await store.waitForWrites()
         XCTAssertEqual(store.entries.map(\.id), [original.id])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [original.id.uuidString])
+    }
+
+    private func longScreenshot(width: Int, height: Int, noise: Bool = false, draws: @escaping (Range<Int>) -> Void = { _ in })
+        -> NSImage {
+        ScreenshotBandImage(width: width, height: height, size: CGSize(width: width / 2, height: height / 2)) { context in
+            let clip = context.boundingBoxOfClipPath.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+            draws(Int(CGFloat(height) - clip.maxY)..<Int(CGFloat(height) - clip.minY))
+            // Each pixel row from the top gets its own red value, so a misplaced band shows up in the decoded file.
+            for row in Int(CGFloat(height) - clip.maxY)..<Int(CGFloat(height) - clip.minY) {
+                context.setFillColor(red: CGFloat(row % 256) / 255, green: 0.5, blue: 1, alpha: 1)
+                context.fill(CGRect(x: 0, y: height - row - 1, width: width, height: 1))
+                for column in 0..<(noise ? width : 0) {
+                    context.setFillColor(gray: .random(in: 0...1), alpha: 1)
+                    context.fill(CGRect(x: column, y: height - row - 1, width: 1, height: 1))
+                }
+            }
+        }.makeImage()
+    }
+
+    func testLongScreenshotIsStreamedBandByBandWithAThumbnail() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root)
+        var bands: [Range<Int>] = []
+        store.enqueue(longScreenshot(width: 30, height: 2_000) { bands.append($0) })
+        await store.waitForWrites()
+        let entry = try XCTUnwrap(store.entries.first)
+        XCTAssertEqual(entry.size, CGSize(width: 15, height: 1_000))
+        XCTAssertGreaterThan(bands.count, 1, "The long screenshot is never drawn into one full-size bitmap.")
+        XCTAssertTrue(bands.allSatisfy { $0.count < 2_000 })
+        let decoded = try XCTUnwrap(ScreenshotSaving.cgImage(try XCTUnwrap(store.image(for: entry.id))))
+        XCTAssertEqual([decoded.width, decoded.height], [30, 2_000])
+        let context = try XCTUnwrap(CGContext(data: nil, width: 30, height: 2_000, bitsPerComponent: 8, bytesPerRow: 30 * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(decoded, in: CGRect(x: 0, y: 0, width: 30, height: 2_000))
+        let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        for row in [0, 127, 128, 999, 1_999] {
+            XCTAssertEqual(Int(pixels[row * 30 * 4 + 7 * 4]), row % 256, accuracy: 1, "row \(row)")
+        }
+        let thumbnail = try XCTUnwrap(NSImage(contentsOf: store.thumbnailURL(for: entry)).flatMap(ScreenshotSaving.cgImage))
+        XCTAssertEqual(thumbnail.height, 384)
+    }
+
+    func testLongScreenshotOverAnyLimitIsSkippedAndClearStopsStreaming() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root, limits: .init(count: 2, entryBytes: 60_000, pixels: 200_000))
+        store.enqueue(longScreenshot(width: 10, height: 100))
+        await store.waitForWrites()
+        let original = try XCTUnwrap(store.entries.first)
+        store.enqueue(longScreenshot(width: 10, height: 20_001))
+        store.enqueue(longScreenshot(width: 100, height: 1_000, noise: true))
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.id), [original.id], "Too many pixels, or too many bytes once encoded.")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.fileSystemPath), [original.id.uuidString])
+
+        let large = ScreenshotShelfStore(directory: try directory())
+        var drawn = 0
+        large.enqueue(longScreenshot(width: 400, height: 80_000) { _ in drawn += 1 })
+        while drawn == 0 { await Task.yield() }
+        XCTAssertTrue(large.clear())
+        await large.waitForWrites()
+        XCTAssertTrue(large.entries.isEmpty)
+        XCTAssertLessThan(drawn, 80_000 / 128, "Clearing stops the write between bands.")
     }
 
     func testCountAndByteLimitsEvictOldestAndDeletionRemovesFiles() async throws {

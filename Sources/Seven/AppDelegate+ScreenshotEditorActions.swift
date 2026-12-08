@@ -7,7 +7,7 @@ enum ScreenshotEditorSource: CaseIterable {
 extension AppDelegate {
     func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
                                    captureRect: CGRect? = nil) {
-        if source == .screenshot || source == .shelf {
+        if source == .screenshot || source == .scrollingScreenshot || source == .shelf {
             editor.canOfferScreenshotShelfExport = { [weak self] in self?.screenshotShelfPreferences.isEnabled == true }
             editor.onScreenshotShelfExport = { [weak self] _, image, savedFile in
                 self?.screenshotShelfPreferences.store.enqueue(image, savedFile: savedFile)
