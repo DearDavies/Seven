@@ -891,6 +891,41 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(panel.selection.isEmpty)
     }
 
+    func testBarTrashDeletesTheSelectionOrElseOffersToClear() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30, 40, 50] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        let ids = store.entries.map(\.id)
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let trash = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
+            .compactMap { $0 as? ScreenshotShelfSurface }.first?.clearButton)
+        XCTAssertEqual(trash.accessibilityLabel(), L10n.text("screenshotShelf.clearContext"))
+
+        panel.handleClick(on: ids[0], modifiers: .command)
+        panel.handleClick(on: ids[2], modifiers: .command)
+        XCTAssertEqual(trash.accessibilityLabel(), L10n.format("screenshotShelf.deleteSelected", Int64(2)))
+        trash.performClick(nil)
+        var sheet = try XCTUnwrap(panel.attachedSheet, "Several cards are confirmed first, as with the Delete key.")
+        panel.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        await Task.yield()
+        XCTAssertEqual(store.entries.map(\.id), [ids[1], ids[3]])
+        XCTAssertEqual(trash.accessibilityLabel(), L10n.text("screenshotShelf.clearContext"))
+
+        panel.handleClick(on: ids[3], modifiers: .command)
+        trash.performClick(nil)
+        XCTAssertNil(panel.attachedSheet, "One card goes without a prompt.")
+        XCTAssertEqual(store.entries.map(\.id), [ids[1]])
+
+        trash.performClick(nil)
+        sheet = try XCTUnwrap(panel.attachedSheet)
+        XCTAssertEqual((sheet.contentView.flatMap { screenshotDescendants(of: $0) } ?? [])
+            .compactMap { ($0 as? NSTextField)?.stringValue }.contains(L10n.text("screenshotShelf.confirmClear")), true)
+        panel.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        await Task.yield()
+        XCTAssertEqual(store.entries.map(\.id), [ids[1]])
+    }
+
     func testKeepOpenHoldsTheShelfAfterLeavingAndCopying() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         store.enqueue(try image())

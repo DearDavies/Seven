@@ -198,7 +198,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collection.setAccessibilityLabel(title)
         surface.keepOpenButton.updateLocalizedLabel(L10n.text("screenshotShelf.keepOpen"))
         surface.keepOpenButton.setAccessibilityValue(L10n.text(keepsOpen ? "pinned" : "unpinned"))
-        surface.clearButton.updateLocalizedLabel(L10n.text("screenshotShelf.clearContext"))
         updateCount(entries.count)
         if isPresented {
             updatePlacement(count: entries.count)
@@ -264,7 +263,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.keepOpenButton.target = self
         surface.keepOpenButton.action = #selector(toggleKeepOpen)
         surface.clearButton.target = self
-        surface.clearButton.action = #selector(confirmClear)
+        surface.clearButton.action = #selector(deleteFromBar)
         refreshLanguage()
     }
 
@@ -411,6 +410,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.countLabel.setAccessibilityLabel(spoken)
         surface.countLabel.isHidden = count == 0
         surface.clearButton.isEnabled = count > 0
+        updateTrashLabel()
     }
 
     private func focus(_ index: Int, scrollIntoView: Bool) {
@@ -589,6 +589,18 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             card.tile?.selectionOrder = selection.firstIndex(of: entry.id).map { $0 + 1 }
             card.tile?.selectionActive = !selection.isEmpty
         }
+        updateTrashLabel()
+    }
+
+    /// The bar's trash names what it will remove: the selected cards, or the whole shelf.
+    private func updateTrashLabel() {
+        surface.clearButton.updateLocalizedLabel(selection.isEmpty ? L10n.text("screenshotShelf.clearContext")
+            : L10n.format("screenshotShelf.deleteSelected", Int64(selection.count)))
+    }
+
+    /// With cards selected the bar's trash deletes them, as the Delete key does; otherwise it offers to clear the shelf.
+    @objc private func deleteFromBar() {
+        if selection.isEmpty { confirmClear() } else { deleteFromKeyboard() }
     }
 
     private func deleteFromKeyboard() {
