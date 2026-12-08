@@ -76,6 +76,12 @@
       <sub><b>滚动长截图</b> —— 60fps 流畅采集与实时预览，轻松拼接长页面</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="截图历史演示" /><br />
+      <sub><b>截图历史</b> —— 从屏幕边缘唤出最近截图，支持单击复制、拖出导出、多选与右键 OCR / 翻译</sub>
+    </td>
+  </tr>
 </table>
 
 ### 本机 OCR 与个性化设置

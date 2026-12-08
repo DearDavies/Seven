@@ -76,6 +76,12 @@
       <sub><b>Captura con desplazamiento</b> — unión fluida a 60fps con vista previa en directo para páginas largas</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="Demostración del historial de capturas" /><br />
+      <sub><b>Historial de capturas</b> — desliza las capturas recientes desde el borde de la pantalla para copiar, arrastrar, seleccionar varias o ejecutar OCR y traducción</sub>
+    </td>
+  </tr>
 </table>
 
 ### OCR local y personalización

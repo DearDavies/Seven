@@ -76,6 +76,12 @@
       <sub><b>捲動長截圖</b> —— 流暢 60fps 擷取與即時預覽，輕鬆拼接長頁面</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="截圖歷史示範" /><br />
+      <sub><b>截圖歷史</b> —— 從螢幕邊緣喚出最近截圖，支援單擊複製、拖出匯出、多選與右鍵 OCR／翻譯</sub>
+    </td>
+  </tr>
 </table>
 
 ### 本機 OCR 與個人化設定

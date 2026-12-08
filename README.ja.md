@@ -76,6 +76,12 @@
       <sub><b>スクロールキャプチャ</b> —— 滑らかな 60fps 結合とリアルタイムプレビューで長いページを撮影</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="スクリーンショット履歴のデモ" /><br />
+      <sub><b>スクリーンショット履歴</b> —— 画面端から最近のキャプチャを呼び出し、コピー・ドラッグ書き出し・複数選択・OCR／翻訳に対応</sub>
+    </td>
+  </tr>
 </table>
 
 ### オンデバイス OCR とカスタマイズ

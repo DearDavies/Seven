@@ -76,6 +76,12 @@
       <sub><b>스크롤 캡처</b> — 부드러운 60fps 이어 붙이기와 실시간 미리보기로 긴 페이지 캡처</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="스크린샷 기록 데모" /><br />
+      <sub><b>스크린샷 기록</b> — 화면 가장자리에서 최근 캡처를 열어 복사, 드래그 내보내기, 다중 선택 및 OCR·번역 실행</sub>
+    </td>
+  </tr>
 </table>
 
 ### 온디바이스 OCR 및 개인화 설정

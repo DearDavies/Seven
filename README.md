@@ -76,6 +76,12 @@
       <sub><b>Scrolling capture</b> — smooth 60fps stitching with live preview across long pages</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="Screenshot history demo" /><br />
+      <sub><b>Screenshot history</b> — slide open recent captures from the screen edge to copy, drag out, multi-select, or run OCR / translate</sub>
+    </td>
+  </tr>
 </table>
 
 ### On-device OCR and customization
