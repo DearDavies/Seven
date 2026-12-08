@@ -3,6 +3,10 @@
 "about.automaticDownloads" = "자동으로 다운로드 및 설치";
 "about.checkForUpdates" = "업데이트 확인";
 "about.checkingForUpdates" = "업데이트 확인 중…";
+"about.crashReports" = "익명 충돌 정보 보내기";
+"about.crashReportsDescription" = "충돌 원인 파악과 버전 안정성 집계(가명 설치 ID 사용)에만 사용됩니다. 원문, 번역, 스크린샷, OCR 결과 및 API 키는 포함되지 않습니다.";
+"about.crashReportsDevelopmentUnavailable" = "개발 빌드에서는 충돌 정보를 보내지 않습니다.";
+"about.crashReportsUnconfigured" = "이 빌드에는 충돌 수집이 설정되어 있지 않습니다.";
 "about.developmentUpdatesUnavailable" = "개발 빌드에서는 업데이트 확인과 자동 업데이트를 사용할 수 없습니다.";
 "about.updatesUnconfigured" = "이 빌드에는 업데이트 소스가 설정되어 있지 않습니다.";
 "about.updateAvailable" = "새 버전 발견";
