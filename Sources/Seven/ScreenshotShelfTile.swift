@@ -142,8 +142,19 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         addTrackingArea(area)
     }
 
-    override func mouseEntered(with event: NSEvent) { if !hoverSuppressed { setHovered(true) } }
-    override func mouseExited(with event: NSEvent) { setHovered(false) }
+    override func mouseEntered(with event: NSEvent) {
+        if !hoverSuppressed, isOwnTracking(event) { setHovered(true) }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if isOwnTracking(event) { setHovered(false) }
+    }
+
+    /// The hover buttons pass their own enter and exit up the responder chain; leaving a button is not leaving the card.
+    private func isOwnTracking(_ event: NSEvent) -> Bool {
+        guard let owner = event.trackingArea?.owner else { return true }
+        return owner === self
+    }
 
     override func mouseDown(with event: NSEvent) {
         mouseDownPoint = convert(event.locationInWindow, from: nil)

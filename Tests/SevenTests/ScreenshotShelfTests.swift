@@ -326,6 +326,27 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(tile.hovered, "Once the row settles only the card under the pointer lights up.")
     }
 
+    func testLeavingAHoverButtonKeepsTheCardHovered() throws {
+        let tile = ScreenshotShelfTile(frame: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize))
+        let button = try XCTUnwrap(screenshotDescendants(of: tile).compactMap { $0 as? ScreenshotToolbarButton }.first)
+        var areas: [NSTrackingArea] = [] // An event refers to its area without retaining it.
+        func event(_ type: NSEvent.EventType, owner: NSView) throws -> NSEvent {
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: owner)
+            areas.append(area)
+            return try XCTUnwrap(NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 0,
+                trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil))
+        }
+        tile.mouseEntered(with: try event(.mouseEntered, owner: tile))
+        button.mouseEntered(with: try event(.mouseEntered, owner: button))
+        // The button passes its own exit up the responder chain; the pointer is still on the card.
+        button.mouseExited(with: try event(.mouseExited, owner: button))
+        XCTAssertTrue(tile.hovered)
+        XCTAssertTrue(tile.isMiniBarVisible)
+        tile.mouseExited(with: try event(.mouseExited, owner: tile))
+        XCTAssertFalse(tile.hovered)
+    }
+
     func testCatalogPublishesOnlyCompleteEntriesAndCleansAbandonedStagingOnLaunch() async throws {
         let root = try directory()
         let gate = ScreenshotShelfWriteGate()
