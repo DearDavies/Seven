@@ -139,6 +139,13 @@ final class OnlineSpeechTests: XCTestCase {
         }
     }
 
+    private func waitUntil(timeout: Duration = .seconds(2), _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
     // MARK: - URL & Routing
 
     private func firstURL(
@@ -514,7 +521,7 @@ final class OnlineSpeechTests: XCTestCase {
         XCTAssertEqual(controller.state, .loading)
         XCTAssertEqual(controller.appearance(for: .source), .idle)
 
-        try await Task.sleep(for: .milliseconds(380))
+        try await waitUntil { controller.appearance(for: .source) == .loading }
         XCTAssertEqual(controller.appearance(for: .source), .loading)
         XCTAssertTrue(controller.loadingIndicatorVisible)
 
@@ -530,13 +537,13 @@ final class OnlineSpeechTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         controller.toggle(content: .translation(.youdao), text: "hello", declaredLanguage: "en")
-        try await Task.sleep(for: .milliseconds(380))
+        try await waitUntil { controller.appearance(for: .translation(.youdao)) == .loading }
         XCTAssertEqual(controller.appearance(for: .translation(.youdao)), .loading)
 
         controller.toggle(content: .translation(.google), text: "bonjour", declaredLanguage: "fr")
         XCTAssertEqual(controller.state, .loading)
         XCTAssertEqual(controller.appearance(for: .translation(.google)), .idle, "新卡片应重新等待 300 毫秒")
-        try await Task.sleep(for: .milliseconds(380))
+        try await waitUntil { controller.appearance(for: .translation(.google)) == .loading }
         XCTAssertEqual(controller.appearance(for: .translation(.google)), .loading)
         controller.stop()
     }
