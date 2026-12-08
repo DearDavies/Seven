@@ -67,6 +67,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var feedback: Task<Void, Never>?
     private var copiedID: UUID?
     private var presentationID = UUID()
+    /// Window room kept on the edge side while the bar moves; see `applyFrame(room:)`.
+    private var travelRoom: CGFloat = 0
+    /// Set from an animated close until its fade ends; an opening in between turns the bar around.
+    private var isClosing = false
     private var isPresented = false
     private var blocksPointerDismissal: Bool {
         keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil
@@ -106,7 +110,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     func show(on screen: NSScreen, position: ScreenshotShelfPosition, fromEdge: Bool = false) {
         guard !isPresented else { return }
-        if isVisible { orderOut(nil) }
+        let animate = animationsEnabled && !Design.Motion.reduced
+        // A bar still fading out on the same edge turns around from where it is instead of starting over.
+        let resumes = animate && isClosing && isVisible && edge == position.panelEdge
+        let start = drawer.layer?.presentation()
+        let startOpacity = resumes ? start?.opacity ?? 0 : 0
+        if isVisible, !resumes { orderOut(nil) }
+        isClosing = false
         isPresented = true
         presentationID = UUID()
         ignoresMouseEvents = false
@@ -130,20 +140,29 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             guard let self else { return }
             updateCount(entries.count, limit: limits.count)
         }
-        let animate = animationsEnabled && !Design.Motion.reduced
-        setFrame(targetFrame, display: false)
-        // A zero-length group replaces any fade still running from the previous close.
-        NSAnimationContext.runAnimationGroup { $0.duration = 0; animator().alphaValue = 1 }
-        placeDrawer(shown: !animate)
+        let startTransform = resumes ? start?.sublayerTransform ?? travelTransform(Design.ScreenshotShelf.showTravel)
+            : travelTransform(Design.ScreenshotShelf.showTravel)
+        alphaValue = 1
+        applyFrame(room: animate ? Design.ScreenshotShelf.showTravel : 0)
+        if animate, let layer = drawer.layer {
+            // Start state before ordering front, so no frame shows the bar at rest first.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.opacity = startOpacity
+            layer.sublayerTransform = startTransform
+            CATransaction.commit()
+        } else {
+            restDrawer()
+        }
         makeKeyAndOrderFront(nil)
         makeFirstResponder(collection)
-        if animate { slideDrawerOut() }
+        if animate { animateIn(fromOpacity: startOpacity, transform: startTransform) }
         startPointerTracking()
     }
 
     func dismiss(restoreFocus: Bool = true, animated: Bool = false) {
         guard isPresented else {
-            if isVisible, !animated { orderOut(nil); alphaValue = 1; placeDrawer(shown: true) }
+            if isVisible, !animated { isClosing = false; orderOut(nil); alphaValue = 1; restDrawer() }
             return
         }
         isPresented = false
@@ -168,20 +187,15 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let finish: () -> Void = { [weak self, weak windowToRestore] in
             guard let self, self.presentationID == id else { return }
             let restore = self.isKeyWindow
+            self.isClosing = false
             self.orderOut(nil)
             self.alphaValue = 1
-            self.placeDrawer(shown: true)
+            self.restDrawer()
             self.reload([])
             if restore, windowToRestore?.isVisible == true { windowToRestore?.makeKey() }
         }
-        if animated, animationsEnabled, !Design.Motion.reduced {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = Design.ScreenshotShelf.hideDuration
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                animator().alphaValue = 0
-            } completionHandler: {
-                MainActor.assumeIsolated { finish() }
-            }
+        if animated, animationsEnabled, !Design.Motion.reduced, isVisible {
+            animateOut(completion: finish)
         } else {
             finish()
         }
@@ -201,7 +215,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         updateCount(entries.count)
         if isPresented {
             updatePlacement(count: entries.count)
-            setFrame(targetFrame, display: true)
+            applyFrame(room: travelRoom)
         }
         reload(entries)
     }
@@ -289,47 +303,110 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                                                            entryPoint: edgeEntryPoint)
     }
 
-    /// Offset that hides the bar just past the window edge facing the screen edge (layer space, y up).
-    private func drawerOffset(shown: Bool) -> CGVector {
-        guard !shown else { return .zero }
-        return switch edge {
-        case .left: CGVector(dx: -drawer.bounds.width, dy: 0)
-        case .right: CGVector(dx: drawer.bounds.width, dy: 0)
-        case .top, .manual: CGVector(dx: 0, dy: drawer.bounds.height)
+    // MARK: Opening and closing motion
+
+    /// Moves the bar `distance` points toward the screen edge it belongs to (layer space, y up).
+    private func travelTransform(_ distance: CGFloat) -> CATransform3D {
+        switch edge {
+        case .left: CATransform3DMakeTranslation(-distance, 0, 0)
+        case .right: CATransform3DMakeTranslation(distance, 0, 0)
+        case .top, .manual: CATransform3DMakeTranslation(0, distance, 0)
         }
     }
 
-    /// Puts the bar in place, or fully tucked into its edge, without animating.
-    private func placeDrawer(shown: Bool) {
-        surface.frame = drawer.bounds
+    /// Sizes the window to the target frame plus `room` on the edge side, keeping the bar where the target frame puts it,
+    /// so a bar moving toward its edge is never cut off by the window frame. At rest the room is zero.
+    private func applyFrame(room: CGFloat) {
+        travelRoom = room
+        var frame = targetFrame
+        var bar = CGRect(origin: .zero, size: targetFrame.size)
+        switch edge {
+        case .left:
+            frame.origin.x -= room
+            frame.size.width += room
+            bar.origin.x = room
+        case .right: frame.size.width += room
+        case .top, .manual: frame.size.height += room
+        }
+        setFrame(frame, display: isVisible)
+        surface.frame = bar
+    }
+
+    /// Ends any motion and shows the bar at full opacity in place.
+    private func restDrawer() {
         guard let layer = drawer.layer else { return }
         layer.removeAnimation(forKey: Self.slideKey)
+        layer.removeAnimation(forKey: Self.fadeKey)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let offset = drawerOffset(shown: shown)
-        layer.sublayerTransform = CATransform3DMakeTranslation(offset.dx, offset.dy, 0)
+        layer.opacity = 1
+        layer.sublayerTransform = CATransform3DIdentity
         CATransaction.commit()
     }
 
-    /// Pulls the bar out of its edge on a bounce-free spring. Closing fades in place instead of retracting,
-    /// because the bar floats clear of the menu bar and Dock, so there is no visible edge to slide back into.
-    /// The motion runs on the layer, so it stays smooth while the card row lays out.
-    private func slideDrawerOut() {
+    /// Brings the bar in a short way from its edge on a bounce-free spring while it fades in. The motion runs on the
+    /// layer, so it stays smooth while the card row lays out; the window gives back its travel room once it settles.
+    private func animateIn(fromOpacity opacity: Float, transform: CATransform3D) {
         guard let layer = drawer.layer else { return }
-        let start = layer.presentation()?.sublayerTransform ?? layer.sublayerTransform
+        let id = presentationID
         let spring = CASpringAnimation(perceptualDuration: Design.ScreenshotShelf.showDuration, bounce: 0)
         spring.keyPath = "sublayerTransform"
         spring.duration = spring.settlingDuration
-        spring.fromValue = NSValue(caTransform3D: start)
+        spring.fromValue = NSValue(caTransform3D: transform)
         spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = opacity
+        fade.toValue = 1
+        fade.duration = Design.ScreenshotShelf.showFadeDuration * Double(1 - opacity)
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isPresented, self.presentationID == id else { return }
+                self.applyFrame(room: 0)
+            }
+        }
+        layer.removeAnimation(forKey: Self.slideKey)
+        layer.removeAnimation(forKey: Self.fadeKey)
+        layer.opacity = 1
         layer.sublayerTransform = CATransform3DIdentity
         layer.add(spring, forKey: Self.slideKey)
+        layer.add(fade, forKey: Self.fadeKey)
+        CATransaction.commit()
+    }
+
+    /// Retreats a little toward the edge while fading out, from wherever an opening left the bar.
+    private func animateOut(completion: @escaping () -> Void) {
+        guard let layer = drawer.layer else { completion(); return }
+        isClosing = true
+        let shelf = Design.ScreenshotShelf.self
+        applyFrame(room: max(travelRoom, shelf.hideTravel))
+        let current = layer.presentation()
+        let slide = CABasicAnimation(keyPath: "sublayerTransform")
+        slide.fromValue = NSValue(caTransform3D: current?.sublayerTransform ?? layer.sublayerTransform)
+        slide.toValue = NSValue(caTransform3D: travelTransform(shelf.hideTravel))
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = current?.opacity ?? layer.opacity
+        fade.toValue = 0
+        for animation in [slide, fade] {
+            animation.duration = shelf.hideDuration
+            animation.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { completion() } }
+        layer.removeAnimation(forKey: Self.slideKey)
+        layer.removeAnimation(forKey: Self.fadeKey)
+        layer.opacity = 0
+        layer.sublayerTransform = travelTransform(shelf.hideTravel)
+        layer.add(slide, forKey: Self.slideKey)
+        layer.add(fade, forKey: Self.fadeKey)
         CATransaction.commit()
     }
 
     private static let slideKey = "slide"
+    private static let fadeKey = "fade"
 
     private func startPointerTracking() {
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
@@ -387,7 +464,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if isPresented, countChanged {
             let previousFrame = targetFrame
             updatePlacement(count: entries.count)
-            if isVisible, previousFrame != targetFrame { setFrame(targetFrame, display: true) }
+            if isVisible, previousFrame != targetFrame { applyFrame(room: travelRoom) }
         }
         collection.reloadData()
         if entries.isEmpty {

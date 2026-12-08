@@ -338,10 +338,15 @@ enum Design {
         /// Points moved per line of a classic mouse wheel, which reports lines rather than pixels.
         static let wheelLineStep: CGFloat = 12
         static let dragThreshold = Space.xs
-        /// Perceived length of the bounce-free spring that pulls the bar out.
+        /// Perceived length of the bounce-free spring that brings the bar in from its edge.
         static let showDuration: TimeInterval = 0.3
-        /// Closing fades the bar out in place.
-        static let hideDuration = Motion.fast
+        /// How far the bar travels in from its edge while it fades in; short enough to read as arriving, not sliding.
+        static let showTravel: CGFloat = 24
+        /// Fade-in alongside the spring, done before the spring settles.
+        static let showFadeDuration: TimeInterval = 0.2
+        /// Closing retreats a little toward the edge it came from while fading out, accelerating away.
+        static let hideTravel: CGFloat = 14
+        static let hideDuration: TimeInterval = 0.18
         /// How long the pointer rests on the trigger edge before the shelf opens.
         static let edgeDwell: Duration = .milliseconds(300)
         /// How often a paused edge watcher checks whether Seven's capture or editor has ended.

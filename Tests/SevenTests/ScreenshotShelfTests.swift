@@ -370,6 +370,46 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(surface.countLabel.stringValue, "2/2")
     }
 
+    func testReopeningWhileClosingTurnsTheBarAroundAndTheWindowSettlesOnItsFrame() async throws {
+        guard !Design.Motion.reduced else { throw XCTSkip("Reduce Motion shows and hides without movement.") }
+        _ = NSApplication.shared
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        let drawer = try XCTUnwrap(panel.contentView?.layer)
+        func offset() -> CGFloat {
+            let transform = drawer.presentation()?.sublayerTransform ?? drawer.sublayerTransform
+            return hypot(transform.m41, transform.m42)
+        }
+        panel.show(on: screen, position: .top)
+        try await Task.sleep(for: .milliseconds(1_200))
+        let surface = try XCTUnwrap(panel.contentView?.subviews.first)
+        XCTAssertEqual(panel.frame.size, surface.frame.size, "At rest the window keeps no extra room for travel.")
+
+        panel.dismiss(animated: true)
+        try await Task.sleep(for: .milliseconds(130))
+        panel.show(on: screen, position: .top)
+        try await Task.sleep(for: .milliseconds(10))
+        XCTAssertTrue(panel.isVisible)
+        let shown = CGFloat(drawer.presentation()?.opacity ?? drawer.opacity) * panel.alphaValue
+        XCTAssertLessThan(shown, 0.95, "A half-faded bar fades back in rather than snapping to full strength.")
+        XCTAssertLessThanOrEqual(offset(), Design.ScreenshotShelf.hideTravel + 1,
+                                 "The bar turns around from where the close left it instead of restarting.")
+        try await Task.sleep(for: .milliseconds(1_200))
+        XCTAssertTrue(panel.isVisible, "The interrupted close never hides the reopened shelf.")
+        XCTAssertEqual(panel.frame.size, surface.frame.size)
+        XCTAssertEqual(surface.frame.origin, .zero)
+        XCTAssertEqual(drawer.opacity, 1)
+
+        panel.dismiss(animated: true)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(panel.isVisible)
+        XCTAssertEqual(drawer.opacity, 1, "A closed shelf is reset for its next opening.")
+    }
+
     func testLeavingAHoverButtonKeepsTheCardHovered() throws {
         let tile = ScreenshotShelfTile(frame: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize))
         let button = try XCTUnwrap(screenshotDescendants(of: tile).compactMap { $0 as? ScreenshotToolbarButton }.first)
