@@ -12,7 +12,6 @@
 "about.updateAvailable" = "새 버전 발견";
 "about.updateAvailableVersion" = "새 버전 발견 · %@";
 "about.openGitHub" = "열기";
-"about.updateButton" = "업데이트 버튼";
 "about.whatsNew" = "새로운 소식";
 "aboutSeven" = "Seven 정보";
 "accessDeniedCheckTheAPIKeyAnd" = "접근이 거부되었습니다. API 키와 계정 권한을 확인하세요.";

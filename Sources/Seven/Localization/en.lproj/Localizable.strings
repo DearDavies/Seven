@@ -12,7 +12,6 @@
 "about.updateAvailable" = "Update Available";
 "about.updateAvailableVersion" = "Update Available · %@";
 "about.openGitHub" = "Open";
-"about.updateButton" = "Update Button";
 "about.whatsNew" = "What's New";
 "aboutSeven" = "About Seven";
 "accessDeniedCheckTheAPIKeyAnd" = "Access denied. Check the API key and account permissions.";
