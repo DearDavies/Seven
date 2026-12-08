@@ -130,18 +130,6 @@ final class ScreenshotShelfStore: ObservableObject {
         startNextWrite()
     }
 
-    /// Remembers a later save of an existing entry; the newest save replaces the previous one.
-    func recordSavedFile(_ url: URL, for id: UUID) {
-        guard let index = entries.firstIndex(where: { $0.id == id }), let path = Self.savedPath(url) else { return }
-        let entry = entries[index]
-        let recordURL = recordDirectory(id).appending(path: "Record.json")
-        guard let previous = try? Self.fileSize(recordURL), previous > 0,
-              let metadata = try? Self.encode(Record(date: entry.date, size: entry.size, savedPath: path)),
-              (try? metadata.write(to: recordURL, options: .atomic)) != nil else { return }
-        entries[index] = Entry(id: entry.id, date: entry.date, size: entry.size,
-                               bytes: entry.bytes - previous + metadata.count, savedFile: URL(filePath: path))
-    }
-
     /// The remembered save, only while a regular file is still at that path.
     func existingSavedFile(for id: UUID) -> URL? {
         // Checked on disk each time: URL resource values are cached and would outlive a move or delete.
@@ -150,6 +138,14 @@ final class ScreenshotShelfStore: ObservableObject {
               FileManager.default.fileExists(atPath: url.fileSystemPath, isDirectory: &isDirectory),
               !isDirectory.boolValue else { return nil }
         return url
+    }
+
+    /// What Show in Finder selects: the user's saved copy while it exists, otherwise the archived PNG.
+    func revealableFile(for id: UUID) -> URL? {
+        guard entries.contains(where: { $0.id == id }) else { return nil }
+        if let saved = existingSavedFile(for: id) { return saved }
+        let archived = recordDirectory(id).appending(path: "Image.png")
+        return FileManager.default.fileExists(atPath: archived.fileSystemPath) ? archived : nil
     }
 
     nonisolated private static func savedPath(_ url: URL?) -> String? {

@@ -5,14 +5,13 @@ import QuartzCore
 @MainActor
 final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate, NSDraggingSource {
     enum Action: Int, CaseIterable {
-        case copy, pin, edit, recognize, save, delete, translate, reveal
+        case copy, pin, edit, recognize, delete, translate, reveal
         var key: String {
             switch self {
             case .copy: "copy"
             case .pin: "screenshotShelf.pin"
             case .edit: "edit"
             case .recognize: "screenshotShelf.recognize"
-            case .save: "screenshotShelf.saveAs"
             case .delete: "delete"
             case .translate: "imageTranslation.action"
             case .reveal: "screenshotShelf.reveal"
@@ -20,8 +19,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
 
         /// Card menu items; edit, pin and delete live only on the card's hover buttons.
-        /// Reveal appears only while the file the user saved this screenshot to still exists.
-        static let menuActions: [Action] = [.copy, .recognize, .translate, .reveal, .save]
+        static let menuActions: [Action] = [.copy, .recognize, .translate, .reveal]
     }
 
     private let store: ScreenshotShelfStore
@@ -74,11 +72,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
-    /// Saves always ask for a place; the completion receives the file that was written.
-    var saveImage: (NSImage, NSWindow, @escaping (URL) -> Void) -> Void = { image, parent, completed in
-        ScreenshotSaving.save(image, parent: parent,
-                              preferences: ScreenshotSavePreferences(defaults: .standard, alwaysAsk: true), completed: completed)
-    }
     var animationsEnabled = true
 
     init(store: ScreenshotShelfStore, copyImage: ((NSImage) -> Bool)? = nil,
@@ -448,8 +441,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             item.target = self
             menu.addItem(item)
         } else if let id {
-            let savedFile = store.existingSavedFile(for: id)
-            for action in Action.menuActions where action != .reveal || savedFile != nil {
+            for action in Action.menuActions {
                 let item = NSMenuItem(title: L10n.text(action.key), action: #selector(runMenuAction(_:)), keyEquivalent: "")
                 item.tag = action.rawValue
                 item.representedObject = id
@@ -486,7 +478,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             return
         }
         if action == .reveal {
-            guard let file = store.existingSavedFile(for: id) else { NSSound.beep(); return }
+            guard let file = store.revealableFile(for: id) else { NSSound.beep(); return }
             dismiss()
             revealFile(file)
             return
@@ -509,8 +501,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         case .edit: dismiss(); editImage(image)
         case .recognize: dismiss(); recognizeImage(image)
         case .translate: dismiss(); translateImage(image)
-        case .save:
-            saveImage(image, self) { [weak store] url in store?.recordSavedFile(url, for: id) }
         case .delete, .reveal: break
         }
     }

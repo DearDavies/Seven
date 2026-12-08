@@ -408,11 +408,6 @@ final class ScreenshotShelfTests: XCTestCase {
         let reopened = ScreenshotShelfStore(directory: root)
         XCTAssertEqual(reopened.entries, store.entries)
         XCTAssertNotNil(reopened.existingSavedFile(for: savedEntry.id))
-
-        let later = saved.deletingLastPathComponent().appending(path: "Later.png")
-        try Data([2]).write(to: later)
-        reopened.recordSavedFile(later, for: copied.id)
-        XCTAssertEqual(ScreenshotShelfStore(directory: root).existingSavedFile(for: copied.id)?.lastPathComponent, "Later.png")
         try FileManager.default.removeItem(at: saved)
         XCTAssertNil(reopened.existingSavedFile(for: savedEntry.id), "A moved or deleted save is not offered.")
         XCTAssertEqual(reopened.totalBytes, try FileManager.default.subpathsOfDirectory(atPath: root.fileSystemPath)
@@ -420,11 +415,14 @@ final class ScreenshotShelfTests: XCTestCase {
             .filter { $0.isRegularFile == true }.reduce(0) { $0 + ($1.fileSize ?? 0) })
     }
 
-    func testCardMenuRevealsOnlyAnExistingSaveAndRemembersShelfSaves() async throws {
+    func testCardMenuShowsTheSavedCopyInFinderOrElseTheArchivedImage() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
+        let saved = try directory().appending(path: "Saved Screenshot.png")
+        try Data([1]).write(to: saved)
+        store.enqueue(try image(), savedFile: saved)
         store.enqueue(try image())
         await store.waitForWrites()
-        let id = try XCTUnwrap(store.entries.first?.id)
+        let (id, savedID) = (store.entries[0].id, store.entries[1].id)
         var revealed: [URL] = []
         var translated = 0
         _ = NSApplication.shared
@@ -434,18 +432,21 @@ final class ScreenshotShelfTests: XCTestCase {
         defer { panel.dismiss() }
         let screen = try XCTUnwrap(NSScreen.main)
         panel.show(on: screen, position: .top)
-        XCTAssertEqual(panel.contextMenu(for: id).items.map(\.tag),
-                       ScreenshotShelfPanel.Action.menuActions.filter { $0 != .reveal }.map(\.rawValue))
+        XCTAssertEqual(panel.contextMenu(for: id).items.map(\.tag), ScreenshotShelfPanel.Action.menuActions.map(\.rawValue))
+        XCTAssertEqual(panel.contextMenu(for: id).items.first { $0.tag == ScreenshotShelfPanel.Action.recognize.rawValue }?.title, "OCR")
 
-        let saved = try directory().appending(path: "Shelf Save.png")
-        panel.saveImage = { _, _, completed in
-            try? Data([1]).write(to: saved)
-            completed(saved)
-        }
-        activate(.save, from: panel.contextMenu(for: id))
-        activate(.reveal, from: panel.contextMenu(for: id))
-        XCTAssertEqual(revealed.map(\.lastPathComponent), ["Shelf Save.png"])
+        activate(.reveal, from: panel.contextMenu(for: savedID))
+        XCTAssertEqual(revealed.last?.lastPathComponent, "Saved Screenshot.png")
         XCTAssertFalse(panel.isVisible, "Finder comes forward, so the shelf closes.")
+
+        // Never saved, or the saved copy is gone: the archived PNG is shown instead.
+        try FileManager.default.removeItem(at: saved)
+        for entry in [id, savedID] {
+            panel.show(on: screen, position: .top)
+            activate(.reveal, from: panel.contextMenu(for: entry))
+            XCTAssertEqual(revealed.last?.deletingLastPathComponent().lastPathComponent, entry.uuidString)
+            XCTAssertEqual(revealed.last?.lastPathComponent, "Image.png")
+        }
 
         panel.show(on: screen, position: .top)
         activate(.translate, from: panel.contextMenu(for: id))
@@ -771,7 +772,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(panel.dragIDs(startingAt: ids[1]), [ids[1]])
         XCTAssertEqual(panel.contextMenu(for: ids[3]).items.count, 1, "A selection offers only deletion.")
         XCTAssertEqual(panel.contextMenu(for: ids[1]).items.map(\.tag),
-                       ScreenshotShelfPanel.Action.menuActions.filter { $0 != .reveal }.map(\.rawValue),
+                       ScreenshotShelfPanel.Action.menuActions.map(\.rawValue),
                        "The card menu leaves edit, pin and delete to the hover buttons.")
 
         try XCTUnwrap(tile(for: 1, in: panel)).onToggleSelection()

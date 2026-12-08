@@ -766,9 +766,8 @@
 "screenshotShelf.clearRow" = "清空最近截圖";
 "screenshotShelf.dockConflict" = "Dock 也在這一側時，停在 Dock 上方或下方的螢幕邊緣。";
 "screenshotShelf.stageManagerConflict" = "開啟幕前調度時，碰左邊緣也會顯示幕前調度的 App 列表。";
-"screenshotShelf.recognize" = "辨識文字";
+"screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "在 Finder 中顯示";
-"screenshotShelf.saveAs" = "儲存…";
 "screenshotShelf.clearContext" = "清空最近截圖…";
 "screenshotShelf.limit" = "保留上限";
 "screenshotShelf.keepOpen" = "保持展開";

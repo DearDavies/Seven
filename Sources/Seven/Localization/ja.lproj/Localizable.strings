@@ -766,9 +766,8 @@
 "screenshotShelf.clearRow" = "最近のスクリーンショットを消去";
 "screenshotShelf.dockConflict" = "Dock が同じ側にある場合は、Dock の上または下の画面端でポインタを止めてください。";
 "screenshotShelf.stageManagerConflict" = "ステージマネージャがオンのときは、左端でステージマネージャの App 一覧も表示されます。";
-"screenshotShelf.recognize" = "テキストを認識";
+"screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Finderに表示";
-"screenshotShelf.saveAs" = "保存…";
 "screenshotShelf.clearContext" = "最近のスクリーンショットを消去…";
 "screenshotShelf.limit" = "保存する上限";
 "screenshotShelf.keepOpen" = "開いたままにする";

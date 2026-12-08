@@ -766,9 +766,8 @@
 "screenshotShelf.clearRow" = "Clear Recent Screenshots";
 "screenshotShelf.dockConflict" = "With the Dock on this side, rest the pointer on the screen edge above or below it.";
 "screenshotShelf.stageManagerConflict" = "With Stage Manager on, the left edge also shows its app strip.";
-"screenshotShelf.recognize" = "Recognize Text";
+"screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Show in Finder";
-"screenshotShelf.saveAs" = "Save…";
 "screenshotShelf.clearContext" = "Clear Recent Screenshots…";
 "screenshotShelf.limit" = "Keep Up To";
 "screenshotShelf.keepOpen" = "Keep Open";

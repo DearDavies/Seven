@@ -766,9 +766,8 @@
 "screenshotShelf.clearRow" = "Vaciar capturas recientes";
 "screenshotShelf.dockConflict" = "Si el Dock está en este lado, deja el puntero en el borde de la pantalla por encima o por debajo de él.";
 "screenshotShelf.stageManagerConflict" = "Con Organizador visual activado, el borde izquierdo también muestra su lista de apps.";
-"screenshotShelf.recognize" = "Reconocer texto";
+"screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Mostrar en el Finder";
-"screenshotShelf.saveAs" = "Guardar…";
 "screenshotShelf.clearContext" = "Vaciar capturas recientes…";
 "screenshotShelf.limit" = "Conservar hasta";
 "screenshotShelf.keepOpen" = "Mantener abierto";

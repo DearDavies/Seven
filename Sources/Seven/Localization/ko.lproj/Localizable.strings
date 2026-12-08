@@ -766,9 +766,8 @@
 "screenshotShelf.clearRow" = "최근 스크린샷 비우기";
 "screenshotShelf.dockConflict" = "Dock이 같은 쪽에 있으면 Dock 위나 아래의 화면 가장자리에 포인터를 잠시 두세요.";
 "screenshotShelf.stageManagerConflict" = "스테이지 매니저가 켜져 있으면 왼쪽 가장자리에서 스테이지 매니저 앱 목록도 표시됩니다.";
-"screenshotShelf.recognize" = "텍스트 인식";
+"screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Finder에서 보기";
-"screenshotShelf.saveAs" = "저장…";
 "screenshotShelf.clearContext" = "최근 스크린샷 비우기…";
 "screenshotShelf.limit" = "보관 한도";
 "screenshotShelf.keepOpen" = "열어 두기";
