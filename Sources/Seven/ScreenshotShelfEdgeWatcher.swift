@@ -32,10 +32,10 @@ final class ScreenshotShelfEdgeWatcher {
             .removeDuplicates()
             .sink { [weak self] position in self?.configure(position) }
         screenObservation = NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
-            .sink { [weak self, weak preferences] _ in
-                guard let preferences else { return }
-                self?.screenContextChanged()
-                self?.rebuildSensors(preferences.position)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                screenContextChanged()
+                rebuildSensors(position)
             }
         spaceObservation = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .sink { [weak self] _ in self?.screenContextChanged(); self?.suppressReopen() }

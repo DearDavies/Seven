@@ -451,6 +451,55 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(panel.isVisible)
     }
 
+    func testReopeningWhileClosingStillReturnsFocusToTheEarlierWindow() async throws {
+        guard !Design.Motion.reduced else { throw XCTSkip("Reduce Motion closes the shelf at once.") }
+        _ = NSApplication.shared
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        defer { panel.dismiss() }
+        let earlier = NSPanel(contentRect: CGRect(x: 200, y: 200, width: 200, height: 120),
+                              styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        earlier.isReleasedWhenClosed = false
+        defer { earlier.orderOut(nil) }
+        earlier.makeKeyAndOrderFront(nil)
+        guard NSApp.keyWindow === earlier else { throw XCTSkip("This test host cannot hand key focus between windows.") }
+        let screen = try XCTUnwrap(NSScreen.main)
+
+        panel.show(on: screen, position: .top)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(panel.isKeyWindow)
+        panel.dismiss(animated: true)
+        try await Task.sleep(for: .milliseconds(60))
+        panel.show(on: screen, position: .top)
+        try await Task.sleep(for: .milliseconds(600))
+        panel.dismiss(animated: true)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(NSApp.keyWindow === earlier, "Focus goes back to the window that had it before the shelf opened.")
+    }
+
+    func testReopeningOnAnotherDisplayWhileClosingStartsAFreshOpening() async throws {
+        guard !Design.Motion.reduced else { throw XCTSkip("Reduce Motion closes the shelf at once.") }
+        _ = NSApplication.shared
+        let screens = NSScreen.screens
+        guard screens.count > 1 else { throw XCTSkip("Needs a second display.") }
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        defer { panel.dismiss() }
+        let drawer = try XCTUnwrap(panel.contentView?.layer)
+        panel.show(on: screens[0], position: .top)
+        try await Task.sleep(for: .milliseconds(600))
+        panel.dismiss(animated: true)
+        try await Task.sleep(for: .milliseconds(120))
+        panel.show(on: screens[1], position: .top)
+        try await Task.sleep(for: .milliseconds(10))
+        XCTAssertLessThan(drawer.presentation()?.opacity ?? drawer.opacity, 0.3,
+                          "A shelf moving to another display fades in from nothing there.")
+    }
+
     func testConfirmationOpenedDuringCopyFeedbackKeepsTheShelfOpen() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         for width in [20, 30] { store.enqueue(try image(width: width)); await store.waitForWrites() }

@@ -115,8 +115,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func show(on screen: NSScreen, position: ScreenshotShelfPosition, fromEdge: Bool = false) {
         guard !isPresented else { return }
         let animate = animationsEnabled && !Design.Motion.reduced
-        // A bar still fading out on the same edge turns around from where it is instead of starting over.
-        let resumes = animate && isClosing && isVisible && edge == position.panelEdge
+        // A bar still fading out on the same edge of the same display turns around from where it is instead of
+        // starting over.
+        let resumes = animate && isClosing && isVisible && edge == position.panelEdge && anchorScreen?.frame == screen.frame
+        // Reopened while still key from its last opening, the shelf keeps the window it returns focus to.
+        let keyWindow = NSApp.keyWindow
         let start = drawer.layer?.presentation()
         let startOpacity = resumes ? start?.opacity ?? 0 : 0
         if isVisible, !resumes { orderOut(nil) }
@@ -135,7 +138,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         edgeEntryPoint = fromEdge ? pointerLocation() : nil
         armed = fromEdge
         leftAt = nil
-        previousKeyWindow = NSApp.keyWindow
+        if keyWindow !== self { previousKeyWindow = keyWindow }
         updateCount(store.entries.count)
         updatePlacement(count: store.entries.count)
         observation = store.$entries.sink { [weak self] in self?.reload($0) }
@@ -173,7 +176,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         presentationID = UUID()
         let id = presentationID
         let windowToRestore = isKeyWindow && restoreFocus ? previousKeyWindow : nil
-        previousKeyWindow = nil
         stopPointerTracking()
         feedback?.cancel()
         feedback = nil
@@ -191,6 +193,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let finish: () -> Void = { [weak self, weak windowToRestore] in
             guard let self, self.presentationID == id else { return }
             let restore = self.isKeyWindow
+            self.previousKeyWindow = nil
             self.isClosing = false
             self.orderOut(nil)
             self.alphaValue = 1
