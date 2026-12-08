@@ -61,7 +61,7 @@ extension AppDelegate {
         for mode in OCRMode.allCases {ocrShortcuts.manager(mode).onHotKey={ [weak self] in self?.startOCR(mode)}}
         screenshotShelfHotKey.onHotKey = { [weak self] in self?.toggleScreenshotShelf() }
         updateShortcutConflictNames()
-        screenshotShelfHotKey.start()
+        if screenshotShelfPreferences.isEnabled { screenshotShelfHotKey.start() }
         hotKeyManager.start()
         screenshotHotKeyManager.start()
         imageTranslationHotKeyManager.start()
@@ -190,6 +190,7 @@ extension AppDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         screenshotShelfEdgeWatcher.menuIsTracking = true
         AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
+        menu.items.first { $0.action == #selector(toggleScreenshotShelf) }?.isHidden = !screenshotShelfPreferences.isEnabled
         for row in menu.items {
             if let manager=row.representedObject as? HotKeyManager {
                 StatusMenuShortcut.apply(manager.isRegistered ? manager.shortcut:nil,to:row)

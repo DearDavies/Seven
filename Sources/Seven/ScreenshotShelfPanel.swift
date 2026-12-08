@@ -115,6 +115,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         presentationID = UUID()
         ignoresMouseEvents = false
         edge = position.panelEdge
+        surface.isVertical = edge.isVertical
+        layout.scrollDirection = edge.isVertical ? .vertical : .horizontal
         showsKeyboardFocus = false
         keepsOpen = false
         selection = []
@@ -232,8 +234,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             if selection.isEmpty { dismiss(animated: true) } else { clearSelection() }
         case 36, 76: if !event.isARepeat, let focusedID { perform(.copy, for: focusedID) }
         case 51, 117: if !event.isARepeat { deleteFromKeyboard() }
-        case 123: moveFocus(by: -1)
-        case 124: moveFocus(by: 1)
+        case 123 where !edge.isVertical, 126 where edge.isVertical: moveFocus(by: -1)
+        case 124 where !edge.isVertical, 125 where edge.isVertical: moveFocus(by: 1)
         default: return false
         }
         return true
@@ -268,20 +270,34 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func updatePlacement(count: Int) {
         guard let screen = anchorScreen else { return }
-        let size = surface.windowSize(cardCount: count)
         let gutter = Design.ScreenshotShelf.shadowGutter
-        let gap = max(0, Design.ScreenshotShelf.edgeGap - (edge == .bottom ? gutter.bottom : gutter.top))
-        let dockTop = edge == .bottom ? ScreenshotShelfEdgeWatcher.bottomDockTop(on: screen) : nil
+        let facing: CGFloat = switch edge {
+        case .left: gutter.left
+        case .right: gutter.right
+        case .top, .manual: gutter.top
+        }
+        let gap = max(0, Design.ScreenshotShelf.edgeGap - facing)
+        var limit = Design.ScreenshotShelf.visibleCards
+        if edge.isVertical {
+            let room = ScreenshotShelfGeometry.sideColumnRoom(screen: screen.frame, visible: screen.visibleFrame,
+                                                              safeTop: screen.safeAreaInsets.top, edgeGap: gap)
+            limit = min(limit, surface.cardsFitting(columnLength: room))
+        }
+        let size = surface.windowSize(cardCount: count, limit: limit)
         targetFrame = ScreenshotShelfGeometry.panelFrame(for: edge, screen: screen.frame, visible: screen.visibleFrame,
-                                                          safeTop: screen.safeAreaInsets.top, size: size,
-                                                          edgeGap: gap, dockTop: dockTop)
+                                                          safeTop: screen.safeAreaInsets.top, size: size, edgeGap: gap)
         safeFrame = ScreenshotShelfGeometry.safeHoverFrame(panel: targetFrame, screen: screen.frame, edge: edge,
                                                            entryPoint: edgeEntryPoint)
     }
 
     /// Offset that hides the bar just past the window edge facing the screen edge (layer space, y up).
-    private func drawerOffset(shown: Bool) -> CGFloat {
-        shown ? 0 : (edge == .bottom ? -drawer.bounds.height : drawer.bounds.height)
+    private func drawerOffset(shown: Bool) -> CGVector {
+        guard !shown else { return .zero }
+        return switch edge {
+        case .left: CGVector(dx: -drawer.bounds.width, dy: 0)
+        case .right: CGVector(dx: drawer.bounds.width, dy: 0)
+        case .top, .manual: CGVector(dx: 0, dy: drawer.bounds.height)
+        }
     }
 
     /// Puts the bar in place, or fully tucked into its edge, without animating.
@@ -291,7 +307,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         layer.removeAnimation(forKey: Self.slideKey)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.sublayerTransform = CATransform3DMakeTranslation(0, drawerOffset(shown: shown), 0)
+        let offset = drawerOffset(shown: shown)
+        layer.sublayerTransform = CATransform3DMakeTranslation(offset.dx, offset.dy, 0)
         CATransaction.commit()
     }
 
@@ -395,7 +412,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let path = IndexPath(item: index, section: 0)
         collection.selectionIndexPaths = [path]
         if scrollIntoView {
-            collection.scrollToItems(at: [path], scrollPosition: .nearestHorizontalEdge)
+            collection.scrollToItems(at: [path], scrollPosition: edge.isVertical ? .nearestVerticalEdge : .nearestHorizontalEdge)
         }
     }
 

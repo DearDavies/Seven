@@ -105,13 +105,7 @@ final class ScreenshotShelfEdgeWatcher {
 
     private func hitDisplay(edge: ScreenshotShelfPosition) -> CGDirectDisplayID? {
         let pointer = NSEvent.mouseLocation
-        return sensors.first { sensor in
-            if edge == .top { return sensor.rect.contains(pointer) }
-            let frame = sensor.screen.frame
-            guard frame.insetBy(dx: 0, dy: -1).contains(pointer) else { return false }
-            let offset = max(0, sensor.screen.visibleFrame.minY - frame.minY)
-            return sensor.rect.offsetBy(dx: 0, dy: offset).contains(pointer)
-        }?.id
+        return sensors.first { $0.rect.contains(pointer) }?.id
     }
 
     func resetDwell() {
@@ -127,13 +121,14 @@ final class ScreenshotShelfEdgeWatcher {
     private static func systemUIHasPriority(edge: ScreenshotShelfPosition, display: CGDirectDisplayID) -> Bool {
         let windows = onscreenWindows()
         let displayBounds = CGDisplayBounds(display)
-        let dock = edge == .bottom ? bottomDockBounds(on: displayBounds, windows: windows, pid: bottomDockPID()) : nil
+        let dock = dockBounds(on: displayBounds, edge: edge, windows: windows, pid: dockPID(on: edge))
         return systemUIHasPriority(edge: edge, displayBounds: displayBounds, windows: windows,
                                    presentation: NSApp.currentSystemPresentationOptions,
                                    frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
                                    dock: dock, pointer: CGEvent(source: nil)?.location)
     }
 
+    /// Window Server coordinates throughout (origin at the top left of the main display, y down).
     static func systemUIHasPriority(edge: ScreenshotShelfPosition, displayBounds: CGRect, windows: [[String: Any]]?,
                                     presentation: NSApplication.PresentationOptions, frontmostPID: pid_t?,
                                     dock: CGRect? = nil, pointer: CGPoint? = nil) -> Bool {
@@ -143,8 +138,8 @@ final class ScreenshotShelfEdgeWatcher {
             window[kCGWindowLayer as String] as? Int32 == menuLayer
                 && windowBounds(window)?.intersects(displayBounds) == true
         }) { return true }
-        if edge == .bottom, let dock, let pointer,
-           dock.insetBy(dx: -1, dy: -1).contains(pointer) { return true }
+        // A Dock on the same side keeps its own span; the edge above and below it still opens the shelf.
+        if let dock, let pointer, dock.insetBy(dx: -1, dy: -1).contains(pointer) { return true }
 
         // Full-screen mode reserves the top edge on the active application's display.
         guard edge == .top, presentation.contains(.fullScreen) else { return false }
@@ -158,27 +153,21 @@ final class ScreenshotShelfEdgeWatcher {
         return displayBounds.contains(CGPoint(x: foregroundWindow.midX, y: foregroundWindow.midY))
     }
 
-    static func bottomDockTop(on screen: NSScreen) -> CGFloat? {
-        guard let id = displayID(screen), let pid = bottomDockPID() else { return nil }
-        let display = CGDisplayBounds(id)
-        guard let dock = bottomDockBounds(on: display, windows: onscreenWindows(), pid: pid) else { return nil }
-        // Window Server coordinates increase downward. Convert the Dock's top back to AppKit.
-        return screen.frame.minY + display.maxY - dock.minY
-    }
-
-    static func bottomDockBounds(on display: CGRect, windows: [[String: Any]]?, pid: pid_t?) -> CGRect? {
-        guard let pid, let windows else { return nil }
+    /// The Dock's window when it sits along `edge` of the display, ignoring its other full-display layers.
+    static func dockBounds(on display: CGRect, edge: ScreenshotShelfPosition, windows: [[String: Any]]?, pid: pid_t?) -> CGRect? {
+        guard let pid, let windows, edge.isVertical else { return nil }
         let level = CGWindowLevelForKey(.dockWindow)
+        let tolerance = Design.ScreenshotShelf.dockEdgeTolerance
         return windows.lazy.filter {
             $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int32 == level
         }.compactMap { windowBounds($0) }.filter {
-            $0.intersects(display) && $0.height > 0 && $0.height <= display.height / 3
-                && $0.maxY >= display.maxY - Design.ScreenshotShelf.dockEdgeTolerance
-        }.max { $0.width < $1.width }
+            $0.intersects(display) && $0.width > 0 && $0.width <= display.width / 3
+                && (edge == .left ? $0.minX <= display.minX + tolerance : $0.maxX >= display.maxX - tolerance)
+        }.max { $0.height < $1.height }
     }
 
-    private static func bottomDockPID() -> pid_t? {
-        guard ScreenshotShelfPreferences.dockIsAtBottom else { return nil }
+    private static func dockPID(on edge: ScreenshotShelfPosition) -> pid_t? {
+        guard edge.isVertical, ScreenshotShelfPreferences.dockSide == edge.rawValue else { return nil }
         return NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
     }
 

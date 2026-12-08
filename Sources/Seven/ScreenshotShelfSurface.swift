@@ -2,6 +2,7 @@ import AppKit
 import QuartzCore
 
 /// The shelf bar: the screenshot toolbar's material holding a row of cards, then the count, Keep Open and Clear.
+/// Along a side edge the same parts stack into a column, with the count and buttons along the bottom.
 @MainActor
 final class ScreenshotShelfSurface: ThemedDrawingView {
     let scroll = ScreenshotShelfScrollView()
@@ -12,9 +13,24 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     private let divider = NSView()
     private let backButton = ScreenshotShelfPageButton(symbol: "chevron.left")
     private let forwardButton = ScreenshotShelfPageButton(symbol: "chevron.right")
+    private let upButton = ScreenshotShelfPageButton(symbol: "chevron.up")
+    private let downButton = ScreenshotShelfPageButton(symbol: "chevron.down")
     private let fade = CAGradientLayer()
     /// Called whenever the card row moves.
     var onScroll: () -> Void = {}
+    /// Lays the cards out top to bottom for a side edge.
+    var isVertical = false {
+        didSet {
+            guard isVertical != oldValue else { return }
+            scroll.isVertical = isVertical
+            emptyLabel.maximumNumberOfLines = isVertical ? 3 : 1
+            emptyLabel.lineBreakMode = isVertical ? .byWordWrapping : .byTruncatingTail
+            needsLayout = true
+        }
+    }
+    private var pageButtons: (back: ScreenshotShelfPageButton, forward: ScreenshotShelfPageButton) {
+        isVertical ? (upButton, downButton) : (backButton, forwardButton)
+    }
 
     override var isFlipped: Bool { true }
 
@@ -30,16 +46,16 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         keepOpenButton.setButtonType(.pushOnPushOff)
         for button in [keepOpenButton, clearButton] { button.translatesAutoresizingMaskIntoConstraints = true }
         scroll.wantsLayer = true
-        fade.startPoint = CGPoint(x: 0, y: 0.5)
-        fade.endPoint = CGPoint(x: 1, y: 0.5)
         scroll.layer?.mask = fade
         scroll.onScroll = { [weak self] in
             self?.updateScrollAffordances()
             self?.onScroll()
         }
-        backButton.onPress = { [weak self] in self?.scroll.page(by: -1) }
-        forwardButton.onPress = { [weak self] in self?.scroll.page(by: 1) }
-        for view in [scroll, emptyLabel, divider, countLabel, keepOpenButton, clearButton, backButton, forwardButton] { addSubview(view) }
+        for button in [backButton, upButton] { button.onPress = { [weak self] in self?.scroll.page(by: -1) } }
+        for button in [forwardButton, downButton] { button.onPress = { [weak self] in self?.scroll.page(by: 1) } }
+        for view in [scroll, emptyLabel, divider, countLabel, keepOpenButton, clearButton, backButton, forwardButton, upButton, downButton] {
+            addSubview(view)
+        }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -51,28 +67,57 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
                       height: max(0, bounds.height - gutter.top - gutter.bottom))
     }
 
-    /// Width taken by the divider, count and the two bar buttons at the trailing end.
+    /// Width taken by the divider, count and the two bar buttons at the trailing end of a row.
     var trailingWidth: CGFloat {
         let shelf = Design.ScreenshotShelf.self
         let count = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width) + shelf.barInset
         return shelf.barInset + 1 + shelf.barInset + count + 2 * Design.ScreenshotEditor.toolbarButtonSize
     }
 
-    /// Window size for a row of `count` cards, or for the empty message when `count` is zero.
-    func windowSize(cardCount count: Int) -> CGSize {
+    /// Height taken by the divider and the count and button line at the bottom of a column.
+    private var trailingHeight: CGFloat {
         let shelf = Design.ScreenshotShelf.self
-        let visible = CGFloat(min(count, shelf.visibleCards))
-        let row = count == 0 ? ceil(emptyLabel.intrinsicContentSize.width)
-            : visible * shelf.cardSize.width + (visible - 1) * shelf.cardSpacing + 2 * shelf.ringRoom
-        let inset = shelf.barInset - shelf.ringRoom
-        let width = inset + row + trailingWidth + shelf.barInset
-        let height = 2 * inset + shelf.cardSize.height + 2 * shelf.ringRoom
+        return shelf.barInset + 1 + shelf.barInset + Design.ScreenshotEditor.toolbarButtonSize
+    }
+
+    /// The most whole cards a column of `length` points holds, including the bar's own insets and controls.
+    func cardsFitting(columnLength length: CGFloat) -> Int {
+        let shelf = Design.ScreenshotShelf.self
         let gutter = shelf.shadowGutter
+        let fixed = gutter.top + gutter.bottom + 2 * shelf.barInset + trailingHeight
+        let stride = shelf.cardSize.height + shelf.cardSpacing
+        return max(1, Int(floor((length - fixed + shelf.cardSpacing) / stride)))
+    }
+
+    /// Window size for `count` cards, at most `limit` of them in view, or for the empty message when `count` is zero.
+    /// Cards sit one inset from the bar's edges and from the divider, the same as their spacing.
+    func windowSize(cardCount count: Int, limit: Int = Design.ScreenshotShelf.visibleCards) -> CGSize {
+        let shelf = Design.ScreenshotShelf.self
+        let visible = CGFloat(min(count, limit))
+        let gutter = shelf.shadowGutter
+        let width: CGFloat
+        let height: CGFloat
+        if isVertical {
+            let cards = count == 0 ? shelf.cardSize.height : visible * shelf.cardSize.height + (visible - 1) * shelf.cardSpacing
+            width = 2 * shelf.barInset + shelf.cardSize.width
+            height = shelf.barInset + cards + trailingHeight + shelf.barInset
+        } else {
+            let cards = count == 0 ? ceil(emptyLabel.intrinsicContentSize.width)
+                : visible * shelf.cardSize.width + (visible - 1) * shelf.cardSpacing
+            width = shelf.barInset + cards + trailingWidth + shelf.barInset
+            height = 2 * shelf.barInset + shelf.cardSize.height
+        }
         return CGSize(width: ceil(width + gutter.left + gutter.right), height: ceil(height + gutter.top + gutter.bottom))
     }
 
     override func layout() {
         super.layout()
+        if isVertical { layoutColumn() } else { layoutRow() }
+        for button in [backButton, forwardButton, upButton, downButton] { button.isHidden = true }
+        updateScrollAffordances()
+    }
+
+    private func layoutRow() {
         let shelf = Design.ScreenshotShelf.self
         let bar = barRect
         let button = Design.ScreenshotEditor.toolbarButtonSize
@@ -80,12 +125,12 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         keepOpenButton.frame = clearButton.frame.offsetBy(dx: -button, dy: 0)
         let countWidth = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width)
         let countHeight = ceil(countLabel.intrinsicContentSize.height)
+        countLabel.alignment = .right
         countLabel.frame = CGRect(x: keepOpenButton.frame.minX - shelf.barInset - countWidth, y: bar.midY - countHeight / 2,
                                   width: countWidth, height: countHeight)
         let dividerHeight = min(shelf.dividerHeight, bar.height - 2 * shelf.barInset)
         let dividerX = (countLabel.isHidden ? keepOpenButton.frame.minX : countLabel.frame.minX) - shelf.barInset - 1
-        divider.frame = CGRect(x: dividerX, y: bar.midY - dividerHeight / 2,
-                               width: 1 / (window?.backingScaleFactor ?? 2), height: dividerHeight)
+        divider.frame = CGRect(x: dividerX, y: bar.midY - dividerHeight / 2, width: hairline, height: dividerHeight)
         let inset = shelf.barInset - shelf.ringRoom
         let row = CGRect(x: bar.minX + inset, y: bar.minY + inset,
                          width: max(0, divider.frame.minX - shelf.barInset + shelf.ringRoom - bar.minX - inset),
@@ -99,20 +144,60 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         backButton.frame = CGRect(x: row.minX + shelf.pageButtonMargin, y: wellMid - page.height / 2, width: page.width, height: page.height)
         forwardButton.frame = CGRect(x: row.maxX - shelf.pageButtonMargin - page.width, y: backButton.frame.minY,
                                      width: page.width, height: page.height)
-        updateScrollAffordances()
     }
+
+    /// Cards top to bottom; a full-width divider, then the count leading and the two buttons trailing.
+    private func layoutColumn() {
+        let shelf = Design.ScreenshotShelf.self
+        let bar = barRect
+        let button = Design.ScreenshotEditor.toolbarButtonSize
+        clearButton.frame = CGRect(x: bar.maxX - shelf.barInset - button, y: bar.maxY - shelf.barInset - button,
+                                   width: button, height: button)
+        keepOpenButton.frame = clearButton.frame.offsetBy(dx: -button, dy: 0)
+        let countHeight = ceil(countLabel.intrinsicContentSize.height)
+        countLabel.alignment = .left
+        countLabel.frame = CGRect(x: bar.minX + shelf.barInset, y: clearButton.frame.midY - countHeight / 2,
+                                  width: max(0, keepOpenButton.frame.minX - shelf.barInset - bar.minX - shelf.barInset),
+                                  height: countHeight)
+        divider.frame = CGRect(x: bar.minX + shelf.barInset, y: clearButton.frame.minY - shelf.barInset - 1,
+                               width: max(0, bar.width - 2 * shelf.barInset), height: hairline)
+        let inset = shelf.barInset - shelf.ringRoom
+        let column = CGRect(x: bar.minX + inset, y: bar.minY + inset, width: max(0, bar.width - 2 * inset),
+                            height: max(0, divider.frame.minY - shelf.barInset + shelf.ringRoom - bar.minY - inset))
+        scroll.frame = column
+        let labelWidth = column.width - 2 * shelf.barInset
+        let label = emptyLabel.sizeThatFits(CGSize(width: labelWidth, height: .greatestFiniteMagnitude)).height
+        emptyLabel.frame = CGRect(x: column.minX + shelf.barInset, y: column.midY - label / 2, width: labelWidth, height: label)
+        let page = upButton.fittingSize
+        upButton.frame = CGRect(x: column.midX - page.width / 2, y: column.minY + shelf.pageButtonMargin,
+                                width: page.width, height: page.height)
+        downButton.frame = CGRect(x: upButton.frame.minX, y: column.maxY - shelf.pageButtonMargin - page.height,
+                                  width: page.width, height: page.height)
+    }
+
+    private var hairline: CGFloat { 1 / (window?.backingScaleFactor ?? 2) }
 
     /// Fades the row's ends and shows a page button only toward content that is out of view.
     func updateScrollAffordances() {
         let back = scroll.canScroll(by: -1)
         let forward = scroll.canScroll(by: 1)
-        backButton.isHidden = !back
-        forwardButton.isHidden = !forward
-        let width = max(1, scroll.bounds.width)
-        let edge = min(0.45, Design.ScreenshotShelf.fadeLength / width)
+        let buttons = pageButtons
+        buttons.back.isHidden = !back
+        buttons.forward.isHidden = !forward
+        let length = max(1, isVertical ? scroll.bounds.height : scroll.bounds.width)
+        let edge = min(0.45, Design.ScreenshotShelf.fadeLength / length)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = scroll.bounds
+        if isVertical {
+            // Unit coordinates follow the layer's geometry, so the start sits on the column's visual top either way.
+            let flipped = scroll.layer?.contentsAreFlipped() == true
+            fade.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+            fade.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
+        } else {
+            fade.startPoint = CGPoint(x: 0, y: 0.5)
+            fade.endPoint = CGPoint(x: 1, y: 0.5)
+        }
         let opaque = NSColor.black.cgColor
         let clear = NSColor.clear.cgColor
         fade.colors = [back ? clear : opaque, opaque, opaque, forward ? clear : opaque]
@@ -165,10 +250,17 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     }
 }
 
-/// The card row's scroller: a vertical wheel scrolls sideways, and page buttons move by whole cards.
+/// The card row's scroller: a vertical wheel scrolls a row sideways, and page buttons move by whole cards.
 @MainActor
 final class ScreenshotShelfScrollView: NSScrollView {
     var onScroll: () -> Void = {}
+    /// A side-edge column scrolls up and down; a row scrolls sideways.
+    var isVertical = false {
+        didSet {
+            horizontalScrollElasticity = isVertical ? .none : .allowed
+            verticalScrollElasticity = isVertical ? .allowed : .none
+        }
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -185,7 +277,7 @@ final class ScreenshotShelfScrollView: NSScrollView {
     @objc private func boundsChanged() { onScroll() }
 
     // The fades and page arrows show where more cards are, so the row never shows a scroller. NSCollectionView turns the
-    // enclosing scroller back on when it applies a horizontal layout, so the setters are ignored rather than set once.
+    // enclosing scroller back on when it applies a layout, so the setters are ignored rather than set once.
     override var hasHorizontalScroller: Bool {
         get { false }
         set {}
@@ -196,16 +288,20 @@ final class ScreenshotShelfScrollView: NSScrollView {
         set {}
     }
 
-    private var maxOffset: CGFloat { max(0, (documentView?.frame.width ?? 0) - contentView.bounds.width) }
+    private var offset: CGFloat { isVertical ? contentView.bounds.minY : contentView.bounds.minX }
+
+    private var maxOffset: CGFloat {
+        guard let document = documentView?.frame else { return 0 }
+        return max(0, isVertical ? document.height - contentView.bounds.height : document.width - contentView.bounds.width)
+    }
 
     func canScroll(by direction: Int) -> Bool {
-        let x = contentView.bounds.minX
-        return direction < 0 ? x > 0.5 : x < maxOffset - 0.5
+        direction < 0 ? offset > 0.5 : offset < maxOffset - 0.5
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // A mouse wheel only reports vertical movement; turn it into sideways movement along the single row.
-        guard abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { super.scrollWheel(with: event); return }
+        // A mouse wheel only reports vertical movement; turn it into sideways movement along a single row.
+        guard !isVertical, abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { super.scrollWheel(with: event); return }
         let step = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * Design.ScreenshotShelf.wheelLineStep
         scroll(toOffset: contentView.bounds.minX - step, animated: false)
     }
@@ -213,13 +309,16 @@ final class ScreenshotShelfScrollView: NSScrollView {
     /// Moves by the cards that fit in view, keeping one card of overlap for context.
     func page(by direction: Int) {
         let shelf = Design.ScreenshotShelf.self
-        let stride = shelf.cardSize.width + shelf.cardSpacing
-        let cards = max(1, floor(contentView.bounds.width / stride) - 1)
-        scroll(toOffset: contentView.bounds.minX + CGFloat(direction) * cards * stride, animated: true)
+        let card = isVertical ? shelf.cardSize.height : shelf.cardSize.width
+        let stride = card + shelf.cardSpacing
+        let length = isVertical ? contentView.bounds.height : contentView.bounds.width
+        let cards = max(1, floor(length / stride) - 1)
+        scroll(toOffset: offset + CGFloat(direction) * cards * stride, animated: true)
     }
 
-    private func scroll(toOffset offset: CGFloat, animated: Bool) {
-        let target = CGPoint(x: min(max(0, offset), maxOffset), y: contentView.bounds.minY)
+    private func scroll(toOffset value: CGFloat, animated: Bool) {
+        let clamped = min(max(0, value), maxOffset)
+        let target = isVertical ? CGPoint(x: contentView.bounds.minX, y: clamped) : CGPoint(x: clamped, y: contentView.bounds.minY)
         if animated, !Design.Motion.reduced {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Design.Motion.standard

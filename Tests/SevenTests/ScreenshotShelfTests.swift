@@ -388,17 +388,34 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(store.entries.isEmpty)
     }
 
-    func testDisablingCollectionLeavesExistingRecordsAndDropsNewExports() async throws {
-        let store = ScreenshotShelfStore(directory: try directory())
-        let prefs = ScreenshotShelfPreferences(store: store, defaults: try XCTUnwrap(isolatedDefaults()))
+    func testTurningRecentScreenshotsOffKeepsRecordsButStopsCollectingAndOpening() async throws {
+        _ = NSApplication.shared
+        let app = try application(in: directory())
+        let prefs = app.screenshotShelfPreferences
+        let store = prefs.store
         store.enqueue(try image())
         await store.waitForWrites()
         let original = store.entries
-        prefs.collects = false
+        defer { app.hideScreenshotShelf() }
+        app.startScreenshotShelf()
+        defer { app.screenshotShelfEdgeWatcher.stop() }
+        app.toggleScreenshotShelf()
+        XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
+
+        prefs.isEnabled = false
+        XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true, "Turning it off closes an open shelf.")
+        XCTAssertFalse(app.screenshotShelfHotKey.isRegistered)
+        app.toggleScreenshotShelf()
+        XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true)
+        XCTAssertFalse(app.screenshotShelfEdgeWatcher.canOpen())
         store.enqueue(try image())
         await store.waitForWrites()
-        XCTAssertEqual(store.entries, original)
+        XCTAssertEqual(store.entries, original, "Existing screenshots stay; new ones are not collected.")
         XCTAssertFalse(original.isEmpty)
+
+        prefs.isEnabled = true
+        app.toggleScreenshotShelf()
+        XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
     }
 
     func testArchiveIsIsolatedByApplicationVariant() async throws {
@@ -540,10 +557,11 @@ final class ScreenshotShelfTests: XCTestCase {
         let panel = try makePanel(store: store, copy: { copied.append($0.size); return true })
         defer { panel.dismiss() }
         let screen = try XCTUnwrap(NSScreen.main)
-        panel.show(on: screen, position: .bottom)
+        panel.show(on: screen, position: .left)
         try press(124, on: panel)
+        try press(125, on: panel)
         try press(36, on: panel)
-        XCTAssertEqual(copied, [older.size])
+        XCTAssertEqual(copied, [older.size], "A side column moves focus with the up and down arrows only.")
         panel.dismiss()
 
         panel.show(on: screen, position: .top)
@@ -577,7 +595,7 @@ final class ScreenshotShelfTests: XCTestCase {
         let id = try XCTUnwrap(store.entries.first?.id)
         let panel = try makePanel(store: store)
         defer { panel.dismiss() }
-        panel.show(on: try XCTUnwrap(NSScreen.main), position: .bottom)
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .right)
         var export = try panel.beginDragExport(for: id, temporaryDirectory: root)
         let file = try XCTUnwrap(export?.stagedFile)
         let bytes = try Data(contentsOf: file)
@@ -839,14 +857,14 @@ final class ScreenshotShelfTests: XCTestCase {
             edge: .top, displayBounds: otherDisplay, windows: windows, presentation: [.fullScreen], frontmostPID: 42
         ))
         XCTAssertFalse(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
-            edge: .bottom, displayBounds: display, windows: windows, presentation: [.fullScreen], frontmostPID: 42
-        ))
+            edge: .left, displayBounds: display, windows: windows, presentation: [.fullScreen], frontmostPID: 42
+        ), "Full-screen apps reserve only the top edge.")
     }
 
     func testPopupMenuBlocksHoverOnlyOnItsDisplay() {
         let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let menu = windowInfo(layer: .popUpMenuWindow, bounds: CGRect(x: 300, y: 36, width: 180, height: 260))
-        for edge in [ScreenshotShelfPosition.top, .bottom] {
+        for edge in [ScreenshotShelfPosition.top, .left, .right] {
             XCTAssertTrue(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
                 edge: edge, displayBounds: display, windows: [menu], presentation: [], frontmostPID: nil
             ))
@@ -879,92 +897,123 @@ final class ScreenshotShelfTests: XCTestCase {
         ]
     }
 
-    func testTopAndBottomTriggersAvoidCornersAndDisplaySeams() throws {
+    func testEdgeTriggersAvoidCornersAndDisplaySeams() throws {
         let screen = CGRect(x: 0, y: 0, width: 900, height: 600)
         let above = CGRect(x: 800, y: 600, width: 800, height: 600)
-        let below = CGRect(x: -700, y: -600, width: 800, height: 600)
-        let beside = CGRect(x: 900, y: 0, width: 800, height: 600)
+        let beside = CGRect(x: 900, y: 100, width: 800, height: 600)
+        let besideLeft = CGRect(x: -800, y: -300, width: 800, height: 600)
         let top = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen, otherScreens: [beside]))
-        let bottom = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(for: .bottom, screen: screen, otherScreens: [beside]))
+        let left = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(for: .left, screen: screen, otherScreens: [beside]))
+        let right = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(for: .right, screen: screen, otherScreens: [besideLeft]))
         XCTAssertTrue(top.contains(CGPoint(x: 450, y: 600)))
         XCTAssertFalse(top.contains(CGPoint(x: 50, y: 600)))
         XCTAssertFalse(top.contains(CGPoint(x: 450, y: 570)))
-        XCTAssertTrue(bottom.contains(CGPoint(x: 180, y: 0)))
-        XCTAssertTrue(bottom.contains(CGPoint(x: 720, y: 0)))
-        XCTAssertFalse(bottom.contains(CGPoint(x: 50, y: 0)))
-        XCTAssertFalse(bottom.contains(CGPoint(x: 180, y: 30)))
+        XCTAssertTrue(left.contains(CGPoint(x: 0, y: 300)))
+        XCTAssertFalse(left.contains(CGPoint(x: 0, y: 40)), "The corners stay free for hot corners.")
+        XCTAssertFalse(left.contains(CGPoint(x: 0, y: 580)))
+        XCTAssertFalse(left.contains(CGPoint(x: 30, y: 300)))
+        XCTAssertTrue(right.contains(CGPoint(x: 899, y: 300)))
+        XCTAssertFalse(right.contains(CGPoint(x: 870, y: 300)))
         XCTAssertNil(ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen, otherScreens: [above]))
-        XCTAssertNil(ScreenshotShelfGeometry.triggerRect(for: .bottom, screen: screen, otherScreens: [below]))
+        XCTAssertNil(ScreenshotShelfGeometry.triggerRect(for: .right, screen: screen, otherScreens: [beside]))
+        XCTAssertNil(ScreenshotShelfGeometry.triggerRect(for: .left, screen: screen, otherScreens: [besideLeft]))
         XCTAssertNil(ScreenshotShelfGeometry.triggerRect(for: .manual, screen: screen, otherScreens: []))
     }
 
-    func testBottomDockTakesPriorityAtItsOwnSpan() throws {
-        let display = CGRect(x: -1200, y: 80, width: 1200, height: 900)
-        let dock = CGRect(x: -850, y: 906, width: 500, height: 74)
-        let sideDock = CGRect(x: -1196, y: 170, width: 65, height: 370)
+    func testSideDockTakesPriorityOnlyAtItsOwnSpan() throws {
+        let display = CGRect(x: -1200, y: 0, width: 1200, height: 900)
+        let bottomDock = CGRect(x: -850, y: 826, width: 500, height: 74)
+        let leftDock = CGRect(x: -1200, y: 260, width: 65, height: 380)
         let windows = [
-            windowInfo(layer: .dockWindow, bounds: dock, pid: 45),
-            windowInfo(layer: .dockWindow, bounds: sideDock, pid: 45),
-            windowInfo(layer: .normalWindow, bounds: display, pid: 42)
+            windowInfo(layer: .dockWindow, bounds: bottomDock, pid: 45),
+            windowInfo(layer: .dockWindow, bounds: leftDock, pid: 45),
+            windowInfo(layer: .dockWindow, bounds: display, pid: 45)
         ]
-        let bounds = try XCTUnwrap(ScreenshotShelfEdgeWatcher.bottomDockBounds(on: display, windows: windows, pid: 45))
-        XCTAssertEqual(bounds, dock)
+        let bounds = try XCTUnwrap(ScreenshotShelfEdgeWatcher.dockBounds(on: display, edge: .left, windows: windows, pid: 45))
+        XCTAssertEqual(bounds, leftDock)
+        XCTAssertNil(ScreenshotShelfEdgeWatcher.dockBounds(on: display, edge: .right, windows: windows, pid: 45))
+        XCTAssertNil(ScreenshotShelfEdgeWatcher.dockBounds(on: display, edge: .top, windows: windows, pid: 45))
         XCTAssertTrue(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
-            edge: .bottom, displayBounds: display, windows: windows, presentation: [], frontmostPID: 42,
-            dock: bounds, pointer: CGPoint(x: -600, y: display.maxY - 1)
+            edge: .left, displayBounds: display, windows: windows, presentation: [], frontmostPID: 42,
+            dock: bounds, pointer: CGPoint(x: display.minX, y: 450)
         ))
         XCTAssertFalse(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
-            edge: .bottom, displayBounds: display, windows: windows, presentation: [], frontmostPID: 42,
-            dock: bounds, pointer: CGPoint(x: -1_000, y: display.maxY - 1)
-        ))
-        XCTAssertFalse(ScreenshotShelfEdgeWatcher.systemUIHasPriority(
-            edge: .bottom, displayBounds: display, windows: windows, presentation: [], frontmostPID: 42,
-            dock: bounds, pointer: CGPoint(x: -600, y: dock.minY - 2)
-        ))
+            edge: .left, displayBounds: display, windows: windows, presentation: [], frontmostPID: 42,
+            dock: bounds, pointer: CGPoint(x: display.minX, y: 220)
+        ), "The edge below the Dock still opens the shelf.")
     }
 
-    func testBottomTriggerUsesTheDesktopEdgeAboveTheDock() throws {
-        let screen = CGRect(x: -1200, y: 80, width: 1200, height: 900)
-        let bottom = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(for: .bottom, screen: screen, otherScreens: [],
-                                                                         visibleBottom: 145))
-        XCTAssertTrue(bottom.contains(CGPoint(x: -600, y: 145)))
-        XCTAssertFalse(bottom.contains(CGPoint(x: -600, y: 80)))
-    }
-
-    func testRemovedSidePositionsFallBackToTop() throws {
+    func testRemovedBottomPositionFallsBackToTop() throws {
         let defaults = try XCTUnwrap(isolatedDefaults())
         let store = ScreenshotShelfStore(directory: try directory())
-        for side in ["left", "right"] {
-            defaults.set(side, forKey: "screenshotShelf.position.v1")
-            let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
-            XCTAssertEqual(preferences.position, .top)
-        }
+        defaults.set("bottom", forKey: "screenshotShelf.position.v1")
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).position, .top)
+        defaults.set("left", forKey: "screenshotShelf.position.v1")
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).position, .left)
     }
 
-    func testBottomHoverCorridorReachesPastTheReservedDockArea() {
+    func testSideHoverCorridorReachesBackToTheEdge() {
         let screen = CGRect(x: 0, y: 0, width: 1000, height: 700)
-        let panel = CGRect(x: 350, y: 62, width: 300, height: 100)
-        let entry = CGPoint(x: 220, y: 0)
-        let safe = ScreenshotShelfGeometry.safeHoverFrame(panel: panel, screen: screen, edge: .bottom, entryPoint: entry)
+        let panel = CGRect(x: 8, y: 150, width: 190, height: 400)
+        let entry = CGPoint(x: 0, y: 600)
+        let safe = ScreenshotShelfGeometry.safeHoverFrame(panel: panel, screen: screen, edge: .left, entryPoint: entry)
         XCTAssertTrue(safe.contains(entry))
-        XCTAssertTrue(safe.contains(CGPoint(x: 300, y: 30)))
-        XCTAssertTrue(safe.contains(CGPoint(x: 450, y: 100)))
-        XCTAssertFalse(safe.contains(CGPoint(x: 450, y: 200)))
+        XCTAssertTrue(safe.contains(CGPoint(x: 4, y: 580)))
+        XCTAssertTrue(safe.contains(CGPoint(x: 100, y: 300)))
+        XCTAssertFalse(safe.contains(CGPoint(x: 260, y: 300)))
+        let right = ScreenshotShelfGeometry.safeHoverFrame(panel: panel.offsetBy(dx: 800, dy: 0), screen: screen, edge: .right,
+                                                           entryPoint: CGPoint(x: 999, y: 160))
+        XCTAssertTrue(right.contains(CGPoint(x: 999, y: 160)))
+        XCTAssertFalse(right.contains(CGPoint(x: 700, y: 300)))
     }
 
-    func testPanelAvoidsMenuBarNotchAndDockOnOffsetDisplay() {
+    func testPanelAvoidsMenuBarNotchAndSideDockOnOffsetDisplay() {
         let screen = CGRect(x: -1200, y: 80, width: 1200, height: 900)
-        let visible = CGRect(x: -1160, y: 130, width: 1160, height: 826)
+        let visible = CGRect(x: -1130, y: 80, width: 1130, height: 876)
         let size = CGSize(width: 400, height: 150)
         let top = ScreenshotShelfGeometry.panelFrame(for: .top, screen: screen, visible: visible, safeTop: 40, size: size)
         XCTAssertEqual(top.maxY, screen.maxY - 40)
         XCTAssertEqual(top.midX, screen.midX)
         XCTAssertEqual(ScreenshotShelfGeometry.panelFrame(for: .manual, screen: screen, visible: visible, safeTop: 0, size: size).maxY,
                        visible.maxY)
-        let bottom = ScreenshotShelfGeometry.panelFrame(for: .bottom, screen: screen, visible: visible, safeTop: 40,
-                                                         size: size, edgeGap: 4, dockTop: 155)
-        XCTAssertEqual(bottom.minY, 159)
-        XCTAssertEqual(bottom.midX, screen.midX)
-        XCTAssertEqual(bottom.size, size)
+        let column = CGSize(width: 190, height: 500)
+        let left = ScreenshotShelfGeometry.panelFrame(for: .left, screen: screen, visible: visible, safeTop: 40,
+                                                       size: column, edgeGap: 4)
+        XCTAssertEqual(left.minX, visible.minX + 4, "The column sits beside a Dock on the same side.")
+        XCTAssertEqual(left.size, column)
+        XCTAssertEqual(left.midY, (screen.maxY - 40 - 4 + visible.minY + 4) / 2)
+        let right = ScreenshotShelfGeometry.panelFrame(for: .right, screen: screen, visible: visible, safeTop: 40,
+                                                        size: CGSize(width: 190, height: 2_000), edgeGap: 4)
+        XCTAssertEqual(right.maxX, visible.maxX - 4)
+        XCTAssertEqual(right.maxY, screen.maxY - 40 - 4, "A tall column stops below the menu bar.")
+        XCTAssertEqual(right.minY, visible.minY + 4)
+    }
+
+    func testSideColumnShowsOnlyWholeCardsAndFlowsTopToBottom() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for _ in 0..<12 {
+            store.enqueue(try image())
+            await store.waitForWrites()
+        }
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .right)
+        XCTAssertGreaterThan(panel.frame.height, panel.frame.width)
+        XCTAssertLessThanOrEqual(panel.frame.maxX, screen.visibleFrame.maxX)
+        let shelf = Design.ScreenshotShelf.self
+        let first = try XCTUnwrap(tile(for: 0, in: panel))
+        let second = try XCTUnwrap(tile(for: 1, in: panel))
+        let firstFrame = first.convert(first.bounds, to: nil)
+        let secondFrame = second.convert(second.bounds, to: nil)
+        XCTAssertEqual(firstFrame.minX, secondFrame.minX, accuracy: 0.5)
+        XCTAssertEqual(firstFrame.minY - secondFrame.maxY, shelf.cardSpacing, accuracy: 0.5, "Newest on top, one per line.")
+        let scroll = try XCTUnwrap(screenshotDescendants(of: try XCTUnwrap(panel.contentView))
+            .compactMap { $0 as? ScreenshotShelfScrollView }.first)
+        let stride = shelf.cardSize.height + shelf.cardSpacing
+        let held = (scroll.bounds.height - 2 * shelf.ringRoom + shelf.cardSpacing) / stride
+        XCTAssertEqual(held, held.rounded(), accuracy: 0.01, "The column is cut to whole cards.")
+        XCTAssertTrue(scroll.canScroll(by: 1))
+        XCTAssertFalse(scroll.hasVerticalScroller)
     }
 }

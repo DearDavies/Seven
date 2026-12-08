@@ -5,12 +5,22 @@ extension AppDelegate {
         Task.detached(priority: .utility) { ScreenshotShelfDragExport.removeExpired() }
         screenshotShelfEdgeWatcher.canOpen = { [weak self] in
             guard let self else { return false }
-            return self.canOpenScreenshotShelf && self.screenshotShelfPanel?.isVisible != true
+            return self.screenshotShelfPreferences.isEnabled && self.canOpenScreenshotShelf
+                && self.screenshotShelfPanel?.isVisible != true
                 && !self.screenshotShelfPreferences.store.entries.isEmpty
         }
         screenshotShelfEdgeWatcher.open = { [weak self] screen in self?.showScreenshotShelf(on: screen, fromEdge: true) }
         screenshotShelfEdgeWatcher.screenContextChanged = { [weak self] in self?.hideScreenshotShelf() }
         screenshotShelfEdgeWatcher.start(preferences: screenshotShelfPreferences)
+        screenshotShelfPreferences.enabledChanged = { [weak self] enabled in
+            guard let self else { return }
+            if enabled {
+                self.screenshotShelfHotKey.start()
+            } else {
+                self.screenshotShelfHotKey.stop()
+                self.hideScreenshotShelf()
+            }
+        }
     }
 
     var canOpenScreenshotShelf: Bool {
@@ -26,7 +36,7 @@ extension AppDelegate {
     }
 
     private func showScreenshotShelf(on screen: NSScreen, fromEdge: Bool = false) {
-        guard canOpenScreenshotShelf else { return }
+        guard screenshotShelfPreferences.isEnabled, canOpenScreenshotShelf else { return }
         if screenshotShelfPanel == nil {
             screenshotShelfPanel = ScreenshotShelfPanel(
                 store: screenshotShelfPreferences.store,
