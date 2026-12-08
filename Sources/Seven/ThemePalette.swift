@@ -51,14 +51,34 @@ struct ThemePalette: Equatable {
     let variant: ThemeVariant
     let systemColorRevision: UInt64
     private let colors: [ThemeToken: NSColor]
+    private let nativeSurfaces: Bool
 
-    var isSystem: Bool { id == Self.systemID }
+    /// Surfaces, text, and separators come from macOS semantic colors.
+    /// True for the system theme and for chrome palettes that only carry a theme's accent.
+    var isSystem: Bool { nativeSurfaces }
 
-    init(id: String, variant: ThemeVariant, colors: [ThemeToken: NSColor], systemColorRevision: UInt64 = 0) {
+    /// Accent-driven controls (switches, checkboxes, links, prominent buttons) follow the macOS accent color.
+    var usesNativeAccent: Bool { colors[.accent] == nil }
+
+    var usesThemedTitlebar: Bool { !isSystem || variant == .dark }
+
+    var windowBackground: NSColor {
+        guard isSystem, usesThemedTitlebar, let appearance = AppearanceMode.dark.appearance else { return surface }
+        // AppKit can add wallpaper tint to the semantic window background in the titlebar.
+        var resolved = surface
+        appearance.performAsCurrentDrawingAppearance {
+            resolved = surface.usingColorSpace(.sRGB) ?? surface
+        }
+        return resolved
+    }
+
+    init(id: String, variant: ThemeVariant, colors: [ThemeToken: NSColor], systemColorRevision: UInt64 = 0,
+         nativeSurfaces: Bool? = nil) {
         self.id = id
         self.variant = variant
         self.colors = colors
         self.systemColorRevision = systemColorRevision
+        self.nativeSurfaces = nativeSurfaces ?? (id == Self.systemID)
     }
 
     subscript(_ token: ThemeToken) -> NSColor { colors[token] ?? Self.nativeColors[token]?() ?? Self.clear }
@@ -144,6 +164,15 @@ struct ThemePalette: Equatable {
     var hudSecondary: NSColor { self[.hudSecondary] }
     var hudBorder: NSColor { self[.hudBorder] }
     var hudHighlight: NSColor { self[.hudHighlight] }
+    /// Check marks and other glyphs on the switch fill follow the macOS convention of white marks.
+    /// Glyphs are graphics, so white needs only 3:1; black takes over on fills too light for it.
+    var onAccentGlyph: NSColor {
+        guard !usesNativeAccent, let fill = ThemeColor(nsColor: switchFill) else { return .white }
+        return ThemeColor(rgb: 0xFFFFFF).contrast(against: fill) >= 3 ? .white : .black
+    }
+
+    /// Settings panels match the card that the native grouped Form draws, which custom colors cannot replace.
+    var formCardFill: NSColor { isSystem ? .quaternarySystemFill : blockFill }
     var commonLanguageRowFill: NSColor { Self.clear }
     var commonLanguageAlternateRowFill: NSColor { self[.alternateFill] }
     var warningFill: NSColor { scaled(self[.warning], by: 0.07, name: "SevenWarningFill") }
@@ -161,7 +190,9 @@ struct ThemePalette: Equatable {
     var segmentSelectedFill: NSColor { self[.segmentSelectedFill] }
     var screenshotSizeFieldFill: NSColor { isSystem ? segmentFill : surfaceInset }
     var disabledInk: NSColor { isSystem ? .disabledControlTextColor : self[.inkMuted] }
-    var toolbarSelectionFill: NSColor { isSystem ? scaled(.controlAccentColor, by: 0.14, name: "SevenToolbarSelection") : self[.controlPressedFill] }
+    var toolbarSelectionFill: NSColor { scaled(accent, by: 0.24, name: "SevenToolbarSelection") }
+    var toolbarHoverFill: NSColor { scaled(ink, by: 0.09, name: "SevenToolbarHover") }
+    var toolbarPressedFill: NSColor { scaled(ink, by: 0.15, name: "SevenToolbarPressed") }
     var annotationHandle: NSColor { isSystem ? .white : surfaceRaised }
     var highlighterCursorOuter: NSColor { isSystem ? .white : onAccent }
     var highlighterCursorInner: NSColor { isSystem ? .black : accentFill }
@@ -169,8 +200,6 @@ struct ThemePalette: Equatable {
     var sliderAccent: NSColor { accent }
     var captureCrosshair: NSColor { captureAccent.withAlphaComponent(0.5) }
     var captureMagnifierBorder: NSColor { captureAccent }
-    var pinCloseInk: NSColor { isSystem ? .black : self[.ink] }
-    var pinCloseFill: NSColor { isSystem ? .white : self[.surfaceRaised] }
     var menuSelectedText: NSColor { isSystem ? .selectedMenuItemTextColor : self[.onAccent] }
 
     /// Reads system semantic colors on each access, deriving secondary colors from their current values.
@@ -195,7 +224,8 @@ struct ThemePalette: Equatable {
         .focusStroke: { scaled(.controlAccentColor, by: 0.35, name: "SevenFocusStroke") },
         .controlHoverFill: { .tertiarySystemFill },
         .controlPressedFill: { .secondarySystemFill },
-        .sidebarSelectionFill: { .unemphasizedSelectedContentBackgroundColor },
+        // Translucent so the selection takes on the sidebar material and wallpaper tint, as native rows do.
+        .sidebarSelectionFill: { .secondarySystemFill },
         .selectionFill: { .selectedTextBackgroundColor },
         .switchFill: { .controlAccentColor },
         .favorite: { .systemYellow },

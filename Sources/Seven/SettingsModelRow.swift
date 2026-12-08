@@ -52,11 +52,8 @@ struct SettingsModelRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Space.s) {
-            HStack(spacing: Design.Space.m) {
-                Text(L10n.text("model")).font(Design.Settings.rowFont)
-                Spacer(minLength: Design.Space.s)
+            SettingsServiceMenuRow(title: L10n.text("model")) {
                 SettingsServiceMenu(title: L10n.text("model"), selection: $text, items: items, placeholder: L10n.text("chooseModel"))
-                    .fixedSize().settingsSmartTarget("AXPopUpButton")
             }
             SettingsNote(text: L10n.text("chooseAModelFromTheListOr"), multiline: true)
             if isFetchingModels || message != nil {

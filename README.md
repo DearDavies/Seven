@@ -5,7 +5,7 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>A native macOS menu bar app for AI translation, screenshot annotation, and on-device text recognition.</strong>
+  <strong>A native macOS menu bar utility for AI translation, screenshot annotation, and on-device OCR.</strong>
 </p>
 
 <p align="center">
@@ -19,50 +19,118 @@
 
 <h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">Download Latest Release</a></h3>
 
-<p align="center">Signed &amp; Notarized by Apple · Auto-updates built in</p>
+<p align="center">Signed &amp; Notarized by Apple · Auto-updates built in · Open source (MIT)</p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Docs/assets/ui-overview-dark.png" />
-    <img src="Docs/assets/ui-overview.png" width="840" alt="Seven at a glance: multi-service translation, history and favorites, OCR with the original image, screenshot annotation, scrolling capture, and translation service settings." />
-  </picture>
-</p>
-
-## Why Seven
-
-Read a foreign-language document, reply in another language, or mark up a screenshot from the same menu bar app. Seven is open source under MIT and notarized by Apple.
 
 ## Features
 
 ### Translate and rewrite across apps
 
-- **Selection and input translation** — Select text in another app and press the shortcut to translate it, or use the input shortcut to open the panel. Choose a target language directly or let Seven pick between your two preferred languages.
-- **Screenshot translation** — Press the shortcut and draw a box around text you can't highlight, such as text in an image or subtitles. Seven recognizes the text on your Mac and passes it to the translation panel.
-- **Translate & Replace** — Select text in an editable field and press the shortcut. Seven verifies the original field and selection before writing the translation back. For example, draft a WeChat or Telegram reply in Chinese, then turn it into English in the message field.
-- **Translation services and read-aloud** — Use Apple Translation, Youdao, Google, or a downloadable offline English–Chinese dictionary. Bring an API key for streaming services such as OpenAI, Claude, Gemini, and DeepSeek, or use a compatible endpoint. Copy or listen to the input and results.
-- **Custom AI prompts** — Summarize, rewrite, or pull out key points in the translation panel, with readable Markdown results and one-click code copying.
-- **History and favorites** — Search original text and translations across services, keep favorites in a separate collection, and export either collection as JSON or Markdown.
+- **Selection, input, and screenshot translation** — Highlight text in any app, open the input panel, or capture text from images and subtitles, with automatic switching between your two preferred languages.
+- **Translate in place** — Select a region directly or start from the screenshot toolbar to overlay translations back onto the image; switch between original and translated views, then copy, save, or keep editing.
+- **Translate & Replace** — Select text in a chat or editor field and replace it in place, so you can draft in your native language and send in another.
+- **Multiple services, AI prompts, and history** — Built-in Apple Translation, Youdao, Google, and a downloadable offline English–Chinese dictionary, plus OpenAI, Claude, Gemini, DeepSeek, or compatible endpoints with custom prompts, Markdown rendering, read-aloud, and JSON/Markdown export.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-selection-translate.gif" width="400" alt="Selection translation demo" /><br />
+      <sub><b>Selection translation</b> — highlight text in any app and translate instantly</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-translate.gif" width="400" alt="Screenshot translation demo" /><br />
+      <sub><b>Screenshot translation</b> — capture text from images or subtitles on your Mac</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-image-translation.gif" width="400" alt="Translate in place demo" /><br />
+      <sub><b>Translate in place</b> — overlay translations onto images, compare, and export</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-translate-replace.gif" width="400" alt="Translate and replace demo" /><br />
+      <sub><b>Translate &amp; Replace</b> — draft in your native language and replace it in place</sub>
+    </td>
+  </tr>
+</table>
 
 ### Capture, annotate, and pin
 
-- **Regions, windows, and smart selection** — Freeze the screen to select an area or window, combine multiple windows, restore the last region, or copy a HEX color. Enable smart selection to pick controls inside windows.
-- **Non-destructive annotation** — Add arrows, shapes, numbered callouts, text, pixelation, or a spotlight. Undo or redo edits, export PNG or JPG at the original resolution, or use the macOS Share menu. For example, point an arrow at the button you want a teammate to change.
-- **Scrolling capture** — Scroll up or down to stitch a long screenshot with a live preview. Annotate, copy, save, share, pin, or extract text from the result.
-- **Floating pins** — Keep a screenshot, clipboard image, or text above other windows. Adjust zoom and opacity or annotate the pin in place. Pin a reference image to keep it visible while you work on a design.
+- **Regions, windows, and smart selection** — Freeze the screen to select an area, window, or UI control, combine multiple windows, restore the last region, or copy HEX colors.
+- **Non-destructive annotation** — Add arrows, shapes, numbered callouts, text, pixelation, or a spotlight with undo/redo, full-resolution PNG/JPG export, and macOS Share with image copying. The long screenshot editor lets you scroll through the image. Annotations are clipped to the selection in the editor and in exports.
+- **Scrolling capture** — Scroll up or down to stitch a long screenshot with a live preview, then annotate, copy, save, pin, or extract text.
+- **Floating pins** — Keep a screenshot, clipboard image, or text above other windows with zoom, opacity controls, and in-place re-annotation. Pinning from the screenshot editor is silent.
+- **Screenshot history** — Seven keeps finished regular and scrolling screenshots on this Mac after you copy, save, or pin them. Open Screenshot History from the menu bar, a shortcut, or the top, left, or right screen edge. Cards show when each screenshot was taken and its pixel size. Click a card to copy it and close the panel, drag it out as a PNG, click a card's corner circle or ⌘-click to select several and drag or delete them together, or right-click to run OCR, translate the image, or show it in Finder. In Screenshot Settings, you can turn Screenshot History off, choose which screen edge opens it, set a shortcut, choose how many to keep, or clear the history.
 
-### Extract text on your Mac
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-annotate.gif" width="400" alt="Screenshot annotation demo" /><br />
+      <sub><b>Capture &amp; annotate</b> — mark up regions with non-destructive tools and export cleanly</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-scrolling-capture.gif" width="400" alt="Scrolling capture demo" /><br />
+      <sub><b>Scrolling capture</b> — smooth 60fps stitching with live preview across long pages</sub>
+    </td>
+  </tr>
+</table>
 
-- **On-device OCR and smart layout** — Apple Vision recognizes text on your Mac. Select text directly on the image and use the adjacent pane to edit, reflow paragraphs, translate, or export it as TXT. You can check a quote against a scanned page before copying it into your notes.
-- **Silent OCR and image import** — Copy recognition results straight to the clipboard, or send an image to OCR from Finder's Open With menu, drag and drop, or the clipboard. You can also open local images for annotation.
+### On-device OCR and customization
 
-### Make it yours
+- **On-device OCR and smart layout** — Apple Vision recognizes text offline, with direct selection on the original image, smart paragraph reflow, silent copy to clipboard, and image import via Finder, drag and drop, or clipboard. In OCR settings, you can turn off automatic QR detection, automatic copying of results, or text selection on the original image. Screenshots can include the OCR window. Starting standalone OCR or opening a local image for editing keeps a pinned OCR window visible.
+- **Optional AI vision OCR** — Initial recognition and silent OCR always use on-device Apple Vision; you can also add vision-capable models in Settings and switch to them on demand, sending the current image to the chosen endpoint only when you explicitly select or rerun that service.
+- **Themes and preferences** — Configure global shortcuts, translation and OCR service order, screenshot toolbars, and six interface languages; pick separate built-in themes for light and dark while Settings keeps the native macOS look with your theme's accent color.
 
-- Set common languages, translation service order, global shortcuts, and screenshot toolbar actions. The translation panel can follow the pointer, remember its position, or stay pinned.
-- Choose from system, light, and dark appearances, with Reduce Motion support and six interface languages (English, Simplified Chinese, Traditional Chinese, Japanese, Korean, and Spanish).
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-ocr.gif" width="400" alt="On-device OCR demo" /><br />
+      <sub><b>On-device OCR</b> — capture any region to extract, edit, reflow, or translate text</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-settings.gif" width="400" alt="Settings and customization demo" /><br />
+      <sub><b>Settings &amp; themes</b> — configure shortcuts, services, toolbars, and appearance</sub>
+    </td>
+  </tr>
+</table>
+
+Hide the menu bar icon in **Settings → General Settings**. Use a translation shortcut or reopen Seven to show the translation window and access Settings from its title bar. Choose **Center on Pointer’s Display** under **Settings → Translation Settings → Window Position** to center the window in that display’s available area. A visible, pinned window stays in place.
+
+## URL scheme and integrations
+
+| URL | Action |
+| --- | --- |
+| `seven://translate?text=Hello&from=en&to=ja` | Translate text, or open the input window when `text` is omitted. |
+| `seven://translate-selection` | Translate selected text. |
+| `seven://translate-screenshot` | Translate text in a screen region. |
+| `seven://ocr` | Run OCR on a screen region. |
+| `seven://screenshot` | Capture a screen region. |
+| `seven://long-screenshot` | Start a scrolling capture. |
+| `seven://pin-clipboard` | Pin an image or text from the clipboard. |
+| `seven://settings` | Open Settings. |
+
+Percent-encode `text` as UTF-8. Seven accepts up to 20,000 decoded bytes. Optional `from` and `to` values accept supported language codes such as `en`, `zh-Hans`, `zh-Hant`, `ja`, or `auto`. Omit either to use the current language for that side. The values apply to the current window session and leave saved language preferences intact.
+
+- **PopClip** — Select the snippet below (or download [Seven.popcliptxt](Tools/Seven.popcliptxt)) and choose Install Extension in PopClip. It URL-encodes the selected text and sends it to Seven. [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
+- **Raycast** — Open Create Quicklink. Use `seven://ocr` to start screen OCR or `seven://translate?text={argument name="Text"}` to enter text in Raycast. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **Shortcuts** — Add an **Open URLs** action with any `seven://` URL above.
+
+Run the example in Terminal. A build made with `--variant <name>` uses `seven-<name>://`.
+
+```sh
+open 'seven://translate?text=Hello%20Seven&from=en&to=ja'
+```
 
 ## Download
 
@@ -83,26 +151,11 @@ Seven checks for updates automatically. In **Settings → About**, you can check
 
 Grant **Accessibility** for cross-app selection, Translate & Replace, and optional smart element selection. Grant **Screen Recording** for screenshots, scroll capture, screenshot translation, and screen OCR.
 
-<details>
-<summary>Default keyboard shortcuts</summary>
-
-| Action | Default shortcut |
-|---|---|
-| Selection Translate | `⌥D` |
-| Input Translate | `⌥A` |
-| Screenshot Translate | `⌥S` |
-| Translate & Replace | `⌃⌥T` |
-| Region Screenshot | `⌃⌥S` |
-| Region OCR | `⌃⌥O` |
-| Other capture, image, OCR, and pin actions | Unassigned by default |
-
-</details>
-
 ## Privacy
 
 - **Optional anonymous crash & release-health diagnostics** — Official release builds configured with Sentry send anonymous crash stack traces and pseudonymous per-installation daily session health counts by default. Payloads exclude text, translations, clipboard and OCR content, screenshots, window titles, API keys, and local username paths. You can turn this off at any time in **Settings → About** (immediately halting uploads and clearing queued local cache). Development builds and self-built binaries without a DSN send nothing.
 - **Credentials stay on your Mac** — API keys are stored per service instance in a local file with `0700` directory and `0600` file permissions. Keys are excluded from exports and logs.
-- **On-device OCR** — Apple Vision recognizes text locally. Online translation sends text to the chosen provider. If local language detection is uncertain, the selected online detector (Youdao by default) can receive up to 500 characters of translation input. You can choose on-device detection in Settings. Speech synthesis defaults to Youdao and requests audio only when you start playback.
+- **On-device OCR & opt-in cloud requests** — Initial recognition and silent OCR always run locally with Apple Vision; the current image is sent to a remote endpoint only when you explicitly switch to an AI vision OCR service or rerun it. Online translation sends text to the chosen provider. If local language detection is uncertain, the selected online detector (Youdao by default) can receive up to 500 characters of translation input. You can choose on-device detection in Settings. Speech synthesis defaults to Youdao and requests audio only when you start playback.
 - **Technical diagnostics** — The diagnostics pane is hidden in official releases. Development logs record technical events and metrics such as timings and dimensions. They exclude user text, clipboard and OCR content, images, window titles, and credentials.
 
 ## Build from source
@@ -137,6 +190,8 @@ See [engineering guidelines](AGENTS.md) and the [maintainer release guide (Simpl
 Seven is built with [Sparkle](https://sparkle-project.org/) for app updates, [swift-markdown](https://github.com/swiftlang/swift-markdown) for native Markdown rendering, and [ECDICT](https://github.com/skywind3000/ECDICT) for the optional offline English–Chinese dictionary.
 
 Its workflow is also inspired by great macOS utilities such as Bob, Easydict, and Snipaste.
+
+Community link: [LINUX DO](https://linux.do/).
 
 ## License & Feedback
 

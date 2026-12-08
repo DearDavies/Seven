@@ -23,6 +23,12 @@ class SymbolButton: NSButton, ThemeApplying {
 
     required init?(coder: NSCoder) { nil }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // The window decides between the full and the chrome palette.
+        if window != nil { ThemeManager.shared.register(self) }
+    }
+
     func setThemeTint(_ token: ThemeToken) {
         tintToken = token
         requestedTint = palette[token]

@@ -168,6 +168,7 @@ private final class ClosureMenuItem: NSMenuItem {
 final class LanguageMenuButton: NSButton, ThemeApplying {
     private var palette = ThemePalette.system
     var menuProvider: (() -> NSMenu)?
+    var showsChevron = true { didSet { if oldValue != showsChevron { updateTitle() } } }
     /// Used only where a wider hit target is needed; preserves the equal-width layout of the translation language bar.
     var horizontalContentInset: CGFloat = 0 { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     override var intrinsicContentSize: NSSize {
@@ -194,6 +195,14 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
 
     required init?(coder: NSCoder) { nil }
 
+    override var isEnabled: Bool {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if !label.name.isEmpty { updateTitle() }
+            updateFill(animated: false)
+        }
+    }
+
     func apply(_ label: LanguageBarLabel, help: String) {
         toolTip = help
         guard label != self.label else { return }
@@ -208,16 +217,19 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     }
 
     private func updateTitle() {
+        let ink = isEnabled ? palette.ink : palette.disabledInk
         let title = NSMutableAttributedString(string: label.name, attributes: [
-            .font: Design.Text.title.nsFont, .foregroundColor: palette.ink
+            .font: Design.Text.title.nsFont, .foregroundColor: ink
         ])
         if let note = label.note {
             title.append(NSAttributedString(string: " · \(note)", attributes: [
-                .font: Design.Text.body.nsFont, .foregroundColor: palette.inkSecondary
+                .font: Design.Text.body.nsFont, .foregroundColor: isEnabled ? palette.inkSecondary : ink
             ]))
         }
-        title.append(NSAttributedString(string: " "))
-        title.append(Self.chevron(alignedTo: Design.Text.title.nsFont, ink: palette.ink))
+        if showsChevron {
+            title.append(NSAttributedString(string: " "))
+            title.append(Self.chevron(alignedTo: Design.Text.title.nsFont, ink: ink))
+        }
         attributedTitle = title
         setAccessibilityValue(label.note.map { "\(label.name)，\($0)" } ?? label.name)
     }
@@ -225,10 +237,21 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     /// Up/down chevrons embedded as a text attachment, vertically centered on the font midline.
     /// Using it as a button image aligns it with the text baseline, about 1.5pt lower than the text center.
     static func chevron(alignedTo font: NSFont, ink: NSColor) -> NSAttributedString {
-        let configuration = NSImage.SymbolConfiguration(pointSize: Design.Icon.tiny, weight: .semibold)
-            .applying(.init(paletteColors: [ink]))  // Match the language name color
-        guard let image = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
+        // Small diagonal strokes need slightly more weight to match nearby title text.
+        let configuration = NSImage.SymbolConfiguration(pointSize: Design.Icon.tiny, weight: .bold)
+        guard let glyph = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return NSAttributedString() }
+        // Isolate the glyph alpha before painting the same ink used by the title text.
+        let image = NSImage(size: glyph.size, flipped: false) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            glyph.draw(in: rect)
+            ink.setFill()
+            rect.fill(using: .sourceIn)
+            context.endTransparencyLayer()
+            return true
+        }
+        image.isTemplate = false
         let attachment = NSTextAttachment()
         attachment.image = image
         let midline = (font.ascender + font.descender) / 2
@@ -270,7 +293,7 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     }
 
     override func accessibilityPerformPress() -> Bool {
-        guard let menu = menuProvider?() else { return false }
+        guard isEnabled, let menu = menuProvider?() else { return false }
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.maxY : 0), in: self)
         return true
     }

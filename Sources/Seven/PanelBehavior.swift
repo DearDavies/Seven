@@ -27,6 +27,21 @@ struct OperationGate {
 }
 
 enum PanelGeometry {
+    static func screenIndex(containing point: NSPoint, in screenFrames: [NSRect]) -> Int? {
+        screenFrames.firstIndex { NSMouseInRect(point, $0, false) }
+    }
+
+    static func centeredFrame(size: NSSize, within visibleFrame: NSRect) -> NSRect {
+        let usableFrame = visibleFrame.insetBy(
+            dx: min(12, max(0, (visibleFrame.width - 1) / 2)),
+            dy: min(12, max(0, (visibleFrame.height - 1) / 2))
+        )
+        let width = min(size.width, usableFrame.width)
+        let height = min(size.height, usableFrame.height)
+        return NSRect(x: usableFrame.midX - width / 2, y: usableFrame.midY - height / 2,
+                      width: width, height: height)
+    }
+
     /// In follow-cursor mode, expand downward and to the right from the pointer, clamping inward if it exceeds the visible screen.
     /// Keep `margin` on the left, right, and bottom, with none at the top (`visibleFrame` already excludes the menu bar).
     /// When a selection rect exists, only search around the selection for a minimum-overlap placement if the default position would occlude it.
@@ -289,10 +304,10 @@ enum TranslationPanelSize {
     static let minimumWidth: CGFloat = 360
 }
 
-/// Panel popup placement: remember the last position or appear next to the cursor each time.
 enum PanelPlacementMode: String, CaseIterable, Identifiable {
     case remember
     case followMouse
+    case screenCenter
 
     static let storageKey = "panelPlacement.v1"
 
@@ -302,14 +317,11 @@ enum PanelPlacementMode: String, CaseIterable, Identifiable {
         switch self {
         case .remember: return L10n.text("rememberLastPosition")
         case .followMouse: return L10n.text("followPointer")
+        case .screenCenter: return L10n.text("centerOnPointerScreen")
         }
     }
 
     static func stored(in defaults: UserDefaults = .standard) -> PanelPlacementMode {
         defaults.string(forKey: storageKey).flatMap(PanelPlacementMode.init(rawValue:)) ?? .remember
-    }
-
-    func save(in defaults: UserDefaults = .standard) {
-        defaults.set(rawValue, forKey: Self.storageKey)
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ScreenCaptureKit
 import XCTest
 @testable import Seven
 
@@ -20,6 +21,36 @@ import XCTest
     func emitGlobal(_ event: NSEvent) {
         let mask = NSEvent.EventTypeMask(rawValue: 1 << event.type.rawValue)
         for (types, handler) in Array(global.values) where types.contains(mask) { handler(event) }
+    }
+}
+
+@MainActor private final class ScrollFrameSourceMock: ScreenshotScrollFrameSource {
+    let onStart: (ScreenshotScrollFrameBuffer) -> Void
+    private(set) var stops = 0
+
+    init(onStart: @escaping (ScreenshotScrollFrameBuffer) -> Void) { self.onStart = onStart }
+    func start(deliveringTo buffer: ScreenshotScrollFrameBuffer) async throws { onStart(buffer) }
+    func stop() async { stops += 1 }
+}
+
+@MainActor private final class ScrollScreenFixtureView: NSView {
+    let document: CGImage
+    let scale: CGFloat
+    var offset: CGFloat = 0 { didSet { needsDisplay = true } }
+
+    init(frame: CGRect, document: CGImage, scale: CGFloat) {
+        self.document = document
+        self.scale = scale
+        super.init(frame: frame)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let context = NSGraphicsContext.current?.cgContext
+        context?.interpolationQuality = .none
+        let height = CGFloat(document.height) / scale
+        context?.draw(document, in: CGRect(x: 0, y: bounds.height - height + offset, width: bounds.width, height: height))
     }
 }
 
@@ -89,37 +120,14 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(events.removed.count, installed.count, "重复关闭不能重复注销")
     }
 
-    func testFirstScrollingFrameIsNotDropped() throws {
-        let first = try frame(offset: 0)
-        var matcher = ScreenshotScrollMatcher(initial: first)
-        XCTAssertEqual(matcher.consume(try frame(offset: 8)), .addedPixels(8))
-        XCTAssertEqual(matcher.acceptedFrames, 2)
-        XCTAssertEqual(matcher.consume(try frame(offset: 16)), .addedPixels(8))
-        XCTAssertEqual(try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image)).pixels,
-                       try frame(offset: 0, height: 96).pixels)
-    }
-
-    func testTranslatedRowsMatchAndProducePixelExactImage() throws {
-        let first = try frame(offset: 0)
-        let next = try frame(offset: 8)
-        var matcher = readyMatcher(initial: first)
-        XCTAssertEqual(matcher.consume(next), .addedPixels(8))
-        XCTAssertEqual(matcher.addedHeight, 8)
-        let rendered = try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image))
-        XCTAssertEqual(rendered.height, 88)
-        let expected = try frame(offset: 0, height: 88)
-        XCTAssertEqual(rendered.pixels, expected.pixels)
-    }
-
-    func testRepeatedCommitsMergeContributionsWithoutLosingRows() throws {
-        let first = try frame(offset: 0)
-        var matcher = readyMatcher(initial: first)
+    func testFirstAndRepeatedScrollCommitsPreserveSourcePixels() throws {
+        var matcher = ScreenshotScrollMatcher(initial: try frame(offset: 0))
         for offset in [8, 16, 24] {
             XCTAssertEqual(matcher.consume(try frame(offset: offset)), .addedPixels(8))
+            let rendered = try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image))
+            XCTAssertEqual(rendered.height, 80 + offset)
+            XCTAssertEqual(rendered.pixels, try frame(offset: 0, height: 80 + offset).pixels)
         }
-        let image = try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image))
-        XCTAssertEqual(image.height, 104)
-        XCTAssertEqual(image.pixels, try frame(offset: 0, height: 104).pixels)
     }
 
     func testUpwardCapturePrependsAndRevisitingDoesNotDuplicateRows() throws {
@@ -209,6 +217,52 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(matcher.consume(try frame(offset: 8, bright: true)), .addedPixels(8))
     }
 
+    func testFastScrollReplayMatchesSourcePixelsInBothDirections() throws {
+        let height = 200, width = 112
+        let trajectories = [
+            [0, 101, 221, 381, 557, 570],
+            [600, 424, 264, 144, 43, 30],
+            [200, 320, 496, 320, 200, 40, 0, 160, 320, 496, 644],
+            [0, 160, 320, 480, 640, 800] // 4,800 px/s with every third 90 Hz frame delivered.
+        ]
+        for trajectory in trajectories {
+            let start = try XCTUnwrap(trajectory.first)
+            let lower = try XCTUnwrap(trajectory.min())
+            let upper = try XCTUnwrap(trajectory.max())
+            for (top, bottom) in [(0, 0), (12, 10)] {
+                // The last trajectory leaves at least 18 px of scrolling-body overlap.
+                let positions = trajectory.map { start + ($0 - start) * (top == 0 ? 100 : 90) / 100 }
+                let first = try frame(offset: start, height: height, width: width, top: top, bottom: bottom)
+                var matcher = readyMatcher(initial: first)
+                for position in positions.dropFirst() {
+                    let result = matcher.consume(try frame(offset: position, height: height, width: width, top: top, bottom: bottom))
+                    XCTAssertNotEqual(result, .noMatch, "Failed to register viewport at \(position)")
+                    XCTAssertEqual(matcher.position, position - start)
+                }
+                let factor = top == 0 ? 100 : 90
+                let outputLower = start + (lower - start) * factor / 100
+                let outputUpper = start + (upper - start) * factor / 100
+                let outputHeight = height + outputUpper - outputLower
+                let source = try frame(offset: outputLower, height: outputHeight, width: width)
+                let rowBytes = width * 4
+                let expected = Array(first.pixels.prefix(top * rowBytes))
+                    + Array(source.pixels[(top * rowBytes)..<((outputHeight - bottom) * rowBytes)])
+                    + Array(first.pixels.suffix(bottom * rowBytes))
+                let output = try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image))
+                XCTAssertEqual(output.height, outputHeight)
+                XCTAssertTrue(output.pixels == expected, "Stitched pixels differ from the source")
+            }
+        }
+    }
+
+    func testFastScrollWithoutSharedRowsKeepsTheLastVerifiedSeam() throws {
+        let first = try frame(offset: 0, height: 160, width: 132, top: 10, bottom: 8)
+        var matcher = readyMatcher(initial: first)
+        XCTAssertEqual(matcher.consume(try frame(offset: 200, height: 160, width: 132, top: 10, bottom: 8)), .noMatch)
+        XCTAssertEqual(try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image)).pixels, first.pixels)
+        XCTAssertEqual(matcher.consume(try frame(offset: 105, height: 160, width: 132, top: 10, bottom: 8)), .addedPixels(105))
+    }
+
     func testLostOverlapPreservesPixelsAndRecoversAfterUserScrollsBack() throws {
         let first = try frame(offset: 0)
         var matcher = readyMatcher(initial: first)
@@ -271,9 +325,7 @@ final class ScreenshotScrollTests: XCTestCase {
         var matcher = readyMatcher(initial: first)
         XCTAssertEqual(matcher.consume(try frame(offset: 12, height: 100, width: 120)), .addedPixels(12))
         XCTAssertEqual(matcher.outputHeight, 112)
-        let preview = try XCTUnwrap(matcher.previewImage(maximumSize: CGSize(width:60,height:60)))
-        XCTAssertEqual(preview.width, 60)
-        XCTAssertEqual(preview.height, 56)
+        XCTAssertEqual(matcher.preview.size, CGSize(width: 120, height: 112))
         XCTAssertEqual(try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image)).pixels,
                        try frame(offset: 0, height: 112, width: 120).pixels)
     }
@@ -317,6 +369,266 @@ final class ScreenshotScrollTests: XCTestCase {
         image = try frame(offset: 0).image; controller.sample(); await controller.sampling?.value
         XCTAssertEqual(try XCTUnwrap(preview.viewport).minY, 0, accuracy: 0.001)
         XCTAssertEqual(try XCTUnwrap(preview.viewportRect).height, preview.bounds.height * 80 / 170, accuracy: 0.001)
+    }
+
+    func testStreamBufferThinsInteriorDuringABurstAndDrainsInOrder() throws {
+        let image = try frame(offset: 0).image
+        let buffer = ScreenshotScrollFrameBuffer(byteBudget: 3 * image.bytesPerRow * image.height)
+        for time in [1.0, 2, 3, 4] { buffer.offer(.init(image: image, time: time)) }
+        buffer.finish()
+        buffer.offer(.init(image: image, time: 5))
+        XCTAssertEqual([buffer.pop()?.time, buffer.pop()?.time, buffer.pop()?.time], [1, 3, 4])
+        XCTAssertNil(buffer.pop())
+    }
+
+    func testResetUsesLatestViewportAndSharingDiscardsFramesUntilResumed() throws {
+        let image = try frame(offset: 0).image
+        let buffer = ScreenshotScrollFrameBuffer()
+        for time in [1.0, 2, 3] { buffer.offer(.init(image: image, time: time)) }
+        buffer.restartFromLatest()
+        XCTAssertEqual(buffer.pop()?.time, 3)
+        XCTAssertNil(buffer.pop())
+        buffer.setPaused(true)
+        buffer.offer(.init(image: image, time: 4))
+        buffer.restartFromLatest()
+        XCTAssertNil(buffer.pop())
+        buffer.setPaused(false)
+        buffer.offer(.init(image: image, time: 5))
+        XCTAssertEqual(buffer.pop()?.time, 5)
+        buffer.finish(discard: true)
+        XCTAssertNil(buffer.pop())
+    }
+
+    func testFractionalSelectionOnNegativeOriginDisplayAlignsToPhysicalPixels() {
+        let region = ScreenshotScrollCaptureRegion(displayID: 9, viewport: CGRect(x: -221.75, y: -92.75, width: 106.5, height: 120.5),
+                                                   displayFrame: CGRect(x: -1280, y: -300, width: 1280, height: 1024))
+        XCTAssertEqual(region.sourceRect(pixelScale: 2), CGRect(x: 1058, y: 696, width: 107, height: 121))
+    }
+
+    @MainActor func testToolbarShadowPassesMouseEventsAndIsExcludedFromCapture() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let source = ScrollFrameSourceMock { _ in }
+        var excludedWindows: Set<CGWindowID> = []
+        let controller = ScreenshotScrollWindowController(
+            rect: CGRect(x: screen.frame.midX - 100, y: screen.frame.midY - 80, width: 200, height: 160),
+            capture: { _, _ in XCTFail("Unexpected compatibility capture"); return nil },
+            events: ScrollEventMock(), makeFrameSource: { _, windowIDs in
+                excludedWindows = windowIDs
+                return source
+            }, completed: { _ in XCTFail("The cancelled session must not deliver an image") }
+        )
+        defer { controller.close() }
+        controller.showWindow(nil)
+        let tools = try XCTUnwrap(controller.window?.childWindows?.compactMap { $0 as? ScreenshotEditorToolsPanel }
+            .first { $0.title == L10n.text("scrollingScreenshotToolbar") })
+        let shadow = try XCTUnwrap(tools.toolbarShadow)
+        XCTAssertTrue(shadow.ignoresMouseEvents)
+        XCTAssertTrue(excludedWindows.contains(CGWindowID(shadow.windowNumber)))
+
+        controller.close()
+        XCTAssertFalse(shadow.isVisible)
+    }
+
+    @MainActor func testStreamFinishDrainsPendingFramesAndIncludesTheFinalViewport() async throws {
+        _ = NSApplication.shared
+        let first = try frame(offset: 0, height: 160).image
+        let bridge = try frame(offset: 70, height: 160).image
+        let last = try frame(offset: 203, height: 160).image
+        let expected = try frame(offset: 0, height: 363).pixels
+        let started = expectation(description: "The first stream frames arrived")
+        let finished = expectation(description: "Finish drained through the final frame")
+        var frames: ScreenshotScrollFrameBuffer?
+        let source = ScrollFrameSourceMock { buffer in
+            frames = buffer
+            buffer.offer(.init(image: first, time: 1))
+            buffer.offer(.init(image: bridge, time: 2))
+            started.fulfill()
+        }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let controller = ScreenshotScrollWindowController(rect: CGRect(x: screen.frame.midX - 50, y: screen.frame.midY - 80, width: 100, height: 160),
+            capture: { _, _ in XCTFail("Stream finish must not replace the final streamed viewport"); return nil },
+            captureBackground: { _, _ in nil }, events: ScrollEventMock(), makeFrameSource: { _, _ in source }) { output in
+                let image = output.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                let actual = try? ScreenshotScrollFrame(image: XCTUnwrap(image)).pixels
+                XCTAssertTrue(actual == expected)
+                finished.fulfill()
+            }
+        defer { controller.close() }
+        controller.showWindow(nil)
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("editImage"), to: controller, from: nil))
+        frames?.offer(.init(image: last, time: 3))
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(source.stops, 1)
+    }
+
+    @MainActor func testFinishingAfterSharingCancellationAndResetCapturesTheStaticViewport() async throws {
+        _ = NSApplication.shared
+        let first = try frame(offset: 0).image
+        let next = try frame(offset: 8).image
+        let fresh = try frame(offset: 40, bright: true)
+        let finished = expectation(description: "The current viewport is delivered after reset")
+        let source = ScrollFrameSourceMock { buffer in
+            buffer.offer(.init(image: first, time: 1))
+            buffer.offer(.init(image: next, time: 2))
+        }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        var captures = 0
+        let controller = ScreenshotScrollWindowController(
+            rect: CGRect(x: screen.frame.midX - 50, y: screen.frame.midY - 40, width: 100, height: 80),
+            capture: { _, _ in captures += 1; return fresh.image },
+            captureBackground: { _, _ in nil }, events: ScrollEventMock(),
+            makeFrameSource: { _, _ in source }
+        ) { output in
+            let image = output.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            XCTAssertEqual(try? ScreenshotScrollFrame(image: XCTUnwrap(image)).pixels, fresh.pixels)
+            finished.fulfill()
+        }
+        defer { controller.close() }
+        controller.showWindow(nil)
+        let status = try statusLabel(in: controller)
+        let stitched = L10n.format("stitchedPxHigh", "88")
+        for _ in 0..<100 where status.stringValue != stitched {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(status.stringValue, stitched)
+
+        controller.setSharingServiceActive(true)
+        controller.setSharingServiceActive(false)
+        controller.resetCapture()
+        XCTAssertEqual(status.stringValue, L10n.text("captureResetStitchingWillStartFromThe"))
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("editImage"), to: controller, from: nil))
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(captures, 1)
+    }
+
+    @MainActor func testStreamFallbackKeepsPointSizeWhenCompatibilityFrameHasDifferentResolution() async throws {
+        _ = NSApplication.shared
+        let streamed = try frame(offset: 0, height: 160, width: 200).image
+        let compatibility = try frame(offset: 0, height: 80, width: 100).image
+        let fellBack = expectation(description: "The legacy backend took over")
+        let finished = expectation(description: "The already captured image was exported")
+        var fallbackCaptures = 0
+        let source = ScrollFrameSourceMock { buffer in
+            buffer.offer(.init(image: streamed, time: 1))
+            buffer.finish(failed: true)
+        }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let controller = ScreenshotScrollWindowController(rect: CGRect(x: screen.frame.midX - 50, y: screen.frame.midY - 40, width: 100, height: 80),
+            capture: { _, _ in
+                fallbackCaptures += 1
+                if fallbackCaptures == 1 { fellBack.fulfill() }
+                return compatibility
+            },
+            captureBackground: { _, _ in nil }, events: ScrollEventMock(), makeFrameSource: { _, _ in source }) { output in
+                XCTAssertEqual(output.size, CGSize(width: 100, height: 80))
+                XCTAssertEqual(output.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width, streamed.width)
+                finished.fulfill()
+            }
+        defer { controller.close() }
+        controller.showWindow(nil)
+        await fulfillment(of: [fellBack], timeout: 2)
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("editImage"), to: controller, from: nil))
+        await fulfillment(of: [finished], timeout: 2)
+    }
+
+    @MainActor func testLiveStreamStitchesAnAnimatedWindowWithCapturePanelsVisible() async throws {
+        guard ProcessInfo.processInfo.environment["SEVEN_LIVE_SCROLL_TESTS"] == "1" else {
+            throw XCTSkip("Enable the synthetic on-screen fixture explicitly with SEVEN_LIVE_SCROLL_TESTS=1")
+        }
+        _ = NSApplication.shared
+        guard CGPreflightScreenCaptureAccess() else { throw XCTSkip("Screen Recording permission is required for the test runner") }
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let backing = screen.backingScaleFactor
+        let rect = CGRect(x: (screen.visibleFrame.midX - 240).rounded(), y: (screen.visibleFrame.midY - 130).rounded(), width: 480, height: 260)
+        let fixturePixels = try frame(offset: 0, height: Int(800 * backing), width: Int(rect.width * backing)).image
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let document = try XCTUnwrap(fixturePixels.copy(colorSpace: colorSpace))
+        let fixture = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        fixture.level = .floating
+        fixture.colorSpace = .sRGB
+        fixture.animationBehavior = .none
+        fixture.contentView = ScrollScreenFixtureView(frame: CGRect(origin: .zero, size: rect.size), document: document, scale: backing)
+        let view = try XCTUnwrap(fixture.contentView as? ScrollScreenFixtureView)
+        fixture.orderFrontRegardless()
+
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let trace = try ScreenshotScrollTrace(directory: directory)
+        var result: CGImage?
+        let complete = expectation(description: "Live stream completed through the last synthetic viewport")
+        let controller = ScreenshotScrollWindowController(rect: rect,
+            capture: { _, _ in XCTFail("Unexpected switch away from ScreenCaptureKit"); return nil },
+            captureBackground: { _, _ in nil }, diagnostics: trace, events: ScrollEventMock(),
+            makeFrameSource: { ScreenshotScrollScreenStream(region: $0, excludedWindows: $1) }) { output in
+                XCTAssertEqual(output.size, CGSize(width: rect.width, height: rect.height + 500))
+                result = output.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                complete.fulfill()
+            }
+        defer {
+            controller.close()
+            fixture.close()
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        controller.showWindow(nil)
+        // Wait for the baseline and start-up, then translate the fixture at 60 updates/s and reverse once.
+        try await Task.sleep(for: .milliseconds(450))
+        for position in Array(stride(from: 0, through: 500, by: 20)) + Array(stride(from: 480, through: 420, by: -20)) {
+            view.offset = CGFloat(position)
+            try await Task.sleep(for: .milliseconds(position == 500 ? 85 : 17))
+        }
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("editImage"), to: controller, from: nil))
+        await fulfillment(of: [complete], timeout: 4)
+        let stitched = try XCTUnwrap(result)
+        let available = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let screenNumber = try XCTUnwrap(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
+        let display = try XCTUnwrap(available.displays.first { $0.displayID == screenNumber.uint32Value })
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let configuration = SCStreamConfiguration()
+        configuration.sourceRect = ScreenshotScrollCaptureRegion(displayID: display.displayID, viewport: rect, displayFrame: screen.frame)
+            .sourceRect(pixelScale: CGFloat(filter.pointPixelScale))
+        configuration.captureResolution = .best
+        configuration.colorSpaceName = CGColorSpace.sRGB
+        configuration.showsCursor = false
+        configuration.width = Int(rect.width * backing)
+        configuration.height = Int(rect.height * backing)
+        var matchedPixels = 0, comparedPixels = 0
+        for position in [0, 250, 500] {
+            view.offset = CGFloat(position)
+            try await Task.sleep(for: .milliseconds(50))
+            let expected = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+            let actual = try XCTUnwrap(stitched.cropping(to: CGRect(x: 0, y: Int(CGFloat(position) * backing), width: expected.width, height: expected.height)))
+            let captured = try ScreenshotScrollFrame(image: actual)
+            let reference = try ScreenshotScrollFrame(image: expected)
+            guard captured.width == reference.width, captured.height == reference.height else {
+                XCTFail("The stitched image must include the full viewport at \(position)")
+                return
+            }
+            for i in stride(from: 0, to: reference.pixels.count, by: 4) {
+                if (0..<3).allSatisfy({ abs(Int(captured.pixels[i + $0]) - Int(reference.pixels[i + $0])) <= 3 }) {
+                    matchedPixels += 1
+                }
+            }
+            comparedPixels += reference.width * reference.height
+        }
+        let agreement = Double(matchedPixels) / Double(comparedPixels)
+        XCTAssertGreaterThan(agreement, 0.99)
+        print(String(format: "Live scroll: %.3f%% of pixels match the reference screen captures (RGB tolerance 3)", agreement * 100))
+        let data = try String(contentsOf: trace.fileURL, encoding: .utf8)
+        let entries = try data.split(separator: "\n").map { try JSONDecoder().decode(ScreenshotScrollTrace.Entry.self, from: Data($0.utf8)) }
+        let times = entries.filter { $0.kind == .frameReceived }.map(\.time).sorted()
+        let gaps = zip(times.dropFirst(), times).map { ($0 - $1) * 1000 }.sorted()
+        let presentations = entries.filter { $0.kind == .previewPresented }.compactMap(\.elapsedMS).sorted()
+        XCTAssertGreaterThan(times.count, 14)
+        XCTAssertFalse(presentations.isEmpty)
+        if !gaps.isEmpty, !presentations.isEmpty {
+            func p95(_ values: [Double]) -> Double { values[Int(ceil(Double(values.count) * 0.95)) - 1] }
+            let processed = entries.filter { $0.kind == .sampleFinished }.compactMap(\.elapsedMS).sorted()
+            let fallbackMatches = entries.compactMap(\.match).filter { ($0.stages ?? 0) > 0 }.count
+            print(String(format: "Live scroll: %d frames, %d drops, %d staged matches, p95 frame gap %.1f ms, p95 processed %.1f ms, p95 preview %.1f ms",
+                         times.count, entries.compactMap(\.droppedFrames).reduce(0, +), fallbackMatches, p95(gaps), p95(processed), p95(presentations)))
+        }
     }
 
     @MainActor func testFinishingConsumesFinalCaptureBeforeReturningImage() async throws {
@@ -437,13 +749,13 @@ final class ScreenshotScrollTests: XCTestCase {
         controller.sample(); await controller.sampling?.value
         current = try frame(offset: 8).image
         controller.sample(); await controller.sampling?.value
-        let thumbnail = try XCTUnwrap(previewScroller(in: controller).documentView as? NSImageView)
-        let previousImage = try XCTUnwrap(thumbnail.image)
+        let thumbnail = try XCTUnwrap(previewScroller(in: controller).documentView as? ScreenshotScrollPreviewImage)
+        let previousSize = try XCTUnwrap(thumbnail.content).size
         current = fresh
         controller.resetCapture(); await controller.sampling?.value
-        let resetImage = try XCTUnwrap(thumbnail.image)
-        XCTAssertFalse(resetImage === previousImage)
-        XCTAssertEqual(resetImage.size.width / resetImage.size.height, CGFloat(fresh.width) / CGFloat(fresh.height), accuracy: 0.01)
+        let resetSize = try XCTUnwrap(thumbnail.content).size
+        XCTAssertGreaterThan(previousSize.height, resetSize.height)
+        XCTAssertEqual(resetSize, CGSize(width: fresh.width, height: fresh.height))
         XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("editImage"), to: controller, from: nil))
         await fulfillment(of: [done], timeout: 2)
     }
@@ -473,12 +785,19 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(matcher.outputHeight, 172)
     }
 
-    func testPreviewRendersAtBackingPixelDimensionsInsteadOfEnlargingASmallBitmap() throws {
-        let frame = try frame(offset: 0, height: 1800, width: 1000)
-        let matcher = ScreenshotScrollMatcher(initial: frame)
-        let preview = try XCTUnwrap(matcher.previewImage(maximumSize: CGSize(width: 400, height: 1280)))
-        XCTAssertEqual(preview.width, 400)
-        XCTAssertEqual(preview.height, 720, "200pt 宽的 Retina 预览应有400物理像素，不能先渲成200再放大")
+    func testPreviewDrawsAVisibleRangeAcrossStitchedStrips() throws {
+        let width = 100, height = 80
+        var matcher = ScreenshotScrollMatcher(initial: try frame(offset: 0, height: height, width: width))
+        for offset in [24, 48, 72] {
+            XCTAssertEqual(matcher.consume(try frame(offset: offset, height: height, width: width)), .addedPixels(24))
+        }
+        let clipTop = 61, clipHeight = 38
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: clipHeight, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.translateBy(x: 0, y: CGFloat(clipTop + clipHeight - matcher.outputHeight))
+        matcher.preview.draw(in: context, rows: CGFloat(clipTop)..<CGFloat(clipTop + clipHeight))
+        let visible = try ScreenshotScrollFrame(image: XCTUnwrap(context.makeImage()))
+        XCTAssertEqual(visible.pixels, try frame(offset: clipTop, height: clipHeight, width: width).pixels)
     }
 
     func testPreviewChangesAspectAndStaysInsideEveryScreenEdgeAndAwayFromToolbar() throws {

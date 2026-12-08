@@ -4,6 +4,16 @@ import QuartzCore
 /// Network text is queued independently of the visible, selectable text storage.
 @MainActor
 final class StreamingResultTextView: NSTextView {
+    override convenience init(frame frameRect: NSRect) {
+        // Build TextKit 1 directly for layoutManager, bypassing AppKit's reentrant frame initializer.
+        self.init(usingTextLayoutManager: false)
+        let verticallyResizable = isVerticallyResizable
+        isVerticallyResizable = false
+        frame = frameRect
+        minSize = frameRect.size
+        isVerticallyResizable = verticallyResizable
+    }
+
     static let themeTokenAttribute = NSAttributedString.Key("SevenThemeToken")
     private var palette = ThemePalette.system
     var copiesSelectionAsPlainText = false
@@ -108,7 +118,13 @@ final class StreamingResultTextView: NSTextView {
         text.endEditing()
     }
 
-    private let pending = NSMutableAttributedString()
+    // Allows the lifetime test to count allocations during AppKit initializer dispatch.
+    static var didAllocatePendingBuffer: (() -> Void)?
+    private let pending: NSMutableAttributedString = {
+        let buffer = NSMutableAttributedString()
+        StreamingResultTextView.didAllocatePendingBuffer?()
+        return buffer
+    }()
     private var pendingOffset = 0
     private var revealsInBatches = false
     private var revealTimer: Timer?
@@ -247,6 +263,13 @@ final class StreamingResultTextView: NSTextView {
         }
         pending.append(value)
         startTimerIfNeeded()
+    }
+
+    func applyPlainTextFont(_ font: NSFont) {
+        pending.addAttribute(.font, value: font, range: NSRange(location: 0, length: pending.length))
+        if let storage = textStorage, storage.length > 0 {
+            storage.addAttribute(.font, value: font, range: NSRange(location: 0, length: storage.length))
+        }
     }
 
     private func startTimerIfNeeded() {

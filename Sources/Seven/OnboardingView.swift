@@ -28,7 +28,7 @@ struct OnboardingView: View {
         }
         .padding(.horizontal, Design.Space.xl)
         .padding(.vertical, Design.Space.l)
-        .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
+        .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
         .themeDetailSurface()
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
             guard let window = notification.object as? NSWindow,

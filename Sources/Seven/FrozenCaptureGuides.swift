@@ -1,17 +1,24 @@
 import AppKit
+import QuartzCore
 
 /// Selection guides only; ignores mouse events and is excluded from captured output.
 final class FrozenCaptureGuidesView: ThemedDrawingView {
     static var shortcuts: [(String, String)] { [("R", L10n.text("capture.previousArea")), ("F", L10n.text("captureFullScreen")), ("⌘", L10n.text("holdToCaptureMultipleWindows")), ("C", L10n.text("copyColorValue")), ("⇧", L10n.text("holdToCaptureASquareArea"))] }
     var shortcuts: [(String, String)] = FrozenCaptureGuidesView.shortcuts { didSet { hint.shortcuts = shortcuts; needsLayout = true } }
     var hintTitle = L10n.text("screenshotShortcuts") { didSet { hint.hintTitle = hintTitle; needsLayout = true } }
-    var showsCrosshair=true {didSet{needsDisplay=true}}
+    var showsCrosshair=true {didSet{updateCrosshair()}}
     var showsHints=true {didSet{updateHintVisibility()}}
+    var draggedSelection = CGRect.zero { didSet { updateHintVisibility() } }
     private var pointer: CGPoint?
     private let hint = FrozenCaptureHintView()
+    private let crosshair = CAShapeLayer()
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         autoresizingMask = [.width, .height]
+        wantsLayer = true
+        crosshair.fillColor = nil
+        crosshair.lineWidth = Design.ScreenshotCapture.borderWidth
+        layer?.addSublayer(crosshair)
         addSubview(hint)
         needsLayout=true
         setAccessibilityElement(false)
@@ -19,11 +26,11 @@ final class FrozenCaptureGuidesView: ThemedDrawingView {
     required init?(coder: NSCoder) { nil }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     func updatePointer(_ point: CGPoint?) {
-        pointer = point; updateHintVisibility(); needsDisplay = true
+        pointer = point; updateHintVisibility(); updateCrosshair()
     }
     private func updateHintVisibility() {
         let avoidance = hint.frame.insetBy(dx: -Design.ScreenshotCapture.hintHoverDistance, dy: -Design.ScreenshotCapture.hintHoverDistance)
-        hint.isHidden = !showsHints || (pointer.map(avoidance.contains) ?? false)
+        hint.isHidden = !showsHints || (pointer.map(avoidance.contains) ?? false) || !hint.frame.intersection(draggedSelection).isEmpty
     }
     override func layout() {
         super.layout()
@@ -31,15 +38,31 @@ final class FrozenCaptureGuidesView: ThemedDrawingView {
         let width = min(hint.preferredWidth, max(0, bounds.width - 2 * d))
         hint.frame = CGRect(x: d, y: d, width: width, height: hint.preferredHeight)
         updateHintVisibility()
+        updateCrosshair()
     }
-    override func draw(_ dirtyRect: NSRect) {
-        guard showsCrosshair, let pointer, bounds.contains(pointer) else { return }
-        theme.captureAccent.setStroke()
-        let path = NSBezierPath()
-        path.lineWidth = Design.ScreenshotCapture.borderWidth
-        path.move(to: CGPoint(x: 0, y: pointer.y)); path.line(to: CGPoint(x: bounds.maxX, y: pointer.y))
-        path.move(to: CGPoint(x: pointer.x, y: 0)); path.line(to: CGPoint(x: pointer.x, y: bounds.maxY))
-        path.stroke()
+
+    override func applyTheme(_ palette: ThemePalette) {
+        super.applyTheme(palette)
+        updateCrosshair()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateCrosshair()
+    }
+
+    private func updateCrosshair() {
+        let path = CGMutablePath()
+        if showsCrosshair, let pointer, bounds.contains(pointer) {
+            path.addLines(between: [CGPoint(x: 0, y: pointer.y), CGPoint(x: bounds.maxX, y: pointer.y)])
+            path.addLines(between: [CGPoint(x: pointer.x, y: 0), CGPoint(x: pointer.x, y: bounds.maxY)])
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        crosshair.frame = bounds
+        crosshair.strokeColor = theme.captureAccent.cgColor
+        crosshair.path = path
+        CATransaction.commit()
     }
 }
 

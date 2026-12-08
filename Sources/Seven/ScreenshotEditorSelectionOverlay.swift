@@ -7,6 +7,8 @@ import AppKit
     private(set) var selection: CGRect
     private(set) var aspectRatio: ScreenshotAspectRatio = .free
     var onSelectionChanged: (() -> Void)?
+    var onSelectionDragEnded: (() -> Void)?
+    var isDraggingSelection: Bool { handle != nil || moving || creating }
     var onInteraction: (() -> Void)?
     private var baseline = CGRect.zero
     private var anchor = CGPoint.zero
@@ -16,8 +18,6 @@ import AppKit
     private var moving = false
     private var creating = false
     private var pointerTracking: NSTrackingArea?
-    private var frozen: NSImage
-    private let background: NSImage
 
     var globalSelection: CGRect { selection.offsetBy(dx: context.screenFrame.minX, dy: context.screenFrame.minY) }
 
@@ -25,10 +25,8 @@ import AppKit
         self.context = context
         self.canvas = canvas
         self.selection = context.localSelection
-        self.frozen = NSImage(cgImage: context.image, size: context.screenFrame.size)
-        self.background = NSImage(cgImage: context.backgroundImage ?? context.image, size: context.screenFrame.size)
         super.init(frame: CGRect(origin: .zero, size: context.screenFrame.size))
-        canvas.useFrozenEffects(frozen, origin: selection.origin)
+        canvas.useFrozenEffects(NSImage(cgImage: context.image, size: context.screenFrame.size), origin: selection.origin)
         canvas.frame = selection
         addSubview(canvas)
         canvas.onRegionDragBegan = { [weak self] event in self?.beginMovingRegion(event) }
@@ -43,12 +41,20 @@ import AppKit
         setAccessibilityLabel(L10n.text("screenshotSelectionDragTheBorderOrAny"))
     }
     required init?(coder: NSCoder) { nil }
-    override var isOpaque: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func draw(_ dirtyRect: NSRect) {
-        FrozenCaptureMask.draw(background: background, in: bounds, revealing: context.isWindowComposition ? [] : [selection], cornerRadii: canvas.outputCornerRadii)
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if let backdrop = superview as? FrozenScreenshotBackdrop {
+            backdrop.drawSelection(border: nil, details: nil, color: NSColor.clear.cgColor)
+        }
+        refreshBackdropMask()
+    }
+
+    private func refreshBackdropMask() {
+        (superview as? FrozenScreenshotBackdrop)?.reveal(
+            context.isWindowComposition ? [] : [selection], cornerRadii: canvas.outputCornerRadii)
     }
     private func selectedHandle(at point: CGPoint) -> FrozenSelectionHandle? {
         FrozenSelectionHandle.allCases.first {
@@ -137,11 +143,13 @@ import AppKit
         if !selection.contains(point) { NSCursor.arrow.set() }
     }
     override func mouseUp(with event: NSEvent) {
+        let endedDrag = isDraggingSelection
         handle = nil; moving = false; creating = false
+        if endedDrag { onSelectionDragEnded?() }
         let point = convert(event.locationInWindow, from: nil)
         if selection.contains(point) { NSCursor.openHand.set() } else { NSCursor.arrow.set() }
     }
-    func refreshCornerAppearance() { chrome?.cornerRadii = canvas.outputCornerRadii; needsDisplay = true }
+    func refreshCornerAppearance() { chrome?.cornerRadii = canvas.outputCornerRadii; refreshBackdropMask() }
     var pixelSize: CGSize { ScreenshotSelectionSizing.pixelSize(selection, context: context) }
     func setPixelSize(width: Int? = nil, height: Int? = nil) {
         replaceSelection(ScreenshotSelectionSizing.resized(selection, width: width, height: height, ratio: aspectRatio, context: context))
@@ -159,7 +167,7 @@ import AppKit
         chrome?.selection = rect
         chrome?.cornerRadii = canvas.outputCornerRadii
         canvas.frame = rect
-        needsDisplay = true
+        refreshBackdropMask()
         window?.invalidateCursorRects(for: self)
         onSelectionChanged?()
     }
@@ -171,6 +179,18 @@ import AppKit
 
 final class ScreenshotEditorOverlayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    var frozenBackdrop: FrozenScreenshotBackdrop? { contentView as? FrozenScreenshotBackdrop }
+    var frozenSelectionView: FrozenSelectionView? { frozenBackdrop?.interaction as? FrozenSelectionView }
+
+    override func close() {
+        let backdrop = frozenBackdrop
+        super.close()
+        if let backdrop, contentView === backdrop {
+            makeFirstResponder(nil)
+            backdrop.releaseFrame()
+            contentView = nil
+        }
+    }
 }
 
 private final class ScreenshotEditorSelectionChrome: ThemedDrawingView {

@@ -39,8 +39,8 @@ final class TranslationModel: ObservableObject {
     internal var translateAfterDetection = false
     /// Retrying, expanding, or enabling services while detection is still running: launch only those services once detection completes.
     internal var retryAfterDetection: [TranslationProviderID] = []
-    @Published var source = LanguageCatalog.automatic { didSet { settings.sourceLanguage = source } }
-    @Published var target = LanguageRouting.automaticTarget { didSet { settings.targetLanguage = target } }
+    @Published var source = LanguageCatalog.automatic
+    @Published var target = LanguageRouting.automaticTarget
     @Published var serviceResults: [TranslationServiceResult] = []
     @Published var isLoading = false
     @Published var status = "准备好，开始一段翻译。"

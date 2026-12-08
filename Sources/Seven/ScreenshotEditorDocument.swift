@@ -424,16 +424,29 @@ enum ScreenshotEditorGeometry {
     private var cached:[Int:NSImage]=[:]
     private lazy var reduced:CGImage? = {
         var rect=NSRect(origin:.zero,size:base.size)
-        guard let image=base.cgImage(forProposedRect:&rect,context:nil,hints:nil),
+        let bands = base.screenshotBands
+        let image: CGImage?
+        if let bands {
+            image = bands.width * bands.height <= 1_048_576 ? bands.bitmap(rows: 0..<bands.height)?.makeImage() : nil
+        } else { image = base.cgImage(forProposedRect: &rect, context: nil, hints: nil) }
+        guard let pixelWidth = bands?.width ?? image?.width,
               let space=NSColorSpace.genericRGB.cgColorSpace else{return nil}
-        let backingScale=CGFloat(image.width)/base.size.width
+        let backingScale=CGFloat(pixelWidth)/base.size.width
         let factor=CGFloat(Float(1/backingScale)*0.5)
         let width=max(1,Int(base.size.width*factor)),height=max(1,Int(base.size.height*factor))
         guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,space:space,bitmapInfo: .init(alpha: .premultipliedFirst, byteOrder: .order32Little)) else{return nil}
-        context.draw(image,in:CGRect(x:0,y:0,width:base.size.width*factor,height:base.size.height*factor))
+        let destination = CGRect(x: 0, y: 0, width: base.size.width * factor, height: base.size.height * factor)
+        if let image { context.draw(image, in: destination) }
+        else if let bands { bands.drawResampled(in: context, scale: factor) }
         return context.makeImage()
     }()
     init(base:NSImage){self.base=base}
+    func canRenderMosaics(_ strokes: [ScreenshotEditorStroke]) -> Bool {
+        strokes.allSatisfy { stroke in
+            stroke.tool != .mosaic || image(level: Int(stroke.width), blurred: stroke.blurred) != nil
+        }
+    }
+
     func image(level:Int,blurred:Bool)->NSImage? {
         let level=max(1,min(10,level)),key=level+(blurred ? 10 : 0)
         if let image=cached[key]{return image}
@@ -459,7 +472,20 @@ enum ScreenshotEditorGeometry {
 }
 
 @MainActor enum ScreenshotEditorRenderer {
-    static func draw(_ stroke: ScreenshotEditorStroke, base: NSImage, effects: ScreenshotEditorEffects? = nil, effectOrigin: CGPoint = .zero) {
+    static func draw(_ strokes: [ScreenshotEditorStroke], range: Range<Int>? = nil, base: NSImage,
+                     effects: ScreenshotEditorEffects, effectOrigin: CGPoint) {
+        let spotlights = strokes.filter { $0.tool == .highlight && !$0.rect.isEmpty }
+        let lastSpotlightID = spotlights.last?.id
+        for stroke in strokes[range ?? strokes.indices] {
+            if stroke.tool == .highlight {
+                if stroke.id == lastSpotlightID { drawFocus(spotlights, size: base.size) }
+            } else {
+                draw(stroke, effects: effects, effectOrigin: effectOrigin)
+            }
+        }
+    }
+
+    private static func draw(_ stroke: ScreenshotEditorStroke, effects: ScreenshotEditorEffects, effectOrigin: CGPoint) {
         stroke.color.withAlphaComponent(stroke.tool == .line || stroke.tool == .arrow ? 1 : stroke.opacity).set()
         let path = ScreenshotEditorGeometry.path(stroke)
         path.lineWidth = stroke.width; path.lineCapStyle = .round; path.lineJoinStyle = .round
@@ -469,9 +495,8 @@ enum ScreenshotEditorGeometry {
             ScreenshotAnnotationRendering.drawMarker(stroke)
             if !stroke.isEditingPreview { ScreenshotEditorTextRendering.draw(stroke) }
         case .mosaic:
-            guard let image=(effects ?? ScreenshotEditorEffects(base:base)).image(level:Int(stroke.width),blurred:stroke.blurred) else{return}
+            guard let image = effects.image(level:Int(stroke.width),blurred:stroke.blurred) else{return}
             image.draw(in: stroke.rect, from: stroke.rect.offsetBy(dx: effectOrigin.x, dy: effectOrigin.y), operation: .sourceOver, fraction: 1)
-        case .highlight: drawFocus(stroke, size: base.size)
         case .pencil where stroke.pencilMode == .highlighter:
             stroke.color.withAlphaComponent(stroke.opacity).setFill(); path.fill()
         case .arrow where stroke.arrowStyle != .solid:
@@ -498,20 +523,59 @@ enum ScreenshotEditorGeometry {
         default: path.stroke()
         }
     }
-    /// Spotlights stack in creation order like other annotations, so newer items render above them.
-    static func drawFocus(_ stroke: ScreenshotEditorStroke, size: NSSize) {
-        let mask = NSBezierPath(rect: CGRect(origin: .zero, size: size))
-        let radius = min(stroke.cornerRadius, min(stroke.rect.width, stroke.rect.height) / 2)
-        let cutout = stroke.focusIsEllipse ? NSBezierPath(ovalIn: stroke.rect) : NSBezierPath(roundedRect: stroke.rect, xRadius: radius, yRadius: radius)
-        mask.append(cutout); mask.windingRule = .evenOdd
-        Design.ScreenshotEditor.highlightFill.withAlphaComponent(stroke.opacity).setFill()
-        mask.fill()
+    /// Draw the shared mask at the last spotlight's place in the annotation stack.
+    private static func drawFocus(_ spotlights: [ScreenshotEditorStroke], size: NSSize) {
+        guard let last = spotlights.last, let context = NSGraphicsContext.current?.cgContext else { return }
+        let bounds = CGRect(origin: .zero, size: size)
+        var holes = spotlightPath(spotlights[0])
+        for spotlight in spotlights.dropFirst() {
+            holes = holes.union(spotlightPath(spotlight))
+        }
+        let mask = CGMutablePath()
+        mask.addRect(bounds)
+        mask.addPath(holes)
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: bounds)
+        context.setFillColor(Design.ScreenshotEditor.highlightFill.withAlphaComponent(last.opacity).cgColor)
+        context.addPath(mask)
+        context.drawPath(using: .eoFill)
     }
-    static func image(base:NSImage,strokes:[ScreenshotEditorStroke],effects:ScreenshotEditorEffects? = nil,effectOrigin:CGPoint = .zero,cornerRadiusPixels: CGFloat = 0) -> NSImage {
+
+    private static func spotlightPath(_ stroke: ScreenshotEditorStroke) -> CGPath {
+        if stroke.focusIsEllipse { return CGPath(ellipseIn: stroke.rect, transform: nil) }
+        let radius = min(max(0, stroke.cornerRadius), min(stroke.rect.width, stroke.rect.height) / 2)
+        return CGPath(roundedRect: stroke.rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
+    static func bandImage(base: NSImage, strokes: [ScreenshotEditorStroke], effects: ScreenshotEditorEffects,
+                          effectOrigin: CGPoint, cornerRadiusPixels: CGFloat, forceBands: Bool = false) -> NSImage? {
+        guard let source = ScreenshotBandImage.rasterSource(base, minimumPixels: forceBands ? 0 : 12_000_000) else { return nil }
+        return ScreenshotBandImage(width: source.width, height: source.height, size: source.size,
+                                   drawMargin: strokes.isEmpty ? 0 : 128) { context in
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.scaleBy(x: CGFloat(source.width) / source.size.width, y: CGFloat(source.height) / source.size.height)
+            let bounds = CGRect(origin: .zero, size: source.size)
+            let radius = min(max(0, cornerRadiusPixels), (CGFloat(min(source.width, source.height)) / 2).rounded(.down))
+            if radius > 0 {
+                NSBezierPath(roundedRect: bounds, xRadius: radius * bounds.width / CGFloat(source.width),
+                             yRadius: radius * bounds.height / CGFloat(source.height)).addClip()
+            }
+            source.draw(in: context, rect: bounds)
+            draw(strokes, base: base, effects: effects, effectOrigin: effectOrigin)
+        }.makeImage()
+    }
+
+    static func image(base:NSImage,strokes:[ScreenshotEditorStroke],effects:ScreenshotEditorEffects? = nil,effectOrigin:CGPoint = .zero,cornerRadiusPixels: CGFloat = 0,
+                      archiveValidation: ((Bool) -> Void)? = nil) -> NSImage {
         var proposed=NSRect(origin:.zero,size:base.size)
         let source=base.cgImage(forProposedRect:&proposed,context:nil,hints:nil)
         let pixelWidth=source?.width ?? Int(base.size.width),pixelHeight=source?.height ?? Int(base.size.height)
-        guard let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixelWidth,pixelsHigh:pixelHeight,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),let context=NSGraphicsContext(bitmapImageRep:bitmap) else{return base}
+        guard let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixelWidth,pixelsHigh:pixelHeight,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),let context=NSGraphicsContext(bitmapImageRep:bitmap) else {
+            archiveValidation?(false)
+            return base
+        }
         bitmap.size=base.size
         NSGraphicsContext.saveGraphicsState();NSGraphicsContext.current=context
         context.cgContext.clear(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
@@ -522,7 +586,8 @@ enum ScreenshotEditorGeometry {
         }
         base.draw(at:.zero,from:.zero,operation:.copy,fraction:1)
         let effects = effects ?? ScreenshotEditorEffects(base: base)
-        for stroke in strokes { draw(stroke, base: base, effects: effects, effectOrigin: effectOrigin) }
+        archiveValidation?(effects.canRenderMosaics(strokes))
+        draw(strokes, base: base, effects: effects, effectOrigin: effectOrigin)
         NSGraphicsContext.restoreGraphicsState()
         let output=NSImage(size:base.size);output.addRepresentation(bitmap);return output
     }

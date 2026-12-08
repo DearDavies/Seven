@@ -40,6 +40,52 @@ import XCTest
         XCTAssertEqual(store.options(for: .highlight), focus)
     }
 
+    func testSpotlightDefaultIsDarkerThanSelectionOutsideAndRefreshesLegacyDefault() throws {
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(isolatedDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ScreenshotToolPreferences(defaults: defaults)
+        let initial = store.options(for: .highlight).opacity
+        XCTAssertGreaterThan(initial, Double(Design.ScreenshotCapture.maskFill.alphaComponent))
+
+        var legacy = ScreenshotToolOptions(tool: .highlight)
+        legacy.opacity = 0.5
+        legacy.focusIsEllipse = true
+        defaults.set(try JSONEncoder().encode(legacy), forKey: "screenshotToolOptions.v1.8")
+        let refreshed = store.options(for: .highlight)
+        XCTAssertEqual(refreshed.opacity, initial)
+        XCTAssertTrue(refreshed.focusIsEllipse)
+
+        store.save(legacy, for: .highlight)
+        XCTAssertEqual(ScreenshotToolPreferences(defaults: defaults).options(for: .highlight), legacy,
+                       "Keep an opacity deliberately saved after the default changed.")
+    }
+
+    func testSpotlightOpacityControlUpdatesSharedMaskWithEarlierFrameSelected() throws {
+        let image = NSImage(size: CGSize(width: 220, height: 160))
+        let editor = makeScreenshotEditorForTesting(image: image, preferences: ScreenshotToolPreferences())
+        defer { editor.close() }
+        let views = try screenshotEditorTestSubviews(editor)
+        let canvas = try XCTUnwrap(views.compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        let slider = try XCTUnwrap(views.compactMap { $0 as? NSSlider }.first {
+            $0.action == NSSelectorFromString("changeOpacity:")
+        })
+        let first = ScreenshotEditorStroke(id: UUID(), tool: .highlight, start: CGPoint(x: 10, y: 10),
+                                           end: CGPoint(x: 60, y: 70), color: .black, width: 3, opacity: 0.6)
+        let second = ScreenshotEditorStroke(id: UUID(), tool: .highlight, start: CGPoint(x: 120, y: 20),
+                                            end: CGPoint(x: 175, y: 75), color: .black, width: 3, opacity: 0.6)
+        canvas.document.commit(first)
+        canvas.document.commit(second)
+        canvas.tool = .highlight
+        canvas.selected = first.id
+        slider.doubleValue = 0.8
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(slider.action), to: slider.target, from: slider))
+        XCTAssertEqual(canvas.selected, first.id)
+        XCTAssertEqual(canvas.visibleSpotlightOpacity, 0.8, accuracy: 0.001)
+        canvas.undoEdit()
+        XCTAssertEqual(canvas.visibleSpotlightOpacity, 0.6, accuracy: 0.001)
+    }
+
     func testActualRectangleCircleAndArrowActionsRestoreAcrossNewWindow() throws {
         let suite = "SevenTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(isolatedDefaults(suiteName: suite))

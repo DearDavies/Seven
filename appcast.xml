@@ -6,6 +6,51 @@
     <description>Seven for macOS releases</description>
     <!-- Tools/release.sh adds the signed enclosure for each release. -->
     <item>
+      <title>Seven 0.18.2</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.18.2</link>
+      <pubDate>Sun, 06 Dec 2026 14:56:18 GMT</pubDate>
+      <sparkle:version>78</sparkle:version>
+      <sparkle:shortVersionString>0.18.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.18.2/Seven-0.18.2.zip" sparkle:edSignature="Z6TWEQuUOGYG8khfiU6z7LcxryvtoBMzw3d4EZlM7p4eiOg7BRLeaV+IAoG0jjMUOYYx16mWLkp7zx8zUOKYBQ==" length="12636721" type="application/octet-stream" />
+    </item>
+    <item>
+      <title>Seven 0.18.1</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.18.1</link>
+      <pubDate>Sun, 06 Dec 2026 10:27:19 GMT</pubDate>
+      <sparkle:version>77</sparkle:version>
+      <sparkle:shortVersionString>0.18.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.18.1/Seven-0.18.1.zip" sparkle:edSignature="DcgeWYhRevET63HKkiJEq2ycCMX152obmRLmx9WEb71jR0aIpj1i65MC3Tlgnr413y/fUTBWBP66h22WxoK7DQ==" length="12635815" type="application/octet-stream" />
+    </item>
+    <item>
+      <title>Seven 0.18.0</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.18.0</link>
+      <pubDate>Sat, 05 Dec 2026 11:20:47 GMT</pubDate>
+      <sparkle:version>76</sparkle:version>
+      <sparkle:shortVersionString>0.18.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.18.0/Seven-0.18.0.zip" sparkle:edSignature="l2eGKRZIGf8oZkBuwxc+/mpbR4DD7t26ZEioNo9qaQDa8WsXzkVlbfuPSe15ifvUOL+ayfEUlIf7K6LUvkPmBQ==" length="12545719" type="application/octet-stream" />
+    </item>
+    <item>
+      <title>Seven 0.17.0</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.17.0</link>
+      <pubDate>Thu, 03 Dec 2026 05:17:55 GMT</pubDate>
+      <sparkle:version>75</sparkle:version>
+      <sparkle:shortVersionString>0.17.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.17.0/Seven-0.17.0.zip" sparkle:edSignature="JXfKG4emCeJMNaTRV1CqK6n8sX+jba2p8WPJKWnmeVRMMCseo+oj8XC9TGvUoaPMVA7S/njlLimC8pt+LsU5CA==" length="12013163" type="application/octet-stream" />
+    </item>
+    <item>
+      <title>Seven 0.16.9</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.16.9</link>
+      <pubDate>Mon, 30 Nov 2026 05:22:54 GMT</pubDate>
+      <sparkle:version>74</sparkle:version>
+      <sparkle:shortVersionString>0.16.9</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.16.9/Seven-0.16.9.zip" sparkle:edSignature="uhssXNNoYpfw3Co0XejZHZOz7Rm9/ZK9IwK4aUrCmjz0qJRzFYpupFcRFByp1t1WFI+AcWBYUmcXew0lKbmECg==" length="11546385" type="application/octet-stream" />
+    </item>
+    <item>
       <title>Seven 0.16.8</title>
       <link>https://github.com/crismakes/Seven/releases/tag/v0.16.8</link>
       <pubDate>Sat, 28 Nov 2026 03:08:08 GMT</pubDate>

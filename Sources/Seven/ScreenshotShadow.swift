@@ -54,7 +54,9 @@ final class ScreenshotShadowPreferences {
     }
     /// Export adds only outer padding while leaving original pixels untouched; not used for copy/save of floating pins.
     static func image(_ source:NSImage,style:ScreenshotShadowStyle)->NSImage {
-        guard style.effective,let original=ScreenshotSaving.cgImage(source),source.size.width>0,source.size.height>0 else{return source}
+        guard style.effective, source.size.width > 0, source.size.height > 0 else { return source }
+        if let bands = source.screenshotBands { return bandImage(bands, style: style).makeImage() }
+        guard let original = ScreenshotSaving.cgImage(source) else { return source }
         let sx=CGFloat(original.width)/source.size.width,sy=CGFloat(original.height)/source.size.height
         let px=Int(ceil(style.inset*sx)),py=Int(ceil(style.inset*sy)),width=original.width+px*2,height=original.height+py*2
         guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo: .init(alpha: .premultipliedLast)) else{return source}
@@ -67,6 +69,33 @@ final class ScreenshotShadowPreferences {
         let rep=NSBitmapImageRep(cgImage:output),size=CGSize(width:CGFloat(width)/sx,height:CGFloat(height)/sy)
         rep.size=size;let image=NSImage(size:size);image.addRepresentation(rep);return image
     }
+
+    private static func bandImage(_ original: ScreenshotBandImage, style: ScreenshotShadowStyle) -> ScreenshotBandImage {
+        let sx = CGFloat(original.width) / original.size.width, sy = CGFloat(original.height) / original.size.height
+        let px = Int(ceil(style.inset * sx)), py = Int(ceil(style.inset * sy))
+        let width = original.width + 2 * px, height = original.height + 2 * py
+        let offset = CGSize(width: Design.ScreenshotShadow.offset.width * sx, height: Design.ScreenshotShadow.offset.height * sy)
+        let blur = Design.ScreenshotShadow.blur * max(sx, sy)
+        let bleed = Int(ceil(blur * 4 + abs(offset.height)))
+        return ScreenshotBandImage(width: width, height: height, size: CGSize(width: CGFloat(width) / sx, height: CGFloat(height) / sy),
+                                   drawMargin: original.drawMargin) { context in
+            let visible = context.boundingBoxOfClipPath
+            let top = max(0, original.height + py - Int(ceil(visible.maxY)) - bleed)
+            let end = min(original.height, original.height + py - Int(floor(visible.minY)) + bleed)
+            guard top < end, let bitmap = original.bitmap(rows: top..<end)?.makeImage() else { return }
+            let rect = CGRect(x: px, y: py + original.height - end, width: original.width, height: end - top)
+            context.saveGState()
+            context.setShadow(offset: offset, blur: blur, color: style.color.cgColor)
+            context.draw(bitmap, in: rect)
+            context.restoreGState()
+            context.saveGState()
+            context.clip(to: rect)
+            context.setBlendMode(.copy)
+            context.draw(bitmap, in: rect)
+            context.restoreGState()
+        }
+    }
+
 }
 
 /// Standalone click-through shadow window that renders only the shadow while the original pin window displays the body.

@@ -11,13 +11,15 @@ extension View {
     }
 }
 
+/// Custom themes mark the selected row with a neutral fill: a translucent macOS system fill
+/// in the settings sidebar, and the theme's own neutral fill in content windows. The system theme keeps native selection.
 private struct ThemeSidebarRow: ViewModifier {
     @Environment(\.theme) private var theme
     let selected: Bool
 
     func body(content: Content) -> some View {
         content.listRowBackground(
-            !theme.isSystem && selected
+            !theme.usesNativeAccent && selected
                 ? RoundedRectangle(cornerRadius: Design.Radius.control)
                     .fill(theme.swiftUI.sidebarSelectionFill)
                     .padding(.horizontal, Design.Space.xs)
@@ -62,7 +64,7 @@ private struct ThemeSidebarConfiguration: NSViewRepresentable {
         private var previousStyle: NSTableView.SelectionHighlightStyle?
 
         func applyTheme(_ palette: ThemePalette) {
-            usesSystemSelection = palette.isSystem
+            usesSystemSelection = palette.usesNativeAccent
             updateSelection()
         }
 

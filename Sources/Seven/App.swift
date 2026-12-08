@@ -14,29 +14,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var screenshotTask: Task<Void, Never>?
     internal var screenshotGate = OperationGate()
     internal var screenshotTermination = ScreenshotTerminationCoordinator { NSApp.reply(toApplicationShouldTerminate: $0) }
-    /// Whether the panel has a saved position; if so, reopen there instead of following the mouse.
+    /// Whether the panel has a saved or previously presented position for Remember Last Position.
     internal var hasRememberedPanelPosition = false
     internal static let panelFrameName = "SevenTranslationPanelV2"
     internal var preferredPanelHeight: CGFloat = 440
+    internal var preferredPanelWidth = TranslationPanelSize.defaultWidth
     internal let logger: DiagnosticLogging = FileDiagnosticLogger.shared
     private let historyStore = HistoryStore()
     private let dictionaryManager = ECDictionaryManager()
     internal private(set) lazy var model = TranslationModel(logger: logger, history: historyStore)
-    internal let hotKeyManager = HotKeyManager()
+    internal let hotKeyManager = HotKeyManager(defaultShortcut: .selectionDefault, allowsUnset: true)
     internal let screenshotHotKeyManager = HotKeyManager(
         storageKey: "screenshotHotKey.v1",
         defaultShortcut: .screenshotDefault,
         identifierID: 2,
-        actionLabel: "截图翻译"
+        actionLabel: "截图翻译",
+        allowsUnset: true
+    )
+    internal let imageTranslationHotKeyManager = HotKeyManager(
+        storageKey: "imageTranslation.hotKey.v1", identifierID: 20, actionLabel: "原图翻译", allowsUnset: true
     )
     internal let regionCaptureHotKeyManager = HotKeyManager.regionCapture()
+    let screenshotShelfHotKey = HotKeyManager(storageKey: "screenshotShelf.hotKey.v1", identifierID: 21,
+                                              actionLabel: "截图历史", allowsUnset: true)
+    lazy var screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore())
+    let screenshotShelfEdgeWatcher = ScreenshotShelfEdgeWatcher()
+    var screenshotShelfPanel: ScreenshotShelfPanel?
     internal let fullCaptureHotKeyManager = HotKeyManager(storageKey:"fullCaptureHotKey.v1",identifierID:8,actionLabel:"全屏截图",allowsUnset:true)
     internal let previousCaptureHotKeyManager = HotKeyManager(storageKey:"previousCaptureHotKey.v1",identifierID:9,actionLabel:"截图上次区域",allowsUnset:true)
     internal let pinVisibilityHotKeyManager = HotKeyManager(storageKey: "pinVisibilityHotKey.v1", identifierID: 5, actionLabel: "隐藏／显示钉图", allowsUnset: true)
     internal let clipboardPinHotKeyManager = HotKeyManager(storageKey: "clipboardPinHotKey.v1", identifierID: 6, actionLabel: "从剪贴板钉图", allowsUnset: true)
     internal let imageEntryShortcuts=ImageEntryShortcuts()
-    internal var imageEntriesReady=false
-    internal var pendingImageURLs:[URL]=[]
+    private var openRequestsReady = false
+    private var pendingImageURLs: [URL] = []
+    private var pendingExternalCommands: [ExternalCommand] = []
+    private let externalCommandParser: ExternalCommandURLParser = {
+        let urlTypes = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        let schemes = urlTypes?.first?["CFBundleURLSchemes"] as? [String]
+        return ExternalCommandURLParser(scheme: schemes?.first ?? "seven")
+    }()
     internal let ocrShortcuts=OCRShortcuts()
     internal let ocrCoordinator=OCRCoordinator()
     internal var ocrWindowController: ScreenshotOCRWindowController?
@@ -46,11 +62,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         storageKey: "inputHotKey.v1",
         defaultShortcut: .inputDefault,
         identifierID: 3,
-        actionLabel: "输入翻译"
+        actionLabel: "输入翻译",
+        allowsUnset: true
     )
     internal let replacementHotKeyManager = HotKeyManager(
         storageKey: "replacementHotKey.v1", defaultShortcut: .replacementDefault,
-        identifierID: 4, actionLabel: "翻译并替换"
+        identifierID: 4, actionLabel: "翻译并替换", allowsUnset: true
     )
     internal private(set) lazy var inputReplacement: InputReplacementCoordinator = {
         #if DEBUG || SEVEN_DEVELOPMENT
@@ -65,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var replacementMenuItem: NSMenuItem!
     internal var inputMenuItem: NSMenuItem!
     internal let selectionReader = SelectionReader()
-    internal let frozenScreenshotCapture = FrozenScreenshotCaptureCoordinator()
+    internal let frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator
     internal var scrollCapture: ScreenshotScrollWindowController?
     internal var screenshotEditors: [ScreenshotEditorWindowController] = []
     internal let textRecognizer: TextRecognizing = VisionTextRecognizer()
@@ -75,9 +92,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal private(set) lazy var crashAnalytics = CrashAnalyticsController.makeForCurrentApp(defaults: .standard)
     internal private(set) var onboardingWindowController: OnboardingWindowController?
 
-    init(onboarding: OnboardingFlow? = nil) {
+    init(onboarding: OnboardingFlow? = nil, frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator? = nil) {
         self.onboarding = onboarding
+        self.frozenScreenshotCapture = frozenScreenshotCapture ?? FrozenScreenshotCaptureCoordinator()
         super.init()
+        self.frozenScreenshotCapture.willCapture = { [weak self] in
+            self?.hideScreenshotShelf()
+            self?.screenshotShelfEdgeWatcher.pauseWhileBusy()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -89,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         setupAuxiliaryWindows()
         connectModelActions()
         setupHotKeys()
+        startScreenshotShelf()
         NotificationCenter.default.addObserver(
             self, selector: #selector(interfaceLanguageDidChange(_:)),
             name: InterfaceLanguageState.didChange, object: InterfaceLanguageState.shared
@@ -96,17 +119,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task { await logger.record(.info, "app_launched", metadata: [
             "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
         ]) }
-        let shouldShowOnboarding = onboarding?.shouldShow(hasPendingImages: !pendingImageURLs.isEmpty) == true
-        imageEntriesReady = true
-        if !pendingImageURLs.isEmpty {
-            let urls = pendingImageURLs; pendingImageURLs.removeAll()
-            openImageFiles(urls)
-        } else if shouldShowOnboarding {
-            showOnboarding()
+        let images = pendingImageURLs
+        let commands = pendingExternalCommands
+        pendingImageURLs.removeAll()
+        pendingExternalCommands.removeAll()
+        let shouldShowOnboarding = onboarding?.shouldShow(hasPendingRequests: !images.isEmpty || !commands.isEmpty) == true
+        openRequestsReady = true
+        if shouldShowOnboarding { showOnboarding() }
+        handleOpenRequests(images: images, commands: commands)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let images = urls.filter(\.isFileURL)
+        let commands = urls.compactMap(externalCommandParser.parse)
+        guard openRequestsReady else {
+            pendingImageURLs.append(contentsOf: images)
+            pendingExternalCommands.append(contentsOf: commands)
+            return
         }
+        handleOpenRequests(images: images, commands: commands)
+    }
+
+    private func handleOpenRequests(images: [URL], commands: [ExternalCommand]) {
+        if !images.isEmpty { openImageFiles(images) }
+        commands.forEach(dispatchExternalCommand)
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        screenshotTermination.requestTermination {
+        screenshotTermination.requestTermination(drainWrites: {
+            if self.openRequestsReady { await self.screenshotShelfPreferences.store.drain() }
+        }) {
             cancelScreenshotWork()
             inputReplacement.terminate()
         }
@@ -114,13 +155,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         crashAnalytics.endSessionIfActive()
+        screenshotShelfEdgeWatcher.stop()
+        screenshotShelfHotKey.stop()
+        if openRequestsReady { screenshotShelfPreferences.store.stopPendingWrites() }
+        ScreenshotPasteboard.finishOwnedCopy()
         model.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()
         imageEntryShortcuts.managers.forEach { $0.stop() }
-        ocrWindowController?.dispose(); ocrWindowController = nil
+        ocrWindowController?.close()
         hotKeyManager.stop()
         screenshotHotKeyManager.stop()
+        imageTranslationHotKeyManager.stop()
         inputHotKeyManager.stop()
         regionCaptureHotKeyManager.stop();fullCaptureHotKeyManager.stop();previousCaptureHotKeyManager.stop()
         replacementHotKeyManager.stop()
@@ -138,16 +184,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             replacementHotKeyManager: replacementHotKeyManager,
             hotKeyManager: hotKeyManager,
             screenshotHotKeyManager: screenshotHotKeyManager,
+            imageTranslationHotKeyManager: imageTranslationHotKeyManager,
             pinVisibilityHotKeyManager: pinVisibilityHotKeyManager, clipboardPinHotKeyManager: clipboardPinHotKeyManager,
             ocrShortcuts:ocrShortcuts, imageEntryShortcuts:imageEntryShortcuts,
             closePinHotKeyManager:closePinHotKeyManager,closeAllPinsHotKeyManager:closeAllPinsHotKeyManager,
             regionCaptureHotKeyManager:regionCaptureHotKeyManager,fullCaptureHotKeyManager:fullCaptureHotKeyManager,previousCaptureHotKeyManager:previousCaptureHotKeyManager,
+            screenshotShelfPreferences: screenshotShelfPreferences, screenshotShelfHotKey: screenshotShelfHotKey,
             launchAtLogin: launchAtLogin,
             history: historyStore,
             dictionaryManager: dictionaryManager,
             diagnostics: logger,
             updater: updater,
-            crashAnalytics: crashAnalytics
+            crashAnalytics: crashAnalytics,
+            onMenuBarVisibilityChange: { [weak self] in self?.updateStatusItemVisibility($0) }
         )
         historyWindowController = HistoryWindowController(store: historyStore, speech: model.speech)
     }
@@ -181,6 +230,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 @main
 enum SevenApp {
     @MainActor static func main() {
+        let arguments = CommandLine.arguments.dropFirst()
+        if arguments.first == ScreenshotShareHost.launchArgument {
+            ScreenshotShareHost.run(arguments: Array(arguments.dropFirst()))
+            return
+        }
         let defaults = UserDefaults.standard
         let bundleIdentifier = Bundle.main.bundleIdentifier
         PreferencesDomainMigration.migrateIfNeeded(bundleIdentifier: bundleIdentifier, defaults: defaults)

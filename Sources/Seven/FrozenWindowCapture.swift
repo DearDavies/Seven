@@ -10,7 +10,7 @@ struct FrozenWindowCandidate: Equatable, Sendable {
         self.id = id; self.frame = frame; self.ownerPID = ownerPID
     }
 
-    /// Preserves WindowServer z-order and matches only app windows; Dock has a full-screen transparent window that must be excluded.
+    /// Preserves WindowServer z-order and excludes invisible windows and system layers such as the Dock overlay.
     static func candidates(from info: [[String: Any]], primaryScreenTop: CGFloat, includingWindowIDs: Set<CGWindowID> = []) -> [Self] {
         info.compactMap { item in
             guard let layer = item[kCGWindowLayer as String] as? Int,
@@ -67,9 +67,26 @@ struct FrozenMultiWindowSelection {
     func ordered(in candidates: [FrozenWindowCandidate]) -> [FrozenWindowCandidate] { candidates.filter { ids.contains($0.id) } }
 }
 
-/// Composites only the selected windows' standalone images; unselected windows and desktop stay out of union gaps with a transparent background.
-/// Preserves the selected windows' on-screen stacking order during compositing.
+/// Preserves selected windows' on-screen stacking order and keeps gaps between them transparent.
 enum FrozenMultiWindowComposition {
+    static func isFullyTransparent(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        guard let alpha = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                    bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let data = alpha.data else { return false }
+        alpha.setBlendMode(.copy)
+        alpha.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let bytes = UnsafeRawBufferPointer(start: data, count: alpha.bytesPerRow * image.height)
+        for row in 0..<image.height {
+            let start = row * alpha.bytesPerRow
+            if bytes[start..<(start + image.width)].contains(where: { $0 != 0 }) { return false }
+        }
+        return true
+    }
+
     static func selectionContext(candidates: [FrozenWindowCandidate], images: [NSImage], screenFrame: CGRect, backgroundImage: CGImage? = nil) -> FrozenSelectionContext? {
         guard let image = render(candidates: candidates, images: images, bounds: screenFrame),
               let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }

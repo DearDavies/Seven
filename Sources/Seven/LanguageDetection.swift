@@ -72,6 +72,12 @@ enum LanguageDetectionPolicy {
 struct GoogleLanguageDetector: OnlineLanguageDetecting {
     static let endpoint = GoogleTranslationService.endpoint
 
+    private let session: GoogleTranslationSession
+
+    init(sessionFactory: @escaping @Sendable () -> URLSession = { onlineTranslationSession() }) {
+        session = GoogleTranslationSession(makeSession: sessionFactory)
+    }
+
     func detect(_ text: String) async throws -> String? {
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
@@ -85,7 +91,7 @@ struct GoogleLanguageDetector: OnlineLanguageDetecting {
             ("q", String(text.prefix(LanguageDetectionPolicy.maximumCharacters))),
             ("sl", "auto"), ("tl", "en"), ("dt", "t"), ("dj", "1"), ("ie", "UTF-8"), ("client", "gtx")
         ])
-        let (data, response) = try await Self.session.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true else {
             throw TranslationError.malformed
         }
@@ -105,8 +111,6 @@ struct GoogleLanguageDetector: OnlineLanguageDetecting {
         if let alias = aliases[key] { return alias }
         return LanguageCatalog.all.first { $0.googleCode?.lowercased() == key || $0.code.lowercased() == key }?.code
     }
-
-    private static let session = onlineTranslationSession()
 }
 
 /// Baidu Translate web language detection endpoint; verified working on 2026-11-01.

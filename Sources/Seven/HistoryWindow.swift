@@ -66,9 +66,9 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, Theme
 
     func applyTheme(_ palette: ThemePalette) {
         guard let window else { return }
-        window.backgroundColor = palette.surface
+        window.backgroundColor = palette.windowBackground
         if #available(macOS 26, *) {
-            let usesThemeSurface = !palette.isSystem
+            let usesThemeSurface = palette.usesThemedTitlebar
             let appearanceChanged = toolbarVariant != palette.variant
             toolbarVariant = palette.variant
             if usesThemeSurface, window.titlebarAppearsTransparent, appearanceChanged {
@@ -76,7 +76,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, Theme
                 window.titlebarAppearsTransparent = false
                 let variant = palette.variant
                 DispatchQueue.main.async { [weak self, weak window] in
-                    guard let self, self.toolbarVariant == variant, !self.themeManager.palette.isSystem else { return }
+                    guard let self, self.toolbarVariant == variant, self.themeManager.palette.usesThemedTitlebar else { return }
                     window?.titlebarAppearsTransparent = true
                 }
             } else {
@@ -307,22 +307,13 @@ struct HistoryView: View {
 }
 
 private struct HistoryCollectionPicker: View {
-    @Environment(\.theme) private var theme
     @Binding var collection: HistoryCollection
 
     var body: some View {
-        if theme.isSystem {
-            Picker(L10n.text("range"), selection: $collection) {
-                ForEach(HistoryCollection.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-        } else {
-            SettingsSegmentedControl(
-                selection: $collection,
-                options: HistoryCollection.allCases.map { .init(value: $0, title: $0.title) },
-                accessibilityLabel: L10n.text("range")
-            )
-        }
+        SettingsSegmentedControl(
+            selection: $collection,
+            options: HistoryCollection.allCases.map { .init(value: $0, title: $0.title) },
+            accessibilityLabel: L10n.text("range")
+        )
     }
 }

@@ -25,11 +25,11 @@ struct SettingsEditableTextField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTextField {
         let field: NSTextField
         if case .key(revealed: false) = style {
-            field = NSSecureTextField()
-        } else if autofocus {
-            field = AutofocusingTextField()
+            field = SecureTextField()
         } else {
-            field = NSTextField()
+            let textField = TextField()
+            textField.autofocus = autofocus
+            field = textField
         }
         field.delegate = context.coordinator
         field.controlSize = .regular
@@ -53,6 +53,7 @@ struct SettingsEditableTextField: NSViewRepresentable {
         context.coordinator.parent = self
         field.isEnabled = isEnabled
         field.setAccessibilityLabel(title)
+        (field.cell as? ThemedEditorCell)?.palette = theme
         field.applyTheme(theme, placeholder: placeholder)
         let hasMarkedText = (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
         if !hasMarkedText, field.stringValue != text { field.stringValue = text }
@@ -68,10 +69,51 @@ struct SettingsEditableTextField: NSViewRepresentable {
         nsView.delegate = nil
     }
 
-    private final class AutofocusingTextField: NSTextField {
+    private final class TextField: NSTextField {
+        var autofocus = false
+
+        override class var cellClass: AnyClass? {
+            get { TextFieldCell.self }
+            set {}
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            requestFocusAfterAttachingToWindow()
+            if autofocus { requestFocusAfterAttachingToWindow() }
+        }
+    }
+
+    private final class SecureTextField: NSSecureTextField {
+        override class var cellClass: AnyClass? {
+            get { SecureTextFieldCell.self }
+            set {}
+        }
+    }
+
+    @MainActor
+    private protocol ThemedEditorCell: AnyObject {
+        var palette: ThemePalette { get set }
+    }
+
+    // AppKit sets up the shared field editor when focus arrives, before the editing delegate is notified;
+    // apply the caret and selection colors there so the first focus and any auto-selected text match the theme.
+    private final class TextFieldCell: NSTextFieldCell, ThemedEditorCell {
+        var palette = ThemePalette.system
+
+        override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
+            let editor = super.setUpFieldEditorAttributes(textObj)
+            (editor as? NSTextView)?.applyThemeSelection(palette)
+            return editor
+        }
+    }
+
+    private final class SecureTextFieldCell: NSSecureTextFieldCell, ThemedEditorCell {
+        var palette = ThemePalette.system
+
+        override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
+            let editor = super.setUpFieldEditorAttributes(textObj)
+            (editor as? NSTextView)?.applyThemeSelection(palette)
+            return editor
         }
     }
 

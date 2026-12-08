@@ -2,7 +2,7 @@ import AppKit
 
 /// Reusable segmented control preserving NSSegmentedControl click, keyboard, and accessibility behavior, supporting text, icons, or both.
 final class SlidingSegmentedControl: NSSegmentedControl, ThemeApplying {
-    private var palette = ThemePalette.system
+    private(set) var palette = ThemePalette.system
     enum WidthMode { case equal, content }
     enum ImageDecoration { case none, filled, outlined }
     private var imageDecorations: [Int: ImageDecoration] = [:]
@@ -42,6 +42,11 @@ final class SlidingSegmentedControl: NSSegmentedControl, ThemeApplying {
         ThemeManager.shared.register(self)
     }
     required init?(coder: NSCoder) { nil }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // The window decides between the full and the chrome palette.
+        if window != nil { ThemeManager.shared.register(self) }
+    }
     convenience init(size: Design.Segmented.Size) {
         self.init(frame: .zero)
         self.size = size
@@ -136,8 +141,12 @@ final class SlidingSegmentedControl: NSSegmentedControl, ThemeApplying {
         return super.sendAction(action, to: target)
     }
     override func draw(_ dirtyRect: NSRect) {
-        palette.segmentFill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: size.radius, yRadius: size.radius).fill()
+        // A vibrant sidebar resolves the system fill to a different color when the window is active.
+        let appearance = window?.effectiveAppearance ?? effectiveAppearance
+        appearance.performAsCurrentDrawingAppearance {
+            palette.segmentFill.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: size.radius, yRadius: size.radius).fill()
+        }
     }
     fileprivate func drawContent() {
         for index in 0..<segmentCount {

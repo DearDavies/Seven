@@ -33,6 +33,9 @@ enum OCRImageAnalysisInput {
 
     @MainActor static func prepare(_ image: NSImage) async throws -> Self? {
         try Task.checkCancellation()
+        if let bands = image.screenshotBands {
+            return bands.scaledRaster(by: scale(width: bands.width, height: bands.height)).map(Self.raster)
+        }
         guard image.representations.contains(where: { $0.pixelsWide > 0 && $0.pixelsHigh > 0 }) else {
             return .original(image)
         }

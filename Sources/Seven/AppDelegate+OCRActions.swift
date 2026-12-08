@@ -1,12 +1,17 @@
 import AppKit
 
 extension AppDelegate {
+    private static let silentOCRCompletionSound = NSSound(
+        contentsOf: URL(filePath: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Shutter.aif",
+                        directoryHint: .notDirectory),
+        byReference: true
+    )
+
     @objc func captureOCR() { startOCR(.standard) }
     func startOCR(_ mode:OCRMode) {
-        guard !frozenScreenshotCapture.isCapturing,scrollCapture == nil,
-              !screenshotEditors.contains(where:{$0.window?.isVisible==true}) else{return}
+        guard canOpenImageEntry else { return }
         inputReplacement.cancel();cancelSelectionWork();cancelScreenshotWork();model.cancel()
-        ocrWindowController?.close() // Keep the previous result without freezing our own result window into this capture selection.
+        ocrWindowController?.hideIfUnpinned()
         let token=screenshotGate.begin()
         frozenScreenshotCapture.start(purpose: .ocr) { [weak self] result in
             guard let self,self.screenshotGate.accepts(token) else{return}
@@ -15,8 +20,12 @@ extension AppDelegate {
                 self.crashAnalytics.recordCoreFeatureUsage()
                 self.ocrCoordinator.start(image:image,mode:mode,completed:{ [weak self] result in
                     guard let self,self.screenshotGate.finish(token) else{return}
-                    if let result {self.showRecognizedOCR(result, image: image)}
-                    if ScreenshotCapturePreferences(defaults:.standard).completionSound {ScreenshotCompletionSound.play()}
+                    if let result {
+                        self.showRecognizedOCR(result, image: image)
+                    } else if mode.playsCompletionSound(in: .standard) {
+                        _ = Self.silentOCRCompletionSound?.stop()
+                        _ = Self.silentOCRCompletionSound?.play()
+                    }
                 },failed:{ [weak self] error in
                     guard let self,self.screenshotGate.finish(token) else{return}
                     self.showOCRError(error.localizedDescription)

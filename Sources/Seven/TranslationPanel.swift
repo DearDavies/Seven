@@ -1,13 +1,14 @@
 import AppKit
 
-final class TranslationPanel: NSPanel {
+final class TranslationPanel: ContentFontPanel {
     private let model: TranslationModel
 
-    init(model: TranslationModel) {
+    init(model: TranslationModel, contentFontSize: ContentFontSize? = nil) {
         self.model = model
         super.init(contentRect: NSRect(x: 0, y: 0, width: TranslationPanelSize.defaultWidth, height: 440),
                    styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
+        if let contentFontSize { onFontScroll = contentFontSize.adjust(by:) }
     }
 
     func prepareForInputPresentation() {

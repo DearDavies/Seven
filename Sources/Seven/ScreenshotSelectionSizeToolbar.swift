@@ -82,7 +82,7 @@ import AppKit
     }
 
     private func surface(_ content: NSView) -> NSView {
-        let view = ScreenshotSizeSurface()
+        let view = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.sizeToolbarRadius)
         view.wantsLayer = true; view.layer?.masksToBounds = true
         content.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(content)
         let width = view.widthAnchor.constraint(equalToConstant: content.fittingSize.width + Design.Space.xs * 2)
@@ -153,13 +153,6 @@ import AppKit
         corner.toolTip = corner.formatValue(corner.doubleValue)
         corner.updateValueCaption()
         onCornerChange?(CGFloat(corner.doubleValue.rounded()))
-    }
-}
-
-private final class ScreenshotSizeSurface: ThemedDrawingView {
-    override func draw(_ dirtyRect: NSRect) {
-        theme.surfaceRaised.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: Design.ScreenshotEditor.sizeToolbarRadius, yRadius: Design.ScreenshotEditor.sizeToolbarRadius).fill()
     }
 }
 

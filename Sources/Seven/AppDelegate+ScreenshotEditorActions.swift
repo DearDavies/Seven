@@ -1,14 +1,47 @@
 import AppKit
 
+enum ScreenshotEditorSource: CaseIterable {
+    case screenshot, scrollingScreenshot, imageTranslation, importedImage, pin, shelf
+}
+
 extension AppDelegate {
-    func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, captureRect: CGRect? = nil) {
+    func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
+                                   captureRect: CGRect? = nil) {
+        if source == .screenshot || source == .scrollingScreenshot || source == .shelf {
+            editor.canOfferScreenshotShelfExport = { [weak self] in self?.screenshotShelfPreferences.isEnabled == true }
+            editor.onScreenshotShelfExport = { [weak self] _, image, savedFile in
+                self?.screenshotShelfPreferences.store.enqueue(image, savedFile: savedFile)
+            }
+        }
         let screen = frozenScreenshotCapture.lastCaptureScreenFrame
         editor.onExportSuccess = { [weak self, weak editor] in
             guard let self, let finalRect = editor?.captureRect ?? captureRect, let screen else { return }
             self.frozenScreenshotCapture.rememberArea(finalRect, on: screen)
         }
-        editor.onPin = { [weak self] image in self?.showScreenshotPin(image) }
+        editor.onPin = { [weak self] image, placement in self?.showScreenshotPin(image, placement: placement) }
         editor.onOCR = { [weak self] image in self?.showScreenshotOCR(image) }
+        editor.onEditTranslatedImage = { [weak self] image, context, captureRect in
+            guard let self else { return }
+            // The translated bitmap already includes the source annotations and output clip.
+            let editor = ScreenshotEditorWindowController(image: image, context: .centered(context), outputCornerRadius: 0)
+            self.configureScreenshotEditor(editor, source: .imageTranslation)
+            if let captureRect {
+                editor.onExportSuccess = { [weak self] in
+                    self?.frozenScreenshotCapture.rememberArea(captureRect, on: context.screenFrame)
+                }
+            }
+            self.presentScreenshotEditor(editor)
+        }
+        editor.makeImageTranslationPlan = { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try self.model.imageTranslationPlan()
+        }
+        editor.imageTranslationServices = { [weak self] in self?.model.serviceInstances ?? [] }
+        editor.makeAlternateImageTranslationPlan = { [weak self] id in
+            guard let self else { throw CancellationError() }
+            return try self.model.imageTranslationPlan(using: id)
+        }
+        editor.onOpenImageTranslationSettings = { [weak self] in self?.showImageTranslationServiceSettings() }
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
             editor.onScroll = { [weak editor, weak self] _ in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
@@ -19,13 +52,14 @@ extension AppDelegate {
     }
     func startScrollCapture(in rect: CGRect) {
         crashAnalytics.recordCoreFeatureUsage()
+        hideScreenshotShelf()
         let activeID = UUID()
         let controller = ScreenshotScrollWindowController(rect: rect, sessionID: activeID) { [weak self] image in
             guard let self, let capture = self.scrollCapture, capture.sessionID == activeID else { return }
             let screen = capture.backgroundFrame?.screenFrame ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) })?.frame ?? rect
             let context = ScreenshotCenteredEditorContext(screenFrame: screen, background: capture.backgroundFrame?.image)
             let result = ScreenshotEditorWindowController(image: image, context: .centered(context))
-            self.configureScreenshotEditor(result)
+            self.configureScreenshotEditor(result, source: .scrollingScreenshot)
             let action = capture.outputAction
             self.presentScreenshotEditor(result); result.performScrollAction(action)
         }
@@ -43,25 +77,35 @@ extension AppDelegate {
     }
     func showScreenshotOCR(_ image: NSImage, level: NSWindow.Level? = nil) {
         crashAnalytics.recordCoreFeatureUsage()
-        let controller = ScreenshotOCRWindowController(image: image, commonLanguages: model.commonLanguages)
+        let controller = ScreenshotOCRWindowController(image: image, contentFontSize: .shared)
         presentOCR(controller,level:level)
     }
     func showRecognizedOCR(_ result:RecognizedOCRText, image: NSImage) {
-        presentOCR(ScreenshotOCRWindowController(image: image, result: result, commonLanguages: model.commonLanguages))
+        let controller = ScreenshotOCRWindowController(image: image, result: result, contentFontSize: .shared)
+        controller.copyCompletedRecognition()
+        presentOCR(controller)
     }
     @objc func openOCRWindow() {
-        let controller = ocrWindowController ?? ScreenshotOCRWindowController(commonLanguages: model.commonLanguages)
+        let controller = ocrWindowController ?? ScreenshotOCRWindowController(contentFontSize: .shared)
         presentOCR(controller)
     }
     private func presentOCR(_ controller:ScreenshotOCRWindowController,level:NSWindow.Level? = nil) {
         if ocrWindowController !== controller {
-            controller.inheritPinState(from: ocrWindowController)
-            ocrWindowController?.dispose()
+            let previous = ocrWindowController
+            controller.inheritPinState(from: previous)
+            ocrWindowController = controller
+            controller.onClose = { [weak self] closed in
+                guard let self, self.ocrWindowController === closed else { return }
+                self.ocrWindowController = nil
+            }
+            previous?.close()
         }
-        ocrWindowController = controller
         if let level {controller.window?.level=level}
         controller.onOpenImage = { [weak self] in self?.openLocalImageOCR() }
         controller.onOpenFiles = { [weak self] urls in self?.openImageFiles(urls) }
+        controller.onOpenOCRServices = { [weak self] in self?.showOCRServiceSettings() }
+        controller.aiServices = { OCRAIServiceStore.shared.menuServices() }
+        controller.observeAIServiceChanges(OCRAIServiceStore.shared.changes)
         controller.onTranslate = { [weak self] text in
             guard let self else { return }
             self.inputReplacement.cancel()
@@ -78,11 +122,11 @@ extension AppDelegate {
             AppAlert.runModal(alert)
         }
     }
-    private func showScreenshotPin(_ image: NSImage) {
-        let controller = ScreenshotPinWindowController(image:image,closeShortcut:closePinHotKeyManager,closeAllShortcut:closeAllPinsHotKeyManager)
+    func showScreenshotPin(_ image: NSImage, placement: CGRect? = nil) {
+        let controller = ScreenshotPinWindowController(image:image,placement:placement,closeShortcut:closePinHotKeyManager,closeAllShortcut:closeAllPinsHotKeyManager)
         controller.onAnnotate = { [weak self, weak controller] image in
             guard let self, let editor = controller?.makeEditor() else { return }
-            self.configureScreenshotEditor(editor)
+            self.configureScreenshotEditor(editor, source: .pin)
             editor.onOCR={ [weak self,weak controller] image in self?.showScreenshotOCR(image,level:controller?.window?.level) }
             self.presentScreenshotEditor(editor)
             editor.window?.makeKey() // Only let the non-activating editor panel receive input without raising normal windows like Settings.

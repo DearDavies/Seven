@@ -19,45 +19,49 @@ enum ScreenshotScrollAction { case edit, copy, save, ocr, pin }
     func remove(_ monitor: Any) { NSEvent.removeMonitor(monitor) }
 }
 
+private struct ScreenshotScrollUpdate: Sendable {
+    let result: ScreenshotScrollSample
+    let preview: ScreenshotScrollPreviewContent?
+    let info: ScreenshotScrollMatchInfo
+}
+
 private actor ScreenshotScrollProcessor {
     private var matcher: ScreenshotScrollMatcher?
-    private var cachedPreview: CGImage?
-    private var cachedPreviewSize: CGSize?
-    func consume(_ image: CGImage, previewSize: CGSize, direction: Int) throws -> (ScreenshotScrollSample, Int, CGImage?, ScreenshotScrollMatchInfo) {
+
+    func consume(_ image: CGImage, direction: Int) throws -> ScreenshotScrollUpdate {
         try Task.checkCancellation()
         let frame = try ScreenshotScrollFrame(image: image)
         try Task.checkCancellation()
-        let result: ScreenshotScrollSample
-        let isInitial = matcher == nil
-        if var current = matcher {
-            result = current.consume(frame, directionHint: direction)
-            try Task.checkCancellation()
-            matcher = current
-        } else { matcher = ScreenshotScrollMatcher(initial: frame); result = .unchanged }
-        let outputChanged: Bool
-        if case .addedPixels = result { outputChanged = true } else { outputChanged = false }
-        // Redraw the full image only when output or display size changes; reuse the bitmap on revisits and keep the current preview when idle or failed.
-        let sizeChanged = cachedPreviewSize != previewSize
-        if isInitial || outputChanged || sizeChanged {
-            cachedPreview = matcher?.previewImage(maximumSize: previewSize)
-            cachedPreviewSize = previewSize
+        if matcher == nil {
+            matcher = ScreenshotScrollMatcher(initial: frame)
+            return .init(result: .unchanged, preview: matcher?.preview, info: .init())
         }
-        let thumbnail: CGImage?
-        if isInitial || outputChanged || sizeChanged || result == .movedWithinRange { thumbnail = cachedPreview } else { thumbnail = nil }
-        return (result, matcher?.outputHeight ?? frame.height, thumbnail, matcher?.matchInfo ?? .init())
+        let result = matcher?.consume(frame, directionHint: direction) ?? .noMatch
+        let preview: ScreenshotScrollPreviewContent?
+        if case .addedPixels = result { preview = matcher?.preview } else { preview = nil }
+        return .init(result: result, preview: preview, info: matcher?.matchInfo ?? .init())
     }
-    func finish() -> CGImage? { matcher?.image }
+
+    var isEmpty: Bool { matcher == nil }
+    func snapshot() -> ScreenshotScrollPreviewContent? { matcher?.preview }
+    func finish() -> ScreenshotScrollPreviewContent? {
+        defer { matcher = nil }
+        return snapshot()
+    }
 }
 
-/// Covers only the border, toolbar, and external thumbnail; the selection region stays pass-through so the target app scrolls normally.
-/// border acts as the exclusion sentinel beneath all capture UI so capture belowWindow never captures our own toolbar or thumbnail.
+/// The selection stays pass-through so the target app scrolls normally.
+/// The border also acts as the exclusion sentinel for compatibility captures below it.
 @MainActor final class ScreenshotScrollWindowController: NSWindowController, NSWindowDelegate, ThemeApplying {
     let sessionID: UUID
     private let rect: CGRect
     private let screenFrame: CGRect
     private let previewScreen: CGRect
-    private let previewScale: CGFloat
     private let capture: (CGRect, CGWindowID) -> CGImage?
+    private let makeFrameSource: ((ScreenshotScrollCaptureRegion, Set<CGWindowID>) -> any ScreenshotScrollFrameSource)?
+    private let captureRegion: ScreenshotScrollCaptureRegion?
+    private var streamBuffer: ScreenshotScrollFrameBuffer?
+    private var streamTask: Task<Void, Never>?
     private let captureBackground: (CGRect, CGWindowID) -> CGImage?
     private let completed: (NSImage) -> Void
     private let trace: ScreenshotScrollTrace?
@@ -92,7 +96,7 @@ private actor ScreenshotScrollProcessor {
     private var stopped = false
     private var delivered = false, cleanedUp = false
     private var needsRecovery = false
-    private var failureSince: TimeInterval?
+    private var recoveryNotice: Task<Void, Never>?
     private var lastActivity = Date.distantPast
     private var scale: CGFloat = 1
     private var dragOrigin = CGPoint.zero
@@ -106,6 +110,7 @@ private actor ScreenshotScrollProcessor {
          diagnostics: ScreenshotScrollTrace? = nil,
          toolbarPreferences:ScreenshotToolbarPreferences? = nil,
          events: (any ScreenshotScrollEventMonitoring)? = nil,
+         makeFrameSource: ((ScreenshotScrollCaptureRegion, Set<CGWindowID>) -> any ScreenshotScrollFrameSource)? = nil,
          completed: @escaping (NSImage) -> Void) {
         self.events = events ?? ScreenshotScrollSystemEvents()
         playCompletionSound=capture == nil ? {if ScreenshotCapturePreferences(defaults:.standard).completionSound {ScreenshotCompletionSound.play()}}:{}
@@ -116,9 +121,12 @@ private actor ScreenshotScrollProcessor {
         // Tests injecting a mock sampling backend must never trigger real screen capture.
         self.captureBackground = captureBackground ?? capture ?? { FrozenSystemImage.capture(rect: $0, options: .optionOnScreenBelowWindow, windowID: $1) }
         let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) })
-        screenFrame = screen?.frame ?? rect
+        let displayFrame = screen?.frame ?? rect
+        screenFrame = displayFrame
         previewScreen = screen?.visibleFrame ?? rect
-        previewScale = screen?.backingScaleFactor ?? 1
+        let screenNumber = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        captureRegion = screenNumber.map { .init(displayID: $0.uint32Value, viewport: rect, displayFrame: displayFrame) }
+        self.makeFrameSource = makeFrameSource ?? (capture == nil ? { ScreenshotScrollScreenStream(region: $0, excludedWindows: $1) } : nil)
         let border = NSPanel(contentRect: screenFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         border.title = L10n.text("scrollingScreenshotArea"); border.isReleasedWhenClosed = false
         border.level = ScreenshotPresentation.overlayLevel; border.isOpaque = false; border.backgroundColor = ThemePalette.clear
@@ -135,6 +143,7 @@ private actor ScreenshotScrollProcessor {
             panel.collectionBehavior = border.collectionBehavior
             border.addChildWindow(panel, ordered: .above)
         }
+        toolbarPanel.installToolbarShadow()
         for (symbol, title, action) in [
             ("square.and.pencil", L10n.text("editScrollingScreenshot"), #selector(editImage)), ("arrow.counterclockwise", L10n.text("resetScrollingScreenshot"), #selector(resetCapture)),
             ("text.viewfinder", L10n.text("recognizeText"), #selector(ocrImage)), ("square.and.arrow.down", L10n.text("saveScreenshot"), #selector(saveImage)),
@@ -172,8 +181,10 @@ private actor ScreenshotScrollProcessor {
         statusPanel.ignoresMouseEvents = true
         toolbarPanel.contentView = toolbar; toolbarPanel.setContentSize(toolbar.fittingSize)
         preview.focusRingType = .none; previewScroll.focusRingType = .none
-        preview.imageScaling = .scaleProportionallyDown; preview.setAccessibilityLabel(L10n.text("fullStitchedScreenshot"))
-        let surface = ScreenshotScrollPreview(frame: .zero)
+        preview.setAccessibilityElement(true)
+        preview.setAccessibilityRole(.image)
+        preview.setAccessibilityLabel(L10n.text("fullStitchedScreenshot"))
+        let surface = ScreenshotToolbarSurface(cornerRadius: 0)
         previewScroll.documentView = preview
         previewScroll.hasVerticalScroller = true; previewScroll.autohidesScrollers = true
         previewScroll.drawsBackground = false; OverlayScrollerPolicy.configure(previewScroll)
@@ -212,8 +223,13 @@ private actor ScreenshotScrollProcessor {
                 }
                 return event
             }
-            // Wait for the old editor overlay to exit before the first frame; schedule subsequent frames from each frame's actual start time so a 100ms grid does not inflate intervals to 200ms.
-            scheduleNextSample(after: ScreenshotScrollPolicy.sampleInterval)
+            if let captureRegion, let makeFrameSource, let window {
+                let captureWindows = [window, toolbarPanel, statusPanel, previewPanel] + (toolbarPanel.childWindows ?? [])
+                let exclusions = Set(captureWindows.map { CGWindowID(clamping: $0.windowNumber) })
+                startStream(makeFrameSource(captureRegion, exclusions))
+            } else {
+                scheduleNextSample(after: ScreenshotScrollPolicy.sampleInterval)
+            }
         }
     }
     private func cancelOnEscape(_ event: NSEvent) -> Bool {
@@ -256,8 +272,10 @@ private actor ScreenshotScrollProcessor {
         }
         toolbar.fitVisibleContent(maximumOptionsWidth:previewScreen.width-Design.Space.s*2)
         toolbarPanel.setContentSize(toolbar.fittingSize)
+        toolbar.layoutSubtreeIfNeeded()
+        toolbar.updateShadow()
         toolbarPanel.setFrameOrigin(ScreenshotScrollLayout.clamped(toolbarPanel.frame.origin,size:toolbarPanel.frame.size,to:screenFrame))
-        positionStatus();if preview.image != nil {positionPreview()}
+        positionStatus();positionPreview()
     }
     @discardableResult func performShortcut(_ event:NSEvent)->Bool {
         guard let action=toolbarPreferences.action(for:event,context:.longCapture) else{return false}
@@ -278,7 +296,7 @@ private actor ScreenshotScrollProcessor {
     private(set) var scheduledSampleDelays: [TimeInterval] = []
     private func scheduleNextSample(after delay: TimeInterval) {
         guard schedulesSamples,!sharingServiceActive,!stopped else { return }
-        scheduledSampleDelays.append(delay)
+        if scheduledSampleDelays.count < 32 { scheduledSampleDelays.append(delay) }
         timer?.invalidate()
         let next = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.timer = nil; self?.tick() }
@@ -306,24 +324,72 @@ private actor ScreenshotScrollProcessor {
         guard !stopped,!sharingServiceActive, event.window !== previewPanel, rect.contains(NSEvent.mouseLocation), !pointerIsOverPreview else { return }
         if event.deltaY != 0 { directionHint = event.deltaY < 0 ? 1 : -1 }
         trace?.record(.wheel,generation:generation,wheelDeltaY:event.deltaY)
+        let wasIdle = Date().timeIntervalSince(lastActivity) >= ScreenshotScrollPolicy.activityTimeout
         lastActivity = Date()
+        if wasIdle, schedulesSamples, streamBuffer == nil, timer == nil { sample() }
     }
+    private func startStream(_ source: any ScreenshotScrollFrameSource) {
+        let buffer = ScreenshotScrollFrameBuffer(trace: trace)
+        streamBuffer = buffer
+        streamTask = Task { [weak self] in
+            do {
+                try await source.start(deliveringTo: buffer)
+                for await _ in buffer.updates {
+                    while !Task.isCancelled, let frame = buffer.pop() {
+                        await self?.consumeStreamFrame(frame)
+                    }
+                }
+            } catch {
+                buffer.finish(discard: true, failed: true)
+            }
+            await source.stop()
+            guard !Task.isCancelled, let self, !self.stopped else { return }
+            self.streamBuffer = nil
+            self.streamTask = nil
+            if buffer.failed { self.trace?.record(.streamFailed, generation: self.generation) }
+            // Always take a baseline on a backend change, even if the wheel is idle.
+            self.sample()
+        }
+    }
+
+    private func consumeStreamFrame(_ frame: ScreenshotScrollCapturedFrame) async {
+        guard !cleanedUp, !sharingServiceActive else { return }
+        sequence += 1
+        let frameID = sequence, token = generation, image = frame.image
+        let processor = self.processor, trace = self.trace
+        trace?.record(.sampleStarted, sequence: frameID, generation: token)
+        do {
+            let update = try await processor.consume(image, direction: directionHint)
+            guard !Task.isCancelled, generation == token else {
+                trace?.record(.discarded, sequence: frameID, generation: token)
+                return
+            }
+            didProcessFrame(frame, id: frameID, token: token, update: update)
+            if !stopped, !sharingServiceActive {
+                present(update, frameHeight: image.height, received: frame.time, id: frameID)
+            }
+        } catch {
+            trace?.record(.discarded, sequence: frameID, generation: token)
+            if !Task.isCancelled, generation == token, !stopped, !sharingServiceActive {
+                setStatus(.key("couldNotProcessTheCurrentFrameThe"), error: true)
+            }
+        }
+    }
+
     func tick() {
-        guard !stopped,!sharingServiceActive else { return }
-        if sequence==0 || Date().timeIntervalSince(lastActivity) < ScreenshotScrollPolicy.activityTimeout {
+        guard !stopped, !sharingServiceActive, streamBuffer == nil else { return }
+        if sequence == 0 || Date().timeIntervalSince(lastActivity) < ScreenshotScrollPolicy.activityTimeout {
             sample()
-        } else { scheduleNextSample(after: ScreenshotScrollPolicy.sampleInterval) }
+        }
     }
     private func capturedFrame() -> CGImage? {
         guard let window, rect.width > 0 else { return nil }
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? 0
         let quartz = CGRect(x: rect.minX, y: primaryTop-rect.maxY, width: rect.width, height: rect.height)
-        guard let image = capture(quartz, CGWindowID(window.windowNumber)) else { return nil }
-        scale = CGFloat(image.width)/rect.width
-        return image
+        return capture(quartz, CGWindowID(window.windowNumber))
     }
     func sample() {
-        guard !stopped,!sharingServiceActive, sampling == nil else { return }
+        guard !stopped,!sharingServiceActive, streamBuffer == nil, sampling == nil else { return }
         timer?.invalidate(); timer = nil
         sequence += 1
         let frameID = sequence, started = ProcessInfo.processInfo.systemUptime
@@ -335,62 +401,90 @@ private actor ScreenshotScrollProcessor {
             return
         }
         let token = generation, processor = processor, direction = directionHint, trace = trace
-        let area = ScreenshotScrollLayout.previewSpace(outside: rect, screen: previewScreen, avoiding: toolbarPanel.frame, alsoAvoiding: statusPanel.frame)
-        let inset = Design.Space.s*2
-        let pixelSize = CGSize(width: max(1, (area?.width ?? 1)-inset)*previewScale,
-                               height: .greatestFiniteMagnitude)
         sampling = Task { [weak self] in
             do {
-                let (result, height, thumbnail, info) = try await processor.consume(image, previewSize: pixelSize, direction: direction)
-                guard let self, self.generation == token, !Task.isCancelled, !self.stopped else {
-                    trace?.record(.discarded,sequence:frameID,generation:token); return
+                let update = try await processor.consume(image, direction: direction)
+                guard let self, self.generation == token, !Task.isCancelled else {
+                    trace?.record(.discarded, sequence: frameID, generation: token); return
                 }
-                trace?.record(.sampleFinished,sequence:frameID,generation:token,pixelWidth:image.width,pixelHeight:image.height,
-                    scale:Double(self.scale),elapsedMS:(ProcessInfo.processInfo.systemUptime-started)*1000,match:info)
-                if self.sharingServiceActive {self.sampling=nil;return}
-                if let thumbnail { self.updatePreview(thumbnail, info: info, frameHeight: image.height) }
-                switch result {
-                case .noMatch, .limitReached: self.preview.viewport = nil
-                default:
-                    let total = image.height + info.upper - info.lower
-                    self.preview.viewport = CGRect(x: 0, y: CGFloat(info.position-info.lower)/CGFloat(total), width: 1, height: CGFloat(image.height)/CGFloat(total))
+                self.didProcessFrame(.init(image: image, time: started), id: frameID, token: token, update: update)
+                if !self.sharingServiceActive, !self.stopped {
+                    self.present(update, frameHeight: image.height, received: started, id: frameID)
                 }
-                switch result {
-                case .addedPixels:
-                    self.needsRecovery = false; self.failureSince = nil
-                    self.setStatus(.key("stitchedPxHigh", .text(String(height))))
-                case .movedWithinRange:
-                    self.needsRecovery = false; self.failureSince = nil
-                    self.setStatus(.key("thisAreaIsAlreadyCapturedKeepScrolling"))
-                case .noMatch:
-                    self.needsRecovery = true
-                    let now = ProcessInfo.processInfo.systemUptime
-                    if self.failureSince == nil {self.failureSince = now}
-                    let sustained = now-(self.failureSince ?? now)>=ScreenshotScrollPolicy.failureNoticeDelay
-                    self.setStatus(sustained ? .key("noOverlapFoundReturnToACaptured") : .key("findingTheOverlapYourCaptureIsSafe"))
-                case .limitReached:
-                    self.setStatus(.key("theScreenshotHasReachedItsSizeLimit"))
-                case .unchanged:
-                    // Scroll events reach the target app asynchronously; do not mistake an unchanged frame for reaching the bottom.
-                    if self.needsRecovery {
-                        self.needsRecovery = false; self.failureSince = nil; self.setStatus(.key("foundTheSeamYouCanContinueScrolling"))
-                    }
-                }
-                self.sampling = nil
-                self.scheduleNextSample(after: ScreenshotScrollPolicy.delayUntilNextSample(elapsed: ProcessInfo.processInfo.systemUptime-started))
             } catch {
-                trace?.record(.discarded,sequence:frameID,generation:token)
+                trace?.record(.discarded, sequence: frameID, generation: token)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                self.sampling = nil
-                if self.sharingServiceActive {return}
-                self.setStatus(.key("couldNotProcessTheCurrentFrameThe"), error: true)
-                self.scheduleNextSample(after: ScreenshotScrollPolicy.delayUntilNextSample(elapsed: ProcessInfo.processInfo.systemUptime-started))
+                if !self.sharingServiceActive, !self.stopped {
+                    self.setStatus(.key("couldNotProcessTheCurrentFrameThe"), error: true)
+                }
+            }
+            guard let self else { return }
+            self.sampling = nil
+            self.scheduleNextSample(after: ScreenshotScrollPolicy.delayUntilNextSample(elapsed: ProcessInfo.processInfo.systemUptime - started))
+        }
+    }
+
+    private func didProcessFrame(_ frame: ScreenshotScrollCapturedFrame, id: Int, token: UUID, update: ScreenshotScrollUpdate) {
+        if update.info.reason == .initial { scale = CGFloat(frame.image.width) / rect.width }
+        trace?.record(.sampleFinished, sequence: id, generation: token, pixelWidth: frame.image.width, pixelHeight: frame.image.height,
+                      scale: Double(scale), elapsedMS: (ProcessInfo.processInfo.systemUptime - frame.time) * 1000, match: update.info)
+    }
+
+    private func present(_ update: ScreenshotScrollUpdate, frameHeight: Int, received: TimeInterval, id: Int) {
+        let info = update.info
+        let total = frameHeight + info.upper - info.lower
+        if let content = update.preview {
+            preview.content = content
+            positionPreview()
+        }
+        switch update.result {
+        case .noMatch, .limitReached: preview.viewport = nil
+        default:
+            preview.viewport = CGRect(x: 0, y: CGFloat(info.position - info.lower) / CGFloat(total),
+                                      width: 1, height: CGFloat(frameHeight) / CGFloat(total))
+        }
+        if update.preview != nil || update.result == .movedWithinRange {
+            followViewport(info, frameHeight: frameHeight)
+            preview.recordNextDraw(sequence: id, generation: generation, received: received, trace: trace)
+        }
+
+        switch update.result {
+        case .addedPixels:
+            clearRecovery()
+            setStatus(.key("stitchedPxHigh", .text(String(total))))
+        case .movedWithinRange:
+            clearRecovery()
+            setStatus(.key("thisAreaIsAlreadyCapturedKeepScrolling"))
+        case .noMatch:
+            if !needsRecovery {
+                needsRecovery = true
+                setStatus(.key("findingTheOverlapYourCaptureIsSafe"))
+                recoveryNotice = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(ScreenshotScrollPolicy.failureNoticeDelay))
+                    guard !Task.isCancelled, let self, !self.stopped, self.needsRecovery,
+                          self.statusMessage == .key("findingTheOverlapYourCaptureIsSafe") else { return }
+                    self.setStatus(.key("noOverlapFoundReturnToACaptured"))
+                }
+            }
+        case .limitReached:
+            clearRecovery()
+            setStatus(.key("theScreenshotHasReachedItsSizeLimit"))
+        case .unchanged:
+            // Scroll events reach the target app asynchronously; an unchanged frame does not imply reaching the document end.
+            if needsRecovery {
+                clearRecovery()
+                setStatus(.key("foundTheSeamYouCanContinueScrolling"))
             }
         }
     }
-    private func updatePreview(_ image: CGImage, info: ScreenshotScrollMatchInfo, frameHeight: Int) {
-        preview.image = NSImage(cgImage:image,size:CGSize(width:CGFloat(image.width)/previewScale,height:CGFloat(image.height)/previewScale))
-        positionPreview()
+
+    private func clearRecovery() {
+        needsRecovery = false
+        recoveryNotice?.cancel()
+        recoveryNotice = nil
+    }
+
+    private func followViewport(_ info: ScreenshotScrollMatchInfo, frameHeight: Int) {
         let maximum = max(0,preview.frame.height-previewScroll.contentSize.height)
         let y: CGFloat
         switch info.reason {
@@ -405,19 +499,22 @@ private actor ScreenshotScrollProcessor {
         previewScroll.reflectScrolledClipView(previewScroll.contentView)
     }
     private func positionPreview() {
-        guard let image = preview.image,
+        guard let content = preview.content,
               let space = ScreenshotScrollLayout.previewSpace(outside:rect,screen:previewScreen,avoiding:toolbarPanel.frame,alsoAvoiding:statusPanel.frame),
-              let frame = ScreenshotScrollLayout.previewRect(imageSize:image.size,within:space,beside:rect) else {
+              let frame = ScreenshotScrollLayout.previewRect(imageSize:content.size,within:space,beside:rect) else {
             previewPanel.orderOut(nil); return
         }
         let previousY = previewScroll.contentView.bounds.minY
-        previewPanel.setFrame(frame,display:true)
-        previewPanel.contentView?.layoutSubtreeIfNeeded()
+        if previewPanel.frame != frame {
+            previewPanel.setFrame(frame, display: false)
+            previewPanel.contentView?.layoutSubtreeIfNeeded()
+        }
         let width = max(1,frame.width-Design.Space.s*2)
-        preview.frame = CGRect(x:0,y:0,width:width,height:width*image.size.height/max(1,image.size.width))
+        let documentFrame = CGRect(x: 0, y: 0, width: width, height: width * content.size.height / content.size.width)
+        if preview.frame != documentFrame { preview.frame = documentFrame }
         previewScroll.contentView.scroll(to:CGPoint(x:0,y:min(previousY,max(0,preview.frame.height-previewScroll.contentSize.height))))
         if previewPanel.parent !== window,let window { window.addChildWindow(previewPanel,ordered:.above) }
-        if window?.isVisible == true { previewPanel.orderFrontRegardless() }
+        if window?.isVisible == true, !previewPanel.isVisible { previewPanel.orderFrontRegardless() }
     }
     private var palette = ThemePalette.system
     private var statusIsError = false
@@ -430,6 +527,7 @@ private actor ScreenshotScrollProcessor {
     private var statusMessage = LocalizedMessage.key("scrollUpOrDownInsideTheSelection")
 
     private func setStatus(_ message: LocalizedMessage, error: Bool = false) {
+        guard message != statusMessage || error != statusIsError else { return }
         statusMessage = message
         statusIsError = error
         statusLabel.stringValue = message.text
@@ -443,19 +541,19 @@ private actor ScreenshotScrollProcessor {
         guard !stopped else { return }
         generation = UUID(); sharingTask?.cancel();sharingTask=nil;directionHint = 0; sampling?.cancel(); sampling = nil
         trace?.record(.reset,generation:generation)
-        processor = ScreenshotScrollProcessor(); needsRecovery = false; failureSince = nil
-        preview.image = nil; preview.viewport = nil; lastActivity = .distantPast; setStatus(.key("captureResetStitchingWillStartFromThe"))
-        sample()
+        processor = ScreenshotScrollProcessor(); clearRecovery()
+        preview.content = nil; preview.viewport = nil; lastActivity = .distantPast; setStatus(.key("captureResetStitchingWillStartFromThe"))
+        if let streamBuffer { streamBuffer.restartFromLatest() } else { sample() }
     }
     @objc private func shareImage(_ sender:NSButton) {
         guard !stopped,sharingTask == nil else{return}
         let token=generation,processor=processor
         sharingTask=Task { [weak self,weak sender] in
-            let image=await processor.finish()
+            let content=await processor.snapshot()
             guard let self,!self.stopped,!Task.isCancelled,self.generation == token else{return}
             self.sharingTask=nil
-            if let image,let sender {
-                let output=NSImage(cgImage:image,size:CGSize(width:CGFloat(image.width)/self.scale,height:CGFloat(image.height)/self.scale))
+            if let content,let sender {
+                let output=ScreenshotBandImage(content, scale: self.scale).makeImage()
                 ScreenshotSharingSession.present(output,from:sender,current:&self.sharing,activityChanged:{ [weak self] active in self?.setSharingServiceActive(active) },serviceChosen:{ [weak self] in
                     guard let self,!self.stopped else{return}
                     self.delivered=true;self.playCompletionSound();self.close()
@@ -466,8 +564,9 @@ private actor ScreenshotScrollProcessor {
     func setSharingServiceActive(_ active:Bool) {
         guard !stopped else{return}
         sharingServiceActive=active
-        if active {timer?.invalidate();timer=nil}
-        else {lastActivity = .distantPast;directionHint=0;scheduleNextSample(after:ScreenshotScrollPolicy.sampleInterval)}
+        streamBuffer?.setPaused(active)
+        if active { timer?.invalidate(); timer = nil }
+        else { lastActivity = .distantPast; directionHint = 0 }
     }
     @objc private func editImage() { finish(.edit) }
     @objc private func copyImage() { finish(.copy) }
@@ -479,36 +578,48 @@ private actor ScreenshotScrollProcessor {
         stopped = true; outputAction = action; removeInputs()
         toolbar.options.insertArrangedSubview(progress, at: 0)
         progress.startAnimation(nil); setStatus(.key("finishingScrollingScreenshot")); outputButtons.forEach { $0.isEnabled = false }
-        let token = generation, processor = processor, inFlight = sampling
+        let token = generation, processor = processor, inFlight = sampling, stream = streamTask, buffer = streamBuffer
         finishing = Task { [weak self] in
+            if let buffer {
+                // Give the compositor time to send the viewport following the final input event.
+                try? await Task.sleep(for: .milliseconds(34))
+                buffer.finish()
+                await stream?.value
+            }
             await inFlight?.value
+            let needsFinalCapture: Bool
+            if let buffer, !buffer.failed {
+                needsFinalCapture = await processor.isEmpty
+            } else {
+                needsFinalCapture = true
+            }
             guard let self, self.generation == token, !Task.isCancelled else { return }
-            if let frame = self.capturedFrame() {
+            if needsFinalCapture, let frame = self.capturedFrame() {
                 self.sequence += 1
                 let frameID = self.sequence, started = ProcessInfo.processInfo.systemUptime
                 self.trace?.record(.sampleStarted,sequence:frameID,generation:token)
                 do {
-                    let (_,_,_,info) = try await processor.consume(frame,previewSize:.zero,direction:self.directionHint)
+                    let update = try await processor.consume(frame, direction: self.directionHint)
                     guard !Task.isCancelled,self.generation == token else { self.trace?.record(.discarded,sequence:frameID,generation:token); return }
-                    self.trace?.record(.sampleFinished,sequence:frameID,generation:token,pixelWidth:frame.width,pixelHeight:frame.height,
-                        scale:Double(self.scale),elapsedMS:(ProcessInfo.processInfo.systemUptime-started)*1000,match:info)
+                    self.didProcessFrame(.init(image: frame, time: started), id: frameID, token: token, update: update)
                 } catch { self.trace?.record(.discarded,sequence:frameID,generation:token) }
             }
             guard !Task.isCancelled else { return }
-            let image = await processor.finish()
+            let content = await processor.finish()
             guard !Task.isCancelled, self.generation == token else { return }
             self.progress.stopAnimation(nil)
             self.toolbar.options.removeArrangedSubview(self.progress); self.progress.removeFromSuperview()
-            if let image {
+            if let content {
                 if let window = self.window {
                     let quartz = CGRect(x: self.screenFrame.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0)-self.screenFrame.maxY, width: self.screenFrame.width, height: self.screenFrame.height)
                     if let background = self.captureBackground(quartz, CGWindowID(window.windowNumber)) { self.backgroundFrame = .init(screenFrame: self.screenFrame, image: background) }
                 }
-                self.trace?.record(.finished,generation:token,pixelWidth:image.width,pixelHeight:image.height)
+                self.trace?.record(.finished,generation:token,pixelWidth:Int(content.size.width),pixelHeight:Int(content.size.height))
                 await self.trace?.flushed()
                 guard !Task.isCancelled,self.generation == token else { return }
                 self.delivered = true
-                self.completed(NSImage(cgImage: image, size: CGSize(width: CGFloat(image.width)/self.scale, height: CGFloat(image.height)/self.scale)))
+                self.preview.content = nil
+                self.completed(ScreenshotBandImage(content, scale: self.scale).makeImage())
                 self.close()
             } else { self.setStatus(.key("noScreenshotIsAvailableExitAndSelect"), error: true) }
         }
@@ -520,7 +631,11 @@ private actor ScreenshotScrollProcessor {
         guard !cleanedUp else { return }
         cleanedUp = true
         if !delivered { trace?.record(.cancelled,generation:generation) }
-        stopped = true; generation = UUID(); removeInputs()
+        stopped = true; generation = UUID(); removeInputs(); clearRecovery()
+        preview.content = nil; preview.viewport = nil
+        processor = ScreenshotScrollProcessor()
+        streamBuffer?.finish(discard: true); streamBuffer = nil
+        streamTask?.cancel(); streamTask = nil
         if let toolbarObserver {NotificationCenter.default.removeObserver(toolbarObserver);self.toolbarObserver=nil}
         sharingTask?.cancel();sharingTask=nil;sampling?.cancel(); finishing?.cancel(); sampling = nil; finishing = nil
         for panel in [toolbarPanel, statusPanel, previewPanel] { window?.removeChildWindow(panel); panel.close() }
@@ -627,15 +742,8 @@ final class ScreenshotScrollBorder: ThemedDrawingView {
         corners.lineWidth = Design.ScreenshotCapture.cornerWidth;corners.stroke()
     }
 }
-final class ScreenshotScrollPreview: ThemedDrawingView {
-    override func draw(_ dirtyRect: NSRect) {
-        theme.surfaceRaised.setFill()
-        bounds.fill() // The image preview has square corners; do not reuse the toolbar's rounded chrome.
-    }
-}
-
 /// Normalized coordinates span the full stitched image; overlays scroll with the document and clip naturally via NSClipView.
-final class ScreenshotScrollPreviewImage: NSImageView, ThemeApplying {
+final class ScreenshotScrollPreviewImage: NSView, ThemeApplying {
     private var palette = ThemePalette.system
 
     func applyTheme(_ palette: ThemePalette) {
@@ -648,7 +756,15 @@ final class ScreenshotScrollPreviewImage: NSImageView, ThemeApplying {
         if window != nil { ThemeManager.shared.register(self) }
     }
 
-    var viewport: CGRect? { didSet { needsDisplay = true } }
+    var content: ScreenshotScrollPreviewContent? {
+        didSet { if content == nil { nextDraw = nil }; needsDisplay = true }
+    }
+    var viewport: CGRect? { didSet { if viewport != oldValue { needsDisplay = true } } }
+    private var nextDraw: (sequence: Int, generation: UUID, received: TimeInterval, trace: ScreenshotScrollTrace)?
+
+    func recordNextDraw(sequence: Int, generation: UUID, received: TimeInterval, trace: ScreenshotScrollTrace?) {
+        if let trace { nextDraw = (sequence, generation, received, trace) }
+    }
     override var isFlipped: Bool { true }
     var viewportRect: CGRect? {
         guard let viewport else { return nil }
@@ -657,7 +773,20 @@ final class ScreenshotScrollPreviewImage: NSImageView, ThemeApplying {
                       width: viewport.width*bounds.width, height: viewport.height*bounds.height)
     }
     override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
+        if let content, let context = NSGraphicsContext.current?.cgContext, bounds.width > 0 {
+            let scale = bounds.width / content.size.width
+            context.saveGState()
+            context.translateBy(x: bounds.minX, y: bounds.maxY)
+            context.scaleBy(x: scale, y: -scale)
+            context.interpolationQuality = .high
+            content.draw(in: context, rows: ((dirtyRect.minY - bounds.minY) / scale)..<((dirtyRect.maxY - bounds.minY) / scale))
+            context.restoreGState()
+            if let nextDraw {
+                self.nextDraw = nil
+                nextDraw.trace.record(.previewPresented, sequence: nextDraw.sequence, generation: nextDraw.generation,
+                                      elapsedMS: (ProcessInfo.processInfo.systemUptime - nextDraw.received) * 1000)
+            }
+        }
         guard let viewportRect else { return }
         let line = Design.ScreenshotScroll.viewportLineWidth
         let box = viewportRect.insetBy(dx: line, dy: line)

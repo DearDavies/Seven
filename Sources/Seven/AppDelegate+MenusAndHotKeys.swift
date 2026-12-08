@@ -10,6 +10,11 @@ extension AppDelegate {
         item.button?.setAccessibilityLabel("Seven")
         item.button?.toolTip = "Seven"
         refreshStatusMenu()
+        updateStatusItemVisibility(UserDefaults.standard.object(forKey: SettingsStore.menuBarIconVisibilityKey) as? Bool ?? true)
+    }
+
+    func updateStatusItemVisibility(_ visible: Bool) {
+        item?.isVisible = visible
     }
 
     private func refreshStatusMenu() {
@@ -24,9 +29,12 @@ extension AppDelegate {
         inputMenuItem=add(L10n.text("translateTypedText"),#selector(showPanel),inputHotKeyManager)
         replacementMenuItem=add(L10n.text("translateAndReplace"),#selector(translateAndReplace),replacementHotKeyManager)
         let statusMenu = AppStatusMenu.build(
-            translation: [selectionMenuItem, screenshotMenuItem, inputMenuItem, replacementMenuItem, add(L10n.text("history.title"),#selector(showHistory))],
+            translation: [selectionMenuItem, screenshotMenuItem,
+                add(L10n.text("imageTranslation.action"), #selector(captureImageTranslation), imageTranslationHotKeyManager),
+                inputMenuItem, replacementMenuItem, add(L10n.text("history.title"),#selector(showHistory))],
             screenshots: [add(L10n.text("screenshot"),#selector(captureScreenshot),regionCaptureHotKeyManager),
                 add(L10n.text("scrollingScreenshot"),#selector(captureLongScreenshot),imageEntryShortcuts.scroll),
+                add(L10n.text("screenshotShelf.title"), #selector(toggleScreenshotShelf), screenshotShelfHotKey),
                 add(L10n.text("openLocalImage"),#selector(openLocalImage),imageEntryShortcuts.file),
                 add(L10n.text("pinFromClipboard"),#selector(pinFromClipboard),clipboardPinHotKeyManager)],
             ocr: [add("OCR",#selector(captureOCR),ocrShortcuts.standard),
@@ -40,6 +48,7 @@ extension AppDelegate {
     internal func setupHotKeys() {
         hotKeyManager.onHotKey = { [weak self] in self?.handleSelectionHotKey() }
         screenshotHotKeyManager.onHotKey = { [weak self] in self?.startScreenshotTranslation() }
+        imageTranslationHotKeyManager.onHotKey = { [weak self] in self?.captureImageTranslation() }
         replacementHotKeyManager.onHotKey = { [weak self] in self?.translateAndReplace() }
         inputHotKeyManager.onHotKey = { [weak self] in self?.handleInputHotKey() }
         regionCaptureHotKeyManager.onHotKey = { [weak self] in self?.captureScreenshot() }
@@ -55,9 +64,12 @@ extension AppDelegate {
         ocrShortcuts.file.onHotKey = { [weak self] in self?.openLocalImageOCR() }
         ocrShortcuts.openWindow.onHotKey = { [weak self] in self?.openOCRWindow() }
         for mode in OCRMode.allCases {ocrShortcuts.manager(mode).onHotKey={ [weak self] in self?.startOCR(mode)}}
+        screenshotShelfHotKey.onHotKey = { [weak self] in self?.toggleScreenshotShelf() }
         updateShortcutConflictNames()
+        if screenshotShelfPreferences.isEnabled { screenshotShelfHotKey.start() }
         hotKeyManager.start()
         screenshotHotKeyManager.start()
+        imageTranslationHotKeyManager.start()
         inputHotKeyManager.start()
         replacementHotKeyManager.start()
         regionCaptureHotKeyManager.start();fullCaptureHotKeyManager.start();previousCaptureHotKeyManager.start()
@@ -71,10 +83,12 @@ extension AppDelegate {
             (inputHotKeyManager, .key("translateTypedText")),
             (hotKeyManager, .key("translateSelection")),
             (screenshotHotKeyManager, .key("translateScreenshot")),
+            (imageTranslationHotKeyManager, .key("imageTranslation.action")),
             (replacementHotKeyManager, .key("translateAndReplace")),
             (pinVisibilityHotKeyManager, .key("showOrHideAllPins")),
             (clipboardPinHotKeyManager, .key("pinFromClipboard")),
             (regionCaptureHotKeyManager, .key("screenshot")),
+            (screenshotShelfHotKey, .key("screenshotShelf.title")),
             (fullCaptureHotKeyManager, .key("captureFullScreen")),
             (previousCaptureHotKeyManager, .key("capture.previousArea")),
             (closePinHotKeyManager, .key("closePin")),
@@ -103,6 +117,7 @@ extension AppDelegate {
     }
 
     @objc func interfaceLanguageDidChange(_ notification: Notification) {
+        screenshotShelfPanel?.refreshLanguage()
         setupMenu()
         refreshStatusMenu()
         model.refreshServicePresentation()
@@ -150,6 +165,11 @@ extension AppDelegate {
     }
     @objc func quitSeven() { NSApp.terminate(nil) }
     @objc func showSettings() { presentSettings() }
+    func showOCRServiceSettings() { presentSettings(section: .ocrService) }
+    func showImageTranslationServiceSettings() -> NSWindow? {
+        presentSettings(section: .service)
+        return settingsWindowController.window
+    }
     @objc func showAbout() { presentSettings(section: .about) }
     @objc func checkForSevenUpdates() { updater.installAvailableUpdate() }
 
@@ -173,12 +193,18 @@ extension AppDelegate {
         }
     }
     func menuWillOpen(_ menu: NSMenu) {
+        screenshotShelfEdgeWatcher.menuIsTracking = true
         AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
+        menu.items.first { $0.action == #selector(toggleScreenshotShelf) }?.isHidden = !screenshotShelfPreferences.isEnabled
         for row in menu.items {
             if let manager=row.representedObject as? HotKeyManager {
                 StatusMenuShortcut.apply(manager.isRegistered ? manager.shortcut:nil,to:row)
             }
         }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        screenshotShelfEdgeWatcher.menuIsTracking = false
     }
 
     private func installPanelKeyboardMonitor() {

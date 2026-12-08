@@ -24,20 +24,174 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         return image
     }
 
-    func testDisposingOCRWindowCancelsTaskAndIgnoresLateMockResult() async throws {
+    func testOCRPreferencesDefaultOnAndHonorExplicitOff() throws {
+        let suite = "SevenTests.OCRPreferences." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for preference in [OCRPreferences.recognizeQR, .autoCopyResult, .selectOriginalText] {
+            XCTAssertTrue(preference.isEnabled(in: defaults))
+            defaults.set(false, forKey: preference.rawValue)
+            XCTAssertFalse(preference.isEnabled(in: defaults))
+        }
+    }
+
+    func testDisabledQRPreferenceSkipsPreflightAndFallsThroughToTextRecognition() async throws {
+        let suite = "SevenTests.OCRQRPreference." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let blank = try recognitionRaster(width: 480, height: 240)
+        let enabled = ScreenshotImageTextRecognizer(prioritizesQRCode: OCRPreferences.recognizeQR.isEnabled(in: defaults),
+                                                   detectQRCodes: { _ in ["fixture QR"] })
+        let result = try await enabled.recognizeText(in: blank)
+        XCTAssertEqual(result.text, "fixture QR")
+        defaults.set(false, forKey: OCRPreferences.recognizeQR.rawValue)
+        let disabled = ScreenshotImageTextRecognizer(prioritizesQRCode: OCRPreferences.recognizeQR.isEnabled(in: defaults),
+                                                    detectQRCodes: { _ in
+            XCTFail("Disabled QR recognition must not start the detector.")
+            return ["fixture QR"]
+        })
+        do {
+            _ = try await disabled.recognizeText(in: blank)
+            XCTFail("A textless image should produce no result when QR detection is disabled.")
+        } catch {
+            XCTAssertEqual(error as? ScreenshotTranslationError, .noText)
+        }
+    }
+
+    func testEmptyOCRWindowUsesThemeInkAfterAsyncRecognition() async throws {
         _ = NSApplication.shared
+        let theme = ThemeManager.shared
+        let previousMode = theme.appearanceMode
+        let storedMode = UserDefaults.standard.object(forKey: AppearanceMode.storageKey)
+        theme.selectAppearanceMode(.dark)
+        XCTAssertEqual(theme.palette.variant, .dark)
+        defer {
+            theme.selectAppearanceMode(previousMode)
+            UserDefaults.standard.set(storedMode, forKey: AppearanceMode.storageKey)
+        }
+
         let recognizer = HeldScreenshotRecognizer()
-        let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer)
+        let controller = ScreenshotOCRWindowController(
+            image: try fixture(), recognizer: recognizer, defaults: nil, copy: { _ in true })
         defer { controller.close() }
+        XCTAssertEqual(controller.textView.textStorage?.length, 0)
         for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
-        let started = await recognizer.started
-        XCTAssertTrue(started)
-        controller.dispose()
         await recognizer.release()
-        for _ in 0..<100 where !(await recognizer.returnedWhileCancelled) { try await Task.sleep(for: .milliseconds(5)) }
-        let cancelled = await recognizer.returnedWhileCancelled
-        XCTAssertTrue(cancelled)
-        XCTAssertEqual(controller.textView.string, "")
+        for _ in 0..<100 where controller.isRecognizing { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(controller.textView.string, "late result")
+        let storage = try XCTUnwrap(controller.textView.textStorage)
+        XCTAssertGreaterThan(storage.length, 0)
+        guard storage.length > 0 else { return }
+        XCTAssertEqual(storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, theme.palette.ink)
+        XCTAssertEqual(storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont, controller.textView.font)
+        XCTAssertEqual(controller.textView.typingAttributes[.foregroundColor] as? NSColor, theme.palette.ink)
+    }
+
+    func testOpeningLocalImageForEditingHidesOnlyTheUnpinnedOCRWindow() throws {
+        _ = NSApplication.shared
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".tiff")
+        try XCTUnwrap(fixture().tiffRepresentation).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        for pinned in [false, true] {
+            let delegate = AppDelegate()
+            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            defer { ocr.close() }
+            if pinned { ocr.togglePin() }
+            ocr.showWindow(nil)
+            delegate.ocrWindowController = ocr
+            delegate.openImageFiles([url], forOCR: false)
+            let editor = try XCTUnwrap(delegate.screenshotEditors.first)
+            defer { editor.close() }
+            XCTAssertTrue(editor.window?.isVisible == true)
+            XCTAssertEqual(ocr.window?.isVisible, pinned)
+        }
+    }
+
+    func testClosingOCRWindowCancelsRecognitionAndDiscardsItsLateResult() async throws {
+        _ = NSApplication.shared
+        for closeNatively in [false, true] {
+            let recognizer = HeldScreenshotRecognizer()
+            let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil, copy: { _ in true })
+            defer { controller.close() }
+            if closeNatively { controller.showWindow(nil) }
+            for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
+            let started = await recognizer.started
+            XCTAssertTrue(started, "native close: \(closeNatively)")
+
+            if closeNatively {
+                try XCTUnwrap(controller.window).performClose(nil)
+            } else {
+                controller.close()
+            }
+            await recognizer.release()
+            for _ in 0..<100 where !(await recognizer.returnedWhileCancelled) { try await Task.sleep(for: .milliseconds(5)) }
+            let cancelled = await recognizer.returnedWhileCancelled
+            XCTAssertTrue(cancelled, "native close: \(closeNatively)")
+            XCTAssertFalse(controller.isRecognizing)
+            XCTAssertEqual(controller.textView.string, "")
+            XCTAssertNil(controller.imagePreview?.image)
+        }
+    }
+
+    func testCloseButtonClearsAppDelegateSessionAndReopensBlankUnpinnedWindow() throws {
+        _ = NSApplication.shared
+        let defaults = UserDefaults.standard
+        let affectedKeys = [OCRWindowPreferences.frame, OCRWindowPreferences.splitRatio, "serviceInstances.v2"]
+        let originalValues = affectedKeys.map { defaults.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(affectedKeys, originalValues) { defaults.set(value, forKey: key) }
+        }
+        let delegate = AppDelegate()
+        delegate.showRecognizedOCR(.init(text: "previous", averageConfidence: 1), image: try fixture())
+        defer { delegate.ocrWindowController?.close() }
+        let previous = try XCTUnwrap(delegate.ocrWindowController)
+        previous.togglePin()
+        previous.hide()
+        XCTAssertTrue(delegate.ocrWindowController === previous)
+
+        delegate.showRecognizedOCR(.init(text: "before", averageConfidence: 1), image: try fixture())
+        let controller = try XCTUnwrap(delegate.ocrWindowController)
+        let window = try XCTUnwrap(controller.window)
+        XCTAssertFalse(controller === previous)
+        XCTAssertTrue(controller.isPinned)
+        XCTAssertNil(previous.imagePreview?.image)
+        controller.replaceText("edited", action: "Edit")
+        XCTAssertTrue(controller.textView.undoManager?.canUndo == true)
+
+        let button = try XCTUnwrap(window.standardWindowButton(.closeButton))
+        button.performClick(nil)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertNil(delegate.ocrWindowController)
+        XCTAssertNil(controller.imagePreview?.image)
+        XCTAssertTrue(controller.textView.string.isEmpty)
+        XCTAssertFalse(controller.textView.undoManager?.canUndo == true)
+
+        delegate.openOCRWindow()
+        let reopened = try XCTUnwrap(delegate.ocrWindowController)
+        XCTAssertFalse(reopened === controller)
+        XCTAssertFalse(reopened.isPinned)
+        XCTAssertEqual(reopened.window?.level, .normal)
+        XCTAssertEqual(reopened.window?.frame, window.frame)
+        XCTAssertTrue(reopened.textView.string.isEmpty)
+        XCTAssertFalse(reopened.textView.undoManager?.canUndo == true)
+        XCTAssertNil(reopened.imagePreview)
+    }
+
+    func testClosingHiddenOCRCancelsPendingCompression() async throws {
+        _ = NSApplication.shared
+        let controller = ScreenshotOCRWindowController(
+            image: try fixture(), result: .init(text: "result", averageConfidence: 1), defaults: nil
+        )
+        controller.showWindow(nil)
+        controller.dismissForOutsideClick(nil)
+        let compression = try XCTUnwrap(controller.compressionTask)
+        XCTAssertFalse(compression.isCancelled)
+
+        controller.close()
+        XCTAssertTrue(compression.isCancelled)
+        await compression.value
+        XCTAssertNil(controller.compressionTask)
+        XCTAssertNil(controller.imagePreview?.image)
     }
 
     func testAlreadyCancelledRecognitionReturnsCancellationWithoutStartingWork() async throws {
@@ -52,6 +206,36 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         } catch {
             XCTAssertTrue(error is CancellationError)
         }
+    }
+
+    func testSmallOCRRasterDoublesBothAxesAndPreservesTransparencyAndColorSpace() throws {
+        let source = try recognitionRaster(width: 320, height: 190)
+        let bitmap = ScreenshotImageTextRecognizer.imageForRecognition(source)
+        XCTAssertEqual(bitmap.width, 640)
+        XCTAssertEqual(bitmap.height, 380)
+        XCTAssertEqual(bitmap.colorSpace?.name, source.colorSpace?.name)
+
+        let pixels = NSBitmapImageRep(cgImage: bitmap)
+        XCTAssertEqual(pixels.colorAt(x: 0, y: 0)?.alphaComponent, 0)
+        let center = try XCTUnwrap(pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2))
+        XCTAssertEqual(center.alphaComponent, 1)
+    }
+
+    func testOCRUsesOriginalSamplesForTallAndWideRasters() throws {
+        for size in [(width: 440, height: 440), (width: 705, height: 100)] {
+            let source = try recognitionRaster(width: size.width, height: size.height)
+            XCTAssertTrue(ScreenshotImageTextRecognizer.imageForRecognition(source) === source)
+        }
+    }
+
+    private func recognitionRaster(width: Int, height: Int) throws -> CGImage {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                             bytesPerRow: 0, space: space,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 0.25, green: 0.5, blue: 0.75, alpha: 1)
+        context.fill(CGRect(x: width / 4, y: height / 4, width: width / 2, height: height / 2))
+        return try XCTUnwrap(context.makeImage())
     }
 }
 
@@ -77,10 +261,10 @@ extension ScreenshotOCRTests {
             return ScreenshotOCRWindowController(image: image, result: .init(text: "before", averageConfidence: 1),
                                                  recognizer: recognizer, defaults: nil, supportedLanguages: ["en"])
         }
-        defer { controller.dispose() }
+        defer { controller.close() }
         controller.showWindow(nil)
         controller.replaceText("edited", action: "编辑")
-        controller.close()
+        controller.hide()
         for _ in 0..<60 where original != nil { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertNil(original, "已收起的可压缩原图不应继续持有展开的像素")
         controller.showWindow(nil)
@@ -96,10 +280,10 @@ extension ScreenshotOCRTests {
         controller.textView.undoManager?.undo()
         XCTAssertEqual(controller.textView.string, "before")
         controller.toggleOriginal()
-        controller.close()
+        controller.hide()
         controller.showWindow(nil)
         XCTAssertTrue(controller.imagePreview?.image === restoredImage, "快速重开保留已解码的图片")
-        controller.close()
+        controller.hide()
         for _ in 0..<60 where controller.imagePreview?.image != nil {
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -117,11 +301,11 @@ extension ScreenshotOCRTests {
 
     func testHidingWhileRecognizingRetainsResultWithoutShowingWindowAndCanReopen() async throws {
         let recognizer = HeldScreenshotRecognizer()
-        let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil)
-        defer { controller.dispose() }
+        let controller = ScreenshotOCRWindowController(image: try fixture(), recognizer: recognizer, defaults: nil, copy: { _ in true })
+        defer { controller.close() }
         controller.showWindow(nil)
         for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
-        controller.close()
+        controller.hide()
         XCTAssertFalse(controller.window?.isVisible == true)
         await recognizer.release()
         for _ in 0..<100 where controller.isRecognizing { try await Task.sleep(for: .milliseconds(5)) }

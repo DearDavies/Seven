@@ -100,6 +100,24 @@ final class HotKeyAndSelectionTests: XCTestCase {
     }
 
     @MainActor
+    func testAllGlobalTranslationShortcutsAllowClearingWhileKeepingDefaults() {
+        let delegate = AppDelegate()
+        let managers: [(String, HotKeyManager, KeyboardShortcut)] = [
+            ("划词翻译", delegate.hotKeyManager, .selectionDefault),
+            ("截图翻译", delegate.screenshotHotKeyManager, .screenshotDefault),
+            ("输入翻译", delegate.inputHotKeyManager, .inputDefault),
+            ("翻译并替换", delegate.replacementHotKeyManager, .replacementDefault)
+        ]
+        for (label, manager, expectedDefault) in managers {
+            XCTAssertTrue(manager.allowsUnset, "\(label) should allow clearing")
+            XCTAssertEqual(manager.defaultShortcutForDisplay, expectedDefault, "\(label) should preserve its default")
+            if manager.isEnabled {
+                XCTAssertTrue(ShortcutCaptureTarget.combination(manager).canClear, "\(label) recorder should show clear button")
+            }
+        }
+    }
+
+    @MainActor
     func testImplicitShortcutLeavesConflictingSavedBindingAvailable() throws {
         let defaults = try XCTUnwrap(isolatedDefaults())
         let shortcut = KeyboardShortcut(keyCode: UInt32(kVK_F19), carbonModifiers: UInt32(controlKey | optionKey), keyLabel: "F19")
@@ -292,14 +310,6 @@ final class HotKeyAndSelectionTests: XCTestCase {
         XCTAssertNil(other.problem)
         XCTAssertEqual(other.shortcut, free, "恢复失败时保留原组合")
         other.stop()
-    }
-
-    func testShortcutSplitsIntoKeycapsInStandardOrder() {
-        let all = KeyboardShortcut(keyCode: UInt32(kVK_Space),
-                                   carbonModifiers: UInt32(cmdKey | shiftKey | optionKey | controlKey), keyLabel: "Space")
-        XCTAssertEqual(all.keyLabels, ["⌃", "⌥", "⇧", "⌘", "Space"])
-        XCTAssertEqual(all.keyLabels.joined(), all.displayName)
-        XCTAssertEqual(ShortcutCaptureView.modifierKeys(for: [.command, .option]), ["⌥", "⌘"])
     }
 
     func testCommandLetterAndSystemScreenshotCombinationsAreReserved() {

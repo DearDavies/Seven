@@ -21,7 +21,7 @@ final class ScreenshotScrollTraceTests: XCTestCase {
         let entry = try JSONDecoder().decode(ScreenshotScrollTrace.Entry.self,from:Data(entries[0].utf8))
         XCTAssertEqual(entry.match?.displacement,-40);XCTAssertEqual(entry.generation,token)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(entries[0].utf8)) as? [String:Any])
-        let allowed: Set<String> = ["time","kind","sequence","generation","rect","pixelWidth","pixelHeight","scale","wheelDeltaY","elapsedMS","match"]
+        let allowed: Set<String> = ["time","kind","sequence","generation","rect","pixelWidth","pixelHeight","scale","wheelDeltaY","elapsedMS","match","droppedFrames"]
         XCTAssertTrue(Set(json.keys).isSubset(of:allowed), "日志结构不接受页面正文、图片或任意错误信息")
         let matchFields = try XCTUnwrap(json["match"] as? [String: Any])
         XCTAssertNil(matchFields["engine"])

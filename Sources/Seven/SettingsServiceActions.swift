@@ -13,11 +13,6 @@ extension SettingsView {
         catch { serviceLoadIssue = .forError(error) }
     }
 
-    func finishServiceNameEditing() {
-        let name = serviceEditor.value.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        serviceEditor.value.name = name.isEmpty ? serviceEditor.value.provider.title : name
-    }
-
     func toggleKeyVisibility() { pageFeedback.keyIsRevealed.toggle() }
 
     @discardableResult

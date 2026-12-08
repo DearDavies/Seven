@@ -8,8 +8,8 @@ final class AppDelegateStateLintTests: XCTestCase {
     private static let protectedProperties = [
         "item", "panel", "selectionMenuItem", "screenshotMenuItem",
         "localKeyMonitor", "selectionTask", "selectionGate", "screenshotTask", "screenshotGate",
-        "hasRememberedPanelPosition", "preferredPanelHeight",
-        "replacementMenuItem", "inputMenuItem", "screenshotEditors", "scrollCapture", "ocrWindowController", "imageEntriesReady", "pendingImageURLs"
+        "hasRememberedPanelPosition", "preferredPanelHeight", "preferredPanelWidth",
+        "replacementMenuItem", "inputMenuItem", "screenshotEditors", "scrollCapture", "ocrWindowController"
     ]
 
     private static func isOwnerFile(_ name: String) -> Bool {

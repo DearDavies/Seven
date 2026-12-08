@@ -11,6 +11,10 @@ extension SettingsView {
                 SettingsShortcutRow(title:L10n.text("scrollingScreenshot"),manager:imageEntryShortcuts.scroll,allManagers:allHotKeyManagers,isRecording:$recordingLongCaptureShortcut)
                 SettingsShortcutRow(title:L10n.text("openLocalImage2"),manager:imageEntryShortcuts.file,allManagers:allHotKeyManagers,isRecording:$recordingLocalImageShortcut)
                 SettingsShortcutRow(title:L10n.text("openClipboardImage"),manager:imageEntryShortcuts.clipboard,allManagers:allHotKeyManagers,isRecording:$recordingClipboardImageShortcut)
+                if let screenshotShelfPreferences, let screenshotShelfHotKey {
+                    ScreenshotShelfShortcutRow(preferences: screenshotShelfPreferences, manager: screenshotShelfHotKey,
+                                               allManagers: allHotKeyManagers)
+                }
             }
             SettingsGroup(L10n.text("save")) {
                 SettingsPickerRow(L10n.text("saveLocation"),selection:$screenshotSaveLocation) {ForEach(ScreenshotSaveLocation.allCases){Text($0.title).tag($0)}}
@@ -22,9 +26,13 @@ extension SettingsView {
             SettingsGroup(L10n.text("shadow"),description:L10n.text("copiesAndSavedImagesIncludeTheShadow")) {
                 SettingsToggleRow(L10n.text("showShadow"),isOn:$screenshotShadowEnabled)
                 if screenshotShadowEnabled {
-                    SettingsSliderRow(title:L10n.text("intensity"),value:$screenshotShadowOpacity,range:0...1,valueLabel:"\(Int(screenshotShadowOpacity*100))%")
+                    SettingsSliderRow(title: L10n.text("intensity"), value: $screenshotShadowOpacity, range: 0...1,
+                                      valueLabel: "\(Int(screenshotShadowOpacity * 100))%", widestValueLabel: "100%")
                     SettingsShadowColorRow(title:L10n.text("color"),hex:$screenshotShadowColor)
                 }
+            }
+            if let screenshotShelfPreferences {
+                ScreenshotShelfSettings(preferences: screenshotShelfPreferences, store: screenshotShelfPreferences.store)
             }
             SettingsGroup(L10n.text("captureAids")) {
                 SettingsToggleRow(L10n.text("playCaptureSound"),isOn:$screenshotCompletionSound)
@@ -64,7 +72,8 @@ extension SettingsView {
             SettingsGroup(L10n.text("defaultShadow"),description:L10n.text("changesOnlyOnScreenAppearanceCopiesAnd")) {
                 SettingsToggleRow(L10n.text("showShadow"),isOn:$pinShadowEnabled)
                 if pinShadowEnabled {
-                    SettingsSliderRow(title:L10n.text("intensity"),value:$pinShadowOpacity,range:0...1,valueLabel:"\(Int(pinShadowOpacity*100))%")
+                    SettingsSliderRow(title: L10n.text("intensity"), value: $pinShadowOpacity, range: 0...1,
+                                      valueLabel: "\(Int(pinShadowOpacity * 100))%", widestValueLabel: "100%")
                     SettingsShadowColorRow(title:L10n.text("color"),hex:$pinShadowColor)
                 }
             }

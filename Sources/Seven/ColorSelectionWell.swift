@@ -33,7 +33,7 @@ final class ColorSelectionWell: NSColorWell, ThemeApplying {
     override var color:NSColor {didSet{needsDisplay=true;onColorChange?(color)}}
     override var needsPanelToBecomeKey:Bool {true}
     override func acceptsFirstMouse(for event:NSEvent?)->Bool {true}
-    override func viewDidMoveToWindow() {super.viewDidMoveToWindow();if window == nil {dismissSelection()}}
+    override func viewDidMoveToWindow() {super.viewDidMoveToWindow();if window == nil {dismissSelection()} else {ThemeManager.shared.register(self)}}
     private func preparePanel() {
         if Self.owner !== self {Self.owner?.dismissSelection()}
         Self.owner=self

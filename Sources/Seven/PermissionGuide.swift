@@ -45,7 +45,7 @@ final class PermissionGuide {
     private let openPane: (URL) async -> Bool
     private let isGranted: (Permission) -> Bool
     private var panel: PermissionGuidePanel?
-    private var hostingView: NSHostingView<ThemedContent<PermissionGuideView>>?
+    private var hostingView: ChromeHostingView<PermissionGuideView>?
     private var openingTask: Task<Void, Never>?
     private var activationObserver: AnyCancellable?
     private var permission: Permission?
@@ -183,12 +183,12 @@ final class PermissionGuide {
             close: { [weak self] in self?.close(returnToPreviousApp: true) },
             onDragStateChange: { [weak panel] dragging in panel?.ignoresMouseEvents = dragging }
         )
-        let size = NSHostingView(rootView: ThemedContent(content: rootView)).fittingSize
+        let size = ChromeHostingView(content: rootView).fittingSize
         // Let the panel drive content sizing so SwiftUI's intrinsic size does not overwrite the panel frame.
         if let hostingView {
-            hostingView.rootView = ThemedContent(content: rootView)
+            hostingView.content = rootView
         } else {
-            let hostingView = NSHostingView(rootView: ThemedContent(content: rootView))
+            let hostingView = ChromeHostingView(content: rootView)
             hostingView.sizingOptions = []
             self.hostingView = hostingView
             panel.contentView = hostingView
@@ -388,6 +388,7 @@ private struct PermissionGuideView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let outline = RoundedRectangle(cornerRadius: Design.PermissionGuide.radius)
         VStack(alignment: .leading, spacing: Design.PermissionGuide.contentSpacing) {
             HStack(alignment: .top, spacing: Design.PermissionGuide.headerSpacing) {
                 if isWaiting {
@@ -397,7 +398,7 @@ private struct PermissionGuideView: View {
                 } else {
                     Image(systemName: openingFailed ? "exclamationmark.triangle" : "arrowshape.up.fill")
                         .foregroundStyle(.tint)
-                        .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
+                        .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
                         .symbolEffect(.pulse, isActive: isDragging && !reduceMotion)
                         .modifier(PermissionGuideWiggle(isActive: !openingFailed && !isDragging && !reduceMotion))
                     Text(openingFailed ? L10n.text("couldNotOpenSystemSettingsTryAgain") :
@@ -435,7 +436,14 @@ private struct PermissionGuideView: View {
         .padding(.horizontal, Design.Space.m)
         .frame(width: width)
         .fixedSize(horizontal: false, vertical: true)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Design.PermissionGuide.radius))
+        .background {
+            if theme.variant == .dark {
+                outline.fill(ThemeStyle.background)
+                    .overlay { outline.strokeBorder(theme.swiftUI.separator) }
+            } else {
+                outline.fill(.ultraThinMaterial)
+            }
+        }
     }
 }
 
@@ -474,6 +482,7 @@ private final class PermissionGuidePanel: NSPanel {
 }
 
 private struct AppBundleDragCardContent: View {
+    @Environment(\.theme) private var theme
     @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     let url: URL
 
@@ -496,7 +505,7 @@ private struct AppBundleDragCardContent: View {
         }
         .padding(Design.PermissionGuide.cardInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ThemeStyle.permissionCardFill,
+        .background(theme.isSystem && theme.variant == .dark ? ThemeStyle.blockFill : ThemeStyle.permissionCardFill,
                     in: RoundedRectangle(cornerRadius: Design.PermissionGuide.cardRadius))
         .overlay {
             RoundedRectangle(cornerRadius: Design.PermissionGuide.cardRadius)
@@ -529,7 +538,7 @@ private final class AppBundleDragSourceView: NSView, NSDraggingSource {
     init(url: URL) {
         self.url = url
         super.init(frame: .zero)
-        let content = NSHostingView(rootView: ThemedContent(content: AppBundleDragCardContent(url: url)).allowsHitTesting(false))
+        let content = ChromeHostingView(content: AppBundleDragCardContent(url: url).allowsHitTesting(false))
         content.translatesAutoresizingMaskIntoConstraints = false
         addSubview(content)
         NSLayoutConstraint.activate([

@@ -1,8 +1,9 @@
 import AppKit
 
-/// Persists tool parameters only; never saves screenshots, text, selections, or the currently active tool.
+/// Persists screenshot tool options and the translation service choice without storing image or text content.
 final class ScreenshotToolPreferences {
     private var smartSelection = true
+    private static let spotlightOpacityUpdatedKey = "screenshotSpotlightOpacityUpdated.v1"
     static let smartSelectionKey = "screenshotSmartSelection.v1"
     var smartSelectionEnabled: Bool {
         get { defaults?.object(forKey: Self.smartSelectionKey) as? Bool ?? smartSelection }
@@ -18,15 +19,37 @@ final class ScreenshotToolPreferences {
         get { CGFloat(defaults?.double(forKey: "screenshotOutputCornerRadius.v1") ?? cornerRadius) }
         set { cornerRadius = Double(newValue); defaults?.set(cornerRadius, forKey: "screenshotOutputCornerRadius.v1") }
     }
+    private var translationService: TranslationProviderID?
+    var imageTranslationService: TranslationProviderID? {
+        get {
+            guard let defaults else { return translationService }
+            return defaults.string(forKey: "screenshotTranslationService.v1").map(TranslationProviderID.init(rawValue:))
+        }
+        set {
+            translationService = newValue
+            defaults?.set(newValue?.rawValue, forKey: "screenshotTranslationService.v1")
+        }
+    }
+
     init(defaults: UserDefaults? = nil) { self.defaults = defaults }
     func options(for tool: ScreenshotEditorTool) -> ScreenshotToolOptions {
         if let value = values[tool.rawValue] { return value }
-        if let data = defaults?.data(forKey: key(tool)), let value = try? JSONDecoder().decode(ScreenshotToolOptions.self, from: data) { return value }
+        if let data = defaults?.data(forKey: key(tool)),
+           var value = try? JSONDecoder().decode(ScreenshotToolOptions.self, from: data) {
+            // An untouched legacy default was also saved when changing the spotlight shape.
+            if tool == .highlight, value.opacity == 0.5, defaults?.bool(forKey: Self.spotlightOpacityUpdatedKey) == false {
+                value.opacity = Design.ScreenshotEditor.defaultFocusOpacity
+            }
+            return value
+        }
         return ScreenshotToolOptions(tool: tool)
     }
     func save(_ options: ScreenshotToolOptions, for tool: ScreenshotEditorTool) {
         values[tool.rawValue] = options
-        if let data = try? JSONEncoder().encode(options) { defaults?.set(data, forKey: key(tool)) }
+        if let data = try? JSONEncoder().encode(options) {
+            defaults?.set(data, forKey: key(tool))
+            if tool == .highlight { defaults?.set(true, forKey: Self.spotlightOpacityUpdatedKey) }
+        }
     }
     private func key(_ tool: ScreenshotEditorTool) -> String { "screenshotToolOptions.v1.\(tool.rawValue)" }
 }
@@ -52,7 +75,7 @@ struct ScreenshotToolOptions: Codable, Equatable {
         self.init(tool: tool)
         if let rgb = canvas.color.usingColorSpace(.sRGB) { color = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent].map(Double.init) }
         fillOpacity = canvas.fillOpacity
-        size = Double(canvas.width); opacity = Double(tool == .highlight ? canvas.highlightOpacity : canvas.opacity)
+        size = Double(canvas.width); opacity = Double(tool == .highlight ? canvas.visibleSpotlightOpacity : canvas.opacity)
         filled = canvas.filled; fillHasBorder = canvas.fillHasBorder; rounded = canvas.rounded
         dashed = canvas.dashed; blurred = canvas.blurred; curved = canvas.curved; focusIsEllipse = canvas.focusIsEllipse
         arrowStyle = canvas.arrowStyle.rawValue; pencilMode = canvas.pencilMode.rawValue

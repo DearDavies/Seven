@@ -38,7 +38,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
             authorize: { [weak self] in self?.authorize($0) },
             start: { [weak self] in self?.startUsing() }
         )
-        let hostingView = NSHostingView(rootView: ThemedContent(content: view))
+        let hostingView = ChromeHostingView(content: view)
         hostingView.sizingOptions = []
         window.contentView = hostingView
         window.center()

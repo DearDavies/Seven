@@ -23,6 +23,60 @@ import XCTest
 }
 
 @MainActor final class OCRImageSelectionTests: XCTestCase {
+    func testWindowWaitsForTextRecognitionAndHonorsLiveOriginalSelectionPreference() async throws {
+        let suite = "SevenTests.OriginalSelection." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: OCRWindowPreferences.showOriginal)
+        let analyzer = HeldImageAnalysis()
+        let recognizer = HeldPreviewTextRecognition()
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let image = NSImage(size: NSSize(width: 16, height: 16))
+        image.addRepresentation(bitmap)
+        let controller = ScreenshotOCRWindowController(image: image, recognizer: recognizer, defaults: defaults,
+                                                        supportedLanguages: [], copy: { _ in true }, imageAnalyzer: analyzer)
+        defer { controller.close(); analyzer.finish(LanguageCatalog.automatic) }
+        controller.showWindow(nil)
+        let preview = try XCTUnwrap(controller.imagePreview)
+
+        for _ in 0..<100 where !(await recognizer.started) { try await Task.sleep(for: .milliseconds(5)) }
+        let started = await recognizer.started
+        XCTAssertTrue(started)
+        XCTAssertTrue(analyzer.languages.isEmpty, "VisionKit must wait for the OCR task.")
+        defaults.set(false, forKey: OCRPreferences.selectOriginalText.rawValue)
+        await recognizer.finish()
+        for _ in 0..<100 where controller.isRecognizing { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(analyzer.languages.isEmpty)
+        XCTAssertEqual(controller.textView.string, "Visible text")
+
+        defaults.set(true, forKey: OCRPreferences.selectOriginalText.rawValue)
+        for _ in 0..<100 where analyzer.languages.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(analyzer.languages, [LanguageCatalog.automatic])
+        XCTAssertTrue(preview.isAnalyzing)
+        defaults.set(false, forKey: OCRPreferences.selectOriginalText.rawValue)
+        for _ in 0..<100 where preview.isAnalyzing { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(preview.isAnalyzing)
+        XCTAssertNil(preview.textOverlay.analysis)
+        let retryMenu = controller.aiServiceMenu()
+        let retry = try XCTUnwrap(retryMenu.item(withTitle: L10n.text("recognizeAgain")))
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(retry.action), to: retry.target, from: retry))
+        try await Task.sleep(for: .milliseconds(25))
+        let callsBeforeDrain = await recognizer.invocations
+        XCTAssertEqual(callsBeforeDrain, 1, "A rerun must wait for a cancelled analyzer to return.")
+        analyzer.finish(LanguageCatalog.automatic)
+        await preview.waitForAnalysisToFinish()
+        for _ in 0..<100 where await recognizer.invocations < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        let callsAfterDrain = await recognizer.invocations
+        XCTAssertEqual(callsAfterDrain, 2)
+        await recognizer.finish()
+        for _ in 0..<100 where controller.isRecognizing { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(controller.isRecognizing)
+        XCTAssertEqual(analyzer.languages.count, 1)
+        XCTAssertNil(preview.textOverlay.analysis)
+    }
+
     func testLargePreviewReleasesOriginalWhileAnalysisIsStillPending() async throws {
         let analyzer = HeldImageAnalysis()
         let context = try XCTUnwrap(CGContext(data: nil, width: 7_680, height: 4_320,
@@ -174,10 +228,10 @@ import XCTest
         for _ in 0..<100 where analyzer.languages.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(analyzer.languages, [LanguageCatalog.automatic])
         preview.recognitionLanguage = "ja-JP"
+        XCTAssertEqual(analyzer.languages, [LanguageCatalog.automatic])
+        analyzer.finish(LanguageCatalog.automatic)
         for _ in 0..<100 where analyzer.languages.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(analyzer.languages, [LanguageCatalog.automatic, "ja-JP"])
-        analyzer.finish(LanguageCatalog.automatic)
-        await Task.yield()
         XCTAssertTrue(preview.isAnalyzing, "旧响应不能结束新语言的分析")
         preview.cancelAnalysis(); analyzer.finish("ja-JP")
         try await Task.sleep(for: .milliseconds(10))
@@ -237,5 +291,22 @@ import XCTest
         preview.clearSelectionIfOutside(CGPoint(x: -500, y: -500))
         XCTAssertFalse(overlay.hasActiveTextSelection)
         XCTAssertFalse(preview.overlayView(overlay, shouldHandleKeyDownEvent: copyEvent))
+    }
+}
+
+private actor HeldPreviewTextRecognition: TextRecognizing {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private(set) var invocations = 0
+    var started: Bool { invocations > 0 }
+
+    func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
+        invocations += 1
+        await withCheckedContinuation { continuation = $0 }
+        return .init(text: "Visible text", averageConfidence: 1)
+    }
+
+    func finish() {
+        continuation?.resume()
+        continuation = nil
     }
 }

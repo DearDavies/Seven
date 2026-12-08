@@ -14,17 +14,20 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         replacementHotKeyManager: HotKeyManager,
         hotKeyManager: HotKeyManager,
         screenshotHotKeyManager: HotKeyManager,
+        imageTranslationHotKeyManager: HotKeyManager,
         pinVisibilityHotKeyManager: HotKeyManager, clipboardPinHotKeyManager: HotKeyManager,
         ocrShortcuts:OCRShortcuts? = nil,
         imageEntryShortcuts:ImageEntryShortcuts? = nil,
         closePinHotKeyManager:HotKeyManager? = nil,closeAllPinsHotKeyManager:HotKeyManager? = nil,
         regionCaptureHotKeyManager:HotKeyManager? = nil,fullCaptureHotKeyManager:HotKeyManager? = nil,previousCaptureHotKeyManager:HotKeyManager? = nil,
+        screenshotShelfPreferences: ScreenshotShelfPreferences? = nil, screenshotShelfHotKey: HotKeyManager? = nil,
         launchAtLogin: LaunchAtLoginController,
         history: HistoryStore,
         dictionaryManager: ECDictionaryManager,
         diagnostics: DiagnosticLogging,
         updater: AppUpdater,
-        crashAnalytics: CrashAnalyticsController? = nil
+        crashAnalytics: CrashAnalyticsController? = nil,
+        onMenuBarVisibilityChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.launchAtLogin = launchAtLogin
         let resolvedCrashAnalytics = crashAnalytics ?? CrashAnalyticsController.makeForCurrentApp(defaults: .standard)
@@ -43,12 +46,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             window.contentMinSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.minimumHeight)
             window.contentMaxSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.maximumHeight)
             window.setFrameAutosaveName("SevenSettingsWindowV2")
-            window.contentView = NSHostingView(rootView: SettingsView(
+            window.contentView = ChromeHostingView(content: SettingsView(
                 model: model,
                 replacementHotKeyManager: replacementHotKeyManager,
                 inputHotKeyManager: inputHotKeyManager,
                 hotKeyManager: hotKeyManager,
                 screenshotHotKeyManager: screenshotHotKeyManager,
+                imageTranslationHotKeyManager: imageTranslationHotKeyManager,
                 pinVisibilityHotKeyManager: pinVisibilityHotKeyManager, clipboardPinHotKeyManager: clipboardPinHotKeyManager,
                 regionCaptureHotKeyManager:regionCaptureHotKeyManager ?? .regionCapture(),
                 fullCaptureHotKeyManager:fullCaptureHotKeyManager ?? HotKeyManager(storageKey:"fullCaptureHotKey.v1",identifierID:8,allowsUnset:true),
@@ -58,13 +62,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 ocrShortcuts:ocrShortcuts ?? OCRShortcuts(),
                 imageEntryShortcuts:imageEntryShortcuts ?? ImageEntryShortcuts(),
                 toolbarPreferences:.shared,
+                screenshotShelfPreferences: screenshotShelfPreferences, screenshotShelfHotKey: screenshotShelfHotKey,
                 launchAtLogin: launchAtLogin,
                 history: history,
                 dictionaryManager: dictionaryManager,
                 diagnostics: diagnostics,
                 updater: updater,
                 crashAnalytics: resolvedCrashAnalytics,
-                sectionRequests: sectionRequests
+                sectionRequests: sectionRequests,
+                onMenuBarVisibilityChange: onMenuBarVisibilityChange
             ))
             window.center()
             return window

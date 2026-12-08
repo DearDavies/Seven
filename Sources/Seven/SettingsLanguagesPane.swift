@@ -11,6 +11,7 @@ extension SettingsView {
                 SettingsShortcutRow(title: L10n.text("translateTypedText"), manager: inputHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingInputShortcut)
                 SettingsShortcutRow(title: L10n.text("translateSelection"), manager: hotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingShortcut)
                 SettingsShortcutRow(title: L10n.text("translateScreenshot"), manager: screenshotHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingScreenshotShortcut)
+                SettingsShortcutRow(title: L10n.text("imageTranslation.action"), manager: imageTranslationHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingImageTranslationShortcut)
             }
             SettingsGroup(L10n.text("automaticTargetLanguage"), description: L10n.text("whenTheTargetIsSetToChoose")) {
                 SettingsLanguagePickerRow(title: L10n.text("firstLanguage"), model: model, selection: Binding(get: { model.primaryLanguage }, set: model.setPrimaryLanguage))
@@ -31,22 +32,49 @@ extension SettingsView {
             SettingsGroup(L10n.text("window")) {
                 SettingsToggleRow(L10n.text("clearTranslationWhenOpeningWindow"), isOn: $model.clearTranslationOnDismiss)
                 SettingsToggleRow(L10n.text("translation.markdown.setting"), isOn: $model.rendersCustomResultsAsMarkdown)
-                SettingsSegmentedRow(title: L10n.text("windowPosition"), selection: Binding(get: { panelPlacement }, set: { panelPlacement=$0; $0.save() }),
-                                     options: PanelPlacementMode.allCases.map { ($0, $0.title) })
-                .help(L10n.text("rememberLastPositionReturnsTheWindowTo"))
-                SettingsSliderRow(title: L10n.text("maximumInputHeight"), value: Binding(
-                    get: { Double(model.inputMaximumHeight) }, set: { model.setInputMaximumHeight(Int($0.rounded())) }
-                ), range: Double(TranslationWindowLayoutPreferences.minimumInputMaximumHeight)...Double(TranslationWindowLayoutPreferences.maximumInputMaximumHeight), valueLabel: L10n.format("approximateLineCount", Int64(approximateInputLineCount)))
+                SettingsPickerRow(L10n.text("windowPosition"), selection: $panelPlacement) {
+                    ForEach(PanelPlacementMode.allCases) { Text($0.title).tag($0) }
+                }
+                .help(L10n.text("windowPositionDescription"))
+                SettingsSliderRow(
+                    title: L10n.text("maximumInputHeight"),
+                    value: Binding(
+                        get: { Double(model.inputMaximumHeight) },
+                        set: { model.setInputMaximumHeight(Int($0.rounded())) }
+                    ),
+                    range: Double(TranslationWindowLayoutPreferences.minimumInputMaximumHeight)...Double(TranslationWindowLayoutPreferences.maximumInputMaximumHeight),
+                    valueLabel: L10n.format("approximateLineCount", Int64(approximateInputLineCount)),
+                    explanation: L10n.text("maximumInputHeightDescription"),
+                    widestValueLabel: L10n.format("approximateLineCount", Int64(maximumApproximateInputLineCount))
+                )
                 .help(L10n.text("theInputGrowsWithYourTextIt"))
-                SettingsSliderRow(title: L10n.text("maximumWindowHeight"), value: Binding(
-                    get: { model.maximumWindowHeightRatio }, set: { model.setMaximumWindowHeightRatio($0) }
-                ), range: TranslationWindowLayoutPreferences.minimumWindowHeightRatio...TranslationWindowLayoutPreferences.maximumWindowHeightRatio,
-                                  valueLabel: L10n.format("ofScreenHeight", String(describing: Int((model.maximumWindowHeightRatio * 100).rounded()))))
+                SettingsSliderRow(
+                    title: L10n.text("maximumWindowHeight"),
+                    value: Binding(
+                        get: { model.maximumWindowHeightRatio },
+                        set: { model.setMaximumWindowHeightRatio($0) }
+                    ),
+                    range: TranslationWindowLayoutPreferences.minimumWindowHeightRatio...TranslationWindowLayoutPreferences.maximumWindowHeightRatio,
+                    valueLabel: model.maximumWindowHeightRatio.formatted(.percent.precision(.fractionLength(0)).locale(L10n.locale)),
+                    explanation: L10n.text("maximumWindowHeightDescription"),
+                    accessibilityValueLabel: L10n.format("ofScreenHeight", String(Int((model.maximumWindowHeightRatio * 100).rounded())))
+                )
             }
         }
     }
     private var approximateInputLineCount: Int {
-        let lineHeight = NSLayoutManager().defaultLineHeight(for: Design.Text.content.nsFont)
-        return max(1, Int(((CGFloat(model.inputMaximumHeight) - Design.Space.m * 2) / lineHeight).rounded()))
+        Self.approximateInputLineCount(maximumHeight: model.inputMaximumHeight, fontSize: CGFloat(contentFontSize.points))
+    }
+
+    private var maximumApproximateInputLineCount: Int {
+        Self.approximateInputLineCount(
+            maximumHeight: TranslationWindowLayoutPreferences.maximumInputMaximumHeight,
+            fontSize: CGFloat(ContentFontSize.range.lowerBound)
+        )
+    }
+
+    static func approximateInputLineCount(maximumHeight: Int, fontSize: CGFloat) -> Int {
+        let lineHeight = NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: fontSize))
+        return max(1, Int(((CGFloat(maximumHeight) - Design.Space.m * 2) / lineHeight).rounded()))
     }
 }

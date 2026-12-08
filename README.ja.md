@@ -1,0 +1,198 @@
+<p align="center">
+  <img src="Resources/Seven.png" width="96" height="96" alt="Seven" />
+</p>
+
+<h1 align="center">Seven</h1>
+
+<p align="center">
+  <strong>AI翻訳・スクリーンショット注釈・オンデバイスOCRをひとつにまとめた、ネイティブ macOS メニューバーアプリ。</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/crismakes/Seven/releases/latest"><img src="https://img.shields.io/github/v/release/crismakes/Seven?label=Latest%20Release" alt="Latest Release" /></a>
+  <a href="https://github.com/crismakes/Seven/releases"><img src="https://img.shields.io/github/downloads/crismakes/Seven/total?label=Downloads" alt="Downloads" /></a>
+  <img src="https://img.shields.io/badge/macOS_14%2B-Apple_Silicon_%26_Intel-000000?logo=apple&amp;logoColor=white" alt="macOS 14+ (Apple Silicon &amp; Intel)" />
+  <img src="https://img.shields.io/badge/Apple-Notarized-2ea44f" alt="Apple Notarized" />
+  <a href="https://github.com/crismakes/Seven/actions/workflows/ci.yml"><img src="https://github.com/crismakes/Seven/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
+</p>
+
+<h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">最新リリースをダウンロード</a></h3>
+
+<p align="center">Apple 署名・公証済み · アプリ内自動アップデート対応 · MIT オープンソース</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <strong>日本語</strong> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
+</p>
+
+## 主な機能
+
+### アプリを横断した翻訳・リライト
+
+- **選択範囲・入力・スクリーンショット翻訳** —— 任意のアプリでテキストを選択、入力パネルを開く、または画像や字幕を囲むだけで翻訳。第1・第2言語から翻訳先を自動判定できます。
+- **画像内翻訳** —— 範囲を直接選択するかスクリーンショットのツールバーから開始し、訳文を画像上の元の位置へ自然に配置。元画像と訳画像の切り替え、コピー、保存、編集に対応します。
+- **翻訳して置換** —— チャット欄やエディタで選択した文章をその場で訳文へ置き換え。母語で下書きしてそのまま外国語で送信できます。
+- **マルチサービス・AI プロンプト・履歴** —— Apple 翻訳、Youdao、Google、ダウンロード可能なオフライン英中辞書に加え、OpenAI・Claude・Gemini・DeepSeek や互換エンドポイントに対応。カスタムプロンプト、Markdown 表示、読み上げ、履歴とお気に入りの JSON／Markdown 書き出しを備えます。
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-selection-translate.gif" width="400" alt="選択範囲翻訳のデモ" /><br />
+      <sub><b>選択範囲を翻訳</b> —— どのアプリでもテキストを選ぶだけで即座に翻訳</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-translate.gif" width="400" alt="スクリーンショット翻訳のデモ" /><br />
+      <sub><b>スクリーンショットを翻訳</b> —— 画像や字幕の文字を囲み、端末内で文字を認識して選択したサービスで翻訳</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-image-translation.gif" width="400" alt="画像内翻訳のデモ" /><br />
+      <sub><b>画像内翻訳</b> —— 画像内の文字をその場で翻訳して重ね合わせ、切り替えや書き出しに対応</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-translate-replace.gif" width="400" alt="翻訳して置換のデモ" /><br />
+      <sub><b>翻訳して置換</b> —— チャットや入力欄に母語で下書きし、その場で訳文に置き換え</sub>
+    </td>
+  </tr>
+</table>
+
+### キャプチャ・注釈・ピン留め
+
+- **範囲・ウィンドウ・スマート選択** —— 画面をフリーズして範囲・ウィンドウ・UI 要素を選択でき、複数ウィンドウの結合、前回の選択範囲の復元、HEX カラーコードのコピーにも対応します。
+- **非破壊注釈** —— 矢印、図形、番号付きコールアウト、テキスト、モザイク、スポットライトを追加でき、取り消し／やり直し、元解像度での PNG／JPG 書き出し、macOS 共有（画像のコピーを含む）に対応します。 スクロールキャプチャの編集画面では、画像をスクロールして確認できます。 選択範囲外の注釈は編集画面でも書き出しでも切り取られます。
+- **スクロールキャプチャ** —— 上下にスクロールしながらリアルタイムプレビュー付きで長尺画像を結合し、そのまま注釈・コピー・保存・ピン留め・文字抽出ができます。
+- **フローティングピン** —— スクリーンショットやクリップボードの画像・テキストを最前面に固定し、拡大縮小・不透明度調整やその場での再注釈を行えます。 スクリーンショットの編集画面からピン留めするときは無音です。
+- **スクリーンショット履歴** —— 通常のスクリーンショットとスクロールキャプチャは、コピー・保存・ピン留めに成功すると、この Mac に保存されます。メニューバー、ショートカット、または画面の上端・左端・右端から開けます。カードには撮影時刻とピクセルサイズが表示されます。カードをクリックするとコピーして閉じ、ドラッグすると PNG を書き出せます。カード左上の丸か ⌘ クリックで複数選択し、まとめてドラッグまたは削除できます。右クリックで OCR、画像翻訳、Finder での表示ができます。キャプチャ設定では機能のオフ、開く画面端の選択、ショートカットの設定、保存する上限の選択、履歴の消去ができます。
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-annotate.gif" width="400" alt="スクリーンショット注釈のデモ" /><br />
+      <sub><b>キャプチャ＆注釈</b> —— 非破壊ツールで自由に注釈を入れてそのまま書き出し</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-scrolling-capture.gif" width="400" alt="スクロールキャプチャのデモ" /><br />
+      <sub><b>スクロールキャプチャ</b> —— 滑らかな 60fps 結合とリアルタイムプレビューで長いページを撮影</sub>
+    </td>
+  </tr>
+</table>
+
+### オンデバイス OCR とカスタマイズ
+
+- **オンデバイス OCR とスマート整形** —— Apple Vision によるオフライン文字認識。元画像からの直接選択、段組みの自動整形、サイレントコピー、Finder・ドラッグ＆ドロップ・クリップボードからの画像取り込みに対応します。 OCR 設定で QR コードの自動認識、結果の自動コピー、元画像の文字選択をオフにできます。 スクリーンショットには OCR ウインドウも含められます。単独で OCR を起動するか、ローカル画像を編集用に開いたときも、ピン留めした OCR ウインドウは表示されたままです。
+- **AI ビジョン OCR（オプション）** —— 初回認識とサイレント OCR は常に端末内の Apple Vision を使用します。設定からビジョン対応モデルを追加でき、認識ソースを手動で切り替えるか再認識を実行したときのみ現在の画像を選択したエンドポイントへ送信します。
+- **テーマと各種設定** —— ショートカット、翻訳・OCR サービスの並び順、ツールバー、6つの UI 言語を自由に設定可能。ライト／ダークそれぞれに内蔵テーマを選べ、設定ウィンドウは macOS の外観を保ちつつアクセントカラーのみ反映します。
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-ocr.gif" width="400" alt="オンデバイスOCRのデモ" /><br />
+      <sub><b>オンデバイス OCR</b> —— 任意の範囲からテキストを抽出し、元画像と見比べながら編集・整形・翻訳</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-settings.gif" width="400" alt="設定とカスタマイズのデモ" /><br />
+      <sub><b>設定とテーマ</b> —— ショートカット、翻訳・OCR サービス、ツールバー、外観を自在にカスタマイズ</sub>
+    </td>
+  </tr>
+</table>
+
+**設定 → 一般設定**で **メニューバーアイコンを表示** をオフにできます。翻訳ショートカットを使うか Seven を開き直すと翻訳ウィンドウが表示され、タイトルバーから設定を開けます。 **設定 → 翻訳設定 → ウィンドウの位置**で **ポインタのある画面の中央** を選ぶと、その画面の使用可能領域の中央に翻訳ウィンドウが開きます。表示中のピン留めされたウィンドウは元の位置にとどまります。
+
+## URL スキームと外部連携
+
+| URL | 操作 |
+| --- | --- |
+| `seven://translate?text=Hello&from=en&to=ja` | 渡されたテキストを翻訳します。`text` を省略すると入力翻訳ウィンドウを開きます。 |
+| `seven://translate-selection` | 選択範囲を翻訳します。 |
+| `seven://translate-screenshot` | 指定した画面領域のテキストを翻訳します。 |
+| `seven://ocr` | 指定した画面領域で OCR を実行します。 |
+| `seven://screenshot` | 指定した画面領域をキャプチャします。 |
+| `seven://long-screenshot` | スクロールキャプチャを開始します。 |
+| `seven://pin-clipboard` | クリップボードの画像またはテキストをピン留めします。 |
+| `seven://settings` | 設定を開きます。 |
+
+`text` は UTF-8 でパーセントエンコードしてください。デコード後の上限は 20,000 バイトです。`from` と `to` には `en`、`zh-Hans`、`zh-Hant`、`ja` などの対応言語コードや `auto` を指定できます。省略した側には現在の言語が使われます。設定は現在のウィンドウセッションに適用され、保存済みの言語設定はそのままです。
+
+- **PopClip** — 下の 4 行を選択する（または [Seven.popcliptxt](Tools/Seven.popcliptxt) をダウンロードする）と、PopClip から拡張機能をインストールできます。選択したテキストは URL エンコードされ、Seven に渡されます。 [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
+- **Raycast** — Raycast の Create Quicklink で、画面 OCR には `seven://ocr`、Raycast で翻訳するテキストを入力するには `seven://translate?text={argument name="Text"}` を指定します。 [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **ショートカット** — 「URL を開く」アクションを追加し、上の `seven://` URL を指定して呼び出せます。
+
+ターミナルで次の例を実行します。`--variant <name>` でビルドした試用版では `seven-<name>://` を使います。
+
+```sh
+open 'seven://translate?text=Hello%20Seven&from=en&to=ja'
+```
+
+## ダウンロード
+
+**macOS 14.0（Sonoma）以降**の Apple シリコンおよび Intel Mac に対応しています。
+
+**Homebrew でインストール：**
+
+```sh
+brew install --cask crismakes/tap/seven
+```
+
+**または直接ダウンロード：**
+
+1. **Assets** から `.dmg` をダウンロードして開くか、`.zip` をダウンロードして展開します。[GitHub 最新リリース](https://github.com/crismakes/Seven/releases/latest)
+2. **Seven** を **Applications（アプリケーション）** フォルダへドラッグし、そこから起動します。
+
+Seven はアップデートを自動確認します。「設定 → 概要」から手動確認したり、「自動でダウンロードしてインストール」を有効にすることもできます。署名・公証済みリリースは[アップデートフィード](appcast.xml)で公開されています。
+
+アプリ横断の選択翻訳・「翻訳して置換」・オプションのスマート選択には**アクセシビリティ**権限が必要です。スクリーンショット・スクロールキャプチャ・スクリーンショット翻訳・画面 OCR には**画面収録**権限が必要です。
+
+## プライバシー
+
+- **テレメトリゼロ** —— 利用統計やトラッキングデータは一切収集しません。
+- **認証情報はローカル保存** —— API キーはサービスインスタンスごとにローカルファイル（ディレクトリ権限 `0700`、ファイル権限 `0600`）へ保存され、エクスポートやログには含まれません。
+- **オンデバイス OCR と明示的な外部送信** —— 初回認識とサイレント OCR は常に Apple Vision が端末内で処理します。リモートの AI ビジョン OCR サービスを手動で選択するか再認識したときのみ、現在の画像が選択したエンドポイントへ送信されます。オンライン翻訳利用時のみ選択したプロバイダへテキストを送信します。ローカル言語判定が不確かな場合、選択中のオンライン判定サービス（デフォルトは Youdao）へ最大 500 文字を送信することがありますが、設定でオンデバイス判定のみに切り替えられます。音声読み上げのデフォルトは Youdao で、再生を開始したときだけ音声を取得します。
+- **技術診断ログ** —— 正式リリースでは診断画面を非表示にしています。開発ビルドのログには処理時間やサイズなどの技術指標のみを記録し、原文・訳文・クリップボードや OCR の内容・画像・ウィンドウタイトル・認証情報は記録しません。
+
+## ソースからビルド
+
+<details>
+<summary>Seven のビルド・テスト・パッケージング</summary>
+
+ソースからのビルドとパッケージングには **Xcode 26 以降**を使用してください。パッケージの Swift ツールバージョン宣言は 5.9 ですが、固定された Markdown 依存パッケージが **Swift 6.2 以降**（Xcode 26 に同梱）を必要とします。
+
+```sh
+git clone https://github.com/crismakes/Seven.git
+cd Seven
+
+swift build
+swift test
+
+# Developer ID Application 署名証明書がない場合は初回のみ実行
+./setup-local-signing.sh
+
+./build-app.sh release
+open Seven.app
+```
+
+初回ビルド時に SwiftPM が固定された依存関係を取得します。パッケージスクリプトは `SEVEN_SIGN_IDENTITY` で指定された証明書名または SHA-1 フィンガープリントを優先し、未指定時はキーチェーンの Developer ID Application、次にローカル開発署名を使用します。`--local-signing` で Developer ID の自動検出をスキップでき、`--universal` で Apple シリコン／Intel 両対応ビルドを作成できます。分離された開発試用ビルドには `./build-app.sh release --variant dev` を使用してください。
+
+詳しくは[開発ガイドライン（簡体字中国語）](AGENTS.md)および[メンテナー向けリリースガイド（簡体字中国語）](Docs/Release.md)を参照してください。
+
+</details>
+
+## 謝辞
+
+Seven はアプリアップデートに [Sparkle](https://sparkle-project.org/)、ネイティブ Markdown レンダリングに [swift-markdown](https://github.com/swiftlang/swift-markdown)、オプションのオフライン英中辞書データに [ECDICT](https://github.com/skywind3000/ECDICT) を使用しています。
+
+また、Bob、Easydict、Snipaste といった優れた macOS ユーティリティからも多くの着想を得ています。
+
+コミュニティリンク：[LINUX DO](https://linux.do/)
+
+## ライセンスとフィードバック
+
+Seven は [MIT ライセンス](LICENSE)のもとで公開されています。バグ報告や機能提案は [GitHub Issues](https://github.com/crismakes/Seven/issues)、カスタム AI プロンプトの共有や質問は [Discussions](https://github.com/crismakes/Seven/discussions) へどうぞ。セキュリティに関する非公開の報告手順は [SECURITY.md](SECURITY.md) をご覧ください。

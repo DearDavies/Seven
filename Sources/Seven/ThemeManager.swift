@@ -17,13 +17,17 @@ final class ThemeManager {
 
     private let defaults: UserDefaults
     private let observers = NSHashTable<AnyObject>.weakObjects()
+    private let chromeWindows = NSHashTable<NSWindow>.weakObjects()
     @ObservationIgnored private weak var application: NSApplication?
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
     @ObservationIgnored private var systemColorsObservation: AnyCancellable?
     private(set) var appearanceMode: AppearanceMode
     private(set) var lightThemeID: String
     private(set) var darkThemeID: String
+    /// Full theme for content windows: translation panel, pins, OCR results, screenshot tools, history.
     private(set) var palette: ThemePalette
+    /// macOS surfaces with the theme's accent, for settings, onboarding, and permission guides.
+    private(set) var chromePalette: ThemePalette
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -34,7 +38,9 @@ final class ThemeManager {
         lightThemeID = light.id
         darkThemeID = dark.id
         let variant = ThemeVariant(mode.appearance)
-        palette = (variant == .light ? light : dark).palette(for: variant)
+        let preset = variant == .light ? light : dark
+        palette = preset.palette(for: variant)
+        chromePalette = preset.chromePalette(for: variant)
     }
 
     func start(observing application: NSApplication) {
@@ -77,9 +83,20 @@ final class ThemeManager {
         refresh()
     }
 
+    /// Views in `window` receive the chrome palette. Windows join through `ChromeHostingView`, not by calling this directly.
+    func useChromePalette(in window: NSWindow) {
+        chromeWindows.add(window)
+    }
+
+    /// Registering again is harmless; views that register before joining a window should register again once attached.
     func register(_ observer: any ThemeApplying) {
         observers.add(observer)
-        observer.applyTheme(palette)
+        observer.applyTheme(palette(for: observer))
+    }
+
+    private func palette(for observer: any ThemeApplying) -> ThemePalette {
+        guard let window = (observer as? NSView)?.window, chromeWindows.contains(window) else { return palette }
+        return chromePalette
     }
 
     private func refresh(systemColorsChanged: Bool = false) {
@@ -87,17 +104,18 @@ final class ThemeManager {
         let id = themeID(for: variant)
         let refreshSystemColors = systemColorsChanged && id == ThemePalette.systemID
         guard palette.id != id || palette.variant != variant || refreshSystemColors else { return }
-        let next: ThemePalette
         if id == ThemePalette.systemID {
             // System color instances may still compare equal; increment the revision so both SwiftUI and AppKit receive updates.
             let revision = palette.systemColorRevision &+ (refreshSystemColors ? 1 : 0)
-            next = ThemeResolver.system(variant, colorRevision: revision)
+            palette = ThemeResolver.system(variant, colorRevision: revision)
+            chromePalette = palette
         } else {
-            next = ThemePreset.resolve(id, for: variant).palette(for: variant)
+            let preset = ThemePreset.resolve(id, for: variant)
+            palette = preset.palette(for: variant)
+            chromePalette = preset.chromePalette(for: variant)
         }
-        palette = next
-        for observer in observers.allObjects {
-            (observer as? any ThemeApplying)?.applyTheme(next)
+        for case let observer as any ThemeApplying in observers.allObjects {
+            observer.applyTheme(palette(for: observer))
         }
     }
 }

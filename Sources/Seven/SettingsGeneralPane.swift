@@ -12,18 +12,32 @@ extension SettingsView {
                         Text(language.title).tag(language)
                     }
                 }
-                SettingsSegmentedRow(title: L10n.text("appearance"), selection: Binding(
-                    get: { themeManager.appearanceMode },
-                    set: { themeManager.selectAppearanceMode($0) }
-                ), options: AppearanceMode.allCases.map { ($0, $0.title) })
+                SettingsToggleRow(L10n.text("showMenuBarIcon"), isOn: $showsMenuBarIcon,
+                                  explanation: L10n.text("showMenuBarIconDescription"))
+                    .onChange(of: showsMenuBarIcon) { _, visible in onMenuBarVisibilityChange(visible) }
+                VStack(alignment: .leading, spacing: Design.Space.xs) {
+                    SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
+                        get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }
+                    ), explanation: launchAtLogin.message)
+                    if launchAtLogin.state == .requiresApproval {
+                        SettingsButtonRow(L10n.text("loginItems")) {
+                            Button(L10n.text("openLoginItemsSettings")) { launchAtLogin.openSystemSettings() }
+                        }
+                    }
+                }
+            }
+            SettingsGroup(L10n.text("appearance")) {
+                SettingsAppearanceModeRow(manager: themeManager)
                 SettingsThemePickerRow(variant: .light, manager: themeManager)
                 SettingsThemePickerRow(variant: .dark, manager: themeManager)
-                SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
-                    get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }
-                ), explanation: launchAtLogin.message)
-                if launchAtLogin.state == .requiresApproval {
-                    SettingsButtonRow(L10n.text("loginItems")) { Button(L10n.text("openLoginItemsSettings")) { launchAtLogin.openSystemSettings() } }
-                }
+                SettingsSliderRow(
+                    title: L10n.text("contentFontSize"),
+                    value: $contentFontSize.sliderValue,
+                    range: ContentFontSize.range,
+                    valueLabel: L10n.format("pointSizeValue", String(Int(contentFontSize.points))),
+                    step: 1,
+                    explanation: L10n.text("contentFontSizeDescription")
+                )
             }
             SettingsGroup(L10n.text("permissions")) {
                 SettingsPermissionRow(title: L10n.text("accessibility"), granted: SelectionReader.isAccessibilityTrusted) {

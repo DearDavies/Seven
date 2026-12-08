@@ -19,7 +19,7 @@ final class OnboardingFlowTests: XCTestCase {
         fixture.defaults.setVolatileDomain(registered, forName: registrationDomain)
         _ = SettingsStore(defaults: fixture.defaults).migrateServiceInstances()
 
-        XCTAssertTrue(flow.shouldShow(hasPendingImages: false))
+        XCTAssertTrue(flow.shouldShow(hasPendingRequests: false))
         XCTAssertEqual(fixture.status, "pending")
     }
 
@@ -28,7 +28,7 @@ final class OnboardingFlowTests: XCTestCase {
         let settings = SettingsStore(defaults: fixture.defaults)
         settings.configured = false
 
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         XCTAssertEqual(fixture.status, "completed")
         XCTAssertEqual(settings.migrateServiceInstances().filter(\.enabled).map(\.provider), [.apple])
     }
@@ -41,11 +41,11 @@ final class OnboardingFlowTests: XCTestCase {
             let fixture = try Fixture(test: self)
             let manager = capture(fixture.defaults)
             XCTAssertTrue(manager.isEnabled)
-            XCTAssertTrue(fixture.makeFlow().shouldShow(hasPendingImages: false))
+            XCTAssertTrue(fixture.makeFlow().shouldShow(hasPendingRequests: false))
 
             fixture.defaults.removeObject(forKey: OnboardingFlow.storageKey)
             manager.clear()
-            XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: false))
+            XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         }
     }
 
@@ -53,7 +53,7 @@ final class OnboardingFlowTests: XCTestCase {
         let fixture = try Fixture(test: self)
         SettingsStore(defaults: fixture.defaults).serviceInstances = []
 
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         XCTAssertEqual(fixture.status, "completed")
     }
 
@@ -61,23 +61,23 @@ final class OnboardingFlowTests: XCTestCase {
         let fixture = try Fixture(test: self)
         try Data("[]".utf8).write(to: fixture.dataDirectory.appendingPathComponent("history.json"))
 
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         XCTAssertEqual(fixture.status, "completed")
     }
 
     @MainActor func testRestartBeforeCompletionContinuesAfterStartupWritesDefaults() throws {
         let fixture = try Fixture(test: self)
-        XCTAssertTrue(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertTrue(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         _ = SettingsStore(defaults: fixture.defaults).migrateServiceInstances()
 
-        XCTAssertTrue(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertTrue(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         XCTAssertEqual(fixture.status, "pending")
     }
 
     @MainActor func testStartCompletesThenClosesAndOpensInputOnce() throws {
         let fixture = try Fixture(test: self)
         let flow = fixture.makeFlow()
-        XCTAssertTrue(flow.shouldShow(hasPendingImages: false))
+        XCTAssertTrue(flow.shouldShow(hasPendingRequests: false))
         var events: [String] = []
 
         flow.finish(.start, close: {
@@ -89,18 +89,18 @@ final class OnboardingFlowTests: XCTestCase {
         flow.finish(.start, close: { XCTFail("已经关闭") }, openInput: { XCTFail("已经打开输入翻译") })
 
         XCTAssertEqual(events, ["close", "input"])
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
     }
 
     @MainActor func testDismissViaCloseOrEscapeCompletesWithoutOpeningInput() throws {
         let fixture = try Fixture(test: self)
         let flow = fixture.makeFlow()
-        XCTAssertTrue(flow.shouldShow(hasPendingImages: false))
+        XCTAssertTrue(flow.shouldShow(hasPendingRequests: false))
 
         flow.finish(.dismiss, close: {}, openInput: { XCTFail("关闭引导不应打开输入翻译") })
 
         XCTAssertEqual(fixture.status, "completed")
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
     }
 
     @MainActor func testEscapeRequestsNativeCloseWithNoFocusedControl() throws {
@@ -132,12 +132,12 @@ final class OnboardingFlowTests: XCTestCase {
 
     @MainActor func testColdImageLaunchDefersFreshOnboardingWithoutCompletingIt() throws {
         let fixture = try Fixture(test: self)
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: true))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: true))
         XCTAssertEqual(fixture.status, "pending")
         _ = SettingsStore(defaults: fixture.defaults).migrateServiceInstances()
 
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: true))
-        XCTAssertTrue(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: true))
+        XCTAssertTrue(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         XCTAssertEqual(fixture.status, "pending")
     }
 
@@ -145,16 +145,16 @@ final class OnboardingFlowTests: XCTestCase {
         let fixture = try Fixture(test: self)
         SettingsStore(defaults: fixture.defaults).primaryLanguage = "en"
 
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: true))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: true))
         XCTAssertNil(fixture.status)
-        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingImages: false))
+        XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         XCTAssertEqual(fixture.status, "completed")
     }
 
     @MainActor func testSuccessReactionsResumeOnceAndWaitForApproval() throws {
         let fixture = try Fixture(test: self)
         let initial = fixture.makeFlow()
-        XCTAssertTrue(initial.shouldShow(hasPendingImages: false))
+        XCTAssertTrue(initial.shouldShow(hasPendingRequests: false))
         XCTAssertNil(initial.nextReaction(accessibility: true, screenRecording: true, login: .enabled))
         initial.awaitSuccess(.screenRecording)
         initial.awaitSuccess(.login)

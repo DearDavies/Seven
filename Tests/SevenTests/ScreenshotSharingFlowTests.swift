@@ -17,18 +17,17 @@ import XCTest
         root.addChildWindow(tools,ordered:.above);root.orderFrontRegardless();tools.orderFrontRegardless()
         defer{root.removeChildWindow(tools);tools.close();root.close()}
         let rootLevel=root.level,toolsLevel=tools.level
-        let service=try XCTUnwrap(NSSharingService(named:.composeEmail)),picker=NSSharingServicePicker(items:[])
         var activity:[Bool]=[]
         let session=try ScreenshotSharingSession(image:image(),windows:[root],activityChanged:{activity.append($0)})
         XCTAssertEqual(root.level,rootLevel,"打开菜单不降层")
-        session.sharingServicePicker(picker,didChoose:service)
-        session.sharingService(service,willShareItems:[])
+        session.receive(.selected)
+        session.receive(.selected)
         XCTAssertEqual(root.level,.normal);XCTAssertEqual(tools.level,.normal)
         XCTAssertTrue(root.isVisible);XCTAssertTrue(tools.isVisible);XCTAssertEqual(activity,[true])
-        session.sharingService(service,didFailToShareItems:[],error:CocoaError(.userCancelled))
+        session.hostDidExit()
         XCTAssertEqual(root.level,rootLevel);XCTAssertEqual(tools.level,toolsLevel)
         XCTAssertTrue(root.isVisible);XCTAssertTrue(tools.isVisible);XCTAssertEqual(activity,[true,false])
-        session.sharingService(service,didShareItems:[]);XCTAssertEqual(activity,[true,false],"重复回调不能重复恢复")
+        session.hostDidExit();XCTAssertEqual(activity,[true,false],"重复回调不能重复恢复")
     }
     func testSharedCompanionAndClosedWindowsAreNotResurrected() throws {
         let pin=ScreenshotPinWindowController(image:image(),preferences:ScreenshotPinPreferences());defer{pin.close()}
@@ -37,11 +36,10 @@ import XCTest
         ScreenshotAuxiliaryWindows.show(editor,activateApplication:false);defer{editor.close()}
         let root=try XCTUnwrap(editor.window),companion=try XCTUnwrap(editor.sharingCompanionWindow)
         let session=try ScreenshotSharingSession(image:image(),windows:[root,companion])
-        let service=try XCTUnwrap(NSSharingService(named:.composeEmail))
-        session.sharingService(service,willShareItems:[])
+        session.receive(.selected)
         XCTAssertEqual(root.level,.normal);XCTAssertEqual(companion.level,.normal)
         editor.close();pin.close()
-        session.sharingService(service,didShareItems:[])
+        session.hostDidExit()
         XCTAssertFalse(root.isVisible);XCTAssertFalse(companion.isVisible)
     }
     func testHiddenPinRestoresItsLevelWithoutBeingShown() throws {
@@ -49,10 +47,9 @@ import XCTest
         ScreenshotAuxiliaryWindows.show(pin,activateApplication:false)
         let root=try XCTUnwrap(pin.window),level=root.level
         let session=try ScreenshotSharingSession(image:image(),windows:[root])
-        let service=try XCTUnwrap(NSSharingService(named:.composeEmail))
-        session.sharingService(service,willShareItems:[])
+        session.receive(.selected)
         pin.setVisible(false)
-        session.sharingService(service,didShareItems:[])
+        session.hostDidExit()
         XCTAssertEqual(root.level,level);XCTAssertFalse(root.isVisible)
         pin.setVisible(true);XCTAssertTrue(root.isVisible);XCTAssertEqual(root.level,level)
     }
@@ -61,15 +58,14 @@ import XCTest
         root.isReleasedWhenClosed=false;root.orderFrontRegardless();defer{root.close()}
         var completed=0
         let session=try ScreenshotSharingSession(image:image(),windows:[root],serviceChosen:{completed+=1;root.close()})
-        let service=try XCTUnwrap(NSSharingService(named:.composeEmail)),picker=NSSharingServicePicker(items:[])
-        session.sharingServicePicker(picker,didChoose:service)
-        session.sharingService(service,willShareItems:[])
+        session.receive(.selected)
+        session.receive(.selected)
         XCTAssertEqual(completed,1);XCTAssertFalse(root.isVisible)
         XCTAssertTrue(FileManager.default.fileExists(atPath:session.fileURL.path))
-        session.sharingService(service,didFailToShareItems:[],error:CocoaError(.userCancelled))
+        session.hostDidExit()
         XCTAssertFalse(root.isVisible);XCTAssertFalse(FileManager.default.fileExists(atPath:session.fileURL.path))
         let cancelled=try ScreenshotSharingSession(image:image(),serviceChosen:{completed+=1})
-        cancelled.sharingServicePicker(picker,didChoose:nil);XCTAssertEqual(completed,1)
+        cancelled.hostDidExit();XCTAssertEqual(completed,1)
     }
     func testInitialFocusIsCanvasAndExplicitClickCanStillEditDimensions() throws {
         let cg=try XCTUnwrap(image().cgImage(forProposedRect:nil,context:nil,hints:nil))

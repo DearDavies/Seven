@@ -82,6 +82,187 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertEqual(result.width, 60)
         XCTAssertEqual(result.height, 80)
     }
+    func testScreenshotShelfHidesBeforeFreezeAndCannotOpenDuringCapture() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let screen = try XCTUnwrap(NSScreen.main)
+        let capture = FrozenCaptureFixture()
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen.frame, image: try image(width: 200, height: 160))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        let app = AppDelegate(frozenScreenshotCapture: coordinator)
+        app.screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore(directory: root),
+                                                                     defaults: try XCTUnwrap(isolatedDefaults()))
+        defer { coordinator.cancel(); app.hideScreenshotShelf() }
+        app.toggleScreenshotShelf()
+        XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
+        app.captureScreenshot()
+        XCTAssertTrue(coordinator.isCapturing)
+        XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true)
+        app.toggleScreenshotShelf()
+        XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true)
+        await waitForSelectionPanel()
+        XCTAssertEqual(capture.calls, 1)
+        coordinator.cancel()
+        app.toggleScreenshotShelf()
+        XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
+    }
+
+    func testEdgeWatcherLeavesThePointerAloneDuringCaptureAndReturnsAfterward() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let screen = try XCTUnwrap(NSScreen.main)
+        let capture = FrozenCaptureFixture()
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen.frame, image: try image(width: 200, height: 160))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        let app = AppDelegate(frozenScreenshotCapture: coordinator)
+        app.screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore(directory: root),
+                                                                     defaults: try XCTUnwrap(isolatedDefaults()))
+        app.startScreenshotShelf()
+        let watcher = app.screenshotShelfEdgeWatcher
+        defer { coordinator.cancel(); watcher.stop() }
+        XCTAssertTrue(watcher.isMonitoring, "The top edge is watched by default.")
+
+        app.captureScreenshot()
+        XCTAssertTrue(coordinator.isCapturing)
+        XCTAssertFalse(watcher.isMonitoring, "Pointer monitors make the frozen capture's tracking stutter.")
+        watcher.resumeIfIdle()
+        XCTAssertFalse(watcher.isMonitoring, "Monitors stay away while the capture runs.")
+
+        await waitForSelectionPanel()
+        coordinator.cancel()
+        XCTAssertFalse(coordinator.isCapturing)
+        watcher.resumeIfIdle()
+        XCTAssertTrue(watcher.isMonitoring, "Edge opening returns once the capture ends.")
+    }
+
+    func testCancellingVisibleSelectionDetachesFrozenPixelsFromItsWindow() async throws {
+        _ = NSApplication.shared
+        let capture = FrozenCaptureFixture()
+        let screen = try XCTUnwrap(NSScreen.main).frame
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen, image: try image(width: 200, height: 160))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(
+            capture: capture, hasPermission: { true }, windowCandidatesProvider: { [] },
+            hasAccessibilityPermission: { false })
+        coordinator.start { _ in }
+        await waitForSelectionPanel()
+        let panel = try XCTUnwrap(NSApp.windows.first { ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil && $0.isVisible })
+        coordinator.cancel()
+        XCTAssertFalse(panel.isVisible)
+        XCTAssertNil(panel.contentView, "A closed capture window must relinquish the frozen image even while AppKit retains the window.")
+    }
+
+    func testSelectionKeyboardAndRightClickCompleteTheExpectedActions() async throws {
+        _ = NSApplication.shared
+        let capture = FrozenCaptureFixture()
+        let screen = try XCTUnwrap(NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }).frame
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen, image: try image(width: 200, height: 160))]
+        let previousArea = CGRect(x: 30, y: 40, width: 120, height: 80)
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let coordinator = FrozenScreenshotCaptureCoordinator(
+            capture: capture, hasPermission: { true }, defaults: defaults,
+            windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        coordinator.rememberArea(previousArea.offsetBy(dx: screen.minX, dy: screen.minY), on: screen)
+        defer { coordinator.cancel() }
+
+        for (key, expectedArea) in [(UInt16(53), nil), (3, CGRect(origin: .zero, size: screen.size)), (15, previousArea), (nil, nil)] {
+            var received: Result<NSImage, ScreenshotTranslationError>?
+            var localSelection: CGRect?
+            coordinator.start {
+                received = $0
+                localSelection = coordinator.lastSelectionContext?.localSelection
+            }
+            await waitForSelectionPanel()
+            let panel = try XCTUnwrap(NSApp.windows.compactMap { $0 as? ScreenshotEditorOverlayPanel }.first {
+                $0.frozenSelectionView != nil && $0.isVisible
+            })
+            let selection = try XCTUnwrap(panel.frozenSelectionView)
+            if let key {
+                XCTAssertTrue(panel.firstResponder === selection)
+                let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 1, windowNumber: panel.windowNumber, context: nil, characters: "",
+                    charactersIgnoringModifiers: "", isARepeat: false, keyCode: key))
+                panel.sendEvent(event)
+            } else {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
+                    timestamp: 1, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                selection.rightMouseDown(with: event)
+            }
+            let result = try XCTUnwrap(received)
+            if let expectedArea {
+                XCTAssertEqual(try result.get().size, expectedArea.size)
+                XCTAssertEqual(localSelection, expectedArea)
+            } else {
+                guard case .failure(.cancelled) = result else { return XCTFail("The selection should be cancelled.") }
+                XCTAssertNil(localSelection)
+            }
+            XCTAssertFalse(panel.isVisible)
+            XCTAssertNil(panel.contentView)
+        }
+    }
+
+    func testDraggingIntoEditorReusesVisibleCaptureWindowAndPreservesOutputPixels() async throws {
+        _ = NSApplication.shared
+        let capture = FrozenCaptureFixture()
+        let screen = try XCTUnwrap(NSScreen.main).frame
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen, image: try image(width: Int(screen.width * 2), height: Int(screen.height * 2)))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(
+            capture: capture, hasPermission: { true }, windowCandidatesProvider: { [] },
+            hasAccessibilityPermission: { false })
+        var editor: ScreenshotEditorWindowController?
+        coordinator.start { result in
+            guard case .success(let image) = result, let context = coordinator.lastSelectionContext else { return }
+            let controller = ScreenshotEditorWindowController(
+                image: image, context: .selection(context), preferences: ScreenshotToolPreferences(),
+                overlayPanel: coordinator.takeEditorPanel())
+            editor = controller
+            controller.showWindow(nil)
+        }
+        defer { editor?.close(); coordinator.cancel() }
+        await waitForSelectionPanel()
+        let panel = try XCTUnwrap(NSApp.windows.compactMap { $0 as? ScreenshotEditorOverlayPanel }.first {
+            $0.frozenSelectionView != nil && $0.isVisible
+        })
+        let windowNumber = panel.windowNumber
+        let backdrop = try XCTUnwrap(panel.contentView)
+        let selection = try XCTUnwrap(panel.frozenSelectionView)
+        if panel.isKeyWindow { XCTAssertTrue(panel.firstResponder === selection) }
+        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 1,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        selection.mouseDown(with: try mouse(.leftMouseDown, CGPoint(x: 100, y: 100)))
+        selection.mouseDragged(with: try mouse(.leftMouseDragged, CGPoint(x: 260, y: 220)))
+        selection.mouseUp(with: try mouse(.leftMouseUp, CGPoint(x: 260, y: 220)))
+
+        let editorWindow = try XCTUnwrap(editor?.window)
+        XCTAssertTrue(editorWindow === panel)
+        XCTAssertTrue(editorWindow.contentView === backdrop)
+        XCTAssertEqual(editorWindow.windowNumber, windowNumber)
+        XCTAssertTrue(editorWindow.isVisible)
+        XCTAssertFalse(coordinator.isCapturing)
+        XCTAssertNil(coordinator.takeEditorPanel())
+        let overlay = try XCTUnwrap(panel.frozenBackdrop?.interaction as? ScreenshotEditorSelectionOverlay)
+        let output = try XCTUnwrap(ScreenshotSaving.cgImage(overlay.canvas.renderedImage()))
+        XCTAssertEqual(output.width, 320)
+        XCTAssertEqual(output.height, 240)
+        editor?.close()
+        XCTAssertNil(panel.contentView)
+    }
+
+    func testFrozenShadeRevealsOverlapsAndPreservesRoundedCorners() {
+        let bounds = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let first = CGRect(x: 20, y: 20, width: 100, height: 100)
+        let second = CGRect(x: 80, y: 80, width: 100, height: 100)
+        let shade = FrozenCaptureMask.shadePath(in: bounds, revealing: [first, second], cornerRadii: CGSize(width: 15, height: 15))
+        XCTAssertTrue(shade.contains(CGPoint(x: 15, y: 15), using: .evenOdd))
+        XCTAssertTrue(shade.contains(CGPoint(x: 21, y: 21), using: .evenOdd))
+        XCTAssertFalse(shade.contains(CGPoint(x: 50, y: 50), using: .evenOdd))
+        XCTAssertFalse(shade.contains(CGPoint(x: 95, y: 95), using: .evenOdd))
+        XCTAssertFalse(shade.contains(CGPoint(x: 160, y: 160), using: .evenOdd))
+    }
+
     func testFullScreenHandsFrozenContextToEditorWithoutKeepingItInCoordinator() async throws {
         let capture = FrozenCaptureFixture()
         let pixels = try image(width: 200, height: 160)
@@ -105,6 +286,49 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         let recrop = try XCTUnwrap(context.croppedImage(in: CGRect(x: 10, y: 20, width: 30, height: 40)))
         XCTAssertEqual(recrop.size, CGSize(width: 30, height: 40))
         XCTAssertEqual(capture.calls, 1, "改变选区仍从原冻结图裁剪，不重新访问屏幕")
+    }
+
+    func testTextSelectionGuidesShowRestoreHintAndKeepEditableSelectionHandoff() async throws {
+        _ = NSApplication.shared
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        defaults.set(true, forKey: ScreenshotCapturePreferences.crosshairKey)
+        defaults.set(true, forKey: ScreenshotCapturePreferences.magnifierKey)
+        defaults.set(false, forKey: ScreenshotCapturePreferences.hintsKey)
+        let capture = FrozenCaptureFixture()
+        let screen = CGRect(x: 0, y: 0, width: 300, height: 200)
+        capture.frames = [.init(screenFrame: screen, image: try image(width: 600, height: 400))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(
+            capture: capture, hasPermission: { true }, defaults: defaults, windowCandidatesProvider: { [] }
+        )
+        defer { coordinator.cancel() }
+        var context: FrozenSelectionContext?
+        coordinator.start(usesTextSelectionGuides: true) { result in
+            if case .success = result { context = coordinator.lastSelectionContext }
+        }
+        await waitForSelectionPanel()
+        let panel = try XCTUnwrap(NSApp.windows.first { $0.isVisible && ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil })
+        let view = try XCTUnwrap((panel as? ScreenshotEditorOverlayPanel)?.frozenSelectionView)
+        let guides = try XCTUnwrap(view.subviews.compactMap { $0 as? FrozenCaptureGuidesView }.first)
+        let magnifier = try XCTUnwrap(view.subviews.compactMap { $0 as? FrozenMagnifierView }.first)
+        func mouse(_ kind: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let start = CGPoint(x: 45, y: 42)
+        let end = CGPoint(x: 160, y: 97)
+        view.mouseMoved(with: try mouse(.mouseMoved, at: start))
+        XCTAssertTrue(guides.showsHints)
+        XCTAssertEqual(guides.hintTitle, L10n.text("selectionShortcuts"))
+        XCTAssertEqual(guides.shortcuts.map(\.0), ["R"])
+        XCTAssertEqual(guides.shortcuts.first?.1, L10n.text("capture.previousArea"))
+        XCTAssertFalse(guides.showsCrosshair)
+        XCTAssertTrue(magnifier.isHidden)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: start))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: end))
+        XCTAssertTrue(magnifier.isHidden)
+        view.mouseUp(with: try mouse(.leftMouseUp, at: end))
+        XCTAssertEqual(context?.localSelection, CGRect(x: 45, y: 42, width: 115, height: 55))
+        XCTAssertNil(coordinator.lastSelectionContext)
     }
 
     func testOCRPreviousAreaDoesNotKeepFullScreenPixels() async throws {
@@ -132,8 +356,8 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         }
         await waitForSelectionPanel()
         try autoreleasepool {
-            let panel = try XCTUnwrap(NSApp.windows.first { $0.isVisible && $0.contentView is FrozenSelectionView })
-            let view = try XCTUnwrap(panel.contentView as? FrozenSelectionView)
+            let panel = try XCTUnwrap(NSApp.windows.first { $0.isVisible && ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil })
+            let view = try XCTUnwrap((panel as? ScreenshotEditorOverlayPanel)?.frozenSelectionView)
             view.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "r",
                 charactersIgnoringModifiers: "r", isARepeat: false, keyCode: 15)))
@@ -153,7 +377,7 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
     private func waitForSelectionPanel() async {
         for _ in 0..<100 {
             let visible = autoreleasepool {
-                NSApp.windows.contains { $0.isVisible && $0.contentView is FrozenSelectionView }
+                NSApp.windows.contains { $0.isVisible && ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil }
             }
             if visible { return }
             await Task.yield()
@@ -247,6 +471,60 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
     }
     func testPreviousAreaMovesOriginWithoutChangingSize() {
         XCTAssertEqual(FrozenScreenshotCaptureCoordinator.previousArea(CGRect(x: 80, y: 65, width: 30, height: 25), fitting: CGSize(width: 100, height: 80)), CGRect(x: 70, y: 55, width: 30, height: 25))
+    }
+    func testPreviousAreaLargerThanTheDisplayIsClippedToIt() {
+        XCTAssertEqual(FrozenScreenshotCaptureCoordinator.previousArea(CGRect(x: 10, y: 5, width: 300, height: 50), fitting: CGSize(width: 100, height: 80)), CGRect(x: 0, y: 5, width: 100, height: 50))
+        XCTAssertEqual(FrozenScreenshotCaptureCoordinator.previousArea(CGRect(x: 20, y: 30, width: 60, height: 200), fitting: CGSize(width: 100, height: 80)), CGRect(x: 20, y: 0, width: 60, height: 80))
+    }
+    func testKeyboardCommandsFollowThePointerToAnotherDisplay() async throws {
+        _ = NSApplication.shared
+        let capture = FrozenCaptureFixture()
+        let start = try XCTUnwrap(NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main).frame
+        let other = CGRect(x: start.maxX + 10_000, y: start.minY, width: 300, height: 200)
+        capture.frames = [FrozenScreenshotFrame(screenFrame: start, image: try image(width: 200, height: 160)),
+                          FrozenScreenshotFrame(screenFrame: other, image: try image(width: 300, height: 200))]
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let coordinator = FrozenScreenshotCaptureCoordinator(
+            capture: capture, hasPermission: { true }, defaults: defaults,
+            windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        defer { coordinator.cancel() }
+        var received: Result<NSImage, ScreenshotTranslationError>?
+        coordinator.start { received = $0 }
+        await waitForSelectionPanel()
+        let panel = try XCTUnwrap(NSApp.windows.compactMap { $0 as? ScreenshotEditorOverlayPanel }.first {
+            $0.frame == other && $0.frozenSelectionView != nil && $0.isVisible
+        })
+        let selection = try XCTUnwrap(panel.frozenSelectionView)
+        selection.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 150, y: 100),
+            modifierFlags: [], timestamp: 1, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+        XCTAssertTrue(panel.isKeyWindow)
+        XCTAssertTrue(panel.firstResponder === selection)
+        let fullScreen = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 2,
+            windowNumber: panel.windowNumber, context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+        try XCTUnwrap(NSApp.keyWindow).sendEvent(fullScreen)
+        XCTAssertEqual(try XCTUnwrap(received).get().size, other.size)
+    }
+    func testReleasingCommandAfterCrossingDisplaysStillFinishesWindowSelection() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let panel = ScreenshotEditorOverlayPanel(
+            contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let frozen = try image(width: 100, height: 80)
+        let backdrop = FrozenScreenshotBackdrop(frame: frame, image: frozen)
+        panel.contentView = backdrop
+        var releases = 0
+        let selection = FrozenSelectionView(frame: frame, image: frozen, screenFrame: frame, candidates: [],
+            fullScreen: {}, previousArea: {}, toggleWindow: { _ in }, finishWindows: { releases += 1 }) { _, _ in }
+        backdrop.install(selection)
+        panel.orderFrontRegardless()
+        selection.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 50, y: 40),
+            modifierFlags: [.command], timestamp: 1, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+        XCTAssertTrue(panel.isKeyWindow)
+        selection.flagsChanged(with: try XCTUnwrap(NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: [], timestamp: 2,
+            windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 55)))
+        XCTAssertEqual(releases, 1)
     }
     func testPreviousAreaIsPersistedOnlyByExplicitSuccessfulExport() throws {
         let defaults = try XCTUnwrap(isolatedDefaults())
@@ -352,6 +630,41 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertFalse(coordinator.isCapturing)
     }
 
+    func testSelectionTreatsPointerJitterAsClickAndStartsDragPastThreshold() throws {
+        _ = NSApplication.shared
+        let screen = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let candidate = FrozenWindowCandidate(id: 1, frame: CGRect(x: 10, y: 10, width: 50, height: 50))
+        let frozen = try image(width: 100, height: 80)
+        let anchor = CGPoint(x: 20, y: 20)
+        let jitter = CGPoint(x: 21, y: 21)
+        let threshold = CGPoint(x: 24, y: 20)
+        let beyond = CGPoint(x: 25, y: 26)
+        func event(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        for points in [[jitter], [jitter, threshold], [jitter, beyond], [jitter, beyond, jitter]] {
+            var selectedRect: CGRect?
+            var selectedWindow: FrozenWindowCandidate?
+            let view = FrozenSelectionView(frame: screen, image: frozen, screenFrame: screen, candidates: [candidate],
+                                           fullScreen: {}, previousArea: {}, toggleWindow: { _ in }, finishWindows: {}) {
+                selectedRect = $0
+                selectedWindow = $1
+            }
+            view.mouseDown(with: try event(.leftMouseDown, at: anchor))
+            for point in points { view.mouseDragged(with: try event(.leftMouseDragged, at: point)) }
+            let end = try XCTUnwrap(points.last)
+            view.mouseUp(with: try event(.leftMouseUp, at: end))
+            if points.contains(beyond) {
+                XCTAssertNil(selectedWindow)
+                XCTAssertEqual(selectedRect, CGRect(x: anchor.x, y: anchor.y, width: end.x - anchor.x, height: end.y - anchor.y))
+            } else {
+                XCTAssertNil(selectedRect)
+                XCTAssertEqual(selectedWindow, candidate)
+            }
+        }
+    }
+
     func testCommandClicksToggleWindowsAndOnlyReleaseFinishesSelection() throws {
         _ = NSApplication.shared
         let first = FrozenWindowCandidate(id: 1, frame: CGRect(x: 10, y: 10, width: 20, height: 20))
@@ -437,6 +750,155 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         }
     }
 
+    func testTransparentWindowCaptureUsesPixelsFromItsFrozenDesktopRegion() async throws {
+        let screen = CGRect(x: -80, y: 12, width: 100, height: 80)
+        let candidate = FrozenWindowCandidate(id: 1, frame: CGRect(x: -92, y: 65, width: 30, height: 20))
+        let desktop = try XCTUnwrap(CGContext(data: nil, width: 200, height: 160, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        desktop.setFillColor(NSColor.blue.cgColor)
+        desktop.fill(CGRect(x: 0, y: 0, width: 200, height: 160))
+        desktop.setFillColor(NSColor.red.cgColor)
+        desktop.fill(CGRect(x: 0, y: 100, width: 50, height: 60))
+        let frame = FrozenScreenshotFrame(screenFrame: screen, image: try XCTUnwrap(desktop.makeImage()))
+        let capture = FrozenCaptureFixture()
+        capture.frames = [frame]
+        let windows = IndependentWindowFixture()
+        windows.image = try solid(NSColor(deviceRed: 0, green: 0, blue: 0, alpha: 0), size: candidate.frame.size)
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCapture: windows)
+        var result: Result<NSImage, ScreenshotTranslationError>?
+        let completion = expectation(description: "Window capture completed")
+        coordinator.captureWindows([candidate], on: screen) {
+            result = $0
+            XCTAssertEqual(coordinator.lastSelectionContext?.localSelection, CGRect(x: 0, y: 53, width: 18, height: 20))
+            completion.fulfill()
+        }
+        await fulfillment(of: [completion], timeout: 2)
+        let output = try XCTUnwrap(result).get()
+        XCTAssertEqual(output.size, CGSize(width: 18, height: 20))
+        let bitmap = try XCTUnwrap(ScreenshotSaving.bitmap(output))
+        XCTAssertEqual(bitmap.pixelsWide, 36)
+        XCTAssertEqual(bitmap.pixelsHigh, 40)
+        let pixel = try XCTUnwrap(bitmap.colorAt(x: 10, y: 10)?.usingColorSpace(.deviceRGB))
+        XCTAssertEqual(pixel.alphaComponent, 1, accuracy: 0.01)
+        XCTAssertEqual(pixel.redComponent, 1, accuracy: 0.01)
+        XCTAssertEqual(pixel.blueComponent, 0, accuracy: 0.01)
+    }
+
+    func testVisiblePixelKeepsIndependentWindowPixelsAndTheirTransparency() async throws {
+        let screen = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let candidate = FrozenWindowCandidate(id: 1, frame: CGRect(x: 30, y: 20, width: 20, height: 20))
+        let capture = FrozenCaptureFixture()
+        capture.frames = [.init(screenFrame: screen, image: try image(width: 200, height: 160))]
+        let window = try XCTUnwrap(CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        window.setFillColor(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1 / 255).cgColor)
+        window.fill(CGRect(x: 39, y: 0, width: 1, height: 1))
+        let windows = IndependentWindowFixture()
+        windows.image = NSImage(cgImage: try XCTUnwrap(window.makeImage()), size: candidate.frame.size)
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCapture: windows)
+        var result: Result<NSImage, ScreenshotTranslationError>?
+        let completion = expectation(description: "Window capture completed")
+        coordinator.captureWindows([candidate], on: screen) {
+            result = $0
+            completion.fulfill()
+        }
+        await fulfillment(of: [completion], timeout: 2)
+        let bitmap = try XCTUnwrap(ScreenshotSaving.bitmap(try XCTUnwrap(result).get()))
+        XCTAssertEqual(try XCTUnwrap(bitmap.colorAt(x: 10, y: 10)).alphaComponent, 0)
+        let visible = try XCTUnwrap(bitmap.colorAt(x: 39, y: 39))
+        XCTAssertGreaterThan(visible.alphaComponent, 0)
+        XCTAssertLessThan(visible.alphaComponent, 0.01)
+    }
+
+    func testScreenshotEntriesFreezeBeforeHidingEitherOCRWindowState() async throws {
+        _ = NSApplication.shared
+        let capture = SuspendedFrozenCapture()
+        defer { capture.finishOutstandingRequests() }
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true }, defaults: defaults)
+        let screen = CGRect(x: 0, y: 0, width: 100, height: 80)
+        coordinator.rememberArea(CGRect(x: 20, y: 20, width: 40, height: 30), on: screen)
+        let delegate = AppDelegate(frozenScreenshotCapture: coordinator)
+        let entries: [(String, (AppDelegate) -> Void)] = [
+            ("region", { $0.captureScreenshot() }), ("full screen", { $0.captureFullScreen() }),
+            ("previous area", { $0.capturePreviousArea() }), ("image translation", { $0.captureImageTranslation() }),
+            ("scroll", { $0.captureLongScreenshot() }), ("screenshot translation", { $0.screenshotTranslate() })
+        ]
+        for pinned in [false, true] {
+            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            defer { ocr.close() }
+            if pinned { ocr.togglePin() }
+            delegate.ocrWindowController = ocr
+            for (label, start) in entries {
+                ocr.showWindow(nil)
+                let freeze = expectation(description: label)
+                var request: Int?
+                capture.onRequest = { index in
+                    request = index
+                    XCTAssertTrue(ocr.window?.isVisible == true, "\(label), pinned: \(pinned)")
+                    freeze.fulfill()
+                }
+                start(delegate)
+                await fulfillment(of: [freeze], timeout: 2)
+                delegate.cancelScreenshotWork()
+                if let request { capture.complete(request, with: []) }
+            }
+        }
+    }
+
+    func testStandaloneOCRHidesOnlyTheUnpinnedWindowBeforeFreeze() async throws {
+        _ = NSApplication.shared
+        let capture = SuspendedFrozenCapture()
+        defer { capture.finishOutstandingRequests() }
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()))
+        let delegate = AppDelegate(frozenScreenshotCapture: coordinator)
+        for pinned in [false, true] {
+            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            defer { ocr.close() }
+            if pinned { ocr.togglePin() }
+            delegate.ocrWindowController = ocr
+            ocr.showWindow(nil)
+            let freeze = expectation(description: "Standalone OCR freezes the screen")
+            capture.onRequest = { _ in
+                XCTAssertEqual(ocr.window?.isVisible, pinned)
+                freeze.fulfill()
+            }
+            delegate.captureOCR()
+            await fulfillment(of: [freeze], timeout: 2)
+            delegate.cancelScreenshotWork()
+            capture.finishOutstandingRequests()
+        }
+    }
+
+    func testFrozenSelectionTakingFocusHidesOnlyTheUnpinnedOCRWindow() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let panel = ScreenshotEditorOverlayPanel(
+            contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let frozen = try image(width: 100, height: 80)
+        let backdrop = FrozenScreenshotBackdrop(frame: frame, image: frozen)
+        panel.contentView = backdrop
+        let selection = FrozenSelectionView(frame: frame, image: frozen, screenFrame: frame, candidates: [],
+            fullScreen: {}, previousArea: {}, toggleWindow: { _ in }, finishWindows: {}) { _, _ in }
+        backdrop.install(selection)
+
+        for pinned in [false, true] {
+            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            defer { ocr.close() }
+            if pinned { ocr.togglePin() }
+            ocr.showWindow(nil)
+            XCTAssertTrue(ocr.window?.isVisible == true)
+            // Deliver AppKit's focus event without depending on which application owns the desktop.
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: panel)
+            XCTAssertEqual(ocr.window?.isVisible, pinned)
+        }
+    }
+
     func testMultiWindowCaptureFailureDoesNotDeliverPartialComposite() async throws {
         let fixture = IndependentWindowFixture()
         fixture.image = try solid(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1), size: NSSize(width: 20, height: 20))
@@ -473,12 +935,12 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         coordinator.start { result in
             completions += 1
             if case .success = result {
-                maskVisibleAtHandoff = NSApp.windows.contains { $0.contentView is FrozenSelectionView && $0.isVisible }
+                maskVisibleAtHandoff = NSApp.windows.contains { ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil && $0.isVisible }
             }
         }
         await waitForSelectionPanel()
-        let panel = try XCTUnwrap(NSApp.windows.first { $0.isVisible && $0.contentView is FrozenSelectionView })
-        let view = try XCTUnwrap(panel.contentView as? FrozenSelectionView)
+        let panel = try XCTUnwrap(NSApp.windows.first { $0.isVisible && ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil })
+        let view = try XCTUnwrap((panel as? ScreenshotEditorOverlayPanel)?.frozenSelectionView)
         func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 1,
                 windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
@@ -556,13 +1018,14 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
 
 extension FrozenScreenshotCaptureTests {
     func testExplicitTranslationWindowCanBeSelectedWithoutAllowingDockOverlays() {
-        func item(_ id: Int, layer: Int) -> [String: Any] {
+        func item(_ id: Int, layer: Int, alpha: Double = 1) -> [String: Any] {
             [kCGWindowNumber as String: NSNumber(value: id), kCGWindowLayer as String: layer,
-             kCGWindowBounds as String: ["X": 10, "Y": 10, "Width": 300, "Height": 200]]
+             kCGWindowAlpha as String: alpha, kCGWindowBounds as String: ["X": 10, "Y": 10, "Width": 300, "Height": 200]]
         }
         let items = [item(1, layer: Int(NSWindow.Level.statusBar.rawValue)),
-                     item(2, layer: Int(CGWindowLevelForKey(.dockWindow))), item(3, layer: 0)]
-        let candidates = FrozenWindowCandidate.candidates(from: items, primaryScreenTop: 1000, includingWindowIDs: [1])
+                     item(2, layer: Int(CGWindowLevelForKey(.dockWindow))), item(3, layer: 0),
+                     item(4, layer: 0, alpha: 0), item(5, layer: Int(NSWindow.Level.statusBar.rawValue), alpha: 0)]
+        let candidates = FrozenWindowCandidate.candidates(from: items, primaryScreenTop: 1000, includingWindowIDs: [1, 5])
         XCTAssertEqual(candidates.map(\.id), [1, 3])
     }
 
@@ -577,5 +1040,15 @@ extension FrozenScreenshotCaptureTests {
         let bitmap = try XCTUnwrap(ScreenshotSaving.bitmap(enlarged))
         XCTAssertEqual(try XCTUnwrap(bitmap.colorAt(x: 1, y: 1)).alphaComponent, 0, accuracy: 0.01)
         XCTAssertGreaterThan(try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)).alphaComponent, 0.99)
+    }
+
+    func testShadePathClampsOversizedCornerRadiiPerRect() {
+        let bounds = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let small = CGRect(x: 10, y: 10, width: 12, height: 12)
+        let large = CGRect(x: 50, y: 50, width: 100, height: 80)
+        let path = FrozenCaptureMask.shadePath(in: bounds, revealing: [small, large], cornerRadii: CGSize(width: 24, height: 24))
+        XCTAssertFalse(path.contains(CGPoint(x: 16, y: 16), using: .evenOdd))
+        XCTAssertFalse(path.contains(CGPoint(x: 100, y: 90), using: .evenOdd))
+        XCTAssertTrue(path.contains(CGPoint(x: 2, y: 2), using: .evenOdd))
     }
 }

@@ -3,6 +3,12 @@ import AppKit
 @MainActor
 struct ResultMarkdownRenderer {
     let palette: ThemePalette
+    let contentSize: CGFloat
+
+    init(palette: ThemePalette, contentSize: CGFloat = Design.Text.content.size) {
+        self.palette = palette
+        self.contentSize = contentSize
+    }
 
     static let codeBlockAttribute = NSAttributedString.Key("SevenMarkdownCodeBlock")
     static let quoteDepthAttribute = NSAttributedString.Key("SevenMarkdownQuoteDepth")
@@ -21,7 +27,7 @@ struct ResultMarkdownRenderer {
                 append(runs, paragraph: paragraph, marker: block.listMarker, terminatesParagraph: hasNextBlock, to: output)
             case .heading(let level, let runs):
                 let scale = 1 + CGFloat(max(1, 5 - level)) * 0.08
-                append(runs, paragraph: paragraph, size: Design.Text.content.size * scale, bold: true,
+                append(runs, paragraph: paragraph, size: contentSize * scale, bold: true,
                        terminatesParagraph: hasNextBlock, to: output)
             case .code(let code):
                 paragraph.lineSpacing = 2
@@ -112,12 +118,13 @@ struct ResultMarkdownRenderer {
         style.lineSpacing = 4
         style.paragraphSpacing = block.indent > 0 ? 3 : 7
         let quoteIndent = CGFloat(block.quoteDepth) * Design.Space.m
-        let listIndent = CGFloat(block.indent) * Design.Text.content.size
+        let listIndent = CGFloat(block.indent) * contentSize
         style.headIndent = quoteIndent + listIndent
         style.firstLineHeadIndent = style.headIndent
         if let marker = block.listMarker {
-            let markerWidth = (marker as NSString).size(withAttributes: [.font: Design.Text.content.nsFont]).width
-            style.headIndent += max(Design.Text.content.size, markerWidth + Design.Space.s)
+            let font = NSFont.systemFont(ofSize: contentSize)
+            let markerWidth = (marker as NSString).size(withAttributes: [.font: font]).width
+            style.headIndent += max(contentSize, markerWidth + Design.Space.s)
             style.tabStops = [NSTextTab(textAlignment: .left, location: style.headIndent)]
         }
         style.headerLevel = {
@@ -129,7 +136,7 @@ struct ResultMarkdownRenderer {
 
     private func append(
         _ runs: [ResultMarkdownDocument.Run], paragraph: NSParagraphStyle,
-        marker: String? = nil, size: CGFloat = Design.Text.content.size, bold: Bool = false,
+        marker: String? = nil, size: CGFloat? = nil, bold: Bool = false,
         terminatesParagraph: Bool = true, to output: NSMutableAttributedString
     ) {
         if let marker { output.append(attributed(.init(text: marker + "\t"), paragraph: paragraph, size: size)) }
@@ -144,9 +151,10 @@ struct ResultMarkdownRenderer {
 
     private func attributed(
         _ run: ResultMarkdownDocument.Run, paragraph: NSParagraphStyle,
-        size: CGFloat = Design.Text.content.size, bold: Bool = false, color: ThemeToken = .ink
+        size: CGFloat? = nil, bold: Bool = false, color: ThemeToken = .ink
     ) -> NSAttributedString {
         let weight: NSFont.Weight = bold || run.style.contains(.bold) ? .semibold : .regular
+        let size = size ?? contentSize
         var font = run.style.contains(.code)
             ? NSFont.monospacedSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight)
         if run.style.contains(.italic) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
@@ -164,7 +172,7 @@ struct ResultMarkdownRenderer {
     private func preferredColumnWidths(_ rows: [[[ResultMarkdownDocument.Run]]], count: Int) -> [CGFloat] {
         var widths = Array(repeating: Self.minimumTableColumnWidth, count: count)
         for (rowIndex, row) in rows.enumerated() {
-            let font = NSFont.systemFont(ofSize: Design.Text.content.size, weight: rowIndex == 0 ? .semibold : .regular)
+            let font = NSFont.systemFont(ofSize: contentSize, weight: rowIndex == 0 ? .semibold : .regular)
             for (column, runs) in row.prefix(count).enumerated() {
                 let text = runs.map(\.text).joined()
                 // Measure a bounded sample. Very long cells wrap inside their column.

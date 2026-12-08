@@ -34,7 +34,7 @@ final class SettingsPageFeedback {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case translation, service, speech, history, screenshot, pin, toolbar, ocr, general, about
+    case translation, service, speech, history, screenshot, pin, toolbar, ocr, ocrService, general, about
 #if DEBUG || SEVEN_DEVELOPMENT
     case diagnostics
 #endif
@@ -50,6 +50,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .pin: return L10n.text("pinnedImages")
         case .toolbar: return L10n.text("toolbar")
         case .ocr: return L10n.text("ocrSettings")
+        case .ocrService: return L10n.text("ocr.servicesTitle")
         case .general: return L10n.text("generalSettings")
         case .about: return L10n.text("about")
 #if DEBUG || SEVEN_DEVELOPMENT
@@ -57,6 +58,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 #endif
         }
     }
+    private static let serviceIconTint = Color(red: 0.05, green: 0.54, blue: 0.73)
+
     var sidebarIcon: SettingsSidebarIcon {
         switch self {
         case .translation:
@@ -67,7 +70,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
                 symbolSize: Design.Settings.sidebarLargeSymbolSize
             )
         case .service:
-            return SettingsSidebarIcon("globe", tint: Color(red: 0.05, green: 0.54, blue: 0.73))
+            return SettingsSidebarIcon("globe", tint: Self.serviceIconTint)
         case .speech:
             return SettingsSidebarIcon("speaker.wave.2.fill", tint: Color(red: 0.57, green: 0.25, blue: 0.81))
         case .history:
@@ -79,6 +82,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
                                        symbolSize: Design.Settings.sidebarLargeSymbolSize)
         case .toolbar:
             return SettingsSidebarIcon("slider.horizontal.3", tint: Color(red: 0.07, green: 0.53, blue: 0.53))
+        case .ocrService:
+            return SettingsSidebarIcon("server.rack", tint: Self.serviceIconTint)
         case .ocr:
             return SettingsSidebarIcon("text.viewfinder", tint: Color(red: 0.80, green: 0.41, blue: 0.12))
         case .general: return SettingsSidebarIcon("gearshape.fill")
@@ -98,6 +103,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .pin: return L10n.text("settings.sidebar.pins")
         case .toolbar: return L10n.text("settings.sidebar.toolbar")
         case .ocr: return L10n.text("settings.sidebar.recognition")
+        case .ocrService: return L10n.text("service")
         case .general: return L10n.text("settings.sidebar.basics")
         case .about: return L10n.text("settings.sidebar.about")
         default: return title
@@ -120,7 +126,7 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
         switch self {
         case .translation: return [.translation, .service, .speech, .history]
         case .screenshot: return [.screenshot, .pin, .toolbar]
-        case .ocr: return [.ocr]
+        case .ocr: return [.ocr, .ocrService]
         case .general:
 #if DEBUG || SEVEN_DEVELOPMENT
             return [.general, .about, .diagnostics]
@@ -137,6 +143,7 @@ struct SettingsView: View {
     @ObservedObject var inputHotKeyManager: HotKeyManager
     @ObservedObject var hotKeyManager: HotKeyManager
     @ObservedObject var screenshotHotKeyManager: HotKeyManager
+    @ObservedObject var imageTranslationHotKeyManager: HotKeyManager
     @ObservedObject var pinVisibilityHotKeyManager: HotKeyManager
     @ObservedObject var clipboardPinHotKeyManager: HotKeyManager
     @ObservedObject var regionCaptureHotKeyManager:HotKeyManager
@@ -147,6 +154,8 @@ struct SettingsView: View {
     let ocrShortcuts:OCRShortcuts
     let imageEntryShortcuts:ImageEntryShortcuts
     @ObservedObject var toolbarPreferences:ScreenshotToolbarPreferences
+    let screenshotShelfPreferences: ScreenshotShelfPreferences?
+    let screenshotShelfHotKey: HotKeyManager?
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @ObservedObject var history: HistoryStore
     @ObservedObject var dictionaryManager: ECDictionaryManager
@@ -154,10 +163,12 @@ struct SettingsView: View {
     @ObservedObject var updater: AppUpdater
     @ObservedObject var crashAnalytics: CrashAnalyticsController
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
+    let onMenuBarVisibilityChange: (Bool) -> Void
 
     @ObservedObject var interfaceLanguage = InterfaceLanguageState.shared
     @State private var selection: SettingsSection = .translation
     @State var selectedService: TranslationProviderID?
+    @StateObject private var ocrDraft = SettingsOCRServiceDraft()
     @StateObject var serviceEditor = SettingsServiceDraft()
     let pageFeedback = SettingsPageFeedback()
     @State var apiKeyFocused = false
@@ -175,9 +186,12 @@ struct SettingsView: View {
     @State var recordingInputShortcut = false
     @State var recordingReplacementShortcut = false
     var themeManager = ThemeManager.shared
-    @State var panelPlacement = PanelPlacementMode.stored()
+    @ObservedObject var contentFontSize = ContentFontSize.shared
+    @AppStorage(PanelPlacementMode.storageKey) var panelPlacement = PanelPlacementMode.remember
+    @AppStorage(SettingsStore.menuBarIconVisibilityKey) var showsMenuBarIcon = true
     @State var recordingShortcut = false
     @State var recordingScreenshotShortcut = false
+    @State var recordingImageTranslationShortcut = false
     @AppStorage(ScreenshotShadowPreferences.captureEnabled) var screenshotShadowEnabled=false
     @AppStorage(ScreenshotShadowPreferences.captureOpacity) var screenshotShadowOpacity=Design.ScreenshotShadow.defaultOpacity
     @AppStorage(ScreenshotShadowPreferences.captureColor) var screenshotShadowColor="000000"
@@ -193,6 +207,7 @@ struct SettingsView: View {
     @State var recordingFullCaptureShortcut=false
     @State var recordingPreviousCaptureShortcut=false
     @AppStorage(FrozenCapturePurpose.ocr.smartSelectionKey) var ocrSmartSelectionEnabled = true
+    @AppStorage(OCRMode.silentCompletionSoundKey) var silentOCRCompletionSound = OCRMode.defaultSilentCompletionSound
     @AppStorage(FrozenCapturePurpose.translation.smartSelectionKey) var translationSmartSelectionEnabled = true
     @AppStorage(OCRRecognitionLanguages.preferenceKey) var ocrRecognitionLanguage = LanguageCatalog.automatic
     @State var recordingOCRMode:OCRMode?
@@ -224,9 +239,10 @@ struct SettingsView: View {
 #endif
     @State var screenCaptureTrusted = CGPreflightScreenCaptureAccess()
 
-    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers }
+    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers + [screenshotShelfHotKey].compactMap { $0 } }
 
-    var body: some View { ThemedContent(content: navigation, manager: themeManager) }
+    /// The settings window hosts this in `ChromeHostingView`, which supplies the chrome-scoped theme.
+    var body: some View { navigation }
 
     private var navigation: some View {
         splitNavigation
@@ -238,6 +254,13 @@ struct SettingsView: View {
                 Button(L10n.text("save")) { saveServiceAndDepart() }
                 Button(L10n.text("donTSave"), role: .destructive) { serviceEditor.discardAndDepart() }
                 Button(L10n.text("cancel"), role: .cancel) { serviceEditor.cancelDeparture() }
+            } message: {
+                Text(L10n.text("thisServiceHasUnsavedChanges"))
+            }
+            .alert(L10n.text("saveChangesToThisService"), isPresented: $ocrDraft.confirmsDeparture) {
+                Button(L10n.text("save")) { ocrDraft.finishDeparture(in: .shared, saving: true) }
+                Button(L10n.text("donTSave"), role: .destructive) { ocrDraft.finishDeparture(in: .shared, saving: false) }
+                Button(L10n.text("cancel"), role: .cancel) { ocrDraft.cancelDeparture() }
             } message: {
                 Text(L10n.text("thisServiceHasUnsavedChanges"))
             }
@@ -286,10 +309,16 @@ struct SettingsView: View {
         .onChange(of: selectedService) { prepareServiceDraft() }
         .overlay {
             SettingsServiceCloseGuard { window in
+                if selection == .ocrService {
+                    guard ocrDraft.needsDepartureConfirmation else { return true }
+                    ocrDraft.requestDeparture { window.performClose(nil) }
+                    return false
+                }
                 guard serviceEditor.hasChanges else { return true }
                 serviceEditor.requestDeparture { window.performClose(nil) }
                 return false
             } onClose: {
+                ocrDraft.cancelOperations()
                 clearPageFeedback()
                 launchAtLogin.refresh()
             }
@@ -303,10 +332,15 @@ struct SettingsView: View {
                           explanation: L10n.text("detectInterfaceElementsAutomatically"))
     }
 
+    private func requestSettingsDeparture(_ action: @escaping () -> Void) {
+        if selection == .ocrService { ocrDraft.requestDeparture(action) }
+        else { serviceEditor.requestDeparture(action) }
+    }
+
     private var sidebarSelection: Binding<SettingsSection> {
         Binding(get: { selection }, set: { next in
             guard next != selection else { return }
-            serviceEditor.requestDeparture {
+            requestSettingsDeparture {
                 clearPageFeedback()
                 if selection == .general || next == .general { launchAtLogin.refresh() }
                 selection = next
@@ -372,7 +406,7 @@ struct SettingsView: View {
     }
 
     private func pageTitleItem(_ title: String) -> some ToolbarContent {
-        let palette = themeManager.palette
+        let palette = themeManager.chromePalette
         return ToolbarItem(id: "settings.pageTitle", placement: .navigation) {
             Text(title)
                 .font(Design.Text.settingsPageTitle.font)
@@ -392,6 +426,7 @@ struct SettingsView: View {
         case .pin: pinPane
         case .toolbar: toolbarPane
         case .ocr:ocrPane
+        case .ocrService: SettingsOCRServices(store: .shared, translations: model, draft: ocrDraft, recognitionLanguage: $ocrRecognitionLanguage)
         case .about: aboutPane
         case .service: servicePane
         case .speech: speechPane
@@ -407,14 +442,22 @@ private struct SettingsUpdateShortcut: View {
     @Environment(\.theme) private var theme
     @ObservedObject var updater: AppUpdater
 
+    private var canActivate: Bool { updater.canCheckForUpdates }
+
     var body: some View {
         Button(action: updater.installAvailableUpdate) {
-            Label(L10n.text("about.updateAvailable"), systemImage: "arrow.down.circle")
+            let label = Label(L10n.text("about.updateAvailable"), systemImage: "arrow.down.circle")
                 .frame(maxWidth: .infinity)
+            if theme.usesNativeAccent || !canActivate {
+                label
+            } else {
+                label.foregroundStyle(theme.swiftUI.onAccent)
+            }
         }
-        .buttonStyle(.bordered)
-        .tint(theme.isSystem ? nil : theme.swiftUI.accentFill)
-        .disabled(!updater.canCheckForUpdates)
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .tint(theme.swiftUI.accentFill)
+        .disabled(!canActivate)
         .padding(Design.Space.m)
     }
 }
