@@ -46,8 +46,4 @@ extension AppDelegate {
         let alert = NSAlert(); alert.messageText = L10n.text("couldNotOpenImage"); alert.informativeText = error.localizedDescription
         alert.runModal()
     }
-    func application(_ application: NSApplication, open urls: [URL]) {
-        guard imageEntriesReady else { pendingImageURLs.append(contentsOf: urls); return }
-        openImageFiles(urls)
-    }
 }

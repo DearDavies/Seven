@@ -96,6 +96,32 @@
   </tr>
 </table>
 
+Puedes desactivar **Mostrar el icono en la barra de menús** en **Ajustes → Configuración general**. Usa un atajo de traducción o vuelve a abrir Seven para mostrar la ventana de traducción y abrir Ajustes desde la barra de título. En **Ajustes → Configuración de traducción → Posición de la ventana**, elige **Centrar en la pantalla del puntero** para abrir la ventana en el centro del área disponible de esa pantalla. Una ventana fijada y visible conserva su posición.
+
+## Esquema URL e integraciones
+
+| URL | Acción |
+| --- | --- |
+| `seven://translate?text=Hello&from=en&to=ja` | Traduce el texto enviado. Si se omite `text`, abre la ventana para escribir. |
+| `seven://translate-selection` | Traduce el texto seleccionado. |
+| `seven://translate-screenshot` | Traduce el texto de una región de la pantalla. |
+| `seven://ocr` | Ejecuta OCR en una región de la pantalla. |
+| `seven://screenshot` | Captura una región de la pantalla. |
+| `seven://long-screenshot` | Inicia una captura con desplazamiento. |
+| `seven://pin-clipboard` | Fija una imagen o texto del portapapeles. |
+| `seven://settings` | Abre Ajustes. |
+
+Codifica `text` como UTF-8 con porcentajes. Seven admite hasta 20 000 bytes después de decodificarlo. Los parámetros opcionales `from` y `to` aceptan códigos compatibles como `en`, `zh-Hans`, `zh-Hant` o `ja`, además de `auto`. Al omitir un parámetro, se usa el idioma actual de ese lado. Los parámetros se aplican a la sesión actual de la ventana y conservan las preferencias de idioma guardadas.
+
+- **PopClip** — Descarga la extensión y ábrela con PopClip, o selecciona todo su contenido y elige instalar la extensión en PopClip. La extensión envía a Seven el texto seleccionado con codificación URL. [Seven.popcliptxt](Tools/Seven.popcliptxt) · [PopClip](https://www.popclip.app/dev/url-actions)
+- **Raycast** — Abre Create Quicklink en Raycast. Usa `seven://ocr` para iniciar OCR de pantalla o `seven://translate?text={argument name="Text"}` para escribir en Raycast el texto que quieres traducir. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+
+Ejecuta el siguiente ejemplo en Terminal. Una versión de prueba compilada con `--variant <name>` usa `seven-<name>://`.
+
+```sh
+open 'seven://translate?text=Hello%20Seven&from=en&to=ja'
+```
+
 ## Descarga
 
 Seven funciona en **macOS 14.0 (Sonoma) o posterior** en Apple Silicon e Intel.

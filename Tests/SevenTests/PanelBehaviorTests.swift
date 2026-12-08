@@ -161,11 +161,40 @@ final class PanelBehaviorTests: XCTestCase {
         let defaults = try XCTUnwrap(isolatedDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let fallback = PanelPlacementMode.stored(in: defaults)
-        let alternate = try XCTUnwrap(PanelPlacementMode.allCases.first { $0 != fallback })
-        alternate.save(in: defaults)
-        XCTAssertEqual(PanelPlacementMode.stored(in: defaults), alternate)
+        defaults.set(PanelPlacementMode.screenCenter.rawValue, forKey: PanelPlacementMode.storageKey)
+        XCTAssertEqual(PanelPlacementMode.stored(in: defaults), .screenCenter)
         defaults.set("bogus", forKey: PanelPlacementMode.storageKey)
         XCTAssertEqual(PanelPlacementMode.stored(in: defaults), fallback)
+    }
+
+    func testCenteredPanelPreservesItsWidthAndAdaptiveHeight() {
+        let visible = NSRect(x: -1_420, y: 175, width: 1_400, height: 773)
+        for height in [CGFloat(260), 520] {
+            let size = NSSize(width: 536, height: height)
+            let frame = PanelGeometry.centeredFrame(size: size, within: visible)
+            XCTAssertEqual(frame.size, size)
+            XCTAssertEqual(frame.midX, visible.midX)
+            XCTAssertEqual(frame.midY, visible.midY)
+        }
+    }
+
+    func testCenteredPanelClampsOversizeWindowInsideVisibleFrame() {
+        let visible = NSRect(x: 970, y: -360, width: 700, height: 540)
+        let size = NSSize(width: 1_200, height: 800)
+        let frame = PanelGeometry.centeredFrame(size: size, within: visible)
+        XCTAssertTrue(visible.contains(frame))
+        XCTAssertEqual(frame, visible.insetBy(dx: 12, dy: 12))
+    }
+
+    func testPointerScreenUsesFullDisplayBoundsAcrossOffsetScreens() {
+        let primary = NSRect(x: 0, y: 0, width: 1_440, height: 900)
+        let external = NSRect(x: -1_280, y: 240, width: 1_280, height: 1_024)
+        let externalVisible = external.insetBy(dx: 20, dy: 24)
+        let pointerInMenuBar = NSPoint(x: -30, y: external.maxY - 1)
+        XCTAssertFalse(externalVisible.contains(pointerInMenuBar))
+        XCTAssertEqual(PanelGeometry.screenIndex(containing: pointerInMenuBar, in: [primary, external]), 1)
+        XCTAssertEqual(PanelGeometry.screenIndex(containing: NSPoint(x: 50, y: 100), in: [primary, external]), 0)
+        XCTAssertNil(PanelGeometry.screenIndex(containing: NSPoint(x: -50, y: 100), in: [primary, external]))
     }
 
     func testRememberedFrameKeepsLeftAndTopAndAdjustsHeight() {

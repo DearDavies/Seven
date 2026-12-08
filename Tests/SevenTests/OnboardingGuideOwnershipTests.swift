@@ -36,7 +36,7 @@ final class OnboardingGuideOwnershipTests: XCTestCase {
         defer { guide.close() }
         let defaults = try XCTUnwrap(isolatedDefaults())
         let flow = OnboardingFlow(defaults: defaults, hasExistingUsage: false)
-        XCTAssertTrue(flow.shouldShow(hasPendingImages: false))
+        XCTAssertTrue(flow.shouldShow(hasPendingRequests: false))
         let window = OnboardingWindowController.makeWindow()
         var events: [String] = []
         let controller = OnboardingWindowController(flow: flow, window: window, permissionGuide: guide,

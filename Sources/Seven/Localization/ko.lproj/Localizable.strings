@@ -35,6 +35,7 @@
 "apiFormat" = "API 형식";
 "app.quit" = "종료";
 "appearance" = "모양";
+"centerOnPointerScreen" = "포인터가 있는 디스플레이 중앙";
 "colorMode" = "색상 모드";
 "appleTranslation" = "Apple 번역";
 "appleTranslationIsCurrentlyUnavailable" = "현재 Apple 번역을 사용할 수 없습니다.";
@@ -433,7 +434,6 @@
 "redactionMode" = "가리기 모드";
 "redo" = "다시 실행";
 "rememberLastPosition" = "이전 위치 기억";
-"rememberLastPositionReturnsTheWindowTo" = "‘이전 위치 기억’은 윈도우를 이전 위치에 표시합니다. ‘포인터 따라가기’는 선택한 텍스트를 가리지 않도록 포인터 가까이에 표시합니다.";
 "remoteServicesRequireHTTPSLocalServicesCan" = "원격 서비스에는 HTTPS가 필요합니다. 로컬 서비스는 HTTP를 사용할 수 있습니다.";
 "removeFromFavorites" = "즐겨찾기에서 제거";
 "removeSelectedLanguage" = "선택한 언어 제거";
@@ -545,6 +545,8 @@
 "showDetails" = "%1$@ 보기";
 "showEnglishExamplesWithTheirChineseTranslations" = "영어 예문과 중국어 번역 표시";
 "showMagnifier" = "확대경 표시";
+"showMenuBarIcon" = "메뉴 막대 아이콘 표시";
+"showMenuBarIconDescription" = "숨긴 후에도 단축키를 누르거나 Seven을 다시 열면 번역 윈도우가 나타납니다. 제목 막대에서 설정을 열 수 있습니다.";
 "showOrHideAllPins" = "고정 이미지 모두 표시 또는 가리기";
 "showOriginalImage" = "원본 이미지 보기";
 "showScreenshotShortcuts" = "캡처 중 단축키 표시";
@@ -697,6 +699,7 @@
 "window" = "윈도우";
 "clearTranslationWhenOpeningWindow" = "창을 열 때 이전 내용 지우기";
 "windowPosition" = "윈도우 위치";
+"windowPositionDescription" = "‘이전 위치 기억’은 윈도우를 이전 위치에 표시합니다. ‘포인터 따라가기’는 선택한 텍스트를 가리지 않도록 포인터 가까이에 표시합니다. ‘포인터가 있는 디스플레이 중앙’은 해당 디스플레이의 사용 가능한 영역 중앙에 표시합니다.";
 "youCanTranslateUpTo20000" = "한 번에 최대 20,000자까지 번역할 수 있습니다.";
 "youdao.unavailable" = "현재 Youdao 번역을 사용할 수 없습니다(오류 %1$@).";
 "youdaoSpeech" = "Youdao 읽어주기";

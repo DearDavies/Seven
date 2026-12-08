@@ -35,6 +35,7 @@
 "apiFormat" = "API 格式";
 "app.quit" = "結束";
 "appearance" = "外觀";
+"centerOnPointerScreen" = "滑鼠所在螢幕置中";
 "colorMode" = "顏色模式";
 "appleTranslation" = "Apple 翻譯";
 "appleTranslationIsCurrentlyUnavailable" = "Apple 翻譯目前不可用。";
@@ -433,7 +434,6 @@
 "redactionMode" = "遮蓋模式";
 "redo" = "重做";
 "rememberLastPosition" = "記住上次位置";
-"rememberLastPositionReturnsTheWindowTo" = "記住上次位置：每次回到你上次放的地方；跟隨滑鼠：視窗靠近滑鼠，並避開選取文字";
 "remoteServicesRequireHTTPSLocalServicesCan" = "遠端服務請使用 HTTPS；本機服務可使用 HTTP。";
 "removeFromFavorites" = "取消收藏";
 "removeSelectedLanguage" = "刪除選取語言";
@@ -545,6 +545,8 @@
 "showDetails" = "檢視%1$@";
 "showEnglishExamplesWithTheirChineseTranslations" = "顯示英文例句及中文翻譯";
 "showMagnifier" = "顯示放大鏡";
+"showMenuBarIcon" = "顯示選單列圖示";
+"showMenuBarIconDescription" = "隱藏後，仍可用快速鍵或再次開啟 Seven 叫出翻譯視窗，再從標題列進入設定。";
 "showOrHideAllPins" = "隱藏／顯示所有釘圖";
 "showOriginalImage" = "顯示原圖";
 "showScreenshotShortcuts" = "顯示截圖快速鍵提示";
@@ -697,6 +699,7 @@
 "window" = "視窗";
 "clearTranslationWhenOpeningWindow" = "開啟視窗時清空上次內容";
 "windowPosition" = "彈出位置";
+"windowPositionDescription" = "記住上次位置會回到上次放置處。跟隨滑鼠會在滑鼠旁開啟並避開選取文字。滑鼠所在螢幕置中會在該螢幕的可用區域中央開啟。";
 "youCanTranslateUpTo20000" = "單次最多翻譯 20,000 個字元。";
 "youdao.unavailable" = "有道翻譯暫時不可用（錯誤碼 %1$@）。";
 "youdaoSpeech" = "有道朗讀";

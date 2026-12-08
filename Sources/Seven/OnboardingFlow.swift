@@ -52,20 +52,20 @@ struct OnboardingFlow {
         hadExistingUsage = stored == nil && hasExistingUsage()
     }
 
-    func shouldShow(hasPendingImages: Bool) -> Bool {
+    func shouldShow(hasPendingRequests: Bool) -> Bool {
         switch status {
         case .completed:
             return false
         case .pending:
-            return !hasPendingImages
+            return !hasPendingRequests
         case nil:
             if hadExistingUsage {
-                if !hasPendingImages { save(.completed) }
+                if !hasPendingRequests { save(.completed) }
                 return false
             }
-            // Setup and image processing write app preferences, so subsequent launches should continue honoring the pending state.
+            // Setup and launch requests can write preferences while the guide is deferred.
             save(.pending)
-            return !hasPendingImages
+            return !hasPendingRequests
         }
     }
 
@@ -92,7 +92,7 @@ struct OnboardingFlow {
             "selectionHotKey.v1", "screenshotHotKey.v1", "inputHotKey.v1", "replacementHotKey.v1",
             HotKeyManager.regionCaptureStorageKey, OCRShortcuts.captureStorageKey,
             "primaryLanguage", "secondaryLanguage", "sourceLanguage.v1", "targetLanguage.v1",
-            "historyEnabled", HistoryStore.retentionKey, "pinned", PanelPlacementMode.storageKey,
+            "historyEnabled", HistoryStore.retentionKey, "pinned", PanelPlacementMode.storageKey, SettingsStore.menuBarIconVisibilityKey,
             InterfaceLanguage.preferenceKey, AppearanceMode.storageKey, ThemeManager.lightThemeKey, ThemeManager.darkThemeKey,
             "NSWindow Frame SevenTranslationPanelV2", "NSWindow Frame SevenSettingsWindowV2", "NSWindow Frame SevenHistoryWindow"
         ]
