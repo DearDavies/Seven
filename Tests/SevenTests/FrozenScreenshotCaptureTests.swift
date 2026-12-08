@@ -479,7 +479,7 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
     func testKeyboardCommandsFollowThePointerToAnotherDisplay() async throws {
         _ = NSApplication.shared
         let capture = FrozenCaptureFixture()
-        let start = try XCTUnwrap(NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }).frame
+        let start = try XCTUnwrap(NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main).frame
         let other = CGRect(x: start.maxX + 10_000, y: start.minY, width: 300, height: 200)
         capture.frames = [FrozenScreenshotFrame(screenFrame: start, image: try image(width: 200, height: 160)),
                           FrozenScreenshotFrame(screenFrame: other, image: try image(width: 300, height: 200))]
