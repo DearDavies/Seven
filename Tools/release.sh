@@ -81,7 +81,15 @@ notarize() {
     fail "Apple 公证状态为 $submission_status。请使用 xcrun notarytool log $submission_id 查看详情。"
 }
 
-SEVEN_BUILD_OUTPUT_DIR="$stage_dir" SEVEN_SIGN_IDENTITY="$signing_identity" ./build-app.sh release --universal
+SEVEN_BUILD_OUTPUT_DIR="$stage_dir" SEVEN_DSYM_OUTPUT_DIR="$stage_dir/dsym" SEVEN_SIGN_IDENTITY="$signing_identity" ./build-app.sh release --universal
+dsym_bundle="$stage_dir/dsym/Seven.dSYM"
+[[ -d "$dsym_bundle" ]] || fail "未生成 Seven.dSYM 符号表。"
+ditto -c -k --keepParent "$dsym_bundle" "$stage_dir/output/Seven-$version.dSYM.zip"
+if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
+  command -v sentry-cli >/dev/null 2>&1 || fail "已设置 SENTRY_AUTH_TOKEN，但未找到 sentry-cli。请先安装 getsentry/tools/sentry-cli。"
+  [[ -n "${SENTRY_ORG:-}" && -n "${SENTRY_PROJECT:-}" ]] || fail "上传符号表需要同时设置 SENTRY_ORG 与 SENTRY_PROJECT。"
+  sentry-cli debug-files upload "$dsym_bundle"
+fi
 # Apple accepts ZIPs for notarization, but the ticket is stapled to the app bundle; repackage the final ZIP from the stapled app.
 ditto -c -k --keepParent "$app" "$stage_dir/notarization.zip"
 notarize "$stage_dir/notarization.zip"
@@ -154,3 +162,6 @@ mkdir -p "$project_dir/dist"
 mv "$stage_dir/output" "$destination"
 mv "$stage_dir/appcast.xml" "$project_dir/appcast.xml"
 print "发布产物位于 dist/v$version。请将产物上传到 GitHub Release v$version，再提交 appcast.xml。"
+if [[ -n "${SEVEN_SENTRY_DSN:-}" && -z "${SENTRY_AUTH_TOKEN:-}" ]]; then
+  print "提示：本次已注入 SEVEN_SENTRY_DSN，但未设置 SENTRY_AUTH_TOKEN；如需在 Sentry 符号化堆栈，请上传 dist/v$version/Seven-$version.dSYM.zip。"
+fi

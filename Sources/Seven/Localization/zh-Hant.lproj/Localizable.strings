@@ -3,6 +3,8 @@
 "about.automaticDownloads" = "自動下載並安裝";
 "about.checkForUpdates" = "檢查";
 "about.checkingForUpdates" = "正在檢查更新…";
+"about.crashReports" = "傳送匿名當機資訊";
+"about.crashReportsDescription" = "僅用於排查當機問題，不包含原文、譯文、截圖、OCR 內容或金鑰。";
 "about.developmentUpdatesUnavailable" = "開發版本不支援自動更新或手動檢查。";
 "about.updatesUnconfigured" = "此版本尚未設定更新來源。";
 "about.updateAvailable" = "發現新版本";

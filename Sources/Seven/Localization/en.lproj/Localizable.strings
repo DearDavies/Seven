@@ -3,6 +3,8 @@
 "about.automaticDownloads" = "Automatically Download and Install";
 "about.checkForUpdates" = "Check for Updates";
 "about.checkingForUpdates" = "Checking for Updates…";
+"about.crashReports" = "Send Anonymous Crash Reports";
+"about.crashReportsDescription" = "Used only to diagnose crashes. Never includes text, translations, screenshots, OCR results, or API keys.";
 "about.developmentUpdatesUnavailable" = "Update checks and automatic updates are unavailable in development builds.";
 "about.updatesUnconfigured" = "Updates are not configured for this build.";
 "about.updateAvailable" = "Update Available";

@@ -34,7 +34,20 @@ export SEVEN_NOTARY_PROFILE=seven-notary
 ./Tools/release.sh
 ```
 
-加上 `--dmg` 可在 ZIP 之外生成签名、公证的 DMG。生成 DMG 需要可运行 Finder 的 macOS 桌面会话。脚本会构建并签名 Universal 应用、提交 Apple 公证、粘贴并验证公证票据，再用 Sparkle 为最终 ZIP 签名。参阅[发布脚本](../Tools/release.sh)。
+加上 `--dmg` 可在 ZIP 之外生成签名、公证的 DMG。生成 DMG 需要可运行 Finder 的 macOS 桌面会话。脚本会构建并签名 Universal 应用、生成并归档 `Seven-<version>.dSYM.zip`、提交 Apple 公证、粘贴并验证公证票据，再用 Sparkle 为最终 ZIP 签名。参阅[发布脚本](../Tools/release.sh)。
+
+### 匿名崩溃与日活诊断（可选）
+
+正式发版如需启用 Sentry 崩溃与活跃诊断，在执行 `./Tools/release.sh`（或 `./build-app.sh release`）前通过环境变量注入 DSN 与符号表上传凭据（不要写入仓库）：
+
+```sh
+export SEVEN_SENTRY_DSN="https://<public-key>@<host>/<project-id>"
+export SENTRY_AUTH_TOKEN="<auth-token>"
+export SENTRY_ORG="<org-slug>"
+export SENTRY_PROJECT="<project-slug>"
+```
+
+安装 `sentry-cli`（`brew install getsentry/tools/sentry-cli`）且配置了 `SENTRY_AUTH_TOKEN`、`SENTRY_ORG`、`SENTRY_PROJECT` 时，发布脚本会自动上传 `Seven.dSYM`；未设置 `SEVEN_SENTRY_DSN` 时正式包保持静默关闭，开发包（`DEBUG` 与 `--variant`）始终关闭上报。
 
 ## 4. 发布 GitHub Release 和更新源
 

@@ -3,6 +3,8 @@
 "about.automaticDownloads" = "Descargar e instalar automáticamente";
 "about.checkForUpdates" = "Buscar actualizaciones";
 "about.checkingForUpdates" = "Buscando actualizaciones…";
+"about.crashReports" = "Enviar informes anónimos de fallos";
+"about.crashReportsDescription" = "Se usa solo para diagnosticar fallos. Nunca incluye texto, traducciones, capturas, resultados de OCR ni claves API.";
 "about.developmentUpdatesUnavailable" = "Las compilaciones de desarrollo no permiten buscar actualizaciones ni actualizarse automáticamente.";
 "about.updatesUnconfigured" = "Esta compilación no tiene configurada una fuente de actualizaciones.";
 "about.updateAvailable" = "Nueva versión";

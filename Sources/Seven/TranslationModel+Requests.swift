@@ -8,6 +8,7 @@ extension TranslationModel {
         let text = originalText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         guard text.count <= 20_000 else { issue = .key("translationInputTooLong"); return }
+        onUsage?()
         speech.stop()
         cancel()
         historyRound = nil

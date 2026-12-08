@@ -3,6 +3,8 @@
 "about.automaticDownloads" = "自動でダウンロードしてインストール";
 "about.checkForUpdates" = "更新を確認";
 "about.checkingForUpdates" = "アップデートを確認中…";
+"about.crashReports" = "匿名のクラッシュ情報を送信";
+"about.crashReportsDescription" = "クラッシュの調査のみに使用されます。原文・訳文・スクリーンショット・OCR 結果・API キーは含まれません。";
 "about.developmentUpdatesUnavailable" = "開発ビルドではアップデートの確認や自動更新は利用できません。";
 "about.updatesUnconfigured" = "このビルドにはアップデートの配信元が設定されていません。";
 "about.updateAvailable" = "新バージョンあり";

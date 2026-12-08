@@ -109,6 +109,11 @@ extension SettingsView {
                 }
                 SettingsToggleRow(L10n.text("about.updateButton"), isOn: $updater.updateButtonEnabled)
                 SettingsToggleRow(L10n.text("about.automaticDownloads"), isOn: $updater.automaticDownloadsEnabled)
+                SettingsToggleRow(
+                    L10n.text("about.crashReports"),
+                    isOn: $crashAnalytics.isEnabled,
+                    explanation: L10n.text("about.crashReportsDescription")
+                )
                 SettingsButtonRow("GitHub") {
                     Link(L10n.text("about.openGitHub"), destination: AppUpdateConfiguration.repositoryURL)
                 }

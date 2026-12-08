@@ -12,6 +12,7 @@ extension AppDelegate {
             guard let self,self.screenshotGate.accepts(token) else{return}
             switch result {
             case .success(let image):
+                self.crashAnalytics.recordCoreFeatureUsage()
                 self.ocrCoordinator.start(image:image,mode:mode,completed:{ [weak self] result in
                     guard let self,self.screenshotGate.finish(token) else{return}
                     if let result {self.showRecognizedOCR(result, image: image)}
