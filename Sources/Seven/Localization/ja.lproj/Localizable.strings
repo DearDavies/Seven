@@ -12,7 +12,6 @@
 "about.updateAvailable" = "新バージョンあり";
 "about.updateAvailableVersion" = "新バージョンあり · %@";
 "about.openGitHub" = "開く";
-"about.updateButton" = "更新ボタン";
 "about.whatsNew" = "新機能";
 "aboutSeven" = "Seven について";
 "accessDeniedCheckTheAPIKeyAnd" = "アクセスが拒否されました。API キーとアカウントの権限を確認してください。";

@@ -12,7 +12,6 @@
 "about.updateAvailable" = "發現新版本";
 "about.updateAvailableVersion" = "發現新版本 · %@";
 "about.openGitHub" = "前往";
-"about.updateButton" = "更新按鈕";
 "about.whatsNew" = "更新內容";
 "aboutSeven" = "關於 Seven";
 "accessDeniedCheckTheAPIKeyAnd" = "服務拒絕存取。請檢查 API Key 和帳號權限。";

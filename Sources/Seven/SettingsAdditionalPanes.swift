@@ -116,7 +116,6 @@ extension SettingsView {
                 SettingsButtonRow(L10n.text("about.whatsNew")) {
                     Button(L10n.text("open")) { NSWorkspace.shared.open(updater.releaseNotesURL) }
                 }
-                SettingsToggleRow(L10n.text("about.updateButton"), isOn: $updater.updateButtonEnabled)
                 SettingsToggleRow(L10n.text("about.automaticDownloads"), isOn: $updater.automaticDownloadsEnabled)
                 SettingsToggleRow(
                     L10n.text("about.crashReports"),
