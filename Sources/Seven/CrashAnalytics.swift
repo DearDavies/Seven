@@ -307,13 +307,11 @@ final class CrashAnalyticsTransportURLProtocol: URLProtocol, @unchecked Sendable
 
     private func deliverCancellationIfActive() {
         stateLock.lock()
-        let shouldDeliver = !isStopped
+        defer { stateLock.unlock() }
+        guard !isStopped else { return }
         isStopped = true
         forwardedTask = nil
-        stateLock.unlock()
-        if shouldDeliver {
-            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
-        }
+        client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
     }
 
     private func finish(token: String?, data: Data?, response: URLResponse?, error: Error?) {
@@ -349,7 +347,7 @@ final class CrashAnalyticsTransportURLProtocol: URLProtocol, @unchecked Sendable
 protocol CrashAnalyticsBackend: AnyObject {
     func start(configuration: CrashAnalyticsConfiguration, consentGenerationID: String)
     func stop(retiredGenerationID: String?)
-    func purgeRetiredGenerations(_ generationIDs: [String]) -> [String]
+    func purgeRetiredGenerations(_ generationIDs: [String], activeGenerationID: String?) -> [String]
     func startDailySession()
     func endDailySession()
 }
@@ -370,7 +368,9 @@ final class CrashAnalyticsController: ObservableObject {
 
     var availability: CrashAnalyticsConfiguration.Availability { configuration.availability }
     private(set) var isRunning = false
-    var activeConsentGenerationID: String? { defaults.string(forKey: Self.consentGenerationKey) }
+    var activeConsentGenerationID: String? {
+        Self.validatedGenerationID(defaults.string(forKey: Self.consentGenerationKey))
+    }
 
     @Published var isEnabled: Bool {
         didSet {
@@ -410,14 +410,14 @@ final class CrashAnalyticsController: ObservableObject {
         if !isEnabled {
             // If a previous opt-out was interrupted before cleanup finished, retire any lingering generation and retry purge.
             let retired = retireCurrentGeneration()
-            purgePendingRetiredGenerations(extra: retired.map { [$0] } ?? [])
+            purgePendingRetiredGenerations(extra: retired.map { [$0] } ?? [], activeGenerationID: nil)
             return
         }
         guard !isRunning else { return }
         let generationID = ensureConsentGenerationID()
         let backend = self.backend ?? makeBackend()
         self.backend = backend
-        purgePendingRetiredGenerations(using: backend)
+        purgePendingRetiredGenerations(using: backend, activeGenerationID: generationID)
         backend.start(configuration: configuration, consentGenerationID: generationID)
         isRunning = true
         sessionDay = nil
@@ -432,11 +432,13 @@ final class CrashAnalyticsController: ObservableObject {
             isRunning = false
             sessionDay = nil
         }
-        purgePendingRetiredGenerations(extra: retired.map { [$0] } ?? [])
+        purgePendingRetiredGenerations(extra: retired.map { [$0] } ?? [], activeGenerationID: nil)
     }
 
     private func ensureConsentGenerationID() -> String {
-        if let existing = defaults.string(forKey: Self.consentGenerationKey), !existing.isEmpty {
+        let retired = Set(validatedRetiredGenerations())
+        if let existing = Self.validatedGenerationID(defaults.string(forKey: Self.consentGenerationKey)),
+           !retired.contains(existing) {
             return existing
         }
         let fresh = UUID().uuidString
@@ -445,32 +447,52 @@ final class CrashAnalyticsController: ObservableObject {
     }
 
     private func retireCurrentGeneration() -> String? {
-        guard let existing = defaults.string(forKey: Self.consentGenerationKey), !existing.isEmpty else {
+        guard let raw = defaults.string(forKey: Self.consentGenerationKey) else {
             return nil
         }
-        defaults.removeObject(forKey: Self.consentGenerationKey)
-        var retired = defaults.stringArray(forKey: Self.retiredGenerationsKey) ?? []
+        guard let existing = Self.validatedGenerationID(raw) else {
+            defaults.removeObject(forKey: Self.consentGenerationKey)
+            return nil
+        }
+        // Write to the retired queue BEFORE removing the active key so a crash between writes still marks `existing` retired.
+        var retired = validatedRetiredGenerations()
         if !retired.contains(existing) {
             retired.append(existing)
             defaults.set(retired, forKey: Self.retiredGenerationsKey)
         }
+        defaults.removeObject(forKey: Self.consentGenerationKey)
         return existing
     }
 
-    private func purgePendingRetiredGenerations(using explicitBackend: (any CrashAnalyticsBackend)? = nil, extra: [String] = []) {
-        var retired = defaults.stringArray(forKey: Self.retiredGenerationsKey) ?? []
-        for id in extra where !retired.contains(id) {
+    private func purgePendingRetiredGenerations(
+        using explicitBackend: (any CrashAnalyticsBackend)? = nil,
+        extra: [String] = [],
+        activeGenerationID: String?
+    ) {
+        var retired = validatedRetiredGenerations()
+        for id in extra.compactMap(Self.validatedGenerationID) where !retired.contains(id) {
             retired.append(id)
         }
-        guard !retired.isEmpty else { return }
         let targetBackend = explicitBackend ?? self.backend ?? makeBackend()
         self.backend = targetBackend
-        let remaining = targetBackend.purgeRetiredGenerations(retired)
+        let remaining = targetBackend.purgeRetiredGenerations(retired, activeGenerationID: activeGenerationID)
         if remaining.isEmpty {
             defaults.removeObject(forKey: Self.retiredGenerationsKey)
         } else {
             defaults.set(remaining, forKey: Self.retiredGenerationsKey)
         }
+    }
+
+    private func validatedRetiredGenerations() -> [String] {
+        (defaults.stringArray(forKey: Self.retiredGenerationsKey) ?? []).compactMap(Self.validatedGenerationID)
+    }
+
+    static func validatedGenerationID(_ value: String?) -> String? {
+        guard let value, let uuid = UUID(uuidString: value),
+              value.caseInsensitiveCompare(uuid.uuidString) == .orderedSame else {
+            return nil
+        }
+        return uuid.uuidString
     }
 
     /// Ends the current active session cleanly on normal application termination.
@@ -530,6 +552,9 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
     }
 
     func start(configuration: CrashAnalyticsConfiguration, consentGenerationID: String) {
+        guard let generationDirectory = directory(forGenerationID: consentGenerationID) else {
+            return
+        }
         let forwardSession = makeForwardSession()
         let token = CrashAnalyticsTransportGate.shared.activate(forwardSession: forwardSession)
         let sessionConfig = URLSessionConfiguration.ephemeral
@@ -541,7 +566,6 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
 
         // Use a stable private cache subdirectory per consent generation so crashes replay and INSTALLATION stays stable
         // across restarts during the same consent period, while re-enabling after opt-out always starts in a fresh root.
-        let generationDirectory = cacheDirectory.appending(path: consentGenerationID, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: generationDirectory, withIntermediateDirectories: true)
 
         let cachePath = generationDirectory.path
@@ -585,23 +609,62 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         activeSession = nil
         SentrySDK.close()
         if let retiredGenerationID {
-            _ = purgeRetiredGenerations([retiredGenerationID])
+            _ = purgeRetiredGenerations([retiredGenerationID], activeGenerationID: nil)
         }
     }
 
-    func purgeRetiredGenerations(_ generationIDs: [String]) -> [String] {
+    func purgeRetiredGenerations(_ generationIDs: [String], activeGenerationID: String?) -> [String] {
         let manager = FileManager.default
+        let normalizedActive = CrashAnalyticsController.validatedGenerationID(activeGenerationID)
+        var candidates: [String] = []
+        for id in generationIDs.compactMap(CrashAnalyticsController.validatedGenerationID)
+        where id != normalizedActive && !candidates.contains(id) {
+            candidates.append(id)
+        }
+        // Also sweep any orphaned UUID generation subdirectories left behind by an interrupted opt-out.
+        if let entries = try? manager.contentsOfDirectory(atPath: cacheDirectory.path) {
+            for entry in entries {
+                if let valid = CrashAnalyticsController.validatedGenerationID(entry),
+                   valid != normalizedActive,
+                   !candidates.contains(valid) {
+                    candidates.append(valid)
+                }
+            }
+        }
+
         var remaining: [String] = []
-        for id in generationIDs {
-            let directory = cacheDirectory.appending(path: id, directoryHint: .isDirectory)
-            guard manager.fileExists(atPath: directory.path) else { continue }
+        for id in candidates {
+            guard let directory = directory(forGenerationID: id) else { continue }
             do {
                 try manager.removeItem(at: directory)
+            } catch let error as NSError where Self.isNotFoundError(error) {
+                continue
             } catch {
                 remaining.append(id)
             }
         }
         return remaining
+    }
+
+    private func directory(forGenerationID id: String) -> URL? {
+        guard let valid = CrashAnalyticsController.validatedGenerationID(id) else { return nil }
+        let root = cacheDirectory.standardizedFileURL
+        let candidate = root.appending(path: valid, directoryHint: .isDirectory).standardizedFileURL
+        guard candidate.deletingLastPathComponent().path == root.path else { return nil }
+        return candidate
+    }
+
+    private static func isNotFoundError(_ error: NSError) -> Bool {
+        if error.domain == NSCocoaErrorDomain && error.code == CocoaError.fileNoSuchFile.rawValue {
+            return true
+        }
+        if error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            return true
+        }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return isNotFoundError(underlying)
+        }
+        return false
     }
 
     func startDailySession() {

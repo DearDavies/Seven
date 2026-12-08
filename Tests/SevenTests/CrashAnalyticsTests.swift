@@ -281,10 +281,13 @@ final class CrashAnalyticsTests: XCTestCase {
         }
         let config = configuration(dsn: "https://testkey@example.invalid/12345")
 
+        let gen1 = UUID().uuidString
+        let gen2 = UUID().uuidString
+
         // Run 1: offline network queues an envelope and establishes a stable INSTALLATION ID in cacheDirectory.
         CrashAnalyticsStubURLProtocol.reset(mode: .offlineError)
         let run1 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
-        run1.start(configuration: config, consentGenerationID: "gen-1")
+        run1.start(configuration: config, consentGenerationID: gen1)
         run1.startDailySession()
         SentrySDK.capture(error: NSError(domain: "SevenTestDomain", code: 1))
 
@@ -301,7 +304,7 @@ final class CrashAnalyticsTests: XCTestCase {
         // Run 2: relaunch with the same consent generation replays the queued envelope and keeps the same INSTALLATION ID.
         CrashAnalyticsStubURLProtocol.reset(mode: .acceptOK)
         let run2 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
-        run2.start(configuration: config, consentGenerationID: "gen-1")
+        run2.start(configuration: config, consentGenerationID: gen1)
 
         let replayed = await waitUntil(timeout: 3.0) {
             CrashAnalyticsStubURLProtocol.acceptedCount >= 1
@@ -320,7 +323,7 @@ final class CrashAnalyticsTests: XCTestCase {
         XCTAssertTrue(queuedBeforeOptOut)
 
         CrashAnalyticsStubURLProtocol.reset(mode: .acceptOK)
-        run2.stop(retiredGenerationID: "gen-1")
+        run2.stop(retiredGenerationID: gen1)
 
         XCTAssertEqual(
             CrashAnalyticsStubURLProtocol.acceptedCount,
@@ -328,16 +331,16 @@ final class CrashAnalyticsTests: XCTestCase {
             "Opt-out must not flush queued envelopes or send an exited session envelope"
         )
         XCTAssertFalse(
-            FileManager.default.fileExists(atPath: cacheDirectory.appending(path: "gen-1").path),
+            FileManager.default.fileExists(atPath: cacheDirectory.appending(path: gen1).path),
             "Opt-out must purge retired generation cache directory"
         )
 
         // Run 3: re-enabling with a new consent generation must not replay purged pre-opt-out envelopes.
         let run3 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
-        run3.start(configuration: config, consentGenerationID: "gen-2")
+        run3.start(configuration: config, consentGenerationID: gen2)
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertEqual(CrashAnalyticsStubURLProtocol.acceptedCount, 0)
-        run3.stop(retiredGenerationID: "gen-2")
+        run3.stop(retiredGenerationID: gen2)
     }
 
     func testOptOutRetiresConsentGenerationEvenWhenCacheDeletionFailsAndPurgesLater() async throws {
@@ -415,8 +418,9 @@ final class CrashAnalyticsTests: XCTestCase {
 
     func testInterruptedOptOutRetiresLingeringGenerationOnNextLaunch() throws {
         try withDefaults { defaults in
+            let lingering = UUID().uuidString
             defaults.set(false, forKey: CrashAnalyticsController.enabledKey)
-            defaults.set("lingering-gen", forKey: CrashAnalyticsController.consentGenerationKey)
+            defaults.set(lingering, forKey: CrashAnalyticsController.consentGenerationKey)
 
             let backend = MockCrashAnalyticsBackend()
             let controller = CrashAnalyticsController(defaults: defaults, configuration: configuration()) {
@@ -427,9 +431,106 @@ final class CrashAnalyticsTests: XCTestCase {
             XCTAssertFalse(controller.isRunning)
             XCTAssertEqual(backend.startCount, 0)
             XCTAssertNil(controller.activeConsentGenerationID)
-            XCTAssertEqual(backend.purgedGenerations, ["lingering-gen"])
+            XCTAssertEqual(backend.purgedGenerations, [lingering])
             XCTAssertNil(defaults.stringArray(forKey: CrashAnalyticsController.retiredGenerationsKey))
         }
+    }
+
+    func testInvalidOrTraversalGenerationIDsAreRejectedAndCannotTouchOutsideSentinel() throws {
+        try withDefaults { defaults in
+            let parentDir = FileManager.default.temporaryDirectory
+                .appending(path: "SevenTests.SentryBoundary.\(UUID().uuidString)", directoryHint: .isDirectory)
+            let cacheDirectory = parentDir.appending(path: "SentryCache", directoryHint: .isDirectory)
+            let sentinelFile = parentDir.appending(path: "sentinel.txt")
+            try FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+            try Data("keep".utf8).write(to: sentinelFile)
+            defer { try? FileManager.default.removeItem(at: parentDir) }
+
+            let backend = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory)
+            let remaining = backend.purgeRetiredGenerations(
+                ["..", "../sentinel.txt", "not-a-uuid", "nested/path", ""],
+                activeGenerationID: nil
+            )
+            XCTAssertTrue(remaining.isEmpty)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: sentinelFile.path))
+
+            defaults.set("../sentinel.txt", forKey: CrashAnalyticsController.consentGenerationKey)
+            defaults.set(["..", "../sentinel.txt"], forKey: CrashAnalyticsController.retiredGenerationsKey)
+            let mockBackend = MockCrashAnalyticsBackend()
+            let controller = CrashAnalyticsController(defaults: defaults, configuration: configuration()) {
+                mockBackend
+            }
+            XCTAssertNil(controller.activeConsentGenerationID)
+            controller.startIfEligible()
+            let freshID = try XCTUnwrap(controller.activeConsentGenerationID)
+            XCTAssertNotNil(UUID(uuidString: freshID))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: sentinelFile.path))
+        }
+    }
+
+    func testInterruptedOptOutWithClearedDefaultsStillSweepsOrphanedGenerationOnDisabledLaunch() throws {
+        try withDefaults { defaults in
+            let cacheDirectory = FileManager.default.temporaryDirectory
+                .appending(path: "SevenTests.SentryOrphan.\(UUID().uuidString)", directoryHint: .isDirectory)
+            let orphanID = UUID().uuidString
+            let orphanDir = cacheDirectory.appending(path: orphanID, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: orphanDir, withIntermediateDirectories: true)
+            try Data("report".utf8).write(to: orphanDir.appending(path: "crash.json"))
+            defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+
+            defaults.set(false, forKey: CrashAnalyticsController.enabledKey)
+            let controller = CrashAnalyticsController(defaults: defaults, configuration: configuration()) {
+                SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory)
+            }
+            controller.startIfEligible()
+
+            XCTAssertFalse(controller.isRunning)
+            XCTAssertFalse(
+                FileManager.default.fileExists(atPath: orphanDir.path),
+                "Disabled launch must sweep orphaned UUID generation caches even if retirement keys were lost"
+            )
+        }
+    }
+
+    func testUnsearchableCacheRootKeepsRetiredGenerationPendingUntilPermissionsRecover() throws {
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appending(path: "SevenTests.SentryNoSearch.\(UUID().uuidString)", directoryHint: .isDirectory)
+        let retiredID = UUID().uuidString
+        let retiredDir = cacheDirectory.appending(path: retiredID, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: retiredDir, withIntermediateDirectories: true)
+        try Data("queued".utf8).write(to: retiredDir.appending(path: "envelope.json"))
+        defer {
+            Self.restoreWritablePermissions(under: cacheDirectory)
+            try? FileManager.default.removeItem(at: cacheDirectory)
+        }
+
+        // Remove search/read/write bits on the cache root so fileExists returns false and removeItem fails with EACCES.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: cacheDirectory.path)
+
+        let backend = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory)
+        let stillPending = backend.purgeRetiredGenerations([retiredID], activeGenerationID: nil)
+        XCTAssertEqual(stillPending, [retiredID], "Permission errors on cache root must keep retired ID for retry")
+
+        // Restore permissions and confirm retry removes the directory and clears pending list.
+        Self.restoreWritablePermissions(under: cacheDirectory)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: retiredDir.path))
+        let afterRecovery = backend.purgeRetiredGenerations(stillPending, activeGenerationID: nil)
+        XCTAssertTrue(afterRecovery.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: retiredDir.path))
+    }
+
+    func testRevokedTokenOverlappingStopLoadingDoesNotDeliverErrorAfterStopLoading() {
+        let request = URLRequest(url: URL(string: "https://example.invalid/api/12345/envelope/")!)
+        let client = StopOnReceiveURLProtocolClient()
+        let proto = CrashAnalyticsTransportURLProtocol(request: request, cachedResponse: nil, client: client)
+
+        CrashAnalyticsTransportGate.shared.beforeCreateTask = {
+            proto.stopLoading()
+        }
+        defer { CrashAnalyticsTransportGate.shared.beforeCreateTask = nil }
+
+        proto.startLoading()
+        XCTAssertEqual(client.didFailCount, 0, "stopLoading() overlapping revoked token rejection must not deliver didFailWithError")
     }
 
     func testURLProtocolDoesNotDeliverDataOrFinishAfterStopLoadingInDidReceive() async throws {
@@ -551,7 +652,7 @@ private final class MockCrashAnalyticsBackend: CrashAnalyticsBackend {
         stopCount += 1
     }
 
-    func purgeRetiredGenerations(_ generationIDs: [String]) -> [String] {
+    func purgeRetiredGenerations(_ generationIDs: [String], activeGenerationID: String?) -> [String] {
         purgedGenerations.append(contentsOf: generationIDs)
         return []
     }
@@ -570,10 +671,12 @@ private final class StopOnReceiveURLProtocolClient: NSObject, URLProtocolClient 
     private var received = 0
     private var loaded = 0
     private var finished = 0
+    private var failed = 0
 
     var didReceiveCount: Int { lock.withLock { received } }
     var didLoadCount: Int { lock.withLock { loaded } }
     var didFinishCount: Int { lock.withLock { finished } }
+    var didFailCount: Int { lock.withLock { failed } }
 
     func urlProtocol(_ protocol: URLProtocol, wasRedirectedTo request: URLRequest, redirectResponse: URLResponse) {}
     func urlProtocol(_ protocol: URLProtocol, cachedResponseIsValid cachedResponse: CachedURLResponse) {}
@@ -587,7 +690,9 @@ private final class StopOnReceiveURLProtocolClient: NSObject, URLProtocolClient 
     func urlProtocolDidFinishLoading(_ protocol: URLProtocol) {
         lock.withLock { finished += 1 }
     }
-    func urlProtocol(_ protocol: URLProtocol, didFailWithError error: any Error) {}
+    func urlProtocol(_ protocol: URLProtocol, didFailWithError error: any Error) {
+        lock.withLock { failed += 1 }
+    }
     func urlProtocol(_ protocol: URLProtocol, didReceive challenge: URLAuthenticationChallenge) {}
     func urlProtocol(_ protocol: URLProtocol, didCancel challenge: URLAuthenticationChallenge) {}
 }
