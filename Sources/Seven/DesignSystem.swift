@@ -345,6 +345,8 @@ enum Design {
         static let hideDuration = Motion.fast
         /// How long the pointer rests on the trigger edge before the shelf opens.
         static let edgeDwell: Duration = .milliseconds(300)
+        /// How often a paused edge watcher checks whether Seven's capture or editor has ended.
+        static let busyPollInterval: TimeInterval = 0.25
         static let leaveDelay: Duration = .milliseconds(400)
         static let feedbackDelay: Duration = .milliseconds(600)
         /// Quiet time after the row stops moving before hover follows the pointer again.

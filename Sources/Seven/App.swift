@@ -88,7 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.onboarding = onboarding
         self.frozenScreenshotCapture = frozenScreenshotCapture ?? FrozenScreenshotCaptureCoordinator()
         super.init()
-        self.frozenScreenshotCapture.willCapture = { [weak self] in self?.hideScreenshotShelf() }
+        self.frozenScreenshotCapture.willCapture = { [weak self] in
+            self?.hideScreenshotShelf()
+            self?.screenshotShelfEdgeWatcher.pauseWhileBusy()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

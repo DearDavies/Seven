@@ -12,12 +12,18 @@ final class ScreenshotShelfEdgeWatcher {
     private var candidate: CGDirectDisplayID?
     private var reopenAfter: ContinuousClock.Instant?
     private var sensors: [(id: CGDirectDisplayID, screen: NSScreen, rect: CGRect)] = []
+    private var position = ScreenshotShelfPosition.manual
+    private var resumeTimer: Timer?
     var menuIsTracking = false {
         didSet { if menuIsTracking { resetDwell() } }
     }
     var canOpen: () -> Bool = { false }
     var open: (NSScreen) -> Void = { _ in }
     var screenContextChanged: () -> Void = {}
+    /// True while Seven runs its own capture, editor or modal alert, which follow every pointer move themselves.
+    var isBusy: () -> Bool = { false }
+    /// Whether pointer monitors are installed; they are left out while paused or when no edge opens the shelf.
+    var isMonitoring: Bool { global != nil || local != nil }
 
     func start(preferences: ScreenshotShelfPreferences) {
         positionObservation = preferences.$position.removeDuplicates().sink { [weak self] position in
@@ -39,6 +45,29 @@ final class ScreenshotShelfEdgeWatcher {
         spaceObservation = nil
         removeMonitors()
         resetDwell()
+        resumeTimer?.invalidate()
+        resumeTimer = nil
+    }
+
+    /// Takes the pointer monitors away until Seven's own capture or editor ends. Even an idle monitor makes the
+    /// frozen capture's pointer tracking stutter, and the shelf cannot open during those sessions anyway.
+    func pauseWhileBusy() {
+        guard resumeTimer == nil else { return }
+        removeMonitors()
+        resetDwell()
+        let timer = Timer(timeInterval: Design.ScreenshotShelf.busyPollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.resumeIfIdle() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        resumeTimer = timer
+    }
+
+    /// Restores the monitors once nothing keeps the shelf from opening.
+    func resumeIfIdle() {
+        guard resumeTimer != nil, !isBusy() else { return }
+        resumeTimer?.invalidate()
+        resumeTimer = nil
+        installMonitors()
     }
 
     func suppressReopen(at now: ContinuousClock.Instant = .now) {
@@ -51,11 +80,17 @@ final class ScreenshotShelfEdgeWatcher {
     }
 
     private func configure(_ position: ScreenshotShelfPosition) {
+        self.position = position
         screenContextChanged()
         removeMonitors()
         resetDwell()
         rebuildSensors(position)
-        guard position != .manual else { return }
+        if resumeTimer == nil { installMonitors() }
+    }
+
+    private func installMonitors() {
+        let position = position
+        guard position != .manual, !isMonitoring else { return }
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         global = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
             self?.pointer(event, edge: position)
@@ -87,6 +122,11 @@ final class ScreenshotShelfEdgeWatcher {
 
     private func pointer(_ event: NSEvent, edge: ScreenshotShelfPosition) {
         guard event.type == .mouseMoved else { resetDwell(); return }
+        if isBusy() {
+            // Removing a monitor from inside its own handler is deferred to the next turn of the run loop.
+            DispatchQueue.main.async { [weak self] in self?.pauseWhileBusy() }
+            return
+        }
         guard NSEvent.pressedMouseButtons == 0, !isHoverSuppressed(),
               canOpen(), let id = hitDisplay(edge: edge) else { resetDwell(); return }
         guard id != candidate else { return }

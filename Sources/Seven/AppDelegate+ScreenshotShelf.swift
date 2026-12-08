@@ -11,6 +11,7 @@ extension AppDelegate {
         }
         screenshotShelfEdgeWatcher.open = { [weak self] screen in self?.showScreenshotShelf(on: screen, fromEdge: true) }
         screenshotShelfEdgeWatcher.screenContextChanged = { [weak self] in self?.hideScreenshotShelf() }
+        screenshotShelfEdgeWatcher.isBusy = { [weak self] in self?.canOpenScreenshotShelf == false }
         screenshotShelfEdgeWatcher.start(preferences: screenshotShelfPreferences)
         screenshotShelfPreferences.enabledChanged = { [weak self] enabled in
             guard let self else { return }
