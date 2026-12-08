@@ -27,9 +27,9 @@
 
 ## Filosofía
 
-Seven parte de una idea sencilla: reunir en una sola herramienta nativa de macOS **ligera, limpia y contenida** los flujos de pantalla que ocurren juntos cada día —traducción, capturas, anotaciones, fijado y OCR (con grabación de pantalla en camino)— en lugar de acumular funciones sin límite.
+Seven reúne los flujos de pantalla que ocurren juntos cada día —traducción, capturas, anotaciones, fijado y OCR (con grabación de pantalla en camino)— en una sola herramienta nativa de macOS **ligera, limpia y contenida**. La meta no es volver las funciones más complejas, sino hacer lo más importante **más simple y natural**.
 
-En una era en la que la IA es cada vez más capaz, muchas funciones complejas dejan de tener sentido. Una buena utilidad debe mantener la contención: pulir los accesos y gestos que usas a diario para recoger texto, capturas o vídeo de tu pantalla y entregarlos sin fricción a tu IA o Agent, y apartarse en cuanto terminas.
+En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y complejas dejan de hacer falta. Seven se centra en capturar y organizar lo que hay en tu pantalla para que puedas llevar texto, capturas o vídeo sin esfuerzo a **otras aplicaciones o a tu AI Agent**, y apartarse en cuanto terminas.
 
 ## Funciones principales
 

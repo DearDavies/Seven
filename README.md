@@ -27,9 +27,9 @@
 
 ## Philosophy
 
-Seven starts from a simple goal: bring the screen workflows that naturally belong together—translation, screenshots, annotations, pinning, and OCR (with screen recording on the way)—into one **lightweight, clean, and restrained** native macOS app, instead of endlessly piling on features.
+Seven brings the everyday screen workflows that naturally connect—translation, screenshots, annotations, pinning, and OCR (with screen recording on the way)—into one **lightweight, clean, and restrained** native macOS app. The goal is not to make features more complex, but to make the most important ones **simpler and more effortless**.
 
-As AI grows more capable, most heavy, complex controls are no longer needed. A good utility should stay focused: refine the triggers and interactions you reach for dozens of times a day, make it effortless to capture text, screenshots, and video context from your screen and hand them to your AI or Agent, and get out of your way.
+As AI grows more capable, many heavy, complex features are no longer needed. Seven focuses on capturing and organizing what is on your screen so you can hand text, screenshots, or video smoothly to **other apps or your AI Agent**, then get out of your way.
 
 ## Features
 
