@@ -84,9 +84,12 @@ notarize() {
 SEVEN_BUILD_OUTPUT_DIR="$stage_dir" SEVEN_DSYM_OUTPUT_DIR="$stage_dir/dsym" SEVEN_SIGN_IDENTITY="$signing_identity" ./build-app.sh release --universal
 dsym_bundle="$stage_dir/dsym/Seven.dSYM"
 [[ -d "$dsym_bundle" ]] || fail "未生成 Seven.dSYM 符号表。"
-if xcrun dwarfdump --debug-info "$dsym_bundle" | grep -E 'DW_AT_comp_dir.*"/Users/'; then
+dwarf_dump="$stage_dir/dsym-info.txt"
+xcrun dwarfdump --debug-info "$dsym_bundle" > "$dwarf_dump" || fail "无法读取 Seven.dSYM 的 DWARF 调试信息。"
+if grep -qE 'DW_AT_comp_dir.*"/Users/' "$dwarf_dump"; then
   fail "Seven.dSYM 的 DWARF 仍包含本机 /Users/ 路径，已中止归档与上传。"
 fi
+rm -f "$dwarf_dump"
 mkdir -p "$stage_dir/symbols"
 ditto -c -k --keepParent "$dsym_bundle" "$stage_dir/symbols/Seven-$version.dSYM.zip"
 if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then

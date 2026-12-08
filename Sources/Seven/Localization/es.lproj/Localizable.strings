@@ -4,7 +4,7 @@
 "about.checkForUpdates" = "Buscar actualizaciones";
 "about.checkingForUpdates" = "Buscando actualizaciones…";
 "about.crashReports" = "Enviar informes anónimos de fallos";
-"about.crashReportsDescription" = "Se usa solo para diagnosticar fallos. Nunca incluye texto, traducciones, capturas, resultados de OCR ni claves API.";
+"about.crashReportsDescription" = "Envía informes anónimos de fallos y sesiones de estabilidad de versión (con un identificador de instalación seudónimo). Nunca incluye texto, traducciones, capturas, resultados de OCR ni claves API.";
 "about.crashReportsDevelopmentUnavailable" = "Los informes de fallos están desactivados en compilaciones de desarrollo.";
 "about.crashReportsUnconfigured" = "Los informes de fallos no están configurados en esta compilación.";
 "about.developmentUpdatesUnavailable" = "Las compilaciones de desarrollo no permiten buscar actualizaciones ni actualizarse automáticamente.";

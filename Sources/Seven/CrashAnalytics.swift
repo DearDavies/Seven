@@ -198,13 +198,17 @@ final class CrashAnalyticsTransportGate: @unchecked Sendable {
     private let lock = NSLock()
     private var activeToken: String?
     private var forwardSession: URLSession?
+    /// Test hook invoked just before acquiring the lock to create a forwarded dataTask, enabling deterministic opt-out race tests.
+    var beforeCreateTask: (@Sendable () -> Void)?
 
     func activate(forwardSession: URLSession) -> String {
         let token = UUID().uuidString
         lock.lock()
+        let previousSession = self.forwardSession
         activeToken = token
         self.forwardSession = forwardSession
         lock.unlock()
+        previousSession?.invalidateAndCancel()
         return token
     }
 
@@ -219,19 +223,38 @@ final class CrashAnalyticsTransportGate: @unchecked Sendable {
             forwardSession = nil
         }
         lock.unlock()
+        // Safe: any createDataTask() that passed the token check already finished calling dataTask(with:) under `lock`.
         session?.invalidateAndCancel()
     }
 
-    func sessionIfAllowed(token: String?) -> URLSession? {
+    func isAllowed(token: String?) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard let token, token == activeToken else { return nil }
-        return forwardSession
+        guard let token else { return false }
+        return token == activeToken
+    }
+
+    /// Atomically checks the token and creates the URLSessionDataTask under the same lock as revoke(),
+    /// guaranteeing dataTask(with:) can never be called on an invalidated URLSession.
+    func createDataTask(
+        token: String?,
+        request: URLRequest,
+        completionHandler: @escaping @Sendable (Data?, URLResponse?, Error?) -> Void
+    ) -> URLSessionDataTask? {
+        beforeCreateTask?()
+        lock.lock()
+        defer { lock.unlock() }
+        guard let token, token == activeToken, let session = forwardSession else {
+            return nil
+        }
+        return session.dataTask(with: request, completionHandler: completionHandler)
     }
 }
 
 final class CrashAnalyticsTransportURLProtocol: URLProtocol, @unchecked Sendable {
+    private let stateLock = NSLock()
     private var forwardedTask: URLSessionDataTask?
+    private var isStopped = false
 
     override class func canInit(with request: URLRequest) -> Bool {
         true
@@ -243,39 +266,79 @@ final class CrashAnalyticsTransportURLProtocol: URLProtocol, @unchecked Sendable
 
     override func startLoading() {
         let token = request.value(forHTTPHeaderField: CrashAnalyticsTransportGate.tokenHeader)
-        guard let forwardSession = CrashAnalyticsTransportGate.shared.sessionIfAllowed(token: token) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
-            return
-        }
-
         var sanitizedRequest = request
         sanitizedRequest.setValue(nil, forHTTPHeaderField: CrashAnalyticsTransportGate.tokenHeader)
 
-        let task = forwardSession.dataTask(with: sanitizedRequest) { [weak self] data, response, error in
+        let task = CrashAnalyticsTransportGate.shared.createDataTask(
+            token: token,
+            request: sanitizedRequest
+        ) { [weak self] data, response, error in
             guard let self else { return }
-            guard CrashAnalyticsTransportGate.shared.sessionIfAllowed(token: token) != nil else {
-                self.client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
-                return
-            }
-            if let error {
-                self.client?.urlProtocol(self, didFailWithError: error)
-                return
-            }
-            if let response {
-                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            }
-            if let data {
-                self.client?.urlProtocol(self, didLoad: data)
-            }
-            self.client?.urlProtocolDidFinishLoading(self)
+            self.finish(token: token, data: data, response: response, error: error)
         }
-        forwardedTask = task
-        task.resume()
+
+        guard let task else {
+            deliverCancellationIfActive()
+            return
+        }
+
+        stateLock.lock()
+        let alreadyStopped = isStopped
+        if !alreadyStopped {
+            forwardedTask = task
+        }
+        stateLock.unlock()
+
+        if alreadyStopped {
+            task.cancel()
+        } else {
+            task.resume()
+        }
     }
 
     override func stopLoading() {
-        forwardedTask?.cancel()
+        stateLock.lock()
+        isStopped = true
+        let task = forwardedTask
         forwardedTask = nil
+        stateLock.unlock()
+        task?.cancel()
+    }
+
+    private func deliverCancellationIfActive() {
+        stateLock.lock()
+        let shouldDeliver = !isStopped
+        isStopped = true
+        forwardedTask = nil
+        stateLock.unlock()
+        if shouldDeliver {
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+        }
+    }
+
+    private func finish(token: String?, data: Data?, response: URLResponse?, error: Error?) {
+        stateLock.lock()
+        let shouldDeliver = !isStopped
+        isStopped = true
+        forwardedTask = nil
+        stateLock.unlock()
+        guard shouldDeliver else { return }
+
+        guard CrashAnalyticsTransportGate.shared.isAllowed(token: token) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
+        }
+        if let error {
+            client?.urlProtocol(self, didFailWithError: error)
+            return
+        }
+        if let response {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        }
+        if let data {
+            client?.urlProtocol(self, didLoad: data)
+        }
+        client?.urlProtocolDidFinishLoading(self)
     }
 }
 
@@ -290,7 +353,6 @@ protocol CrashAnalyticsBackend: AnyObject {
 @MainActor
 final class CrashAnalyticsController: ObservableObject {
     static let enabledKey = "diagnostics.crashReportingEnabled.v1"
-    static let lastActiveDayKey = "diagnostics.lastActiveDay.v1"
 
     private let defaults: UserDefaults
     private let configuration: CrashAnalyticsConfiguration
@@ -352,7 +414,7 @@ final class CrashAnalyticsController: ObservableObject {
         sessionDay = nil
     }
 
-    /// Ends the current active daily session cleanly on normal application termination.
+    /// Ends the current active session cleanly on normal application termination.
     func endSessionIfActive() {
         guard isRunning, sessionDay != nil else { return }
         backend?.endDailySession()
@@ -360,16 +422,16 @@ final class CrashAnalyticsController: ObservableObject {
     }
 
     /// Sole owner of Sentry Release Health sessions (`enableAutoSessionTracking = false`):
-    /// starts at most one session per local calendar day when a core feature is actually used,
-    /// avoiding both passive-launch inflation and conflicts with automatic session tracking.
+    /// starts a session on the first core feature usage of each process run and rolls it over once per local calendar day
+    /// for long-lived resident runs. Same-day restarts still receive a live session so subsequent crashes are attributed
+    /// correctly while Sentry deduplicates active users by pseudonymous installation ID.
     func recordCoreFeatureUsage() {
         guard isRunning else { return }
         let today = Self.dayString(for: now(), calendar: calendar)
-        if defaults.string(forKey: Self.lastActiveDayKey) == today {
+        if sessionDay == today {
             return
         }
-        defaults.set(today, forKey: Self.lastActiveDayKey)
-        if let previousDay = sessionDay, previousDay != today {
+        if sessionDay != nil {
             backend?.endDailySession()
         }
         backend?.startDailySession()
@@ -418,11 +480,11 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         activeSession = controlledSession
         activeToken = token
 
-        // Isolate each active SDK run in its own subdirectory so rapid stop/start cycles cannot inherit old queued envelopes.
-        let runCacheDirectory = cacheDirectory.appending(path: token, directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: runCacheDirectory, withIntermediateDirectories: true)
+        // Use a stable private cache root across launches while consent is enabled so crash reports from a crashed run
+        // are replayed on next launch and the pseudonymous installation ID remains stable; stop() deletes this directory.
+        try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
 
-        let cachePath = runCacheDirectory.path
+        let cachePath = cacheDirectory.path
         SentrySDK.start { options in
             options.dsn = configuration.dsn
             options.debug = false

@@ -90,7 +90,7 @@ final class CrashAnalyticsTests: XCTestCase {
         }
     }
 
-    func testSingleOwnerDailySessionLifecycleCoversPassiveLaunchRestartOvernightAndTerminate() throws {
+    func testSingleOwnerDailySessionLifecycleCoversPassiveLaunchSameDayRestartOvernightAndTerminate() throws {
         try withDefaults { defaults in
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
@@ -111,17 +111,22 @@ final class CrashAnalyticsTests: XCTestCase {
             XCTAssertEqual(backend.startSessionCount, 0)
             XCTAssertEqual(backend.endSessionCount, 0)
 
-            // First core feature usage on Day 1 starts today's single session.
+            // First core feature usage on Day 1 starts today's session.
             controller.recordCoreFeatureUsage()
             XCTAssertEqual(backend.startSessionCount, 1)
             XCTAssertEqual(backend.endSessionCount, 0)
-            XCTAssertEqual(defaults.string(forKey: CrashAnalyticsController.lastActiveDayKey), "2026-12-08")
 
-            // Further usages on Day 1 do not duplicate sessions.
+            // Further usages on Day 1 in the same process do not duplicate sessions.
             controller.recordCoreFeatureUsage()
             XCTAssertEqual(backend.startSessionCount, 1)
 
-            // Restarting the app on the same day does not start a second session for Day 1.
+            // Normal termination cleanly ends the active session once.
+            controller.endSessionIfActive()
+            controller.endSessionIfActive()
+            XCTAssertEqual(backend.endSessionCount, 1)
+
+            // Restarting on the same day starts a live session for the new process on first core feature usage
+            // so any subsequent crash is attributed to an active Release Health session.
             let restartedBackend = MockCrashAnalyticsBackend()
             let restarted = CrashAnalyticsController(
                 defaults: defaults,
@@ -132,38 +137,38 @@ final class CrashAnalyticsTests: XCTestCase {
                 restartedBackend
             }
             restarted.startIfEligible()
-            restarted.recordCoreFeatureUsage()
             XCTAssertEqual(restartedBackend.startSessionCount, 0)
+            restarted.recordCoreFeatureUsage()
+            XCTAssertEqual(restartedBackend.startSessionCount, 1)
+            restarted.recordCoreFeatureUsage()
+            XCTAssertEqual(restartedBackend.startSessionCount, 1)
 
             // Resident app stays open overnight into Day 2: first core feature usage closes Day 1 session and starts Day 2.
             currentDate = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: 8, minute: 30)))
-            controller.recordCoreFeatureUsage()
-            XCTAssertEqual(backend.endSessionCount, 1)
-            XCTAssertEqual(backend.startSessionCount, 2)
-            XCTAssertEqual(defaults.string(forKey: CrashAnalyticsController.lastActiveDayKey), "2026-12-09")
+            restarted.recordCoreFeatureUsage()
+            XCTAssertEqual(restartedBackend.endSessionCount, 1)
+            XCTAssertEqual(restartedBackend.startSessionCount, 2)
 
-            // Normal termination cleanly ends the active session once.
-            controller.endSessionIfActive()
-            controller.endSessionIfActive()
-            XCTAssertEqual(backend.endSessionCount, 2)
-
-            // Disabling prevents any further day recording.
-            controller.isEnabled = false
+            // Disabling prevents any further session creation.
+            restarted.isEnabled = false
             currentDate = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 10)))
-            controller.recordCoreFeatureUsage()
-            XCTAssertEqual(backend.startSessionCount, 2)
-            XCTAssertEqual(defaults.string(forKey: CrashAnalyticsController.lastActiveDayKey), "2026-12-09")
+            restarted.recordCoreFeatureUsage()
+            XCTAssertEqual(restartedBackend.startSessionCount, 2)
         }
     }
 
     func testPrivacySanitizerStripsFreeTextMechanismDataResponseContextsAndRedactsPaths() throws {
+        let aliceHome = ["", "Users", "alice"].joined(separator: "/")
+        let bobPrivateHome = ["", "private", "Users", "bob"].joined(separator: "/")
+        let redactedHome = ["", "Users", "<redacted>"].joined(separator: "/")
+
         XCTAssertEqual(
-            CrashAnalyticsPrivacy.sanitizeString("Failed at /Users/alice/Projects/Seven/App.swift:42"),
-            "Failed at /Users/<redacted>/Projects/Seven/App.swift:42"
+            CrashAnalyticsPrivacy.sanitizeString("Failed at \(aliceHome)/Projects/Seven/App.swift:42"),
+            "Failed at \(redactedHome)/Projects/Seven/App.swift:42"
         )
         XCTAssertEqual(
-            CrashAnalyticsPrivacy.sanitizeString("Path /private/Users/bob/Library/Application Support/Seven"),
-            "Path /Users/<redacted>/Library/Application Support/Seven"
+            CrashAnalyticsPrivacy.sanitizeString("Path \(bobPrivateHome)/Library/Application Support/Seven"),
+            "Path \(redactedHome)/Library/Application Support/Seven"
         )
         XCTAssertEqual(
             CrashAnalyticsPrivacy.sanitizeString("/Applications/Seven.app/Contents/MacOS/Seven"),
@@ -180,12 +185,12 @@ final class CrashAnalyticsTests: XCTestCase {
         event.serverName = "Alice-MacBook-Pro.local"
         event.extra = ["clipboard": "SYNTHETIC_CLIPBOARD_SECRET"]
         event.tags = ["window": "SYNTHETIC_WINDOW_TITLE"]
-        event.message = SentryMessage(formatted: "SYNTHETIC_SOURCE_TEXT /Users/alice/Documents/test.png")
+        event.message = SentryMessage(formatted: "SYNTHETIC_SOURCE_TEXT \(aliceHome)/Documents/test.png")
         event.transaction = "SYNTHETIC_TRANSACTION"
 
         let frame = Frame()
-        frame.fileName = "/Users/alice/Projects/Seven/Sources/App.swift"
-        frame.package = "/Users/alice/Applications/Seven.app"
+        frame.fileName = "\(aliceHome)/Projects/Seven/Sources/App.swift"
+        frame.package = "\(aliceHome)/Applications/Seven.app"
         frame.contextLine = "let apiKey = \"SYNTHETIC_API_KEY\""
         frame.vars = ["ocr": "SYNTHETIC_OCR_TEXT"]
         let stacktrace = SentryStacktrace(frames: [frame], registers: [:])
@@ -193,12 +198,12 @@ final class CrashAnalyticsTests: XCTestCase {
         let mechanism = Mechanism(type: "nsexception")
         mechanism.desc = "SYNTHETIC_CRASH_INFO_MESSAGE"
         mechanism.data = [
-            "ns_exception_user_info": "/Users/alice/secret.txt",
+            "ns_exception_user_info": "\(aliceHome)/secret.txt",
             "crash_info_messages": "SYNTHETIC_CRASH_INFO_MESSAGE"
         ]
         mechanism.helpLink = "https://example.invalid/SYNTHETIC_API_KEY"
 
-        let exception = Exception(value: "SYNTHETIC_SOURCE_TEXT /Users/alice/secret.txt", type: "NSInvalidArgumentException")
+        let exception = Exception(value: "SYNTHETIC_SOURCE_TEXT \(aliceHome)/secret.txt", type: "NSInvalidArgumentException")
         exception.mechanism = mechanism
         exception.stacktrace = stacktrace
         event.exceptions = [exception]
@@ -209,13 +214,13 @@ final class CrashAnalyticsTests: XCTestCase {
         event.threads = [thread]
 
         let debugMeta = DebugMeta()
-        debugMeta.codeFile = "/Users/alice/Library/DerivedData/Seven"
+        debugMeta.codeFile = "\(aliceHome)/Library/DerivedData/Seven"
         event.debugMeta = [debugMeta]
 
         event.context = [
             "response": [
                 "status_code": 502,
-                "headers": ["X-Leak": "/Users/alice/SYNTHETIC_API_KEY"]
+                "headers": ["X-Leak": "\(aliceHome)/SYNTHETIC_API_KEY"]
             ],
             "device": [
                 "name": "Alice-MacBook-Pro",
@@ -245,7 +250,7 @@ final class CrashAnalyticsTests: XCTestCase {
             "SYNTHETIC_OCR_TEXT",
             "SYNTHETIC_CRASH_INFO_MESSAGE",
             "SYNTHETIC_TRANSACTION",
-            "/Users/alice",
+            aliceHome,
             "X-Leak"
         ] {
             XCTAssertFalse(serializedJSON.contains(forbidden), "Serialized Sentry payload must not contain \(forbidden)")
@@ -256,40 +261,70 @@ final class CrashAnalyticsTests: XCTestCase {
         XCTAssertEqual(sanitized.exceptions?.first?.mechanism?.type, "nsexception")
         XCTAssertNil(sanitized.exceptions?.first?.mechanism?.data)
         XCTAssertNil(sanitized.exceptions?.first?.mechanism?.desc)
-        XCTAssertEqual(sanitized.exceptions?.first?.stacktrace?.frames.first?.fileName, "/Users/<redacted>/Projects/Seven/Sources/App.swift")
-        XCTAssertEqual(sanitized.debugMeta?.first?.codeFile, "/Users/<redacted>/Library/DerivedData/Seven")
+        XCTAssertEqual(sanitized.exceptions?.first?.stacktrace?.frames.first?.fileName, "\(redactedHome)/Projects/Seven/Sources/App.swift")
+        XCTAssertEqual(sanitized.debugMeta?.first?.codeFile, "\(redactedHome)/Library/DerivedData/Seven")
         XCTAssertEqual(sanitized.context?["device"]?["model"] as? String, "Mac15,3")
         XCTAssertNil(sanitized.context?["device"]?["name"])
         XCTAssertNil(sanitized.context?["response"])
         XCTAssertNil(sanitized.context?["ns_exception"])
     }
 
-    func testOptOutBlocksTransportAndPurgesQueuedCacheWithoutSendingExitedEnvelope() throws {
+    func testStableCacheRootPersistsInstallationIDAndOfflineQueueAcrossRestartsUntilOptOut() async throws {
         let cacheDirectory = FileManager.default.temporaryDirectory
             .appending(path: "SevenTests.SentryCache.\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: cacheDirectory) }
 
-        CrashAnalyticsStubURLProtocol.reset(mode: .offlineError)
         let makeSession: () -> URLSession = {
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [CrashAnalyticsStubURLProtocol.self]
             return URLSession(configuration: config)
         }
-
-        let backend = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
         let config = configuration(dsn: "https://testkey@example.invalid/12345")
 
-        backend.start(configuration: config)
-        backend.startDailySession()
-        SentrySDK.capture(message: "offline queued probe")
+        // Run 1: offline network queues an envelope and establishes a stable INSTALLATION ID in cacheDirectory.
+        CrashAnalyticsStubURLProtocol.reset(mode: .offlineError)
+        let run1 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
+        run1.start(configuration: config)
+        run1.startDailySession()
+        SentrySDK.capture(error: NSError(domain: "SevenTestDomain", code: 1))
 
-        // Switch stub to accept requests just before opting out: if stop() fails to block transport first,
-        // queued envelopes or an exited session envelope would be delivered.
+        let sawOfflineAttempt = await waitUntil(timeout: 3.0) {
+            CrashAnalyticsStubURLProtocol.offlineAttemptCount >= 1
+        }
+        XCTAssertTrue(sawOfflineAttempt, "Expected offline transport attempt to queue envelope on disk")
+        let installationID1 = findInstallationID(under: cacheDirectory)
+        XCTAssertNotNil(installationID1, "Expected stable Sentry INSTALLATION file in private cache root")
+
+        // Simulate app restart while still opted in (do NOT call stop(), which represents opt-out).
+        SentrySDK.close()
+
+        // Run 2: relaunch with the same cacheDirectory replays the queued envelope and keeps the same INSTALLATION ID.
         CrashAnalyticsStubURLProtocol.reset(mode: .acceptOK)
-        backend.stop()
+        let run2 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
+        run2.start(configuration: config)
 
-        XCTAssertTrue(
-            CrashAnalyticsStubURLProtocol.capturedBodies.isEmpty,
+        let replayed = await waitUntil(timeout: 3.0) {
+            CrashAnalyticsStubURLProtocol.acceptedCount >= 1
+        }
+        XCTAssertTrue(replayed, "Expected queued envelope from previous consented run to replay on next launch")
+        XCTAssertEqual(findInstallationID(under: cacheDirectory), installationID1)
+
+        // Now queue another offline envelope, then opt out: stop() must block any delivery (including exited session)
+        // and wipe the cache directory so a later re-enable never replays pre-opt-out data.
+        CrashAnalyticsStubURLProtocol.reset(mode: .offlineError)
+        run2.startDailySession()
+        SentrySDK.capture(error: NSError(domain: "SevenTestDomain", code: 2))
+        let queuedBeforeOptOut = await waitUntil(timeout: 3.0) {
+            CrashAnalyticsStubURLProtocol.offlineAttemptCount >= 1
+        }
+        XCTAssertTrue(queuedBeforeOptOut)
+
+        CrashAnalyticsStubURLProtocol.reset(mode: .acceptOK)
+        run2.stop()
+
+        XCTAssertEqual(
+            CrashAnalyticsStubURLProtocol.acceptedCount,
+            0,
             "Opt-out must not flush queued envelopes or send an exited session envelope"
         )
         XCTAssertFalse(
@@ -297,11 +332,27 @@ final class CrashAnalyticsTests: XCTestCase {
             "Opt-out must purge local Sentry cache directory"
         )
 
-        // Rapid re-enable and stop must not resurrect previously purged offline envelopes.
-        backend.start(configuration: config)
-        backend.stop()
-        XCTAssertTrue(CrashAnalyticsStubURLProtocol.capturedBodies.isEmpty)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: cacheDirectory.path))
+        // Run 3: re-enabling after opt-out must not replay purged pre-opt-out envelopes.
+        let run3 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
+        run3.start(configuration: config)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(CrashAnalyticsStubURLProtocol.acceptedCount, 0)
+        run3.stop()
+    }
+
+    func testConcurrentRevokeRightBeforeCreateDataTaskDoesNotCrash() {
+        let gate = CrashAnalyticsTransportGate()
+        let forwardSession = URLSession(configuration: .ephemeral)
+        let token = gate.activate(forwardSession: forwardSession)
+
+        // Deterministically revoke the token (and invalidate forwardSession) immediately before createDataTask locks.
+        gate.beforeCreateTask = {
+            gate.revoke(token: token)
+        }
+
+        let request = URLRequest(url: URL(string: "https://example.invalid/api/12345/envelope/")!)
+        let task = gate.createDataTask(token: token, request: request) { _, _, _ in }
+        XCTAssertNil(task, "Revoked token must return nil without calling dataTask(with:) on an invalidated URLSession")
     }
 
     func testTranslationModelRetryInvokesUsageCallback() throws {
@@ -319,6 +370,28 @@ final class CrashAnalyticsTests: XCTestCase {
                 XCTAssertEqual(usageCalls, 2)
             }
         }
+    }
+
+    private func findInstallationID(under root: URL) -> String? {
+        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else {
+            return nil
+        }
+        for case let url as URL in enumerator where url.lastPathComponent == "INSTALLATION" {
+            if let value = try? String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+               !value.isEmpty {
+                return value
+            }
+        }
+        return nil
+    }
+
+    private func waitUntil(timeout: TimeInterval, condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        return condition()
     }
 
     private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
@@ -355,7 +428,7 @@ private final class MockCrashAnalyticsBackend: CrashAnalyticsBackend {
     }
 }
 
-private final class CrashAnalyticsStubURLProtocol: URLProtocol, @unchecked Sendable {
+private final class CrashAnalyticsStubURLProtocol: URLProtocol {
     enum Mode {
         case offlineError
         case acceptOK
@@ -363,18 +436,26 @@ private final class CrashAnalyticsStubURLProtocol: URLProtocol, @unchecked Senda
 
     private static let lock = NSLock()
     private static var mode: Mode = .acceptOK
-    private static var bodies: [Data] = []
+    private static var accepted = 0
+    private static var offlineAttempts = 0
 
-    static var capturedBodies: [Data] {
+    static var acceptedCount: Int {
         lock.lock()
         defer { lock.unlock() }
-        return bodies
+        return accepted
+    }
+
+    static var offlineAttemptCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return offlineAttempts
     }
 
     static func reset(mode: Mode) {
         lock.lock()
         self.mode = mode
-        self.bodies = []
+        self.accepted = 0
+        self.offlineAttempts = 0
         lock.unlock()
     }
 
@@ -385,8 +466,11 @@ private final class CrashAnalyticsStubURLProtocol: URLProtocol, @unchecked Senda
         let currentMode: Mode
         Self.lock.lock()
         currentMode = Self.mode
-        if currentMode == .acceptOK {
-            Self.bodies.append(request.httpBody ?? Data())
+        switch currentMode {
+        case .offlineError:
+            Self.offlineAttempts += 1
+        case .acceptOK:
+            Self.accepted += 1
         }
         Self.lock.unlock()
 

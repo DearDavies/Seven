@@ -4,7 +4,7 @@
 "about.checkForUpdates" = "更新を確認";
 "about.checkingForUpdates" = "アップデートを確認中…";
 "about.crashReports" = "匿名のクラッシュ情報を送信";
-"about.crashReportsDescription" = "クラッシュの調査のみに使用されます。原文・訳文・スクリーンショット・OCR 結果・API キーは含まれません。";
+"about.crashReportsDescription" = "クラッシュ調査とバージョンの安定性把握（仮名化されたインストール ID を使用）にのみ使用されます。原文・訳文・スクリーンショット・OCR 結果・API キーは含まれません。";
 "about.crashReportsDevelopmentUnavailable" = "開発版ではクラッシュ情報は送信されません。";
 "about.crashReportsUnconfigured" = "このビルドではクラッシュ収集が設定されていません。";
 "about.developmentUpdatesUnavailable" = "開発ビルドではアップデートの確認や自動更新は利用できません。";

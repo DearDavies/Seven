@@ -4,7 +4,7 @@
 "about.checkForUpdates" = "Check for Updates";
 "about.checkingForUpdates" = "Checking for Updates…";
 "about.crashReports" = "Send Anonymous Crash Reports";
-"about.crashReportsDescription" = "Used only to diagnose crashes. Never includes text, translations, screenshots, OCR results, or API keys.";
+"about.crashReportsDescription" = "Sends anonymous crash reports and release stability sessions (using a pseudonymous installation ID). Never includes text, translations, screenshots, OCR results, or API keys.";
 "about.crashReportsDevelopmentUnavailable" = "Crash reporting is disabled in development builds.";
 "about.crashReportsUnconfigured" = "Crash reporting is not configured for this build.";
 "about.developmentUpdatesUnavailable" = "Update checks and automatic updates are unavailable in development builds.";

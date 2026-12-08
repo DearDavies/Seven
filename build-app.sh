@@ -114,9 +114,7 @@ if [[ -n "$variant" ]]; then
 fi
 if [[ "$configuration" == release ]]; then
   build_arguments+=(
-    -Xswiftc -debug-prefix-map -Xswiftc "$HOME=/home"
     -Xswiftc -debug-prefix-map -Xswiftc "$project_dir=/seven"
-    -Xcc "-fdebug-prefix-map=$HOME=/home"
     -Xcc "-fdebug-prefix-map=$project_dir=/seven"
   )
 fi
@@ -158,7 +156,7 @@ if [[ -n "${SEVEN_DSYM_OUTPUT_DIR:-}" ]]; then
   dsym_output="$SEVEN_DSYM_OUTPUT_DIR/$app_name.dSYM"
   rm -rf "$dsym_output"
   if [[ "$configuration" == release ]]; then
-    xcrun dsymutil --object-prefix-map "/seven=$project_dir" --object-prefix-map "/home=$HOME" "$tmp_dir/Seven" -o "$dsym_output"
+    xcrun dsymutil --object-prefix-map "/seven=$project_dir" "$tmp_dir/Seven" -o "$dsym_output"
   else
     xcrun dsymutil "$tmp_dir/Seven" -o "$dsym_output"
   fi
