@@ -113,8 +113,17 @@
 
 `text`는 UTF-8로 퍼센트 인코딩하세요. 디코딩한 텍스트는 최대 20,000바이트까지 허용됩니다. 선택 항목인 `from`과 `to`에는 `en`, `zh-Hans`, `zh-Hant`, `ja` 등 지원되는 언어 코드나 `auto`를 지정할 수 있습니다. 생략한 쪽은 현재 언어를 사용합니다. 지정한 값은 현재 윈도우 세션에 적용되며 저장된 언어 설정은 그대로 유지됩니다.
 
-- **PopClip** — 확장을 내려받아 PopClip으로 열거나, 파일 전체 내용을 선택한 후 PopClip에서 확장 설치를 선택합니다. 확장이 선택한 텍스트를 URL 인코딩해 Seven으로 보냅니다. [Seven.popcliptxt](Tools/Seven.popcliptxt) · [PopClip](https://www.popclip.app/dev/url-actions)
+- **PopClip** — 아래 4줄을 직접 선택하거나 [Seven.popcliptxt](Tools/Seven.popcliptxt)를 내려받은 뒤 PopClip에서 확장 설치를 선택합니다. 확장이 선택한 텍스트를 URL 인코딩해 Seven으로 보냅니다. [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
 - **Raycast** — Raycast에서 Create Quicklink를 엽니다. 화면 OCR에는 `seven://ocr`을, Raycast에서 번역할 텍스트를 입력하려면 `seven://translate?text={argument name="Text"}`를 사용합니다. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **단축어** — **URL 열기** 동작을 추가하고 위 표의 `seven://` URL을 입력해 호출할 수 있습니다.
 
 터미널에서 다음 예를 실행합니다. `--variant <name>`으로 빌드한 체험판은 `seven-<name>://`를 사용합니다.
 

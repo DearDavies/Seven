@@ -113,8 +113,17 @@
 
 请对 `text` 做 UTF-8 百分号编码，解码后最多 20,000 字节。`from` 和 `to` 可选，接受 `en`、`zh-Hans`、`zh-Hant`、`ja` 等受支持的语言代码，也可用 `auto`。省略哪一项就沿用对应的当前语言。参数只用于当前窗口会话，已保存的语言偏好保持原样。
 
-- **PopClip** — 下载扩展并用 PopClip 打开，或选中文件全部内容后在 PopClip 中选择安装扩展。扩展会将选中文字做 URL 编码后传给 Seven。 [Seven.popcliptxt](Tools/Seven.popcliptxt) · [PopClip](https://www.popclip.app/dev/url-actions)
+- **PopClip** — 直接选中下方 4 行片段（或下载 [Seven.popcliptxt](Tools/Seven.popcliptxt)），在 PopClip 中选择安装扩展。扩展会将选中文字做 URL 编码后传给 Seven。 [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
 - **Raycast** — 在 Raycast 中打开 Create Quicklink。用 `seven://ocr` 启动截图 OCR，或用 `seven://translate?text={argument name="Text"}` 在 Raycast 中输入要翻译的文字。 [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **快捷指令** — 添加「打开 URL」操作并填入上表中的任意 `seven://` 链接即可调用。
 
 在终端运行以下示例。使用 `--variant <name>` 构建的试用包使用 `seven-<name>://`。
 

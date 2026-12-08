@@ -113,8 +113,17 @@
 
 請將 `text` 以 UTF-8 百分比編碼，解碼後最多 20,000 位元組。`from` 與 `to` 可省略，接受 `en`、`zh-Hans`、`zh-Hant`、`ja` 等支援的語言代碼，也可以用 `auto`。省略任一項即沿用對應的目前語言。參數只用於目前的視窗工作階段，已儲存的語言偏好維持原樣。
 
-- **PopClip** — 下載擴充功能並用 PopClip 開啟，或選取檔案的完整內容後在 PopClip 中選擇安裝擴充功能。擴充功能會將選取的文字做 URL 編碼後傳給 Seven。 [Seven.popcliptxt](Tools/Seven.popcliptxt) · [PopClip](https://www.popclip.app/dev/url-actions)
+- **PopClip** — 直接選取下方 4 行片段（或下載 [Seven.popcliptxt](Tools/Seven.popcliptxt)），在 PopClip 中選擇安裝擴充功能。擴充功能會將選取的文字做 URL 編碼後傳給 Seven。 [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
 - **Raycast** — 在 Raycast 中開啟 Create Quicklink，使用 `seven://ocr` 啟動截圖 OCR，或用 `seven://translate?text={argument name="Text"}` 在 Raycast 輸入要翻譯的文字。 [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **捷徑** — 加入「打開 URL」動作並填入上表中的任一 `seven://` 連結即可呼叫。
 
 在終端機執行以下範例。使用 `--variant <name>` 建置的試用版本使用 `seven-<name>://`。
 

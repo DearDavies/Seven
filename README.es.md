@@ -113,8 +113,17 @@ Puedes desactivar **Mostrar el icono en la barra de menús** en **Ajustes → Co
 
 Codifica `text` como UTF-8 con porcentajes. Seven admite hasta 20 000 bytes después de decodificarlo. Los parámetros opcionales `from` y `to` aceptan códigos compatibles como `en`, `zh-Hans`, `zh-Hant` o `ja`, además de `auto`. Al omitir un parámetro, se usa el idioma actual de ese lado. Los parámetros se aplican a la sesión actual de la ventana y conservan las preferencias de idioma guardadas.
 
-- **PopClip** — Descarga la extensión y ábrela con PopClip, o selecciona todo su contenido y elige instalar la extensión en PopClip. La extensión envía a Seven el texto seleccionado con codificación URL. [Seven.popcliptxt](Tools/Seven.popcliptxt) · [PopClip](https://www.popclip.app/dev/url-actions)
+- **PopClip** — Selecciona el fragmento siguiente (o descarga [Seven.popcliptxt](Tools/Seven.popcliptxt)) y elige instalar la extensión en PopClip. La extensión envía a Seven el texto seleccionado con codificación URL. [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
 - **Raycast** — Abre Create Quicklink en Raycast. Usa `seven://ocr` para iniciar OCR de pantalla o `seven://translate?text={argument name="Text"}` para escribir en Raycast el texto que quieres traducir. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **Atajos** — Añade la acción **Abrir URL** con cualquiera de las direcciones `seven://` anteriores.
 
 Ejecuta el siguiente ejemplo en Terminal. Una versión de prueba compilada con `--variant <name>` usa `seven-<name>://`.
 

@@ -113,8 +113,17 @@ Hide the menu bar icon in **Settings → General Settings**. Use a translation s
 
 Percent-encode `text` as UTF-8. Seven accepts up to 20,000 decoded bytes. Optional `from` and `to` values accept supported language codes such as `en`, `zh-Hans`, `zh-Hant`, `ja`, or `auto`. Omit either to use the current language for that side. The values apply to the current window session and leave saved language preferences intact.
 
-- **PopClip** — Download the extension and open it with PopClip, or select its full contents and choose Install Extension in PopClip. It URL-encodes the selected text and sends it to Seven. [Seven.popcliptxt](Tools/Seven.popcliptxt) · [PopClip](https://www.popclip.app/dev/url-actions)
+- **PopClip** — Select the snippet below (or download [Seven.popcliptxt](Tools/Seven.popcliptxt)) and choose Install Extension in PopClip. It URL-encodes the selected text and sends it to Seven. [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
 - **Raycast** — Open Create Quicklink. Use `seven://ocr` to start screen OCR or `seven://translate?text={argument name="Text"}` to enter text in Raycast. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **Shortcuts** — Add an **Open URLs** action with any `seven://` URL above.
 
 Run the example in Terminal. A build made with `--variant <name>` uses `seven-<name>://`.
 
