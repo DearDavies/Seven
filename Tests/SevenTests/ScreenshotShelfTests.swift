@@ -736,10 +736,23 @@ final class ScreenshotShelfTests: XCTestCase {
         panel.animationsEnabled = false
         panel.show(on: screen, position: .top)
         var pointer = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
-        panel.pointerLocation = { pointer }
-        try await Task.sleep(for: .milliseconds(100))
+        var pointerReads = 0
+        panel.pointerLocation = {
+            pointerReads += 1
+            return pointer
+        }
+        // Wait until the live hover timer samples the pointer inside the shelf and arms dismissal.
+        let enterDeadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while pointerReads < 2, ContinuousClock.now < enterDeadline {
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        XCTAssertGreaterThanOrEqual(pointerReads, 2, "Hover timer should sample the pointer inside the shelf.")
+        XCTAssertTrue(panel.isVisible)
         pointer = CGPoint(x: panel.frame.midX, y: panel.frame.minY - 50)
-        try await Task.sleep(for: .milliseconds(650))
+        let dismissDeadline = ContinuousClock.now.advanced(by: .seconds(2.5))
+        while panel.isVisible, ContinuousClock.now < dismissDeadline {
+            try await Task.sleep(for: .milliseconds(15))
+        }
         XCTAssertFalse(panel.isVisible, "Leaving the shelf without changing key window should dismiss it.")
     }
 
