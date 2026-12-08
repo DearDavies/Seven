@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        crashAnalytics.endSessionIfActive()
         model.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()

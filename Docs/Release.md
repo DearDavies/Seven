@@ -34,7 +34,7 @@ export SEVEN_NOTARY_PROFILE=seven-notary
 ./Tools/release.sh
 ```
 
-加上 `--dmg` 可在 ZIP 之外生成签名、公证的 DMG。生成 DMG 需要可运行 Finder 的 macOS 桌面会话。脚本会构建并签名 Universal 应用、生成并归档 `Seven-<version>.dSYM.zip`、提交 Apple 公证、粘贴并验证公证票据，再用 Sparkle 为最终 ZIP 签名。参阅[发布脚本](../Tools/release.sh)。
+加上 `--dmg` 可在 ZIP 之外生成签名、公证的 DMG。生成 DMG 需要可运行 Finder 的 macOS 桌面会话。脚本会构建并签名 Universal 应用、通过 `-debug-prefix-map` 映射源码路径并扫描 DWARF 后将私有符号表归档到 `dist/symbols/Seven-<version>.dSYM.zip`（与公开发布目录 `dist/v<version>/` 隔离，勿上传到 GitHub Release）、提交 Apple 公证、粘贴并验证公证票据，再用 Sparkle 为最终 ZIP 签名。参阅[发布脚本](../Tools/release.sh)。
 
 ### 匿名崩溃与日活诊断（可选）
 

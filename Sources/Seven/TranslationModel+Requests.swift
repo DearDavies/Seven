@@ -96,6 +96,7 @@ extension TranslationModel {
         let originalText = input
         let text = originalText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= 20_000 else { return }
+        onUsage?()
 
         speech.stop()
         // Shares the detection wait with translate(): once detection finishes, starts only this service without restarting all services.

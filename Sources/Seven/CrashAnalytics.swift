@@ -83,6 +83,8 @@ struct CrashAnalyticsConfiguration: Equatable {
 }
 
 enum CrashAnalyticsPrivacy {
+    private static let allowedContextKeys: Set<String> = ["app", "device", "os", "runtime"]
+    private static let blockedDeviceKeys: Set<String> = ["name"]
     private static let userPathRegex: NSRegularExpression? = try? NSRegularExpression(
         pattern: #"/(?:private/)?Users/[^/\s:,;)\]"']+"#,
         options: []
@@ -100,22 +102,19 @@ enum CrashAnalyticsPrivacy {
         event.breadcrumbs = nil
         event.serverName = nil
         event.extra = nil
-
-        if let message = event.message {
-            let sanitized = SentryMessage(formatted: sanitizeString(message.formatted))
-            if let raw = message.message {
-                sanitized.message = sanitizeString(raw)
-            }
-            if let params = message.params {
-                sanitized.params = params.map(sanitizeString)
-            }
-            event.message = sanitized
-        }
+        event.tags = nil
+        event.message = nil
+        event.transaction = nil
 
         if let exceptions = event.exceptions {
             for exception in exceptions {
-                if let value = exception.value {
-                    exception.value = sanitizeString(value)
+                // Free-text exception values (NSException.reason, NSError.localizedDescription, crash_info_messages)
+                // can contain user text, window titles, OCR results, or local paths; retain only technical type/module/stack.
+                exception.value = nil
+                if let mechanism = exception.mechanism {
+                    mechanism.desc = nil
+                    mechanism.data = nil
+                    mechanism.helpLink = nil
                 }
                 sanitizeStacktrace(exception.stacktrace)
             }
@@ -123,6 +122,7 @@ enum CrashAnalyticsPrivacy {
 
         if let threads = event.threads {
             for thread in threads {
+                thread.name = nil
                 sanitizeStacktrace(thread.stacktrace)
             }
         }
@@ -137,7 +137,41 @@ enum CrashAnalyticsPrivacy {
             }
         }
 
+        if let context = event.context {
+            var filtered: [String: [String: Any]] = [:]
+            for (key, value) in context where allowedContextKeys.contains(key) {
+                var sanitizedSection: [String: Any] = [:]
+                for (field, fieldValue) in value {
+                    if key == "device" && blockedDeviceKeys.contains(field) {
+                        continue
+                    }
+                    sanitizedSection[field] = sanitizeContextValue(fieldValue)
+                }
+                if !sanitizedSection.isEmpty {
+                    filtered[key] = sanitizedSection
+                }
+            }
+            event.context = filtered.isEmpty ? nil : filtered
+        }
+
         return event
+    }
+
+    private static func sanitizeContextValue(_ value: Any) -> Any {
+        if let string = value as? String {
+            return sanitizeString(string)
+        }
+        if let array = value as? [Any] {
+            return array.map(sanitizeContextValue)
+        }
+        if let dict = value as? [String: Any] {
+            var result: [String: Any] = [:]
+            for (k, v) in dict {
+                result[k] = sanitizeContextValue(v)
+            }
+            return result
+        }
+        return value
     }
 
     private static func sanitizeStacktrace(_ stacktrace: SentryStacktrace?) {
@@ -149,7 +183,99 @@ enum CrashAnalyticsPrivacy {
             if let package = frame.package {
                 frame.package = sanitizeString(package)
             }
+            frame.vars = nil
+            frame.contextLine = nil
+            frame.preContext = nil
+            frame.postContext = nil
         }
+    }
+}
+
+final class CrashAnalyticsTransportGate: @unchecked Sendable {
+    static let shared = CrashAnalyticsTransportGate()
+    static let tokenHeader = "X-Seven-Crash-Session-Token"
+
+    private let lock = NSLock()
+    private var activeToken: String?
+    private var forwardSession: URLSession?
+
+    func activate(forwardSession: URLSession) -> String {
+        let token = UUID().uuidString
+        lock.lock()
+        activeToken = token
+        self.forwardSession = forwardSession
+        lock.unlock()
+        return token
+    }
+
+    func revoke(token: String) {
+        lock.lock()
+        let shouldCancel = (activeToken == token)
+        if shouldCancel {
+            activeToken = nil
+        }
+        let session = shouldCancel ? forwardSession : nil
+        if shouldCancel {
+            forwardSession = nil
+        }
+        lock.unlock()
+        session?.invalidateAndCancel()
+    }
+
+    func sessionIfAllowed(token: String?) -> URLSession? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let token, token == activeToken else { return nil }
+        return forwardSession
+    }
+}
+
+final class CrashAnalyticsTransportURLProtocol: URLProtocol, @unchecked Sendable {
+    private var forwardedTask: URLSessionDataTask?
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        let token = request.value(forHTTPHeaderField: CrashAnalyticsTransportGate.tokenHeader)
+        guard let forwardSession = CrashAnalyticsTransportGate.shared.sessionIfAllowed(token: token) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
+        }
+
+        var sanitizedRequest = request
+        sanitizedRequest.setValue(nil, forHTTPHeaderField: CrashAnalyticsTransportGate.tokenHeader)
+
+        let task = forwardSession.dataTask(with: sanitizedRequest) { [weak self] data, response, error in
+            guard let self else { return }
+            guard CrashAnalyticsTransportGate.shared.sessionIfAllowed(token: token) != nil else {
+                self.client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+                return
+            }
+            if let error {
+                self.client?.urlProtocol(self, didFailWithError: error)
+                return
+            }
+            if let response {
+                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            if let data {
+                self.client?.urlProtocol(self, didLoad: data)
+            }
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+        forwardedTask = task
+        task.resume()
+    }
+
+    override func stopLoading() {
+        forwardedTask?.cancel()
+        forwardedTask = nil
     }
 }
 
@@ -157,7 +283,8 @@ enum CrashAnalyticsPrivacy {
 protocol CrashAnalyticsBackend: AnyObject {
     func start(configuration: CrashAnalyticsConfiguration)
     func stop()
-    func rolloverDailySession()
+    func startDailySession()
+    func endDailySession()
 }
 
 @MainActor
@@ -215,7 +342,7 @@ final class CrashAnalyticsController: ObservableObject {
         self.backend = backend
         backend.start(configuration: configuration)
         isRunning = true
-        sessionDay = Self.dayString(for: now(), calendar: calendar)
+        sessionDay = nil
     }
 
     func stopIfRunning() {
@@ -225,8 +352,16 @@ final class CrashAnalyticsController: ObservableObject {
         sessionDay = nil
     }
 
-    /// Rolls over the Sentry Release Health session once per local calendar day when the resident menu-bar app
-    /// is actively used on a new day, avoiding both missed DAU and duplicate sessions on launch day.
+    /// Ends the current active daily session cleanly on normal application termination.
+    func endSessionIfActive() {
+        guard isRunning, sessionDay != nil else { return }
+        backend?.endDailySession()
+        sessionDay = nil
+    }
+
+    /// Sole owner of Sentry Release Health sessions (`enableAutoSessionTracking = false`):
+    /// starts at most one session per local calendar day when a core feature is actually used,
+    /// avoiding both passive-launch inflation and conflicts with automatic session tracking.
     func recordCoreFeatureUsage() {
         guard isRunning else { return }
         let today = Self.dayString(for: now(), calendar: calendar)
@@ -234,10 +369,11 @@ final class CrashAnalyticsController: ObservableObject {
             return
         }
         defaults.set(today, forKey: Self.lastActiveDayKey)
-        if sessionDay != today {
-            backend?.rolloverDailySession()
-            sessionDay = today
+        if let previousDay = sessionDay, previousDay != today {
+            backend?.endDailySession()
         }
+        backend?.startDailySession()
+        sessionDay = today
     }
 
     static func dayString(for date: Date, calendar: Calendar) -> String {
@@ -250,19 +386,61 @@ final class CrashAnalyticsController: ObservableObject {
 }
 
 @MainActor
-private final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
+final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
+    private let cacheDirectory: URL
+    private let makeForwardSession: () -> URLSession
+    private var activeSession: URLSession?
+    private var activeToken: String?
+
+    init(
+        cacheDirectory: URL? = nil,
+        makeForwardSession: @escaping () -> URLSession = {
+            URLSession(configuration: .ephemeral)
+        }
+    ) {
+        if let cacheDirectory {
+            self.cacheDirectory = cacheDirectory
+        } else {
+            let variant = AppDataPaths.variant(bundleIdentifier: Bundle.main.bundleIdentifier)
+            self.cacheDirectory = AppDataPaths.directory(variant: variant)
+                .appending(path: "SentryCache", directoryHint: .isDirectory)
+        }
+        self.makeForwardSession = makeForwardSession
+    }
+
     func start(configuration: CrashAnalyticsConfiguration) {
+        let forwardSession = makeForwardSession()
+        let token = CrashAnalyticsTransportGate.shared.activate(forwardSession: forwardSession)
+        let sessionConfig = URLSessionConfiguration.ephemeral
+        sessionConfig.protocolClasses = [CrashAnalyticsTransportURLProtocol.self]
+        sessionConfig.httpAdditionalHeaders = [CrashAnalyticsTransportGate.tokenHeader: token]
+        let controlledSession = URLSession(configuration: sessionConfig)
+        activeSession = controlledSession
+        activeToken = token
+
+        // Isolate each active SDK run in its own subdirectory so rapid stop/start cycles cannot inherit old queued envelopes.
+        let runCacheDirectory = cacheDirectory.appending(path: token, directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: runCacheDirectory, withIntermediateDirectories: true)
+
+        let cachePath = runCacheDirectory.path
         SentrySDK.start { options in
             options.dsn = configuration.dsn
             options.debug = false
             options.releaseName = configuration.releaseName
             options.environment = configuration.environment
+            options.cacheDirectoryPath = cachePath
+            options.urlSession = controlledSession
             options.sendDefaultPii = false
-            options.enableAutoSessionTracking = true
-            options.enableMetricKit = true
-            options.enableMetricKitRawPayload = false
+            options.enableAutoSessionTracking = false
+            options.enableCaptureFailedRequests = false
+            options.enableNetworkTracking = false
             options.enableNetworkBreadcrumbs = false
             options.enableAutoBreadcrumbTracking = false
+            options.enableAutoPerformanceTracing = false
+            options.enableFileIOTracing = false
+            options.enableAppHangTracking = false
+            options.enableMetricKit = false
+            options.enableMetricKitRawPayload = false
             options.tracesSampleRate = 0
             options.beforeSend = { event in
                 CrashAnalyticsPrivacy.sanitizeEvent(event)
@@ -271,11 +449,27 @@ private final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
     }
 
     func stop() {
+        // Revoke the transport token first so in-flight and close-triggered uploads (including exited session envelopes)
+        // are rejected locally without invalidating the session Sentry's async queue may still reference during close().
+        if let token = activeToken {
+            CrashAnalyticsTransportGate.shared.revoke(token: token)
+            activeToken = nil
+        }
+        activeSession?.getAllTasks { tasks in
+            for task in tasks {
+                task.cancel()
+            }
+        }
+        activeSession = nil
         SentrySDK.close()
+        try? FileManager.default.removeItem(at: cacheDirectory)
     }
 
-    func rolloverDailySession() {
-        SentrySDK.endSession()
+    func startDailySession() {
         SentrySDK.startSession()
+    }
+
+    func endDailySession() {
+        SentrySDK.endSession()
     }
 }

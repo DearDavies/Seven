@@ -112,6 +112,14 @@ build_arguments=(-c "$configuration")
 if [[ -n "$variant" ]]; then
   build_arguments+=(-Xswiftc -DSEVEN_DEVELOPMENT)
 fi
+if [[ "$configuration" == release ]]; then
+  build_arguments+=(
+    -Xswiftc -debug-prefix-map -Xswiftc "$HOME=/home"
+    -Xswiftc -debug-prefix-map -Xswiftc "$project_dir=/seven"
+    -Xcc "-fdebug-prefix-map=$HOME=/home"
+    -Xcc "-fdebug-prefix-map=$project_dir=/seven"
+  )
+fi
 
 build_slice() {
   local output_binary="$1"
@@ -149,7 +157,11 @@ if [[ -n "${SEVEN_DSYM_OUTPUT_DIR:-}" ]]; then
   mkdir -p "$SEVEN_DSYM_OUTPUT_DIR"
   dsym_output="$SEVEN_DSYM_OUTPUT_DIR/$app_name.dSYM"
   rm -rf "$dsym_output"
-  xcrun dsymutil "$tmp_dir/Seven" -o "$dsym_output"
+  if [[ "$configuration" == release ]]; then
+    xcrun dsymutil --object-prefix-map "/seven=$project_dir" --object-prefix-map "/home=$HOME" "$tmp_dir/Seven" -o "$dsym_output"
+  else
+    xcrun dsymutil "$tmp_dir/Seven" -o "$dsym_output"
+  fi
 fi
 if [[ "$configuration" == release ]]; then
   codesign --remove-signature "$tmp_dir/Seven" 2>/dev/null || true

@@ -5,6 +5,8 @@
 "about.checkingForUpdates" = "检查更新中…";
 "about.crashReports" = "发送匿名崩溃信息";
 "about.crashReportsDescription" = "仅用于排查崩溃问题，不包含原文、译文、截图、OCR 内容或密钥。";
+"about.crashReportsDevelopmentUnavailable" = "开发版本不会发送崩溃信息。";
+"about.crashReportsUnconfigured" = "此版本未配置崩溃收集服务。";
 "about.developmentUpdatesUnavailable" = "开发版本不支持自动更新或手动检查。";
 "about.updatesUnconfigured" = "此版本尚未配置更新源。";
 "about.updateAvailable" = "发现新版本";

@@ -18,6 +18,7 @@ extension AppDelegate {
 
     }
     func startScrollCapture(in rect: CGRect) {
+        crashAnalytics.recordCoreFeatureUsage()
         let activeID = UUID()
         let controller = ScreenshotScrollWindowController(rect: rect, sessionID: activeID) { [weak self] image in
             guard let self, let capture = self.scrollCapture, capture.sessionID == activeID else { return }
@@ -41,6 +42,7 @@ extension AppDelegate {
         }
     }
     func showScreenshotOCR(_ image: NSImage, level: NSWindow.Level? = nil) {
+        crashAnalytics.recordCoreFeatureUsage()
         let controller = ScreenshotOCRWindowController(image: image, commonLanguages: model.commonLanguages)
         presentOCR(controller,level:level)
     }
