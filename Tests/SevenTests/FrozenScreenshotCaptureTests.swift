@@ -472,6 +472,60 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
     func testPreviousAreaMovesOriginWithoutChangingSize() {
         XCTAssertEqual(FrozenScreenshotCaptureCoordinator.previousArea(CGRect(x: 80, y: 65, width: 30, height: 25), fitting: CGSize(width: 100, height: 80)), CGRect(x: 70, y: 55, width: 30, height: 25))
     }
+    func testPreviousAreaLargerThanTheDisplayIsClippedToIt() {
+        XCTAssertEqual(FrozenScreenshotCaptureCoordinator.previousArea(CGRect(x: 10, y: 5, width: 300, height: 50), fitting: CGSize(width: 100, height: 80)), CGRect(x: 0, y: 5, width: 100, height: 50))
+        XCTAssertEqual(FrozenScreenshotCaptureCoordinator.previousArea(CGRect(x: 20, y: 30, width: 60, height: 200), fitting: CGSize(width: 100, height: 80)), CGRect(x: 20, y: 0, width: 60, height: 80))
+    }
+    func testKeyboardCommandsFollowThePointerToAnotherDisplay() async throws {
+        _ = NSApplication.shared
+        let capture = FrozenCaptureFixture()
+        let start = try XCTUnwrap(NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }).frame
+        let other = CGRect(x: start.maxX + 10_000, y: start.minY, width: 300, height: 200)
+        capture.frames = [FrozenScreenshotFrame(screenFrame: start, image: try image(width: 200, height: 160)),
+                          FrozenScreenshotFrame(screenFrame: other, image: try image(width: 300, height: 200))]
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let coordinator = FrozenScreenshotCaptureCoordinator(
+            capture: capture, hasPermission: { true }, defaults: defaults,
+            windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        defer { coordinator.cancel() }
+        var received: Result<NSImage, ScreenshotTranslationError>?
+        coordinator.start { received = $0 }
+        await waitForSelectionPanel()
+        let panel = try XCTUnwrap(NSApp.windows.compactMap { $0 as? ScreenshotEditorOverlayPanel }.first {
+            $0.frame == other && $0.frozenSelectionView != nil && $0.isVisible
+        })
+        let selection = try XCTUnwrap(panel.frozenSelectionView)
+        selection.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 150, y: 100),
+            modifierFlags: [], timestamp: 1, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+        XCTAssertTrue(panel.isKeyWindow)
+        XCTAssertTrue(panel.firstResponder === selection)
+        let fullScreen = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 2,
+            windowNumber: panel.windowNumber, context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+        try XCTUnwrap(NSApp.keyWindow).sendEvent(fullScreen)
+        XCTAssertEqual(try XCTUnwrap(received).get().size, other.size)
+    }
+    func testReleasingCommandAfterCrossingDisplaysStillFinishesWindowSelection() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 100, height: 80)
+        let panel = ScreenshotEditorOverlayPanel(
+            contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let frozen = try image(width: 100, height: 80)
+        let backdrop = FrozenScreenshotBackdrop(frame: frame, image: frozen)
+        panel.contentView = backdrop
+        var releases = 0
+        let selection = FrozenSelectionView(frame: frame, image: frozen, screenFrame: frame, candidates: [],
+            fullScreen: {}, previousArea: {}, toggleWindow: { _ in }, finishWindows: { releases += 1 }) { _, _ in }
+        backdrop.install(selection)
+        panel.orderFrontRegardless()
+        selection.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: 50, y: 40),
+            modifierFlags: [.command], timestamp: 1, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+        XCTAssertTrue(panel.isKeyWindow)
+        selection.flagsChanged(with: try XCTUnwrap(NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: [], timestamp: 2,
+            windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 55)))
+        XCTAssertEqual(releases, 1)
+    }
     func testPreviousAreaIsPersistedOnlyByExplicitSuccessfulExport() throws {
         let defaults = try XCTUnwrap(isolatedDefaults())
         let coordinator = FrozenScreenshotCaptureCoordinator(capture: FrozenCaptureFixture(), hasPermission: { true }, defaults: defaults)
