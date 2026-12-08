@@ -97,6 +97,41 @@
   </tr>
 </table>
 
+在**設定 → 基礎設定**中關閉**顯示選單列圖示**。仍可用翻譯快速鍵或再次開啟 Seven 叫出翻譯視窗，再從標題列進入設定。 在**設定 → 翻譯設定 → 彈出位置**選擇**滑鼠所在螢幕置中**，翻譯視窗會在該螢幕的可用區域中央開啟。已釘住且可見的視窗維持原位。
+
+## URL Scheme 與外部整合
+
+| URL | 動作 |
+| --- | --- |
+| `seven://translate?text=Hello&from=en&to=ja` | 翻譯傳入的文字。省略 `text` 時開啟輸入翻譯視窗。 |
+| `seven://translate-selection` | 劃詞翻譯。 |
+| `seven://translate-screenshot` | 翻譯截圖選取範圍中的文字。 |
+| `seven://ocr` | 對截圖選取範圍執行 OCR。 |
+| `seven://screenshot` | 擷取選取範圍。 |
+| `seven://long-screenshot` | 開始長截圖。 |
+| `seven://pin-clipboard` | 釘住剪貼簿中的圖片或文字。 |
+| `seven://settings` | 開啟設定。 |
+
+請將 `text` 以 UTF-8 百分比編碼，解碼後最多 20,000 位元組。`from` 與 `to` 可省略，接受 `en`、`zh-Hans`、`zh-Hant`、`ja` 等支援的語言代碼，也可以用 `auto`。省略任一項即沿用對應的目前語言。參數只用於目前的視窗工作階段，已儲存的語言偏好維持原樣。
+
+- **PopClip** — 直接選取下方 4 行片段（或下載 [Seven.popcliptxt](Tools/Seven.popcliptxt)），在 PopClip 中選擇安裝擴充功能。擴充功能會將選取的文字做 URL 編碼後傳給 Seven。 [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
+- **Raycast** — 在 Raycast 中開啟 Create Quicklink，使用 `seven://ocr` 啟動截圖 OCR，或用 `seven://translate?text={argument name="Text"}` 在 Raycast 輸入要翻譯的文字。 [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **捷徑** — 加入「打開 URL」動作並填入上表中的任一 `seven://` 連結即可呼叫。
+
+在終端機執行以下範例。使用 `--variant <name>` 建置的試用版本使用 `seven-<name>://`。
+
+```sh
+open 'seven://translate?text=Hello%20Seven&from=en&to=ja'
+```
+
 ## 下載
 
 支援 **macOS 14.0（Sonoma）以上版本**，相容 Apple 晶片與 Intel Mac。

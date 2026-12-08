@@ -35,6 +35,7 @@
 "apiFormat" = "API Format";
 "app.quit" = "Quit";
 "appearance" = "Appearance";
+"centerOnPointerScreen" = "Center on Pointer’s Display";
 "colorMode" = "Color Mode";
 "appleTranslation" = "Apple Translation";
 "appleTranslationIsCurrentlyUnavailable" = "Apple Translation is currently unavailable.";
@@ -433,7 +434,6 @@
 "redactionMode" = "Redaction Mode";
 "redo" = "Redo";
 "rememberLastPosition" = "Remember Last Position";
-"rememberLastPositionReturnsTheWindowTo" = "Remember Last Position returns the window to its previous location. Follow Pointer opens it near the pointer and avoids selected text.";
 "remoteServicesRequireHTTPSLocalServicesCan" = "Remote services require HTTPS. Local services can use HTTP.";
 "removeFromFavorites" = "Remove from Favorites";
 "removeSelectedLanguage" = "Remove Selected Language";
@@ -545,6 +545,8 @@
 "showDetails" = "Show %1$@";
 "showEnglishExamplesWithTheirChineseTranslations" = "Show English examples with their Chinese translations";
 "showMagnifier" = "Show Magnifier";
+"showMenuBarIcon" = "Show Menu Bar Icon";
+"showMenuBarIconDescription" = "When hidden, use a shortcut or reopen Seven to show the translation window. Open Settings from its title bar.";
 "showOrHideAllPins" = "Show or Hide All Pins";
 "showOriginalImage" = "Show Original Image";
 "showScreenshotShortcuts" = "Show Screenshot Shortcuts";
@@ -697,6 +699,7 @@
 "window" = "Window";
 "clearTranslationWhenOpeningWindow" = "Clear previous content when opening the window";
 "windowPosition" = "Window Position";
+"windowPositionDescription" = "Remember Last Position restores the previous location. Follow Pointer opens near the pointer and avoids selected text. Center on Pointer’s Display opens in the center of that display’s available area.";
 "youCanTranslateUpTo20000" = "You can translate up to 20,000 characters at a time.";
 "youdao.unavailable" = "Youdao Translate is temporarily unavailable (error %1$@).";
 "youdaoSpeech" = "Youdao Speech";

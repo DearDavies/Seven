@@ -14,10 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var screenshotTask: Task<Void, Never>?
     internal var screenshotGate = OperationGate()
     internal var screenshotTermination = ScreenshotTerminationCoordinator { NSApp.reply(toApplicationShouldTerminate: $0) }
-    /// Whether the panel has a saved position; if so, reopen there instead of following the mouse.
+    /// Whether the panel has a saved or previously presented position for Remember Last Position.
     internal var hasRememberedPanelPosition = false
     internal static let panelFrameName = "SevenTranslationPanelV2"
     internal var preferredPanelHeight: CGFloat = 440
+    internal var preferredPanelWidth = TranslationPanelSize.defaultWidth
     internal let logger: DiagnosticLogging = FileDiagnosticLogger.shared
     private let historyStore = HistoryStore()
     private let dictionaryManager = ECDictionaryManager()
@@ -44,8 +45,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal let pinVisibilityHotKeyManager = HotKeyManager(storageKey: "pinVisibilityHotKey.v1", identifierID: 5, actionLabel: "隐藏／显示钉图", allowsUnset: true)
     internal let clipboardPinHotKeyManager = HotKeyManager(storageKey: "clipboardPinHotKey.v1", identifierID: 6, actionLabel: "从剪贴板钉图", allowsUnset: true)
     internal let imageEntryShortcuts=ImageEntryShortcuts()
-    internal var imageEntriesReady=false
-    internal var pendingImageURLs:[URL]=[]
+    private var openRequestsReady = false
+    private var pendingImageURLs: [URL] = []
+    private var pendingExternalCommands: [ExternalCommand] = []
+    private let externalCommandParser: ExternalCommandURLParser = {
+        let urlTypes = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        let schemes = urlTypes?.first?["CFBundleURLSchemes"] as? [String]
+        return ExternalCommandURLParser(scheme: schemes?.first ?? "seven")
+    }()
     internal let ocrShortcuts=OCRShortcuts()
     internal let ocrCoordinator=OCRCoordinator()
     internal var ocrWindowController: ScreenshotOCRWindowController?
@@ -110,18 +117,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task { await logger.record(.info, "app_launched", metadata: [
             "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
         ]) }
-        let shouldShowOnboarding = onboarding?.shouldShow(hasPendingImages: !pendingImageURLs.isEmpty) == true
-        imageEntriesReady = true
-        if !pendingImageURLs.isEmpty {
-            let urls = pendingImageURLs; pendingImageURLs.removeAll()
-            openImageFiles(urls)
-        } else if shouldShowOnboarding {
-            showOnboarding()
+        let images = pendingImageURLs
+        let commands = pendingExternalCommands
+        pendingImageURLs.removeAll()
+        pendingExternalCommands.removeAll()
+        let shouldShowOnboarding = onboarding?.shouldShow(hasPendingRequests: !images.isEmpty || !commands.isEmpty) == true
+        openRequestsReady = true
+        if shouldShowOnboarding { showOnboarding() }
+        handleOpenRequests(images: images, commands: commands)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let images = urls.filter(\.isFileURL)
+        let commands = urls.compactMap(externalCommandParser.parse)
+        guard openRequestsReady else {
+            pendingImageURLs.append(contentsOf: images)
+            pendingExternalCommands.append(contentsOf: commands)
+            return
         }
+        handleOpenRequests(images: images, commands: commands)
+    }
+
+    private func handleOpenRequests(images: [URL], commands: [ExternalCommand]) {
+        if !images.isEmpty { openImageFiles(images) }
+        commands.forEach(dispatchExternalCommand)
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         screenshotTermination.requestTermination(drainWrites: {
-            if self.imageEntriesReady { await self.screenshotShelfPreferences.store.drain() }
+            if self.openRequestsReady { await self.screenshotShelfPreferences.store.drain() }
         }) {
             cancelScreenshotWork()
             inputReplacement.terminate()
@@ -131,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationWillTerminate(_ notification: Notification) {
         screenshotShelfEdgeWatcher.stop()
         screenshotShelfHotKey.stop()
-        if imageEntriesReady { screenshotShelfPreferences.store.stopPendingWrites() }
+        if openRequestsReady { screenshotShelfPreferences.store.stopPendingWrites() }
         ScreenshotPasteboard.finishOwnedCopy()
         model.cancel()
         cancelSelectionWork()
@@ -168,7 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             history: historyStore,
             dictionaryManager: dictionaryManager,
             diagnostics: logger,
-            updater: updater
+            updater: updater,
+            onMenuBarVisibilityChange: { [weak self] in self?.updateStatusItemVisibility($0) }
         )
         historyWindowController = HistoryWindowController(store: historyStore, speech: model.speech)
     }

@@ -10,6 +10,11 @@ extension AppDelegate {
         item.button?.setAccessibilityLabel("Seven")
         item.button?.toolTip = "Seven"
         refreshStatusMenu()
+        updateStatusItemVisibility(UserDefaults.standard.object(forKey: SettingsStore.menuBarIconVisibilityKey) as? Bool ?? true)
+    }
+
+    func updateStatusItemVisibility(_ visible: Bool) {
+        item?.isVisible = visible
     }
 
     private func refreshStatusMenu() {

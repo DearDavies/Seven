@@ -12,6 +12,9 @@ extension SettingsView {
                         Text(language.title).tag(language)
                     }
                 }
+                SettingsToggleRow(L10n.text("showMenuBarIcon"), isOn: $showsMenuBarIcon,
+                                  explanation: L10n.text("showMenuBarIconDescription"))
+                    .onChange(of: showsMenuBarIcon) { _, visible in onMenuBarVisibilityChange(visible) }
                 VStack(alignment: .leading, spacing: Design.Space.xs) {
                     SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
                         get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }

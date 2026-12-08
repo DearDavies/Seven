@@ -25,7 +25,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         history: HistoryStore,
         dictionaryManager: ECDictionaryManager,
         diagnostics: DiagnosticLogging,
-        updater: AppUpdater
+        updater: AppUpdater,
+        onMenuBarVisibilityChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.launchAtLogin = launchAtLogin
         makeWindow = { [sectionRequests] in
@@ -65,7 +66,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 dictionaryManager: dictionaryManager,
                 diagnostics: diagnostics,
                 updater: updater,
-                sectionRequests: sectionRequests
+                sectionRequests: sectionRequests,
+                onMenuBarVisibilityChange: onMenuBarVisibilityChange
             ))
             window.center()
             return window

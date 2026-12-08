@@ -48,6 +48,7 @@ extension AppDelegate {
         hasRememberedPanelPosition = panel.setFrameUsingName(Self.panelFrameName)
         panel.setFrameAutosaveName(Self.panelFrameName)
         if !hasRememberedPanelPosition { panel.center() }
+        preferredPanelWidth = panel.frame.width
         return panel
     }
 
@@ -63,14 +64,15 @@ extension AppDelegate {
             (panel.contentViewController as? AppKitTranslationViewController)?.reloadFromModel(animated: false)
         }
         if !(model.pinned && panel.isVisible) {
-            // Remember last position: appears near the mouse initially, then reopens wherever the user dragged it.
-            // Follow mouse: opens near the mouse each time (avoiding the text selection when translating selected text). Both modes preserve the last width.
-            if PanelPlacementMode.stored() == .remember, hasRememberedPanelPosition {
+            switch PanelPlacementMode.stored() {
+            case .remember where hasRememberedPanelPosition:
                 placePanelAtRememberedPosition(panel)
-            } else {
+            case .remember, .followMouse:
                 positionPanel(panel, near: anchor, avoiding: exclusion)
-                hasRememberedPanelPosition = true
+            case .screenCenter:
+                centerPanelOnPointerScreen(panel)
             }
+            hasRememberedPanelPosition = true
         }
         if panel.isVisible, !panel.isOnActiveSpace { panel.orderOut(nil) }
         NSApp.activate(ignoringOtherApps: true)
@@ -97,6 +99,11 @@ extension AppDelegate {
             proposed: frameSize,
             current: sender.frame.size
         )
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === panel else { return }
+        preferredPanelWidth = window.frame.width
     }
     func applicationDidResignActive(_ notification: Notification) {
         hidePanelAfterFocusChange(applicationInactive: true)
@@ -154,6 +161,21 @@ extension AppDelegate {
         panel.setFrame(frame, display: panel.isVisible)
     }
 
+    private func centerPanelOnPointerScreen(_ panel: TranslationPanel) {
+        guard let screen = screen(containing: NSEvent.mouseLocation) else { return }
+        model.updatePanelScreenHeight(screen.visibleFrame.height)
+        func centeredFrame() -> NSRect {
+            PanelGeometry.centeredFrame(
+                size: NSSize(width: preferredPanelWidth, height: fittedPanelHeight(for: screen)),
+                within: screen.visibleFrame
+            )
+        }
+        panel.setFrame(centeredFrame(), display: false)
+        // Measure at the destination width and height limit before centering the fitted panel.
+        (panel.contentViewController as? AppKitTranslationViewController)?.refreshWindowLayout(animated: false)
+        panel.setFrame(centeredFrame(), display: panel.isVisible)
+    }
+
     private func fittedPanelHeight(for screen: NSScreen) -> CGFloat {
         let maximum = TranslationWindowLayoutPreferences.maximumPanelHeight(
             screenHeight: screen.visibleFrame.height,
@@ -164,7 +186,9 @@ extension AppDelegate {
     }
 
     private func screen(containing point: NSPoint) -> NSScreen? {
-        NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
+        let screens = NSScreen.screens
+        return PanelGeometry.screenIndex(containing: point, in: screens.map(\.frame))
+            .map { screens[$0] } ?? NSScreen.main
     }
 
 }

@@ -35,6 +35,7 @@
 "apiFormat" = "Formato de API";
 "app.quit" = "Salir";
 "appearance" = "Apariencia";
+"centerOnPointerScreen" = "Centrar en la pantalla del puntero";
 "colorMode" = "Modo de color";
 "appleTranslation" = "Traducción de Apple";
 "appleTranslationIsCurrentlyUnavailable" = "La traducción de Apple no está disponible en este momento.";
@@ -433,7 +434,6 @@
 "redactionMode" = "Modo de ocultación";
 "redo" = "Rehacer";
 "rememberLastPosition" = "Recordar última posición";
-"rememberLastPositionReturnsTheWindowTo" = "«Recordar última posición» devuelve la ventana a su ubicación anterior. «Seguir el puntero» la abre cerca del puntero sin tapar el texto seleccionado.";
 "remoteServicesRequireHTTPSLocalServicesCan" = "Los servicios remotos requieren HTTPS. Los servicios locales pueden usar HTTP.";
 "removeFromFavorites" = "Quitar de favoritos";
 "removeSelectedLanguage" = "Quitar el idioma seleccionado";
@@ -545,6 +545,8 @@
 "showDetails" = "Mostrar %1$@";
 "showEnglishExamplesWithTheirChineseTranslations" = "Mostrar ejemplos en inglés con su traducción al chino";
 "showMagnifier" = "Mostrar lupa";
+"showMenuBarIcon" = "Mostrar el icono en la barra de menús";
+"showMenuBarIconDescription" = "Si lo ocultas, usa un atajo o vuelve a abrir Seven para mostrar la ventana de traducción. Puedes abrir Ajustes desde su barra de título.";
 "showOrHideAllPins" = "Mostrar u ocultar todas las imágenes fijadas";
 "showOriginalImage" = "Mostrar imagen original";
 "showScreenshotShortcuts" = "Mostrar atajos de captura";
@@ -697,6 +699,7 @@
 "window" = "Ventana";
 "clearTranslationWhenOpeningWindow" = "Borrar el contenido anterior al abrir la ventana";
 "windowPosition" = "Posición de la ventana";
+"windowPositionDescription" = "«Recordar última posición» restaura la ubicación anterior. «Seguir el puntero» abre la ventana cerca del puntero sin tapar el texto seleccionado. «Centrar en la pantalla del puntero» la abre en el centro del área disponible de esa pantalla.";
 "youCanTranslateUpTo20000" = "Puedes traducir hasta 20.000 caracteres a la vez.";
 "youdao.unavailable" = "El traductor de Youdao no está disponible temporalmente (error %1$@).";
 "youdaoSpeech" = "Lectura en voz alta de Youdao";

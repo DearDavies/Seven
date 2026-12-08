@@ -31,20 +31,42 @@ extension TranslationModel {
     }
 
     func setSource(_ code: String) {
-        guard code != source else { return }
+        if code != settings.sourceLanguage { settings.sourceLanguage = code }
+        guard updateSourceLanguage(code) else { return }
+        languageDidChange()
+    }
+
+    @discardableResult
+    private func updateSourceLanguage(_ code: String) -> Bool {
+        guard code != source else { return false }
         // Source language changed, so stale online detection must not write back; normal translation cancellation preserves the detection task.
         detectionTask?.cancel()
         detectionTask = nil
         detectingText = nil
         isDetectingOnline = false
         source = code
-        languageDidChange()
+        return true
     }
 
     func setTarget(_ code: String) {
+        if code != settings.targetLanguage { settings.targetLanguage = code }
         guard code != target else { return }
         target = code
         languageDidChange()
+    }
+
+    func prepareExternalTranslation(text: String?, from: String?, to: String?) {
+        let sourceChanged = from.map(updateSourceLanguage) ?? false
+        let targetChanged = to.map { $0 != target } ?? false
+        if let to, targetChanged { target = to }
+        if let text, text != input {
+            updateInput(text)
+        } else if text != nil || sourceChanged || targetChanged {
+            editOccurred()
+        }
+        if sourceChanged, source == LanguageCatalog.automatic, !input.isEmpty {
+            detectedSource = detectedLanguage(for: input.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 
     /// Result used as the new source text on swap: the topmost successful translation result.
@@ -82,6 +104,8 @@ extension TranslationModel {
         let replacement = swapCandidate?.text
         source = swapped.source
         target = swapped.target
+        settings.sourceLanguage = swapped.source
+        settings.targetLanguage = swapped.target
         if let replacement {
             input = replacement
         }

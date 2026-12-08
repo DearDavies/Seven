@@ -97,6 +97,41 @@
   </tr>
 </table>
 
+**설정 → 일반 설정**에서 **메뉴 막대 아이콘 표시**를 끌 수 있습니다. 번역 단축키를 누르거나 Seven을 다시 열면 번역 윈도우가 나타나며 제목 막대에서 설정을 열 수 있습니다. **설정 → 번역 설정 → 윈도우 위치**에서 **포인터가 있는 디스플레이 중앙**을 선택하면 해당 디스플레이의 사용 가능한 영역 중앙에 번역 윈도우가 열립니다. 고정되어 표시 중인 윈도우는 제자리에 유지됩니다.
+
+## URL 스킴과 외부 연동
+
+| URL | 동작 |
+| --- | --- |
+| `seven://translate?text=Hello&from=en&to=ja` | 전달된 텍스트를 번역합니다. `text`를 생략하면 입력 번역 윈도우를 엽니다. |
+| `seven://translate-selection` | 선택한 텍스트를 번역합니다. |
+| `seven://translate-screenshot` | 캡처 영역의 텍스트를 번역합니다. |
+| `seven://ocr` | 캡처 영역에서 OCR을 실행합니다. |
+| `seven://screenshot` | 화면에서 선택한 영역을 캡처합니다. |
+| `seven://long-screenshot` | 스크롤 캡처를 시작합니다. |
+| `seven://pin-clipboard` | 클립보드의 이미지나 텍스트를 고정합니다. |
+| `seven://settings` | 설정을 엽니다. |
+
+`text`는 UTF-8로 퍼센트 인코딩하세요. 디코딩한 텍스트는 최대 20,000바이트까지 허용됩니다. 선택 항목인 `from`과 `to`에는 `en`, `zh-Hans`, `zh-Hant`, `ja` 등 지원되는 언어 코드나 `auto`를 지정할 수 있습니다. 생략한 쪽은 현재 언어를 사용합니다. 지정한 값은 현재 윈도우 세션에 적용되며 저장된 언어 설정은 그대로 유지됩니다.
+
+- **PopClip** — 아래 4줄을 직접 선택하거나 [Seven.popcliptxt](Tools/Seven.popcliptxt)를 내려받은 뒤 PopClip에서 확장 설치를 선택합니다. 확장이 선택한 텍스트를 URL 인코딩해 Seven으로 보냅니다. [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
+- **Raycast** — Raycast에서 Create Quicklink를 엽니다. 화면 OCR에는 `seven://ocr`을, Raycast에서 번역할 텍스트를 입력하려면 `seven://translate?text={argument name="Text"}`를 사용합니다. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **단축어** — **URL 열기** 동작을 추가하고 위 표의 `seven://` URL을 입력해 호출할 수 있습니다.
+
+터미널에서 다음 예를 실행합니다. `--variant <name>`으로 빌드한 체험판은 `seven-<name>://`를 사용합니다.
+
+```sh
+open 'seven://translate?text=Hello%20Seven&from=en&to=ja'
+```
+
 ## 다운로드
 
 Apple Silicon 및 Intel Mac의 **macOS 14.0(Sonoma) 이상**에서 실행됩니다.

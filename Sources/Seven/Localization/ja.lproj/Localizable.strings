@@ -35,6 +35,7 @@
 "apiFormat" = "API 形式";
 "app.quit" = "終了";
 "appearance" = "外観";
+"centerOnPointerScreen" = "ポインタのある画面の中央";
 "colorMode" = "カラーモード";
 "appleTranslation" = "Apple 翻訳";
 "appleTranslationIsCurrentlyUnavailable" = "Apple 翻訳は現在利用できません。";
@@ -433,7 +434,6 @@
 "redactionMode" = "目隠しモード";
 "redo" = "やり直す";
 "rememberLastPosition" = "前回の位置を記憶";
-"rememberLastPositionReturnsTheWindowTo" = "「前回の位置を記憶」はウィンドウを元の場所に戻します。「ポインタに追従」は選択したテキストを避けてポインタの近くに開きます。";
 "remoteServicesRequireHTTPSLocalServicesCan" = "リモートサービスには HTTPS が必要です。ローカルサービスは HTTP でも利用できます。";
 "removeFromFavorites" = "お気に入りから削除";
 "removeSelectedLanguage" = "選択した言語を削除";
@@ -545,6 +545,8 @@
 "showDetails" = "%1$@ を表示";
 "showEnglishExamplesWithTheirChineseTranslations" = "英語の例文と中国語訳を表示";
 "showMagnifier" = "拡大鏡を表示";
+"showMenuBarIcon" = "メニューバーアイコンを表示";
+"showMenuBarIconDescription" = "非表示にしても、ショートカットを使うか Seven を開き直すと翻訳ウィンドウが表示されます。設定はタイトルバーから開けます。";
 "showOrHideAllPins" = "固定画像をすべて表示／非表示";
 "showOriginalImage" = "元の画像を表示";
 "showScreenshotShortcuts" = "撮影時のショートカットを表示";
@@ -697,6 +699,7 @@
 "window" = "ウィンドウ";
 "clearTranslationWhenOpeningWindow" = "ウインドウを開くときに前回の内容を消去";
 "windowPosition" = "ウィンドウの位置";
+"windowPositionDescription" = "「前回の位置を記憶」は前回の位置に戻します。「ポインタに追従」は選択したテキストを避けてポインタの近くに開きます。「ポインタのある画面の中央」はその画面の使用可能領域の中央に開きます。";
 "youCanTranslateUpTo20000" = "一度に 20,000 文字まで翻訳できます。";
 "youdao.unavailable" = "Youdao 翻訳は一時的に利用できません（エラー %1$@）。";
 "youdaoSpeech" = "Youdao 読み上げ";

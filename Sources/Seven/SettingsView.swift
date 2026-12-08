@@ -162,6 +162,7 @@ struct SettingsView: View {
     let diagnostics: DiagnosticLogging
     @ObservedObject var updater: AppUpdater
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
+    let onMenuBarVisibilityChange: (Bool) -> Void
 
     @ObservedObject var interfaceLanguage = InterfaceLanguageState.shared
     @State private var selection: SettingsSection = .translation
@@ -185,7 +186,8 @@ struct SettingsView: View {
     @State var recordingReplacementShortcut = false
     var themeManager = ThemeManager.shared
     @ObservedObject var contentFontSize = ContentFontSize.shared
-    @State var panelPlacement = PanelPlacementMode.stored()
+    @AppStorage(PanelPlacementMode.storageKey) var panelPlacement = PanelPlacementMode.remember
+    @AppStorage(SettingsStore.menuBarIconVisibilityKey) var showsMenuBarIcon = true
     @State var recordingShortcut = false
     @State var recordingScreenshotShortcut = false
     @State var recordingImageTranslationShortcut = false

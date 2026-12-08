@@ -64,6 +64,7 @@ enum CredentialStoreFactory {
 }
 
 final class SettingsStore {
+    static let menuBarIconVisibilityKey = "showsMenuBarIcon.v1"
     private let defaults: UserDefaults
     private let configurationKey = "serviceConfiguration.v1"
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }

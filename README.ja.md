@@ -97,6 +97,41 @@
   </tr>
 </table>
 
+**設定 → 一般設定**で **メニューバーアイコンを表示** をオフにできます。翻訳ショートカットを使うか Seven を開き直すと翻訳ウィンドウが表示され、タイトルバーから設定を開けます。 **設定 → 翻訳設定 → ウィンドウの位置**で **ポインタのある画面の中央** を選ぶと、その画面の使用可能領域の中央に翻訳ウィンドウが開きます。表示中のピン留めされたウィンドウは元の位置にとどまります。
+
+## URL スキームと外部連携
+
+| URL | 操作 |
+| --- | --- |
+| `seven://translate?text=Hello&from=en&to=ja` | 渡されたテキストを翻訳します。`text` を省略すると入力翻訳ウィンドウを開きます。 |
+| `seven://translate-selection` | 選択範囲を翻訳します。 |
+| `seven://translate-screenshot` | 指定した画面領域のテキストを翻訳します。 |
+| `seven://ocr` | 指定した画面領域で OCR を実行します。 |
+| `seven://screenshot` | 指定した画面領域をキャプチャします。 |
+| `seven://long-screenshot` | スクロールキャプチャを開始します。 |
+| `seven://pin-clipboard` | クリップボードの画像またはテキストをピン留めします。 |
+| `seven://settings` | 設定を開きます。 |
+
+`text` は UTF-8 でパーセントエンコードしてください。デコード後の上限は 20,000 バイトです。`from` と `to` には `en`、`zh-Hans`、`zh-Hant`、`ja` などの対応言語コードや `auto` を指定できます。省略した側には現在の言語が使われます。設定は現在のウィンドウセッションに適用され、保存済みの言語設定はそのままです。
+
+- **PopClip** — 下の 4 行を選択する（または [Seven.popcliptxt](Tools/Seven.popcliptxt) をダウンロードする）と、PopClip から拡張機能をインストールできます。選択したテキストは URL エンコードされ、Seven に渡されます。 [PopClip](https://www.popclip.app/dev/url-actions)
+
+  ```yaml
+  #popclip
+  name: Seven
+  icon: circle filled 7
+  url: "seven://translate?text=***"
+  ```
+
+- **Raycast** — Raycast の Create Quicklink で、画面 OCR には `seven://ocr`、Raycast で翻訳するテキストを入力するには `seven://translate?text={argument name="Text"}` を指定します。 [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **ショートカット** — 「URL を開く」アクションを追加し、上の `seven://` URL を指定して呼び出せます。
+
+ターミナルで次の例を実行します。`--variant <name>` でビルドした試用版では `seven-<name>://` を使います。
+
+```sh
+open 'seven://translate?text=Hello%20Seven&from=en&to=ja'
+```
+
 ## ダウンロード
 
 **macOS 14.0（Sonoma）以降**の Apple シリコンおよび Intel Mac に対応しています。
