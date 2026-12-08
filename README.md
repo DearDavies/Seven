@@ -25,6 +25,12 @@
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
 
+## Philosophy
+
+Seven starts from a simple goal: bring the screen workflows that naturally belong together—translation, screenshots, annotations, pinning, and OCR (with screen recording on the way)—into one **lightweight, clean, and restrained** native macOS app, instead of endlessly piling on features.
+
+As AI grows more capable, most heavy, complex controls are no longer needed. A good utility should stay focused: refine the triggers and interactions you reach for dozens of times a day, make it effortless to capture text, screenshots, and video context from your screen and hand them to your AI or Agent, and get out of your way.
+
 ## Features
 
 ### Translate and rewrite across apps

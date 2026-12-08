@@ -25,6 +25,12 @@
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <strong>Español</strong>
 </p>
 
+## Filosofía
+
+Seven parte de una idea sencilla: reunir en una sola herramienta nativa de macOS **ligera, limpia y contenida** los flujos de pantalla que ocurren juntos cada día —traducción, capturas, anotaciones, fijado y OCR (con grabación de pantalla en camino)— en lugar de acumular funciones sin límite.
+
+En una era en la que la IA es cada vez más capaz, muchas funciones complejas dejan de tener sentido. Una buena utilidad debe mantener la contención: pulir los accesos y gestos que usas a diario para recoger texto, capturas o vídeo de tu pantalla y entregarlos sin fricción a tu IA o Agent, y apartarse en cuanto terminas.
+
 ## Funciones principales
 
 ### Traduce y reescribe en cualquier app
