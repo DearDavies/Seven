@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     )
     internal let regionCaptureHotKeyManager = HotKeyManager.regionCapture()
     let screenshotShelfHotKey = HotKeyManager(storageKey: "screenshotShelf.hotKey.v1", identifierID: 21,
-                                              actionLabel: "最近截图", allowsUnset: true)
+                                              actionLabel: "截图历史", allowsUnset: true)
     lazy var screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore())
     let screenshotShelfEdgeWatcher = ScreenshotShelfEdgeWatcher()
     var screenshotShelfPanel: ScreenshotShelfPanel?

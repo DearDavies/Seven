@@ -23,7 +23,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     /// Lets the app close the panel and release the shortcut when the feature is turned off.
     var enabledChanged: (Bool) -> Void = { _ in }
 
-    /// Turning Recent Screenshots off stops collecting and opening it; existing screenshots stay until cleared.
+    /// Turning Screenshot History off stops collecting and opening it; existing screenshots stay until cleared.
     @Published var isEnabled: Bool {
         didSet {
             defaults.set(isEnabled, forKey: Self.enabledKey)

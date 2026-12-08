@@ -7,7 +7,7 @@
 ## 共享数据与系统边界
 
 - [AppUpdater](../Sources/Seven/AppUpdater.swift) 管理更新资格、两项偏好及可用版本状态，使用协议隔离 Sparkle。设置窗与状态菜单读取同一状态。
-- [AppDataPaths](../Sources/Seven/AppDataPaths.swift) 管理 Application Support 下的 Seven 数据目录。ECDICT 词库和常规诊断沿用共享目录。开发变体的凭据、翻译历史、收藏夹和最近截图使用 `Seven-<name>` 目录。用户偏好存于当前应用域。
+- [AppDataPaths](../Sources/Seven/AppDataPaths.swift) 管理 Application Support 下的 Seven 数据目录。ECDICT 词库和常规诊断沿用共享目录。开发变体的凭据、翻译历史、收藏夹和截图历史使用 `Seven-<name>` 目录。用户偏好存于当前应用域。
 - [FileCredentialStore](../Sources/Seven/FileCredentialStore.swift) 按服务实例 ID 在本地 credentials.json 分槽，通过文件锁与原子替换协调跨进程更新。
 - [HistoryStore](../Sources/Seven/HistoryStore.swift) 分别按需加载历史和收藏夹，由 [HistoryArchive](../Sources/Seven/HistoryArchive.swift) 独立管理原子写入、损坏归档与恢复。关闭历史窗口后保留视图选择和搜索条件，释放已落盘的超预算快照，保留写入失败的快照供下次写入重试。
 - [ScreenshotShelfStore](../Sources/Seven/ScreenshotShelfStore.swift) 独立管理截图记录，后台准备 PNG 与缩略图，主 actor 负责按序发布、清空和淘汰。截图动作出口只交付符合归档范围的成品。

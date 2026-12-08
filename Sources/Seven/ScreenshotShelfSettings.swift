@@ -13,7 +13,7 @@ struct ScreenshotShelfSettings: View {
         SettingsGroup(L10n.text("screenshotShelf.title")) {
             SettingsToggleRow(L10n.text("screenshotShelf.enabled"), isOn: $preferences.isEnabled)
             Group {
-                SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeConflict) {
+                SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeExplanation) {
                     ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
                 }
                 SettingsPickerRow(L10n.text("screenshotShelf.limit"), selection: countSelection) {
@@ -45,6 +45,11 @@ struct ScreenshotShelfSettings: View {
         }
     }
 
+    /// A conflict with the Dock or Stage Manager matters more than how the edge works, so it takes the line.
+    private var edgeExplanation: String? {
+        edgeConflict ?? (preferences.position == .manual ? nil : L10n.text("screenshotShelf.position.hint"))
+    }
+
     /// Raising the limit applies at once; a limit that would remove screenshots asks first.
     private var countSelection: Binding<Int> {
         Binding(get: { preferences.retainedCount }, set: { count in
@@ -67,7 +72,7 @@ struct ScreenshotShelfSettings: View {
     }
 }
 
-/// The Open Recent Screenshots shortcut, listed with the other screenshot shortcuts and dimmed while the feature is off.
+/// The Open Screenshot History shortcut, listed with the other screenshot shortcuts and dimmed while the feature is off.
 struct ScreenshotShelfShortcutRow: View {
     @ObservedObject var preferences: ScreenshotShelfPreferences
     let manager: HotKeyManager
