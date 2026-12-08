@@ -284,7 +284,7 @@ final class CrashAnalyticsTests: XCTestCase {
         // Run 1: offline network queues an envelope and establishes a stable INSTALLATION ID in cacheDirectory.
         CrashAnalyticsStubURLProtocol.reset(mode: .offlineError)
         let run1 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
-        run1.start(configuration: config)
+        run1.start(configuration: config, consentGenerationID: "gen-1")
         run1.startDailySession()
         SentrySDK.capture(error: NSError(domain: "SevenTestDomain", code: 1))
 
@@ -298,10 +298,10 @@ final class CrashAnalyticsTests: XCTestCase {
         // Simulate app restart while still opted in (do NOT call stop(), which represents opt-out).
         SentrySDK.close()
 
-        // Run 2: relaunch with the same cacheDirectory replays the queued envelope and keeps the same INSTALLATION ID.
+        // Run 2: relaunch with the same consent generation replays the queued envelope and keeps the same INSTALLATION ID.
         CrashAnalyticsStubURLProtocol.reset(mode: .acceptOK)
         let run2 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
-        run2.start(configuration: config)
+        run2.start(configuration: config, consentGenerationID: "gen-1")
 
         let replayed = await waitUntil(timeout: 3.0) {
             CrashAnalyticsStubURLProtocol.acceptedCount >= 1
@@ -310,7 +310,7 @@ final class CrashAnalyticsTests: XCTestCase {
         XCTAssertEqual(findInstallationID(under: cacheDirectory), installationID1)
 
         // Now queue another offline envelope, then opt out: stop() must block any delivery (including exited session)
-        // and wipe the cache directory so a later re-enable never replays pre-opt-out data.
+        // and wipe the retired generation directory so a later re-enable never replays pre-opt-out data.
         CrashAnalyticsStubURLProtocol.reset(mode: .offlineError)
         run2.startDailySession()
         SentrySDK.capture(error: NSError(domain: "SevenTestDomain", code: 2))
@@ -320,7 +320,7 @@ final class CrashAnalyticsTests: XCTestCase {
         XCTAssertTrue(queuedBeforeOptOut)
 
         CrashAnalyticsStubURLProtocol.reset(mode: .acceptOK)
-        run2.stop()
+        run2.stop(retiredGenerationID: "gen-1")
 
         XCTAssertEqual(
             CrashAnalyticsStubURLProtocol.acceptedCount,
@@ -328,16 +328,130 @@ final class CrashAnalyticsTests: XCTestCase {
             "Opt-out must not flush queued envelopes or send an exited session envelope"
         )
         XCTAssertFalse(
-            FileManager.default.fileExists(atPath: cacheDirectory.path),
-            "Opt-out must purge local Sentry cache directory"
+            FileManager.default.fileExists(atPath: cacheDirectory.appending(path: "gen-1").path),
+            "Opt-out must purge retired generation cache directory"
         )
 
-        // Run 3: re-enabling after opt-out must not replay purged pre-opt-out envelopes.
+        // Run 3: re-enabling with a new consent generation must not replay purged pre-opt-out envelopes.
         let run3 = SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
-        run3.start(configuration: config)
+        run3.start(configuration: config, consentGenerationID: "gen-2")
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertEqual(CrashAnalyticsStubURLProtocol.acceptedCount, 0)
-        run3.stop()
+        run3.stop(retiredGenerationID: "gen-2")
+    }
+
+    func testOptOutRetiresConsentGenerationEvenWhenCacheDeletionFailsAndPurgesLater() async throws {
+        try await withDefaultsAsync { defaults in
+            let cacheDirectory = FileManager.default.temporaryDirectory
+                .appending(path: "SevenTests.SentryDeleteFail.\(UUID().uuidString)", directoryHint: .isDirectory)
+            defer {
+                Self.restoreWritablePermissions(under: cacheDirectory)
+                try? FileManager.default.removeItem(at: cacheDirectory)
+            }
+
+            let makeSession: () -> URLSession = {
+                let config = URLSessionConfiguration.ephemeral
+                config.protocolClasses = [CrashAnalyticsStubURLProtocol.self]
+                return URLSession(configuration: config)
+            }
+            let config = configuration(dsn: "https://testkey@example.invalid/12345")
+
+            CrashAnalyticsStubURLProtocol.reset(mode: .offlineError)
+            let controller = CrashAnalyticsController(defaults: defaults, configuration: config) {
+                SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
+            }
+            controller.startIfEligible()
+            let firstGeneration = try XCTUnwrap(controller.activeConsentGenerationID)
+            let firstGenDir = cacheDirectory.appending(path: firstGeneration, directoryHint: .isDirectory)
+
+            controller.recordCoreFeatureUsage()
+            SentrySDK.capture(error: NSError(domain: "SevenDeleteFail", code: 1))
+            let queued = await waitUntil(timeout: 3.0) {
+                CrashAnalyticsStubURLProtocol.offlineAttemptCount >= 1
+            }
+            XCTAssertTrue(queued)
+
+            // Simulate transient I/O deletion failure by making the cache root non-writable during opt-out.
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: firstGenDir.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: cacheDirectory.path)
+
+            CrashAnalyticsStubURLProtocol.reset(mode: .acceptOK)
+            controller.isEnabled = false
+            XCTAssertNil(controller.activeConsentGenerationID)
+            XCTAssertEqual(CrashAnalyticsStubURLProtocol.acceptedCount, 0)
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: firstGenDir.path),
+                "Simulated I/O failure should leave old cache directory temporarily on disk"
+            )
+            XCTAssertEqual(
+                defaults.stringArray(forKey: CrashAnalyticsController.retiredGenerationsKey),
+                [firstGeneration]
+            )
+
+            // Restore permissions and re-enable in a new controller: must use a new generation, never replay old envelopes,
+            // and clean up the previously retired generation directory.
+            Self.restoreWritablePermissions(under: cacheDirectory)
+            let reopened = CrashAnalyticsController(defaults: defaults, configuration: config) {
+                SentryCrashAnalyticsBackend(cacheDirectory: cacheDirectory, makeForwardSession: makeSession)
+            }
+            reopened.isEnabled = true
+            let secondGeneration = try XCTUnwrap(reopened.activeConsentGenerationID)
+            XCTAssertNotEqual(secondGeneration, firstGeneration)
+            try await Task.sleep(for: .milliseconds(300))
+
+            XCTAssertEqual(
+                CrashAnalyticsStubURLProtocol.acceptedCount,
+                0,
+                "Re-enabling after a failed cache deletion must never replay pre-opt-out envelopes"
+            )
+            XCTAssertFalse(
+                FileManager.default.fileExists(atPath: firstGenDir.path),
+                "Previously failed retired cache directory should be purged on retry"
+            )
+            XCTAssertNil(defaults.stringArray(forKey: CrashAnalyticsController.retiredGenerationsKey))
+            reopened.isEnabled = false
+        }
+    }
+
+    func testInterruptedOptOutRetiresLingeringGenerationOnNextLaunch() throws {
+        try withDefaults { defaults in
+            defaults.set(false, forKey: CrashAnalyticsController.enabledKey)
+            defaults.set("lingering-gen", forKey: CrashAnalyticsController.consentGenerationKey)
+
+            let backend = MockCrashAnalyticsBackend()
+            let controller = CrashAnalyticsController(defaults: defaults, configuration: configuration()) {
+                backend
+            }
+            controller.startIfEligible()
+
+            XCTAssertFalse(controller.isRunning)
+            XCTAssertEqual(backend.startCount, 0)
+            XCTAssertNil(controller.activeConsentGenerationID)
+            XCTAssertEqual(backend.purgedGenerations, ["lingering-gen"])
+            XCTAssertNil(defaults.stringArray(forKey: CrashAnalyticsController.retiredGenerationsKey))
+        }
+    }
+
+    func testURLProtocolDoesNotDeliverDataOrFinishAfterStopLoadingInDidReceive() async throws {
+        CrashAnalyticsStubURLProtocol.reset(mode: .acceptOK)
+        let forwardConfig = URLSessionConfiguration.ephemeral
+        forwardConfig.protocolClasses = [CrashAnalyticsStubURLProtocol.self]
+        let forwardSession = URLSession(configuration: forwardConfig)
+        let token = CrashAnalyticsTransportGate.shared.activate(forwardSession: forwardSession)
+        defer { CrashAnalyticsTransportGate.shared.revoke(token: token) }
+
+        var request = URLRequest(url: URL(string: "https://example.invalid/api/12345/envelope/")!)
+        request.setValue(token, forHTTPHeaderField: CrashAnalyticsTransportGate.tokenHeader)
+
+        let client = StopOnReceiveURLProtocolClient()
+        let proto = CrashAnalyticsTransportURLProtocol(request: request, cachedResponse: nil, client: client)
+        proto.startLoading()
+
+        let received = await waitUntil(timeout: 2.0) { client.didReceiveCount >= 1 }
+        XCTAssertTrue(received)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(client.didLoadCount, 0, "stopLoading() inside didReceive must prevent didLoad delivery")
+        XCTAssertEqual(client.didFinishCount, 0, "stopLoading() inside didReceive must prevent didFinishLoading delivery")
     }
 
     func testConcurrentRevokeRightBeforeCreateDataTaskDoesNotCrash() {
@@ -400,6 +514,23 @@ final class CrashAnalyticsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         try body(defaults)
     }
+
+    private func withDefaultsAsync(_ body: (UserDefaults) async throws -> Void) async throws {
+        let suite = "SevenTests.CrashAnalytics." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try await body(defaults)
+    }
+
+    private static func restoreWritablePermissions(under root: URL) {
+        let manager = FileManager.default
+        try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
+        if let enumerator = manager.enumerator(at: root, includingPropertiesForKeys: nil) {
+            for case let url as URL in enumerator {
+                try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            }
+        }
+    }
 }
 
 @MainActor
@@ -409,14 +540,20 @@ private final class MockCrashAnalyticsBackend: CrashAnalyticsBackend {
     private(set) var startSessionCount = 0
     private(set) var endSessionCount = 0
     private(set) var lastConfiguration: CrashAnalyticsConfiguration?
+    private(set) var purgedGenerations: [String] = []
 
-    func start(configuration: CrashAnalyticsConfiguration) {
+    func start(configuration: CrashAnalyticsConfiguration, consentGenerationID: String) {
         startCount += 1
         lastConfiguration = configuration
     }
 
-    func stop() {
+    func stop(retiredGenerationID: String?) {
         stopCount += 1
+    }
+
+    func purgeRetiredGenerations(_ generationIDs: [String]) -> [String] {
+        purgedGenerations.append(contentsOf: generationIDs)
+        return []
     }
 
     func startDailySession() {
@@ -426,6 +563,33 @@ private final class MockCrashAnalyticsBackend: CrashAnalyticsBackend {
     func endDailySession() {
         endSessionCount += 1
     }
+}
+
+private final class StopOnReceiveURLProtocolClient: NSObject, URLProtocolClient {
+    private let lock = NSLock()
+    private var received = 0
+    private var loaded = 0
+    private var finished = 0
+
+    var didReceiveCount: Int { lock.withLock { received } }
+    var didLoadCount: Int { lock.withLock { loaded } }
+    var didFinishCount: Int { lock.withLock { finished } }
+
+    func urlProtocol(_ protocol: URLProtocol, wasRedirectedTo request: URLRequest, redirectResponse: URLResponse) {}
+    func urlProtocol(_ protocol: URLProtocol, cachedResponseIsValid cachedResponse: CachedURLResponse) {}
+    func urlProtocol(_ protocol: URLProtocol, didReceive response: URLResponse, cacheStoragePolicy policy: URLCache.StoragePolicy) {
+        lock.withLock { received += 1 }
+        `protocol`.stopLoading()
+    }
+    func urlProtocol(_ protocol: URLProtocol, didLoad data: Data) {
+        lock.withLock { loaded += 1 }
+    }
+    func urlProtocolDidFinishLoading(_ protocol: URLProtocol) {
+        lock.withLock { finished += 1 }
+    }
+    func urlProtocol(_ protocol: URLProtocol, didFailWithError error: any Error) {}
+    func urlProtocol(_ protocol: URLProtocol, didReceive challenge: URLAuthenticationChallenge) {}
+    func urlProtocol(_ protocol: URLProtocol, didCancel challenge: URLAuthenticationChallenge) {}
 }
 
 private final class CrashAnalyticsStubURLProtocol: URLProtocol {

@@ -252,7 +252,7 @@ final class CrashAnalyticsTransportGate: @unchecked Sendable {
 }
 
 final class CrashAnalyticsTransportURLProtocol: URLProtocol, @unchecked Sendable {
-    private let stateLock = NSLock()
+    private let stateLock = NSRecursiveLock()
     private var forwardedTask: URLSessionDataTask?
     private var isStopped = false
 
@@ -318,34 +318,38 @@ final class CrashAnalyticsTransportURLProtocol: URLProtocol, @unchecked Sendable
 
     private func finish(token: String?, data: Data?, response: URLResponse?, error: Error?) {
         stateLock.lock()
-        let shouldDeliver = !isStopped
-        isStopped = true
+        defer { stateLock.unlock() }
+        guard !isStopped else { return }
         forwardedTask = nil
-        stateLock.unlock()
-        guard shouldDeliver else { return }
 
         guard CrashAnalyticsTransportGate.shared.isAllowed(token: token) else {
+            isStopped = true
             client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
             return
         }
         if let error {
+            isStopped = true
             client?.urlProtocol(self, didFailWithError: error)
             return
         }
         if let response {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            guard !isStopped else { return }
         }
         if let data {
             client?.urlProtocol(self, didLoad: data)
+            guard !isStopped else { return }
         }
+        isStopped = true
         client?.urlProtocolDidFinishLoading(self)
     }
 }
 
 @MainActor
 protocol CrashAnalyticsBackend: AnyObject {
-    func start(configuration: CrashAnalyticsConfiguration)
-    func stop()
+    func start(configuration: CrashAnalyticsConfiguration, consentGenerationID: String)
+    func stop(retiredGenerationID: String?)
+    func purgeRetiredGenerations(_ generationIDs: [String]) -> [String]
     func startDailySession()
     func endDailySession()
 }
@@ -353,6 +357,8 @@ protocol CrashAnalyticsBackend: AnyObject {
 @MainActor
 final class CrashAnalyticsController: ObservableObject {
     static let enabledKey = "diagnostics.crashReportingEnabled.v1"
+    static let consentGenerationKey = "diagnostics.crashConsentGeneration.v1"
+    static let retiredGenerationsKey = "diagnostics.retiredCrashGenerations.v1"
 
     private let defaults: UserDefaults
     private let configuration: CrashAnalyticsConfiguration
@@ -364,6 +370,7 @@ final class CrashAnalyticsController: ObservableObject {
 
     var availability: CrashAnalyticsConfiguration.Availability { configuration.availability }
     private(set) var isRunning = false
+    var activeConsentGenerationID: String? { defaults.string(forKey: Self.consentGenerationKey) }
 
     @Published var isEnabled: Bool {
         didSet {
@@ -399,19 +406,71 @@ final class CrashAnalyticsController: ObservableObject {
     }
 
     func startIfEligible() {
-        guard configuration.availability == .supported, isEnabled, !isRunning else { return }
+        guard configuration.availability == .supported else { return }
+        if !isEnabled {
+            // If a previous opt-out was interrupted before cleanup finished, retire any lingering generation and retry purge.
+            let retired = retireCurrentGeneration()
+            purgePendingRetiredGenerations(extra: retired.map { [$0] } ?? [])
+            return
+        }
+        guard !isRunning else { return }
+        let generationID = ensureConsentGenerationID()
         let backend = self.backend ?? makeBackend()
         self.backend = backend
-        backend.start(configuration: configuration)
+        purgePendingRetiredGenerations(using: backend)
+        backend.start(configuration: configuration, consentGenerationID: generationID)
         isRunning = true
         sessionDay = nil
     }
 
     func stopIfRunning() {
-        guard isRunning else { return }
-        backend?.stop()
-        isRunning = false
-        sessionDay = nil
+        // Persist retirement of the consent generation BEFORE stopping transport so even if disk deletion fails
+        // or the process is interrupted mid-opt-out, a future re-enable never reuses pre-opt-out cache data.
+        let retired = retireCurrentGeneration()
+        if isRunning {
+            backend?.stop(retiredGenerationID: retired)
+            isRunning = false
+            sessionDay = nil
+        }
+        purgePendingRetiredGenerations(extra: retired.map { [$0] } ?? [])
+    }
+
+    private func ensureConsentGenerationID() -> String {
+        if let existing = defaults.string(forKey: Self.consentGenerationKey), !existing.isEmpty {
+            return existing
+        }
+        let fresh = UUID().uuidString
+        defaults.set(fresh, forKey: Self.consentGenerationKey)
+        return fresh
+    }
+
+    private func retireCurrentGeneration() -> String? {
+        guard let existing = defaults.string(forKey: Self.consentGenerationKey), !existing.isEmpty else {
+            return nil
+        }
+        defaults.removeObject(forKey: Self.consentGenerationKey)
+        var retired = defaults.stringArray(forKey: Self.retiredGenerationsKey) ?? []
+        if !retired.contains(existing) {
+            retired.append(existing)
+            defaults.set(retired, forKey: Self.retiredGenerationsKey)
+        }
+        return existing
+    }
+
+    private func purgePendingRetiredGenerations(using explicitBackend: (any CrashAnalyticsBackend)? = nil, extra: [String] = []) {
+        var retired = defaults.stringArray(forKey: Self.retiredGenerationsKey) ?? []
+        for id in extra where !retired.contains(id) {
+            retired.append(id)
+        }
+        guard !retired.isEmpty else { return }
+        let targetBackend = explicitBackend ?? self.backend ?? makeBackend()
+        self.backend = targetBackend
+        let remaining = targetBackend.purgeRetiredGenerations(retired)
+        if remaining.isEmpty {
+            defaults.removeObject(forKey: Self.retiredGenerationsKey)
+        } else {
+            defaults.set(remaining, forKey: Self.retiredGenerationsKey)
+        }
     }
 
     /// Ends the current active session cleanly on normal application termination.
@@ -470,7 +529,7 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         self.makeForwardSession = makeForwardSession
     }
 
-    func start(configuration: CrashAnalyticsConfiguration) {
+    func start(configuration: CrashAnalyticsConfiguration, consentGenerationID: String) {
         let forwardSession = makeForwardSession()
         let token = CrashAnalyticsTransportGate.shared.activate(forwardSession: forwardSession)
         let sessionConfig = URLSessionConfiguration.ephemeral
@@ -480,11 +539,12 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         activeSession = controlledSession
         activeToken = token
 
-        // Use a stable private cache root across launches while consent is enabled so crash reports from a crashed run
-        // are replayed on next launch and the pseudonymous installation ID remains stable; stop() deletes this directory.
-        try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        // Use a stable private cache subdirectory per consent generation so crashes replay and INSTALLATION stays stable
+        // across restarts during the same consent period, while re-enabling after opt-out always starts in a fresh root.
+        let generationDirectory = cacheDirectory.appending(path: consentGenerationID, directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: generationDirectory, withIntermediateDirectories: true)
 
-        let cachePath = cacheDirectory.path
+        let cachePath = generationDirectory.path
         SentrySDK.start { options in
             options.dsn = configuration.dsn
             options.debug = false
@@ -510,7 +570,7 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         }
     }
 
-    func stop() {
+    func stop(retiredGenerationID: String?) {
         // Revoke the transport token first so in-flight and close-triggered uploads (including exited session envelopes)
         // are rejected locally without invalidating the session Sentry's async queue may still reference during close().
         if let token = activeToken {
@@ -524,7 +584,24 @@ final class SentryCrashAnalyticsBackend: CrashAnalyticsBackend {
         }
         activeSession = nil
         SentrySDK.close()
-        try? FileManager.default.removeItem(at: cacheDirectory)
+        if let retiredGenerationID {
+            _ = purgeRetiredGenerations([retiredGenerationID])
+        }
+    }
+
+    func purgeRetiredGenerations(_ generationIDs: [String]) -> [String] {
+        let manager = FileManager.default
+        var remaining: [String] = []
+        for id in generationIDs {
+            let directory = cacheDirectory.appending(path: id, directoryHint: .isDirectory)
+            guard manager.fileExists(atPath: directory.path) else { continue }
+            do {
+                try manager.removeItem(at: directory)
+            } catch {
+                remaining.append(id)
+            }
+        }
+        return remaining
     }
 
     func startDailySession() {
