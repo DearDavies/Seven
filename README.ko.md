@@ -103,14 +103,14 @@
 
 | URL | 동작 |
 | --- | --- |
-| `seven://translate?text=Hello&from=en&to=ja` | 전달된 텍스트를 번역합니다. `text`를 생략하면 입력 번역 윈도우를 엽니다. |
-| `seven://translate-selection` | 선택한 텍스트를 번역합니다. |
-| `seven://translate-screenshot` | 캡처 영역의 텍스트를 번역합니다. |
-| `seven://ocr` | 캡처 영역에서 OCR을 실행합니다. |
-| `seven://screenshot` | 화면에서 선택한 영역을 캡처합니다. |
-| `seven://long-screenshot` | 스크롤 캡처를 시작합니다. |
-| `seven://pin-clipboard` | 클립보드의 이미지나 텍스트를 고정합니다. |
-| `seven://settings` | 설정을 엽니다. |
+| `seven://translate` | 입력 번역(`text`, `from`, `to` 선택 지정 가능) |
+| `seven://translate-selection` | 선택 텍스트 번역 |
+| `seven://translate-screenshot` | 스크린샷 번역 |
+| `seven://ocr` | 영역 OCR |
+| `seven://screenshot` | 영역 스크린샷 |
+| `seven://long-screenshot` | 스크롤 스크린샷 |
+| `seven://pin-clipboard` | 클립보드에서 고정 |
+| `seven://settings` | 설정 열기 |
 
 `text`는 UTF-8로 퍼센트 인코딩하세요. 디코딩한 텍스트는 최대 20,000바이트까지 허용됩니다. 선택 항목인 `from`과 `to`에는 `en`, `zh-Hans`, `zh-Hant`, `ja` 등 지원되는 언어 코드나 `auto`를 지정할 수 있습니다. 생략한 쪽은 현재 언어를 사용합니다. 지정한 값은 현재 윈도우 세션에 적용되며 저장된 언어 설정은 그대로 유지됩니다.
 

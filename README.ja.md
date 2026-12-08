@@ -103,14 +103,14 @@
 
 | URL | 操作 |
 | --- | --- |
-| `seven://translate?text=Hello&from=en&to=ja` | 渡されたテキストを翻訳します。`text` を省略すると入力翻訳ウィンドウを開きます。 |
-| `seven://translate-selection` | 選択範囲を翻訳します。 |
-| `seven://translate-screenshot` | 指定した画面領域のテキストを翻訳します。 |
-| `seven://ocr` | 指定した画面領域で OCR を実行します。 |
-| `seven://screenshot` | 指定した画面領域をキャプチャします。 |
-| `seven://long-screenshot` | スクロールキャプチャを開始します。 |
-| `seven://pin-clipboard` | クリップボードの画像またはテキストをピン留めします。 |
-| `seven://settings` | 設定を開きます。 |
+| `seven://translate` | 入力翻訳（`text`、`from`、`to` を任意で指定可能） |
+| `seven://translate-selection` | 選択テキスト翻訳 |
+| `seven://translate-screenshot` | スクリーンショット翻訳 |
+| `seven://ocr` | 範囲指定 OCR |
+| `seven://screenshot` | 範囲スクリーンショット |
+| `seven://long-screenshot` | スクロールスクリーンショット |
+| `seven://pin-clipboard` | クリップボードからピン留め |
+| `seven://settings` | 設定を開く |
 
 `text` は UTF-8 でパーセントエンコードしてください。デコード後の上限は 20,000 バイトです。`from` と `to` には `en`、`zh-Hans`、`zh-Hant`、`ja` などの対応言語コードや `auto` を指定できます。省略した側には現在の言語が使われます。設定は現在のウィンドウセッションに適用され、保存済みの言語設定はそのままです。
 

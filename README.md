@@ -103,14 +103,14 @@ Hide the menu bar icon in **Settings → General Settings**. Use a translation s
 
 | URL | Action |
 | --- | --- |
-| `seven://translate?text=Hello&from=en&to=ja` | Translate text, or open the input window when `text` is omitted. |
-| `seven://translate-selection` | Translate selected text. |
-| `seven://translate-screenshot` | Translate text in a screen region. |
-| `seven://ocr` | Run OCR on a screen region. |
-| `seven://screenshot` | Capture a screen region. |
-| `seven://long-screenshot` | Start a scrolling capture. |
-| `seven://pin-clipboard` | Pin an image or text from the clipboard. |
-| `seven://settings` | Open Settings. |
+| `seven://translate` | Input Translate (optionally pass `text`, `from`, `to`) |
+| `seven://translate-selection` | Selection Translate |
+| `seven://translate-screenshot` | Screenshot Translate |
+| `seven://ocr` | Region OCR |
+| `seven://screenshot` | Region Screenshot |
+| `seven://long-screenshot` | Scrolling Screenshot |
+| `seven://pin-clipboard` | Pin from Clipboard |
+| `seven://settings` | Open Settings |
 
 Percent-encode `text` as UTF-8. Seven accepts up to 20,000 decoded bytes. Optional `from` and `to` values accept supported language codes such as `en`, `zh-Hans`, `zh-Hant`, `ja`, or `auto`. Omit either to use the current language for that side. The values apply to the current window session and leave saved language preferences intact.
 

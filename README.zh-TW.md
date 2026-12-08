@@ -103,14 +103,14 @@
 
 | URL | 動作 |
 | --- | --- |
-| `seven://translate?text=Hello&from=en&to=ja` | 翻譯傳入的文字。省略 `text` 時開啟輸入翻譯視窗。 |
-| `seven://translate-selection` | 劃詞翻譯。 |
-| `seven://translate-screenshot` | 翻譯截圖選取範圍中的文字。 |
-| `seven://ocr` | 對截圖選取範圍執行 OCR。 |
-| `seven://screenshot` | 擷取選取範圍。 |
-| `seven://long-screenshot` | 開始長截圖。 |
-| `seven://pin-clipboard` | 釘住剪貼簿中的圖片或文字。 |
-| `seven://settings` | 開啟設定。 |
+| `seven://translate` | 輸入翻譯（可附帶 `text`、`from`、`to` 直接翻譯傳入文字） |
+| `seven://translate-selection` | 劃詞翻譯 |
+| `seven://translate-screenshot` | 截圖翻譯 |
+| `seven://ocr` | 框選 OCR |
+| `seven://screenshot` | 區域截圖 |
+| `seven://long-screenshot` | 長截圖 |
+| `seven://pin-clipboard` | 從剪貼簿釘圖 |
+| `seven://settings` | 開啟設定 |
 
 請將 `text` 以 UTF-8 百分比編碼，解碼後最多 20,000 位元組。`from` 與 `to` 可省略，接受 `en`、`zh-Hans`、`zh-Hant`、`ja` 等支援的語言代碼，也可以用 `auto`。省略任一項即沿用對應的目前語言。參數只用於目前的視窗工作階段，已儲存的語言偏好維持原樣。
 

@@ -103,14 +103,14 @@
 
 | URL | 动作 |
 | --- | --- |
-| `seven://translate?text=Hello&from=en&to=ja` | 翻译传入的文本。省略 `text` 时打开输入翻译窗。 |
-| `seven://translate-selection` | 划词翻译。 |
-| `seven://translate-screenshot` | 翻译截图选区内的文字。 |
-| `seven://ocr` | 对截图选区执行 OCR。 |
-| `seven://screenshot` | 框选截图。 |
-| `seven://long-screenshot` | 开始长截图。 |
-| `seven://pin-clipboard` | 钉住剪贴板中的图片或文本。 |
-| `seven://settings` | 打开设置。 |
+| `seven://translate` | 输入翻译（可附带 `text`、`from`、`to` 直接翻译传入文本） |
+| `seven://translate-selection` | 划词翻译 |
+| `seven://translate-screenshot` | 截图翻译 |
+| `seven://ocr` | 框选 OCR |
+| `seven://screenshot` | 区域截图 |
+| `seven://long-screenshot` | 长截图 |
+| `seven://pin-clipboard` | 从剪贴板钉图 |
+| `seven://settings` | 打开设置 |
 
 请对 `text` 做 UTF-8 百分号编码，解码后最多 20,000 字节。`from` 和 `to` 可选，接受 `en`、`zh-Hans`、`zh-Hant`、`ja` 等受支持的语言代码，也可用 `auto`。省略哪一项就沿用对应的当前语言。参数只用于当前窗口会话，已保存的语言偏好保持原样。
 

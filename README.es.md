@@ -103,14 +103,14 @@ Puedes desactivar **Mostrar el icono en la barra de menús** en **Ajustes → Co
 
 | URL | Acción |
 | --- | --- |
-| `seven://translate?text=Hello&from=en&to=ja` | Traduce el texto enviado. Si se omite `text`, abre la ventana para escribir. |
-| `seven://translate-selection` | Traduce el texto seleccionado. |
-| `seven://translate-screenshot` | Traduce el texto de una región de la pantalla. |
-| `seven://ocr` | Ejecuta OCR en una región de la pantalla. |
-| `seven://screenshot` | Captura una región de la pantalla. |
-| `seven://long-screenshot` | Inicia una captura con desplazamiento. |
-| `seven://pin-clipboard` | Fija una imagen o texto del portapapeles. |
-| `seven://settings` | Abre Ajustes. |
+| `seven://translate` | Traducción por entrada (con `text`, `from` y `to` opcionales) |
+| `seven://translate-selection` | Traducción de selección |
+| `seven://translate-screenshot` | Traducción de captura |
+| `seven://ocr` | OCR de región |
+| `seven://screenshot` | Captura de región |
+| `seven://long-screenshot` | Captura con desplazamiento |
+| `seven://pin-clipboard` | Fijar desde el portapapeles |
+| `seven://settings` | Abrir Ajustes |
 
 Codifica `text` como UTF-8 con porcentajes. Seven admite hasta 20 000 bytes después de decodificarlo. Los parámetros opcionales `from` y `to` aceptan códigos compatibles como `en`, `zh-Hans`, `zh-Hant` o `ja`, además de `auto`. Al omitir un parámetro, se usa el idioma actual de ese lado. Los parámetros se aplican a la sesión actual de la ventana y conservan las preferencias de idioma guardadas.
 
