@@ -82,7 +82,7 @@
 
 - **On-device OCR and smart layout** — Apple Vision recognizes text offline, with direct selection on the original image, smart paragraph reflow, silent copy to clipboard, and image import via Finder, drag and drop, or clipboard. In OCR settings, you can turn off automatic QR detection, automatic copying of results, or text selection on the original image. Screenshots can include the OCR window. Starting standalone OCR or opening a local image for editing keeps a pinned OCR window visible.
 - **Optional AI vision OCR** — Initial recognition and silent OCR always use on-device Apple Vision; you can also add vision-capable models in Settings and switch to them on demand, sending the current image to the chosen endpoint only when you explicitly select or rerun that service.
-- **Themes and preferences** — Configure global shortcuts, translation and OCR service order, screenshot toolbars, and six interface languages; pick separate built-in themes for light and dark while Settings keeps the native macOS look with your theme's accent color.
+- **Themes and preferences** — Configure global shortcuts, translation and OCR service order, screenshot toolbars, and six interface languages; pick separate built-in themes for light and dark while Settings keeps the native macOS look with your theme's accent color; optionally hide the menu bar icon and center the translation window on the pointer's display.
 
 <table>
   <tr>
@@ -96,8 +96,6 @@
     </td>
   </tr>
 </table>
-
-Hide the menu bar icon in **Settings → General Settings**. Use a translation shortcut or reopen Seven to show the translation window and access Settings from its title bar. Choose **Center on Pointer’s Display** under **Settings → Translation Settings → Window Position** to center the window in that display’s available area. A visible, pinned window stays in place.
 
 ## URL scheme and integrations
 

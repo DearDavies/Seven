@@ -82,7 +82,7 @@
 
 - **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión, con selección directa sobre la imagen original, reorganización de párrafos, copia silenciosa al portapapeles e importación desde Finder, arrastrar y soltar o portapapeles. En los ajustes de OCR puedes desactivar la detección automática de códigos QR, la copia automática de resultados o la selección de texto en la imagen original. Las capturas pueden incluir la ventana de OCR. Al iniciar OCR de forma independiente o abrir una imagen local para editarla, la ventana de OCR permanece visible si está fijada.
 - **OCR visual con IA (opcional)** — El reconocimiento inicial y el OCR silencioso siempre usan Apple Vision en local; también puedes añadir modelos con visión en Ajustes y la imagen actual solo se envía al endpoint elegido cuando seleccionas ese servicio o vuelves a ejecutarlo.
-- **Temas y preferencias** — Configura atajos globales, orden de servicios de traducción y OCR, barra de captura y seis idiomas de interfaz; elige temas distintos para modo claro y oscuro mientras Ajustes conserva el aspecto nativo de macOS con el color de acento del tema.
+- **Temas y preferencias** — Configura atajos globales, orden de servicios de traducción y OCR, barra de captura y seis idiomas de interfaz; elige temas distintos para modo claro y oscuro mientras Ajustes conserva el aspecto nativo de macOS con el color de acento del tema; también permite ocultar el icono de la barra de menús y centrar la ventana de traducción en la pantalla del puntero.
 
 <table>
   <tr>
@@ -96,8 +96,6 @@
     </td>
   </tr>
 </table>
-
-Puedes desactivar **Mostrar el icono en la barra de menús** en **Ajustes → Configuración general**. Usa un atajo de traducción o vuelve a abrir Seven para mostrar la ventana de traducción y abrir Ajustes desde la barra de título. En **Ajustes → Configuración de traducción → Posición de la ventana**, elige **Centrar en la pantalla del puntero** para abrir la ventana en el centro del área disponible de esa pantalla. Una ventana fijada y visible conserva su posición.
 
 ## Esquema URL e integraciones
 
