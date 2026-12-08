@@ -410,6 +410,24 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(drawer.opacity, 1, "A closed shelf is reset for its next opening.")
     }
 
+    func testTopEdgeOpeningKeepsTheBarWhereItSettles() async throws {
+        guard !Design.Motion.reduced else { throw XCTSkip("Reduce Motion shows the bar without movement.") }
+        _ = NSApplication.shared
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        defer { panel.dismiss() }
+        let surface = try XCTUnwrap(panel.contentView?.subviews.first)
+        func barOnScreen() -> CGRect { panel.convertToScreen(surface.convert(surface.bounds, to: nil)) }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        try await Task.sleep(for: .milliseconds(10))
+        let moving = barOnScreen()
+        try await Task.sleep(for: .milliseconds(1_200))
+        // The extra travel room reaches under the menu bar; the system must not push the window down to avoid it.
+        XCTAssertEqual(barOnScreen(), moving, "The bar's resting place does not shift when the travel room is released.")
+    }
+
     func testLeavingAHoverButtonKeepsTheCardHovered() throws {
         let tile = ScreenshotShelfTile(frame: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize))
         let button = try XCTUnwrap(screenshotDescendants(of: tile).compactMap { $0 as? ScreenshotToolbarButton }.first)

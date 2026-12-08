@@ -108,6 +108,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     override var canBecomeKey: Bool { true }
 
+    /// The panel places itself; while it keeps travel room under the menu bar, the system must not push it down.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
     func show(on screen: NSScreen, position: ScreenshotShelfPosition, fromEdge: Bool = false) {
         guard !isPresented else { return }
         let animate = animationsEnabled && !Design.Motion.reduced
