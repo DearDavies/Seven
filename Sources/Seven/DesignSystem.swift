@@ -332,7 +332,6 @@ enum Design {
         static let miniButtonRadius: CGFloat = 5
         static let miniBarInset: CGFloat = 2
         static let miniBarMargin = Space.xs
-        static let dividerHeight: CGFloat = 40
         /// Length of the fade at a row end that has more cards beyond it.
         static let fadeLength: CGFloat = 36
         static let pageButtonMargin = Space.xs

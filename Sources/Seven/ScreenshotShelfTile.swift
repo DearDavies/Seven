@@ -111,6 +111,9 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         layoutCaption(below: well)
     }
 
+    /// The thumbnail's frame in a card of `bounds`; the caption fills the space below it.
+    static func wellRect(in bounds: CGRect) -> CGRect { ScreenshotShelfPicture.wellRect(in: bounds) }
+
     /// Room the text field cell keeps on each side of its glyphs.
     private static let labelPadding: CGFloat = 4
 

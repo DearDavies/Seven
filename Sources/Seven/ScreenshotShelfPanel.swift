@@ -191,9 +191,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collection.setAccessibilityLabel(title)
         surface.keepOpenButton.updateLocalizedLabel(L10n.text("screenshotShelf.keepOpen"))
         surface.keepOpenButton.setAccessibilityValue(L10n.text(keepsOpen ? "pinned" : "unpinned"))
-        let clear = L10n.text("screenshotShelf.clearContext")
-        surface.clearButton.toolTip = clear
-        surface.clearButton.setAccessibilityLabel(clear)
+        surface.clearButton.updateLocalizedLabel(L10n.text("screenshotShelf.clearContext"))
         updateCount(entries.count)
         if isPresented {
             updatePlacement(count: entries.count)
