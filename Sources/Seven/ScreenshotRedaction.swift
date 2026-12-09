@@ -6,15 +6,32 @@ struct ScreenshotRedactionRules {
 
     private static let credentials = expression(
         #"(?<![A-Za-z0-9_-])(?:AKIA[A-Z0-9]{16}|ASIA[A-Z0-9]{16}|AIza[\w-]{35}|gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{30,255}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,255}|sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,255}|xox[baprs]-[A-Za-z0-9-]{12,255})(?![A-Za-z0-9_-])"#)
+    static let credentialField = #"(?i:\b(?:api[_ -]?key|access[_ -]?token|secret[_ -]?key|client[_ -]?secret))["'”’]?"#
+    static let credentialValue = #"[A-Za-z0-9_+./=-]{16,255}(?![A-Za-z0-9_+./=-])"#
     private static let labeledCredential = expression(
-        #"(?i)\b(?:bearer\s+|(?:api[_ -]?key|access[_ -]?token|secret[_ -]?key|client[_ -]?secret)\s*[:=]\s*["']?)([a-z0-9_+./=-]{16,255})(?![a-z0-9_+./=-])"#)
+        #"(?:\b(?i:bearer)\s+|"# + credentialField + #"\s*[:=]\s*["'“‘]?)("# + credentialValue + ")")
+    static let githubAppToken = expression(
+        #"(?<![A-Za-z0-9_-])ghs_[0-9]{1,20}_[\p{L}\p{Nd}_-]{8,512}\.[\p{L}\p{Nd}_-]{3,4096}\.[\p{L}\p{Nd}_-]{8,2048}(?![\p{L}\p{Nd}_.-])"#)
     private static let jwt = expression(
         #"(?<![\w.-])([A-Za-z0-9_-]{8,512})\.[A-Za-z0-9_-]{3,4096}\.[A-Za-z0-9_-]{8,2048}(?![\w.-])"#)
     // A labeled token can still be sensitive when OCR changes one of its Base64URL characters.
     private static let labeledJWT = expression(
         #"(?i:\bJWT)\s*[:=]\s*["']?([eе][yу][\p{L}\p{Nd}_-]{6,510}\.[\p{L}\p{Nd}_-]{3,4096}\.[\p{L}\p{Nd}_-]{8,2048})(?![\p{L}\p{Nd}_.-])"#)
+    static let emailField = #"(?i:\b(?:email|e-mail))["'”’]?"#
+    static let emailAtom = #"[A-Z0-9!#$%&'*+/=?^_{}|~-]+"#
+    private static let domainLabel = #"[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?"#
+    private static let emailBoundary = #"[A-Z]{2,63}(?![A-Z0-9_-]|\p{Latin})"#
     private static let email = expression(
-        #"(?i)(?<![A-Z0-9.!#$%&'*+/=?^_{}|~-])[A-Z0-9.!#$%&'*+/=?^_{}|~-]+@[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?)*\.[A-Z]{2,63}(?![\w-])"#)
+        #"(?i)(?<![A-Z0-9.!#$%&'*+/=?^_{}|~-])"# + emailAtom + #"(?:\."# + emailAtom + #")*@"#
+        + domainLabel + #"(?:\."# + domainLabel + #")*\."# + emailBoundary)
+    private static let spacedDomain = domainLabel + #"(?:\h*\.\h*"# + domainLabel + #")*\h*\.\h*"# + emailBoundary
+    private static let labeledEmail = expression(
+        #"(?i)"# + emailField + #"\s*[:=：]\s*["'“‘]?("# + emailAtom + #"(?:\h*\.\h*"# + emailAtom
+        + #")*\h*[@＠]\h*"# + spacedDomain + ")")
+    // Vision sometimes reads the at sign as C beside Han text. Require an explicit email label and a dotted local part.
+    private static let cjkEmailLookAlike = expression(
+        #"(?i)(?:邮箱|郵箱|電子郵件|电子邮件|邮件地址|郵件地址|電郵)\h*[:=：]?\h*["'“‘]?(("# + emailAtom
+        + #"(?:\h*\.\h*"# + emailAtom + #")+)\h*(?-i:[@＠CС])\h*("# + spacedDomain + "))")
     private static let internationalPhone = expression(
         #"(?<![\p{L}\p{N}])\+[1-9]\p{Nd}{0,2}[ \u00a0().-]*\p{Nd}(?:[ \u00a0().-]*\p{Nd}){6,13}(?![ \u00a0().-]*\p{Nd})(?![\p{L}\p{N}])"#)
     private static let labeledPhone = expression(
@@ -35,28 +52,48 @@ struct ScreenshotRedactionRules {
         case begin(String), payload, end(String)
     }
 
-    func ranges(in text: String) -> [Range<String.Index>] {
+    static let minimumOCRConfidence: Float = 0.25
+    static let standardOCRConfidence: Float = 0.45
+
+    func ranges(in text: String, confidence: Float = 1) -> [Range<String.Index>] {
+        guard confidence >= Self.minimumOCRConfidence else { return [] }
         let nsRange = NSRange(text.startIndex..., in: text)
-        var ranges = Self.credentials?.matches(in: text, range: nsRange).map(\.range) ?? []
+        guard confidence >= Self.standardOCRConfidence else {
+            return Self.cjkEmailRanges(in: text, range: nsRange).compactMap { Range($0, in: text) }
+        }
+        var ranges = Self.githubAppToken?.matches(in: text, range: nsRange).map(\.range) ?? []
+        for match in Self.credentials?.matches(in: text, range: nsRange) ?? [] where !Self.overlaps(match.range, ranges) {
+            ranges.append(match.range)
+        }
         for match in Self.labeledCredential?.matches(in: text, range: nsRange) ?? [] {
-            guard let range = Range(match.range(at: 1), in: text) else { continue }
-            let value = text[range]
-            guard value.contains(where: \.isLetter), value.contains(where: \.isNumber),
-                  !value.lowercased().hasPrefix("example"), !value.lowercased().hasPrefix("placeholder") else { continue }
-            ranges.append(match.range(at: 1))
+            let token = match.range(at: 1)
+            guard let range = Range(token, in: text), Self.isLabeledCredential(text[range]),
+                  !ranges.contains(where: { NSIntersectionRange($0, token) == token }) else { continue }
+            ranges.removeAll { NSIntersectionRange($0, token) == $0 }
+            ranges.append(token)
         }
         for match in Self.jwt?.matches(in: text, range: nsRange) ?? [] {
-            guard let headerRange = Range(match.range(at: 1), in: text), Self.isJWTHeader(text[headerRange]) else { continue }
+            guard !Self.overlaps(match.range, ranges), let headerRange = Range(match.range(at: 1), in: text),
+                  Self.isJWTHeader(text[headerRange]) else { continue }
             ranges.append(match.range)
         }
         for match in Self.labeledJWT?.matches(in: text, range: nsRange) ?? [] {
             let token = match.range(at: 1)
-            if !ranges.contains(token) { ranges.append(token) }
+            if !Self.overlaps(token, ranges) { ranges.append(token) }
+        }
+        for match in Self.labeledEmail?.matches(in: text, range: nsRange) ?? [] {
+            let token = match.range(at: 1)
+            guard let range = Range(token, in: text), !Self.overlaps(token, ranges),
+                  Self.isCompleteEmail(text[range].filter { !$0.isWhitespace }.replacingOccurrences(of: "＠", with: "@"))
+            else { continue }
+            ranges.append(token)
+        }
+        for token in Self.cjkEmailRanges(in: text, range: nsRange) where !Self.overlaps(token, ranges) {
+            ranges.append(token)
         }
         for match in Self.email?.matches(in: text, range: nsRange) ?? [] {
-            guard let range = Range(match.range, in: text),
-                  let local = text[range].split(separator: "@").first,
-                  local.count <= 64, !local.hasPrefix("."), !local.hasSuffix("."), !local.contains("..") else { continue }
+            guard !Self.overlaps(match.range, ranges), let range = Range(match.range, in: text),
+                  Self.isCompleteEmail(String(text[range])) else { continue }
             ranges.append(match.range)
         }
 
@@ -85,6 +122,32 @@ struct ScreenshotRedactionRules {
             return text[kind] == "BEGIN" ? .begin(String(text[label])) : .end(String(text[label]))
         }
         return Self.privateKeyPayload?.firstMatch(in: text, range: range) == nil ? nil : .payload
+    }
+
+    private static func cjkEmailRanges(in text: String, range: NSRange) -> [NSRange] {
+        (cjkEmailLookAlike?.matches(in: text, range: range) ?? []).compactMap { match in
+            guard let local = Range(match.range(at: 2), in: text),
+                  let domain = Range(match.range(at: 3), in: text) else { return nil }
+            let reconstructed = (text[local] + "@" + text[domain]).filter { !$0.isWhitespace }
+            return isCompleteEmail(reconstructed) ? match.range(at: 1) : nil
+        }
+    }
+
+    static func isLabeledCredential(_ value: Substring) -> Bool {
+        let lowercase = value.lowercased()
+        return value.contains(where: \.isLetter) && value.contains(where: \.isNumber)
+            && !lowercase.hasPrefix("example") && !lowercase.hasPrefix("placeholder")
+    }
+
+    static func isCompleteEmail(_ value: String) -> Bool {
+        let range = NSRange(value.startIndex..., in: value)
+        guard email?.firstMatch(in: value, range: range)?.range == range,
+              let local = value.split(separator: "@").first else { return false }
+        return local.count <= 64
+    }
+
+    private static func overlaps(_ range: NSRange, _ ranges: [NSRange]) -> Bool {
+        ranges.contains { NSIntersectionRange($0, range).length > 0 }
     }
 
     private static func expression(_ pattern: String) -> NSRegularExpression? {
@@ -181,6 +244,8 @@ struct ScreenshotRedactionScanner {
     private struct TileResult: Sendable {
         var boxes: [CGRect] = []
         var privateKeyRows: [(ScreenshotRedactionRules.PrivateKeyRow, CGRect)] = []
+        var fragments: [ScreenshotRedactionFragment] = []
+        var lines: [CGRect] = []
     }
 
     @MainActor static func scan(_ image: NSImage) async throws -> [CGRect] {
@@ -205,13 +270,16 @@ struct ScreenshotRedactionScanner {
             try Task.checkCancellation()
             result.boxes.append(contentsOf: found.boxes)
             result.privateKeyRows.append(contentsOf: found.privateKeyRows)
+            result.fragments.append(contentsOf: found.fragments)
+            result.lines.append(contentsOf: found.lines)
         }
         let pixels = CGSize(width: source.width, height: source.height)
         let pointSize = source.size
         let collected = result
         let cleanup = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
-            return unique(collected.boxes + privateKeyBoxes(collected.privateKeyRows)).map {
+            let joined = try ScreenshotRedactionFragment.joinedBoxes(collected.fragments, lines: collected.lines)
+            return unique(collected.boxes + privateKeyBoxes(collected.privateKeyRows) + joined).map {
                 ScreenshotRedactionTile.documentBox($0, pixels: pixels, points: pointSize)
             }.filter { !$0.isEmpty }
         }
@@ -239,12 +307,22 @@ struct ScreenshotRedactionScanner {
                 var result = TileResult()
                 for observation in request.results ?? [] {
                     try Task.checkCancellation()
-                    guard let candidate = observation.topCandidates(1).first, candidate.confidence >= 0.45 else { continue }
+                    guard let candidate = observation.topCandidates(1).first,
+                          candidate.confidence >= ScreenshotRedactionRules.minimumOCRConfidence else { continue }
                     let line = observation.boundingBox
-                    for range in rules.ranges(in: candidate.string) {
+                    func pixelBox(for range: Range<String.Index>) -> CGRect {
                         let subBox = (try? candidate.boundingBox(for: range))?.boundingBox
                         let box = subBox.flatMap { $0.isEmpty || !$0.intersects(line) ? nil : $0 } ?? line
-                        result.boxes.append(tile.pixelBox(box, imageHeight: imageHeight))
+                        return tile.pixelBox(box, imageHeight: imageHeight)
+                    }
+                    let matches = rules.ranges(in: candidate.string, confidence: candidate.confidence)
+                    result.boxes.append(contentsOf: matches.map { pixelBox(for: $0) })
+                    guard candidate.confidence >= ScreenshotRedactionRules.standardOCRConfidence else { continue }
+                    let pixelLine = tile.pixelBox(line, imageHeight: imageHeight)
+                    result.lines.append(pixelLine)
+                    for (kind, range) in ScreenshotRedactionFragment.ranges(in: candidate.string) {
+                        result.fragments.append(.init(kind: kind, value: String(candidate.string[range]),
+                                                      box: pixelBox(for: range), line: pixelLine))
                     }
                     if let row = rules.privateKeyRow(candidate.string) {
                         result.privateKeyRows.append((row, tile.pixelBox(line, imageHeight: imageHeight)))

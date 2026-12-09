@@ -30,6 +30,88 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertNil(rules.privateKeyRow("-----BEGIN PUBLIC KEY-----"))
     }
 
+    func testModernGitHubAppInstallationTokenMasksTheWholeValue() {
+        let rules = ScreenshotRedactionRules()
+        let jwt = ["eyJhbGciCToiSFMyNTYifQ", "eyB9", "aBcDe9xyzXz"].joined(separator: ".")
+        let value = "ghs_1234567_" + jwt
+        let input = "Installation: \(value)"
+        XCTAssertEqual(rules.ranges(in: input).map { String(input[$0]) }, [value])
+        XCTAssertTrue(rules.ranges(in: "Installation: ghs_1234567_example.text").isEmpty)
+    }
+
+    func testQuotedAssignmentsStillMaskOnlyTheCredential() {
+        let rules = ScreenshotRedactionRules()
+        let value = "DemoTest7Sample3Private5Value"
+        for input in ["\"ACCESS_TOKEN\"                = \"\(value)\"",
+                      "'access-token': '\(value)'",
+                      "\"API_KEY\": \"\(value)\""] {
+            XCTAssertEqual(rules.ranges(in: input).map { String(input[$0]) }, [value])
+        }
+        let nested = "proxy/" + "ghp_" + String(repeating: "Az07", count: 9)
+        let nestedInput = "\"ACCESS_TOKEN\": \"\(nested)\""
+        XCTAssertEqual(rules.ranges(in: nestedInput).map { String(nestedInput[$0]) }, [nested])
+        XCTAssertTrue(rules.ranges(in: "\"PUBLIC_LABEL\": \"\(value)\"").isEmpty)
+    }
+
+    func testEmailMasksEntireValueWithAdjacentHanAndOCRWhitespace() {
+        let rules = ScreenshotRedactionRules()
+        let cases = [
+            ("邮箱qa.team@example.org已确认", "qa.team@example.org"),
+            (#"{"email": "dev. team@example.org", "retry":3}"#, "dev. team@example.org"),
+            (#"{"email": "dev.team @ example.org", "retry":3}"#, "dev.team @ example.org"),
+            (#"{"email": "dev.team @ example . org", "retry":3}"#, "dev.team @ example . org"),
+            ("邮箱qa.teamCexample.org已确认", "qa.teamCexample.org"),
+        ]
+        for (input, value) in cases {
+            XCTAssertEqual(rules.ranges(in: input).map { String(input[$0]) }, [value])
+        }
+        XCTAssertTrue(rules.ranges(in: "Website: qa.teamCexample.org").isEmpty)
+        let prose = "Contact dev. team@example.org if needed."
+        XCTAssertEqual(rules.ranges(in: prose).map { String(prose[$0]) }, ["team@example.org"])
+    }
+
+    func testLowConfidenceEmailRecoveryRequiresKnownFieldAndCompleteShape() {
+        let rules = ScreenshotRedactionRules()
+        let input = "邮箱qa.teamCexample.org 已确认"
+        XCTAssertEqual(rules.ranges(in: input, confidence: 0.3).map { String(input[$0]) }, ["qa.teamCexample.org"])
+        XCTAssertTrue(rules.ranges(in: input, confidence: 0.24).isEmpty)
+        XCTAssertTrue(rules.ranges(in: "Website: qa.teamCexample.org", confidence: 0.3).isEmpty)
+        XCTAssertTrue(rules.ranges(in: "qa.team@example.org", confidence: 0.3).isEmpty)
+    }
+
+    func testWrappedCredentialDoesNotSkipAnInterveningLineOrCrossColumns() throws {
+        let headBox = CGRect(x: 65, y: 119, width: 160, height: 18)
+        let tailBox = CGRect(x: 65, y: 66, width: 190, height: 18)
+        let prefix = "ghp_" + "A7Z9DemoOnlyBr"
+        let suffix = "Q4xY2cF6vT9uW8pL5jM8qN"
+        let head = ScreenshotRedactionFragment(kind: .tokenStart, value: prefix, box: headBox, line: headBox)
+        let tail = ScreenshotRedactionFragment(kind: .tokenContinuation, value: suffix, box: tailBox, line: tailBox)
+        XCTAssertEqual(try ScreenshotRedactionFragment.joinedBoxes([head, tail], lines: [headBox, tailBox]),
+                       [headBox, tailBox])
+
+        let interruption = CGRect(x: 65, y: 92, width: 120, height: 18)
+        XCTAssertTrue(try ScreenshotRedactionFragment.joinedBoxes([head, tail],
+                                                                 lines: [headBox, interruption, tailBox]).isEmpty)
+
+        let differentColumn = tailBox.offsetBy(dx: 450, dy: 0)
+        let unrelated = ScreenshotRedactionFragment(kind: .tokenContinuation, value: suffix,
+                                                    box: differentColumn, line: differentColumn)
+        XCTAssertTrue(try ScreenshotRedactionFragment.joinedBoxes([head, unrelated],
+                                                                 lines: [headBox, differentColumn]).isEmpty)
+    }
+
+    func testAdjacentOCRFragmentsRestoreAnEmailAndAnAlignedAssignment() throws {
+        let rows: [(ScreenshotRedactionFragment.Kind, String, CGRect)] = [
+            (.emailStart, "dev.", CGRect(x: 70, y: 120, width: 31, height: 18)),
+            (.emailContinuation, "team@example.org", CGRect(x: 118, y: 120, width: 140, height: 18)),
+            (.assignmentLabel(hasSeparator: false), "ACCESS_TOKEN", CGRect(x: 30, y: 65, width: 110, height: 18)),
+            (.assignmentValue(hasSeparator: true), "DemoTest7Sample3Private5Value", CGRect(x: 350, y: 66, width: 200, height: 18))
+        ]
+        let fragments = rows.map { ScreenshotRedactionFragment(kind: $0.0, value: $0.1, box: $0.2, line: $0.2) }
+        XCTAssertEqual(try ScreenshotRedactionFragment.joinedBoxes(fragments, lines: rows.map(\.2)),
+                       [rows[0].2, rows[1].2, rows[3].2])
+    }
+
     func testPrivateKeyPayloadAcceptsOCRLookAlikes() {
         let rules = ScreenshotRedactionRules()
         XCTAssertEqual(rules.privateKeyRow("АbCd7mQzХk2n9Pw4AbCd7mQzXk2n9Pw4"), .payload)
@@ -207,6 +289,30 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertTrue(box.contains(CGPoint(x: 150, y: 223)))
         XCTAssertGreaterThan(box.minY, 185)
         XCTAssertLessThan(box.maxY, 260)
+    }
+
+    @MainActor func testVisionMasksBothRowsOfWrappedStandaloneGitHubToken() async throws {
+        let size = CGSize(width: 940, height: 225)
+        let image = NSImage(size: size, flipped: false) { bounds in
+            NSColor.white.setFill()
+            bounds.fill()
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedSystemFont(ofSize: 24, weight: .regular),
+                .foregroundColor: NSColor.black
+            ]
+            let prefix = "GitHub token: ghp_" + "A7Z9DemoOnlyBr"
+            NSAttributedString(string: prefix, attributes: attributes).draw(at: CGPoint(x: 50, y: 150))
+            NSAttributedString(string: "Q4xY2cF6vT9uW8pL5jM8qN", attributes: attributes)
+                .draw(at: CGPoint(x: 243, y: 113))
+            NSAttributedString(string: "Audit status: ready", attributes: attributes)
+                .draw(at: CGPoint(x: 50, y: 51))
+            return true
+        }
+        let boxes = try await ScreenshotRedactionScanner.scan(image)
+        XCTAssertEqual(boxes.count, 2)
+        XCTAssertTrue(boxes.contains { $0.contains(CGPoint(x: 350, y: 165)) })
+        XCTAssertTrue(boxes.contains { $0.contains(CGPoint(x: 350, y: 128)) })
+        XCTAssertFalse(boxes.contains { $0.contains(CGPoint(x: 120, y: 65)) })
     }
 
     @MainActor func testClosingEditorDiscardsLateScan() async throws {
