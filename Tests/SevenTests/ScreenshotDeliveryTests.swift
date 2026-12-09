@@ -38,6 +38,18 @@ import XCTest
         XCTAssertEqual(reloaded.allowedBundleIDs, Set([apps[0], apps[2], apps[3]]))
     }
 
+    func testDefaultSuggestionsHideSystemUtilitiesButKeepManualSelections() {
+        let hidden = ["com.apple.ActivityMonitor", "com.apple.iCal", "com.apple.finder", "com.apple.systempreferences"]
+        for bundleID in hidden {
+            XCTAssertFalse(ScreenshotDeliverySuggestions.includes(bundleID, allowed: []), bundleID)
+            XCTAssertTrue(ScreenshotDeliverySuggestions.includes(bundleID, allowed: [bundleID]), bundleID)
+        }
+
+        for bundleID in ["com.apple.Notes", "com.apple.Safari", "com.apple.MobileSMS", "com.example.editor"] {
+            XCTAssertTrue(ScreenshotDeliverySuggestions.includes(bundleID, allowed: []), bundleID)
+        }
+    }
+
     func testDisplayLimitDefaultsToThreeAndPersistsIndependentlyOfAllowedApps() throws {
         let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

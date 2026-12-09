@@ -2,33 +2,74 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum ScreenshotDeliverySuggestions {
+    private static let hiddenByDefault: Set<String> = [
+        "com.apple.ActivityMonitor",
+        "com.apple.AppStore",
+        "com.apple.Console",
+        "com.apple.Dictionary",
+        "com.apple.DiskUtility",
+        "com.apple.SystemProfiler",
+        "com.apple.audio.AudioMIDISetup",
+        "com.apple.calculator",
+        "com.apple.clock",
+        "com.apple.finder",
+        "com.apple.iCal",
+        "com.apple.stocks",
+        "com.apple.systempreferences",
+        "com.apple.weather",
+    ]
+
+    static func includes(_ bundleID: String, allowed: Set<String>) -> Bool {
+        allowed.contains(bundleID) || !hiddenByDefault.contains(bundleID)
+    }
+}
+
 @MainActor
 struct ScreenshotDeliverySettingsRow: View {
     let preferences: ScreenshotDeliveryPreferences
     @State private var choosingApps = false
 
     var body: some View {
-        SettingsButtonRow(L10n.text("capture.deliver.setting")) {
-            Button(L10n.text("choose")) { choosingApps = true }
-                .accessibilityLabel(L10n.text("capture.deliver.setting"))
+        let selected = ScreenshotDeliveryApplication.selected(preferences.allowedBundleIDs)
+        return SettingsButtonRow(L10n.text("capture.deliver.setting"), explanation: L10n.text("capture.deliver.windowRequirement")) {
+            HStack(spacing: Design.Space.m) {
+                selectionSummary(selected)
+                Button(L10n.text("choose")) { choosingApps = true }
+                    .accessibilityLabel(L10n.text("capture.deliver.setting"))
+            }
         }
         .sheet(isPresented: $choosingApps) {
             ScreenshotDeliveryApplicationPicker(preferences: preferences)
         }
     }
+
+    private func selectionSummary(_ selected: [ScreenshotDeliveryApplication]) -> some View {
+        let text = selected.isEmpty
+            ? L10n.text("capture.deliver.noneSelected")
+            : L10n.format("capture.deliver.selectedCount", selected.count)
+        let names = selected.map(\.name).joined(separator: "\n")
+        return HStack(spacing: Design.Space.xs) {
+            ForEach(selected.prefix(3)) { app in
+                Image(nsImage: app.icon)
+                    .resizable()
+                    .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
+            }
+            SettingsNote(text: text, help: selected.isEmpty ? nil : names)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text))
+        .accessibilityValue(Text(names))
+    }
+
 }
 
 @MainActor
 private struct ScreenshotDeliveryApplicationPicker: View {
     let preferences: ScreenshotDeliveryPreferences
     @Environment(\.dismiss) private var dismiss
-    @State private var applications: [Application] = []
-
-    private struct Application: Identifiable {
-        let id: String
-        let name: String
-        let icon: NSImage
-    }
+    @State private var applications: [ScreenshotDeliveryApplication] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Space.m) {
@@ -72,32 +113,16 @@ private struct ScreenshotDeliveryApplicationPicker: View {
 
     private func loadApplications() {
         let workspace = NSWorkspace.shared
-        var choices: [String: Application] = [:]
-        for id in preferences.allowedBundleIDs {
-            let url = workspace.urlForApplication(withBundleIdentifier: id)
-            choices[id] = url.flatMap { Self.application(at: $0) } ?? Application(
-                id: id, name: id, icon: workspace.icon(for: .application)
-            )
-        }
+        let selected = ScreenshotDeliveryApplication.selected(preferences.allowedBundleIDs)
+        var choices = Dictionary(uniqueKeysWithValues: selected.map { ($0.id, $0) })
         for app in workspace.runningApplications where app.activationPolicy == .regular && !app.isTerminated {
             guard let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
-                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { continue }
-            choices[id] = Application(id: id, name: app.localizedName ?? id,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  ScreenshotDeliverySuggestions.includes(id, allowed: preferences.allowedBundleIDs) else { continue }
+            choices[id] = ScreenshotDeliveryApplication(id: id, name: app.localizedName ?? id,
                                       icon: app.icon ?? workspace.icon(for: .application))
         }
-        applications = choices.values.sorted {
-            let order = $0.name.localizedStandardCompare($1.name)
-            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
-        }
-    }
-
-    private static func application(at url: URL) -> Application? {
-        guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, id != Bundle.main.bundleIdentifier,
-              bundle.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool != true,
-              bundle.object(forInfoDictionaryKey: "LSUIElement") as? Bool != true else { return nil }
-        let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
-            ?? url.deletingPathExtension().lastPathComponent
-        return Application(id: id, name: name, icon: NSWorkspace.shared.icon(forFile: url.path))
+        applications = ScreenshotDeliveryApplication.sorted(Array(choices.values))
     }
 
     private func chooseInstalledApps() {
@@ -111,7 +136,7 @@ private struct ScreenshotDeliveryApplicationPicker: View {
         panel.prompt = L10n.text("capture.deliver.addApps")
         let complete: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
-            let picked = panel.urls.compactMap(Self.application(at:))
+            let picked = panel.urls.compactMap(ScreenshotDeliveryApplication.at(_:))
             preferences.allow(picked.map(\.id))
             loadApplications()
         }
@@ -120,5 +145,36 @@ private struct ScreenshotDeliveryApplicationPicker: View {
         } else {
             panel.begin(completionHandler: complete)
         }
+    }
+}
+
+@MainActor
+private struct ScreenshotDeliveryApplication: Identifiable {
+    let id: String
+    let name: String
+    let icon: NSImage
+
+    static func selected(_ ids: Set<String>) -> [Self] {
+        let workspace = NSWorkspace.shared
+        return sorted(ids.map { id in
+            workspace.urlForApplication(withBundleIdentifier: id).flatMap(at)
+                ?? Self(id: id, name: id, icon: workspace.icon(for: .application))
+        })
+    }
+
+    static func sorted(_ applications: [Self]) -> [Self] {
+        applications.sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    static func at(_ url: URL) -> Self? {
+        guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+              bundle.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool != true,
+              bundle.object(forInfoDictionaryKey: "LSUIElement") as? Bool != true else { return nil }
+        let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? url.deletingPathExtension().lastPathComponent
+        return Self(id: id, name: name, icon: NSWorkspace.shared.icon(forFile: url.path))
     }
 }

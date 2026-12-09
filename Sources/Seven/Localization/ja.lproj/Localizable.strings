@@ -779,11 +779,13 @@
 "screenshotShelf.copyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグで PNG を書き出します。";
 
 "capture.deliver.group" = "クイック貼り付け";
-"capture.deliver.setting" = "スクリーンショットの貼り付け先";
-"capture.deliver.explanation" = "撮影後、ツールバーのアプリアイコンをクリックします。Seven がスクリーンショットをコピーし、そのアプリに切り替えて貼り付けを試みます。選んだアプリは最近使った順に表示されます。";
+"capture.deliver.setting" = "貼り付け先のアプリ";
+"capture.deliver.explanation" = "スクリーンショットのツールバーでアプリのアイコンをクリックすると、Seven が画像をコピーし、そのアプリに切り替えて貼り付けを試みます。";
 "capture.deliver.displayLimit" = "表示するアプリ数";
 "capture.deliver.displayCount" = "%d 件";
-"capture.deliver.windowRequirement" = "貼り付け先のウィンドウを最小化せずに開き、画像を貼り付けられる位置にカーソルを置いてください。自動で貼り付けられない場合は、クリップボードから手動で貼り付けられます。";
+"capture.deliver.windowRequirement" = "貼り付け先のウィンドウを最小化せずに開き、画像を貼り付けられる位置を選んでください。";
+"capture.deliver.noneSelected" = "未選択";
+"capture.deliver.selectedCount" = "%d 件選択中";
 "capture.deliver.addApps" = "アプリを追加…";
 "capture.deliver.toApp" = "%@ に送信して貼り付け";
 "capture.deliver.manualPaste" = "スクリーンショットをコピーしました。⌘V で貼り付けてください。";

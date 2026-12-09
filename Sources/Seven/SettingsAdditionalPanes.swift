@@ -66,8 +66,6 @@ extension SettingsView {
                         Text(L10n.format("capture.deliver.displayCount", limit.rawValue)).tag(limit)
                     }
                 }
-            } footer: {
-                SettingsNote(text: L10n.text("capture.deliver.windowRequirement"), multiline: true)
             }
             SettingsGroup(L10n.text("annotationTools")) {ForEach(ScreenshotToolbarAction.tools){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}}
             SettingsGroup(L10n.text("actions")) {
