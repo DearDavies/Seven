@@ -64,11 +64,13 @@ extension SettingsView {
                     SettingsToolbarRow(action: action, preferences: toolbarPreferences,
                                        allManagers: allHotKeyManagers, recordingAction: $recordingToolbarAction)
                 }
-                ScreenshotDeliverySettingsRow(preferences: .shared)
             }
             SettingsGroup(L10n.text("builtInActions")) {
                 ForEach(ScreenshotToolbarAction.builtInOperations){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}
                 SettingsToolbarRow(action:.drag,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)
+            }
+            SettingsGroup(L10n.text("capture.deliver.group")) {
+                ScreenshotDeliverySettingsRow(preferences: .shared)
             }
         }
     }

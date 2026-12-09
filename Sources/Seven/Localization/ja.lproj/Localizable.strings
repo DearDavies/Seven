@@ -778,8 +778,9 @@
 "screenshotShelf.countOfLimit" = "スクリーンショット履歴：%lld / %lld 枚";
 "screenshotShelf.copyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグで PNG を書き出します。";
 
-"capture.deliver.setting" = "送信先にできるアプリ";
-"capture.deliver.explanation" = "スクリーンショットのツールバーには、選択したアプリのうち最近使ったものが最大 3 件表示されます。";
+"capture.deliver.group" = "アプリにすばやく貼り付け";
+"capture.deliver.setting" = "スクリーンショットの貼り付け先";
+"capture.deliver.explanation" = "ツールバーには、選択したアプリのうち最近使ったものが最大 3 件表示されます。アイコンをクリックすると、そのアプリへの貼り付けを試みます。";
 "capture.deliver.addApps" = "アプリを追加…";
 "capture.deliver.toApp" = "%@ に送信して貼り付け";
 "capture.deliver.manualPaste" = "スクリーンショットをコピーしました。⌘V で貼り付けてください。";

@@ -778,8 +778,9 @@
 "screenshotShelf.countOfLimit" = "截圖歷史：%lld / %lld 張";
 "screenshotShelf.copyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出 PNG。";
 
-"capture.deliver.setting" = "允許送達的 App";
-"capture.deliver.explanation" = "截圖工具列最多顯示三個最近使用且已勾選的 App。";
+"capture.deliver.group" = "快速貼到應用程式";
+"capture.deliver.setting" = "接收截圖的應用程式";
+"capture.deliver.explanation" = "工具列最多顯示 3 個最近使用的已選應用程式，按一下圖示便會嘗試貼上截圖。";
 "capture.deliver.addApps" = "加入 App…";
 "capture.deliver.toApp" = "送達並貼到 %@";
 "capture.deliver.manualPaste" = "截圖已複製，請按 ⌘V 貼上。";
