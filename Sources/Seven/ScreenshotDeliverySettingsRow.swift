@@ -43,7 +43,7 @@ struct ScreenshotDeliverySettingsRow: View {
                     Text(title)
                 } else {
                     HStack(spacing: Design.Space.s) {
-                        HStack(spacing: -Design.Space.xs) {
+                        HStack(spacing: -Design.Space.s) {
                             ForEach(selected.prefix(3)) { app in
                                 Image(nsImage: app.icon)
                                     .resizable()
