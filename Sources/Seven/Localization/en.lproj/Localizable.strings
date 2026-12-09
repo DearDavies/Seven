@@ -782,6 +782,7 @@
 "capture.deliver.enabled" = "Enable Quick Paste";
 "capture.deliver.setting" = "Destination Apps";
 "capture.deliver.explanation" = "Click an app icon in the screenshot toolbar. Seven copies the screenshot, switches to the app, and tries to paste it.";
+"capture.deliver.pickerExplanation" = "You can select multiple apps. The screenshot toolbar shows up to three of your selected apps that are running and were used most recently.";
 "capture.deliver.windowRequirement" = "Keep the destination window open and unminimized. Paste into a field that accepts images.";
 "capture.deliver.chooseApps" = "Choose Apps…";
 "capture.deliver.addApps" = "Add Apps…";

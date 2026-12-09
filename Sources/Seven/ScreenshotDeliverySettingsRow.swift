@@ -43,7 +43,7 @@ struct ScreenshotDeliverySettingsRow: View {
                     Text(title)
                 } else {
                     HStack(spacing: Design.Space.s) {
-                        HStack(spacing: -Design.Space.s) {
+                        HStack(spacing: Design.Space.xs) {
                             ForEach(selected.prefix(3)) { app in
                                 Image(nsImage: app.icon)
                                     .resizable()
@@ -76,7 +76,7 @@ private struct ScreenshotDeliveryApplicationPicker: View {
         VStack(alignment: .leading, spacing: Design.Space.m) {
             Text(L10n.text("capture.deliver.setting"))
                 .font(.headline)
-            SettingsNote(text: L10n.text("capture.deliver.explanation"), multiline: true)
+            SettingsNote(text: L10n.text("capture.deliver.pickerExplanation"), multiline: true)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Design.Space.s) {
                     ForEach(applications) { app in
