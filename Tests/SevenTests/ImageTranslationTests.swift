@@ -601,6 +601,51 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertTrue(window.isVisible)
     }
 
+    @MainActor func testSelectionImageTranslationRendersTranslatedLayoutOverBackdrop() async throws {
+        _ = NSApplication.shared
+        let source = try fixture()
+        let selection = CGRect(x: 0, y: 0, width: 180, height: 120)
+        let context = FrozenSelectionContext(screenFrame: CGRect(x: 0, y: 0, width: 360, height: 240),
+                                             localSelection: selection, image: source)
+        let editor = ScreenshotEditorWindowController(
+            image: NSImage(cgImage: source, size: selection.size),
+            context: .selection(context),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        defer { editor.close() }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [line("Network settings", y: 0.56)])
+        editor.makeImageTranslationPlan = { self.testPlan(RecordingOnlineTranslator(result: "网络设置")) }
+        editor.beginImageTranslation()
+        editor.showWindow(nil)
+
+        let window = try XCTUnwrap(editor.window)
+        let backdrop = try XCTUnwrap(window.contentView as? FrozenScreenshotBackdrop)
+        let overlay = try XCTUnwrap(backdrop.interaction as? ScreenshotEditorSelectionOverlay)
+        let canvas = overlay.canvas
+        for _ in 0..<120 {
+            if canvas.translationLayout != nil && toolbarButton("saveScreenshot", in: editor)?.isEnabled == true { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNotNil(canvas.translationLayout)
+        // Translated content must be drawn by a subview on the canvas over the frozen backdrop.
+        XCTAssertFalse(canvas.subviews.isEmpty)
+        let rendered = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
+        canvas.cacheDisplay(in: canvas.bounds, to: rendered)
+        let original = NSBitmapImageRep(cgImage: source)
+        var differingPixels = 0
+        for y in 0..<min(rendered.pixelsHigh, original.pixelsHigh) {
+            for x in 0..<min(rendered.pixelsWide, original.pixelsWide) {
+                if rendered.colorAt(x: x, y: y) != original.colorAt(x: x, y: y) {
+                    differingPixels += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(differingPixels, 50)
+        // Switching back to original detaches the drawing subview again to keep the memory savings.
+        canvas.translationLayout = nil
+        XCTAssertTrue(canvas.subviews.isEmpty)
+    }
+
     @MainActor private func toolbarButton(_ key: String, in editor: ScreenshotEditorWindowController) -> NSButton? {
         editor.window?.childWindows?.compactMap { window in
             window.contentView.flatMap { self.button(L10n.text(key), in: $0) }

@@ -1481,6 +1481,7 @@ enum ScreenshotShelfExportAction {
         let container = CALayer()
         container.frame = bounds
         container.masksToBounds = true
+        container.zPosition = 10
         // A faint veil marks the image as busy without hiding the text being read.
         let veil = CALayer()
         veil.frame = container.bounds
@@ -1617,8 +1618,10 @@ enum ScreenshotShelfExportAction {
     }
     override var wantsUpdateLayer: Bool { image.screenshotBands == nil }
     override var needsDisplay: Bool {
-        didSet {
-            if needsDisplay { syncContentView() }
+        get { super.needsDisplay }
+        set {
+            super.needsDisplay = newValue
+            if newValue { syncContentView() }
         }
     }
     override func updateLayer() { updateBaseLayer() }
@@ -1633,8 +1636,8 @@ enum ScreenshotShelfExportAction {
     private lazy var contentView = ScreenshotEditorLayersOverlay { [weak self] in self?.drawCanvasContent() }
     private lazy var layersOverlay = ScreenshotEditorLayersOverlay { [weak self] in self?.drawLayersAboveTextEditor() }
     private var needsContentDrawing: Bool {
-        image.screenshotBands != nil || translationLayout != nil || !document.visible.isEmpty
-            || document.preview != nil || placingAnnotation || textStroke != nil || selected != nil
+        image.screenshotBands == nil && (translationLayout != nil || !document.visible.isEmpty
+            || document.preview != nil || placingAnnotation || textStroke != nil || selected != nil)
     }
     private func updateBaseLayer() {
         guard image.screenshotBands == nil, let layer else { return }
@@ -1896,6 +1899,11 @@ enum ScreenshotShelfExportAction {
     }
     override var acceptsFirstResponder:Bool{true}
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        // Non-banded canvases use wantsUpdateLayer + lazy contentView to avoid allocating a full-size backing store.
+        guard image.screenshotBands != nil else { return }
+        drawCanvasContent()
+    }
     private func drawCanvasContent(){
         let radii = outputCornerRadii
         if radii.width > 0 { NSBezierPath(roundedRect: bounds, xRadius: radii.width, yRadius: radii.height).addClip() }
