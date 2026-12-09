@@ -216,7 +216,6 @@ struct SettingsView: View {
     @AppStorage(ScreenshotCapturePreferences.crosshairKey) var showScreenshotCrosshair=true
     @AppStorage(ScreenshotCapturePreferences.magnifierKey) var showScreenshotMagnifier=true
     @AppStorage(ScreenshotCapturePreferences.hintsKey) var showScreenshotHints=true
-    @AppStorage(ScreenshotCapturePreferences.deliveryAppCountKey) var screenshotDeliveryAppCount = ScreenshotDeliveryAppCount.off
     @AppStorage(ScreenshotCapturePreferences.doubleClickKey) var screenshotDoubleClick=ScreenshotDoubleClickAction.copy
     @AppStorage(ScreenshotSavePreferences.locationKey) var screenshotSaveLocation=ScreenshotSaveLocation.ask
     @AppStorage(ScreenshotSavePreferences.folderKey) var screenshotSaveFolder=""

@@ -778,10 +778,9 @@
 "screenshotShelf.countOfLimit" = "截图历史：%lld / %lld 张";
 "screenshotShelf.copyHint" = "单击复制，⌘ 单击多选，拖动导出 PNG。";
 
-"capture.deliver.setting" = "一键送达最近活跃的 App";
-"capture.deliver.explanation" = "截图工具栏显示最近活跃应用的图标，点击后自动复制并粘贴到该应用。";
-"capture.deliver.off" = "关闭";
-"capture.deliver.appCount" = "%d 个";
+"capture.deliver.setting" = "允许送达的 App";
+"capture.deliver.explanation" = "截图工具条最多显示三个最近活跃且已勾选的 App。";
+"capture.deliver.addApps" = "添加 App…";
 "capture.deliver.toApp" = "送达并粘贴到 %@";
 "capture.deliver.manualPaste" = "截图已复制，请按 ⌘V 粘贴。";
 "capture.deliver.switchFailed" = "截图已复制，无法切换到 %@。";

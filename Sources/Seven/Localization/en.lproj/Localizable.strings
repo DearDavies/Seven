@@ -778,10 +778,9 @@
 "screenshotShelf.countOfLimit" = "Screenshot history: %lld of %lld kept";
 "screenshotShelf.copyHint" = "Click to copy. ⌘-click to select several. Drag to export PNGs.";
 
-"capture.deliver.setting" = "Send to recent apps";
-"capture.deliver.explanation" = "Show recently active apps in the screenshot toolbar. Click an app icon to copy the screenshot and paste it there.";
-"capture.deliver.off" = "Off";
-"capture.deliver.appCount" = "%d";
+"capture.deliver.setting" = "Allowed delivery apps";
+"capture.deliver.explanation" = "The screenshot toolbar shows up to three of the most recently active apps you select.";
+"capture.deliver.addApps" = "Add Apps…";
 "capture.deliver.toApp" = "Send and paste into %@";
 "capture.deliver.manualPaste" = "Screenshot copied. Press ⌘V to paste.";
 "capture.deliver.switchFailed" = "Screenshot copied. Could not switch to %@.";

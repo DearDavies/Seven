@@ -99,7 +99,8 @@ private actor ScreenshotScrollProcessor {
     private var recoveryNotice: Task<Void, Never>?
     private var lastActivity = Date.distantPast
     private var scale: CGFloat = 1
-    private var dragOrigin = CGPoint.zero
+    private var toolbarDragStart: CGPoint?
+    private var manualToolbarTopLeft: CGPoint?
     private(set) var outputAction: ScreenshotScrollAction = .edit
     private(set) var backgroundFrame: FrozenScreenshotFrame?
     var isCapturing: Bool { !stopped }
@@ -157,13 +158,18 @@ private actor ScreenshotScrollProcessor {
             actionButtons[kind]=button
         }
         let drag = dragButton
-        drag.onDragBegan = { [weak self] in self?.dragOrigin = self?.toolbarPanel.frame.origin ?? .zero }
-        drag.onDrag = { [weak self] delta in
+        drag.onDragBegan = { [weak self] in
             guard let self else { return }
-            let origin = CGPoint(x: self.dragOrigin.x+delta.width, y: self.dragOrigin.y+delta.height)
-            self.toolbarPanel.setFrameOrigin(ScreenshotScrollLayout.clamped(origin, size: self.toolbarPanel.frame.size, to: self.screenFrame))
+            let frame = self.toolbarPanel.frame
+            self.toolbarDragStart = CGPoint(x: frame.minX, y: frame.maxY)
+        }
+        drag.onDrag = { [weak self] delta in
+            guard let self, let start = self.toolbarDragStart else { return }
+            self.manualToolbarTopLeft = CGPoint(x: start.x + delta.width, y: start.y + delta.height)
+            self.positionToolbar()
             self.positionPreview()
         }
+        drag.onDragEnded = { [weak self] in self?.toolbarDragStart = nil }
         toolbar.addDeliverySlot()
         toolbar.primary.addArrangedSubview(drag);actionButtons[.drag]=drag
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false
@@ -199,7 +205,8 @@ private actor ScreenshotScrollProcessor {
         ])
         previewPanel.contentView = surface; previewPanel.ignoresMouseEvents = false
         ThemeManager.shared.register(self)
-        layoutPanels();updateToolbar()
+        previewPanel.setFrame(.zero, display: false)
+        updateToolbar()
         toolbarObserver=NotificationCenter.default.addObserver(forName:ScreenshotToolbarPreferences.changed,object:self.toolbarPreferences,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.updateToolbar()}}
         trace?.record(.started,generation:generation,rect:rect)
     }
@@ -272,13 +279,7 @@ private actor ScreenshotScrollProcessor {
             }
             button.updateLocalizedLabel(title, toolTip: key.isEmpty ? title : L10n.format("shortcutHint", title, key))
         }
-        toolbar.fitVisibleContent(maximumOptionsWidth: previewScreen.width - Design.Space.s*2,
-                                  maximumPrimaryWidth: previewScreen.width - Design.Space.s*2)
-        toolbarPanel.setContentSize(toolbar.fittingSize)
-        toolbar.layoutSubtreeIfNeeded()
-        toolbar.updateShadow()
-        toolbarPanel.setFrameOrigin(ScreenshotScrollLayout.clamped(toolbarPanel.frame.origin,size:toolbarPanel.frame.size,to:screenFrame))
-        positionStatus();positionPreview()
+        resizeToolbarAndPositionPanels()
     }
     @discardableResult func performShortcut(_ event:NSEvent)->Bool {
         guard let action=toolbarPreferences.action(for:event,context:.longCapture) else{return false}
@@ -308,14 +309,35 @@ private actor ScreenshotScrollProcessor {
         // Keep sampling active even when the main RunLoop enters tracking mode during tool menus or preview drags.
         RunLoop.main.add(next, forMode: .common)
     }
-    private func layoutPanels() {
-        let size = toolbarPanel.frame.size
-        let origin = CGPoint(x: rect.maxX-size.width, y: rect.minY-size.height-Design.Space.s)
-        let above = CGPoint(x: origin.x, y: rect.maxY+Design.Space.s)
-        toolbarPanel.setFrameOrigin(ScreenshotScrollLayout.clamped(origin.y >= screenFrame.minY ? origin : above, size: size, to: screenFrame))
+    private func resizeToolbarAndPositionPanels() {
+        let maximumWidth = previewScreen.width - Design.Space.s * 2
+        toolbar.fitVisibleContent(maximumOptionsWidth: maximumWidth, maximumPrimaryWidth: maximumWidth)
+        toolbarPanel.setContentSize(toolbar.fittingSize)
+        toolbar.layoutSubtreeIfNeeded()
+        toolbar.updateShadow()
+        positionToolbar()
         positionStatus()
-        previewPanel.setFrame(.zero, display: false) // Display at the actual image aspect ratio once the first frame arrives.
+        positionPreview()
     }
+
+    private func positionToolbar() {
+        let size = toolbarPanel.frame.size
+        let origin: CGPoint
+        if let topLeft = manualToolbarTopLeft {
+            origin = CGPoint(x: topLeft.x, y: topLeft.y - size.height)
+        } else {
+            let x = rect.maxX - size.width
+            let below = rect.minY - size.height - Design.Space.s
+            let above = rect.maxY + Design.Space.s
+            origin = CGPoint(x: x, y: below >= screenFrame.minY ? below : above)
+        }
+        let clamped = ScreenshotScrollLayout.clamped(origin, size: size, to: screenFrame)
+        toolbarPanel.setFrameOrigin(clamped)
+        if manualToolbarTopLeft != nil {
+            manualToolbarTopLeft = CGPoint(x: clamped.x, y: clamped.y + size.height)
+        }
+    }
+
     private func positionStatus() {
         guard let content = statusPanel.contentView else { return }
         statusPanel.setContentSize(content.fittingSize)
@@ -535,11 +557,7 @@ private actor ScreenshotScrollProcessor {
         statusIsError = error
         statusLabel.stringValue = message.text
         statusLabel.textColor = error ? palette.error : palette.ink
-        toolbar.fitVisibleContent(maximumOptionsWidth: previewScreen.width - Design.Space.s*2, maximumPrimaryWidth: previewScreen.width - Design.Space.s*2)
-        toolbarPanel.setContentSize(toolbar.fittingSize)
-        positionStatus()
-        toolbarPanel.setFrameOrigin(ScreenshotScrollLayout.clamped(toolbarPanel.frame.origin, size: toolbarPanel.frame.size, to: screenFrame))
-        positionPreview()
+        resizeToolbarAndPositionPanels()
     }
     @objc func resetCapture() {
         guard !stopped else { return }

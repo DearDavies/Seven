@@ -778,10 +778,9 @@
 "screenshotShelf.countOfLimit" = "Historial de capturas: %lld de %lld guardadas";
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";
 
-"capture.deliver.setting" = "Enviar a apps recientes";
-"capture.deliver.explanation" = "Muestra las apps activas recientemente en la barra de capturas. Haz clic en un icono para copiar la captura y pegarla en esa app.";
-"capture.deliver.off" = "Desactivado";
-"capture.deliver.appCount" = "%d";
+"capture.deliver.setting" = "Apps permitidas para el envío";
+"capture.deliver.explanation" = "La barra de capturas muestra hasta tres de las apps seleccionadas que usaste más recientemente.";
+"capture.deliver.addApps" = "Añadir apps…";
 "capture.deliver.toApp" = "Enviar y pegar en %@";
 "capture.deliver.manualPaste" = "Captura copiada. Pulsa ⌘V para pegarla.";
 "capture.deliver.switchFailed" = "Captura copiada. No se pudo cambiar a %@.";

@@ -12,13 +12,16 @@ struct ScreenshotApplicationIdentity: Equatable {
     let identity: ScreenshotApplicationIdentity
     let name: String
     let icon: NSImage
-    let isRunning: () -> Bool
+    private let isRunning: () -> Bool
+    private let isAllowed: () -> Bool
     let activate: () -> Void
+    var isAvailable: Bool { isAllowed() && isRunning() }
 
-    init?(application: NSRunningApplication, ownPID: pid_t, ownBundleID: String?) {
+    init?(application: NSRunningApplication, ownPID: pid_t, ownBundleID: String?,
+          isAllowed: @escaping (String) -> Bool = { _ in true }) {
         guard let bundleID = application.bundleIdentifier, bundleID != ownBundleID,
               application.processIdentifier != ownPID, application.activationPolicy == .regular,
-              !application.isTerminated else { return nil }
+              !application.isTerminated, isAllowed(bundleID) else { return nil }
         self.init(
             identity: .init(bundleID: bundleID, pid: application.processIdentifier, launched: application.launchDate),
             name: application.localizedName ?? bundleID,
@@ -30,37 +33,39 @@ struct ScreenshotApplicationIdentity: Equatable {
             activate: {
                 if NSRunningApplication.current.isActive { NSApp.yieldActivation(to: application) }
                 application.activate(from: .current)
-            }
+            },
+            isAllowed: { isAllowed(bundleID) }
         )
     }
 
     init(identity: ScreenshotApplicationIdentity, name: String, icon: NSImage,
-         isRunning: @escaping () -> Bool, activate: @escaping () -> Void) {
+         isRunning: @escaping () -> Bool, activate: @escaping () -> Void, isAllowed: @escaping () -> Bool = { true }) {
         self.identity = identity
         self.name = name
         self.icon = icon
         self.isRunning = isRunning
         self.activate = activate
+        self.isAllowed = isAllowed
     }
 }
 
 @MainActor final class ScreenshotRecentApplications {
     private let ownPID = ProcessInfo.processInfo.processIdentifier
     private let workspace: NSWorkspace
-    private let preferences: ScreenshotCapturePreferences
+    private let preferences: ScreenshotDeliveryPreferences
     private var entries: [ScreenshotDeliveryTarget] = []
     private var preferenceObserver: NSObjectProtocol?
     private var workspaceObservers: [NSObjectProtocol] = []
 
-    init(workspace: NSWorkspace = .shared, preferences: ScreenshotCapturePreferences = .init(defaults: .standard)) {
+    init(workspace: NSWorkspace = .shared, preferences: ScreenshotDeliveryPreferences? = nil) {
         self.workspace = workspace
-        self.preferences = preferences
+        self.preferences = preferences ?? .shared
     }
 
     func start() {
         guard preferenceObserver == nil else { return }
-        preferenceObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
-                                                                      object: nil, queue: .main) { [weak self] _ in
+        preferenceObserver = NotificationCenter.default.addObserver(forName: ScreenshotDeliveryPreferences.changed,
+                                                                      object: preferences, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateTracking() }
         }
         updateTracking()
@@ -81,7 +86,8 @@ struct ScreenshotApplicationIdentity: Equatable {
     }
 
     private func updateTracking() {
-        guard preferences.deliveryAppCount > 0 else { stopTracking(); return }
+        guard !preferences.allowedBundleIDs.isEmpty else { stopTracking(); return }
+        entries.removeAll { !$0.isAvailable }
         guard workspaceObservers.isEmpty else { return }
         record(workspace.frontmostApplication)
         let center = workspace.notificationCenter
@@ -93,29 +99,32 @@ struct ScreenshotApplicationIdentity: Equatable {
         })
         workspaceObservers.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
                                                        object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.entries.removeAll { !$0.isRunning() } }
+            MainActor.assumeIsolated { self?.entries.removeAll { !$0.isAvailable } }
         })
     }
 
     func snapshot() -> [ScreenshotDeliveryTarget] {
         updateTracking()
-        let count = preferences.deliveryAppCount
-        guard count > 0 else { return [] }
+        guard !preferences.allowedBundleIDs.isEmpty else { return [] }
         record(workspace.frontmostApplication)
-        entries.removeAll { !$0.isRunning() }
-        return Array(entries.prefix(count))
+        return Self.candidates(from: entries, allowed: preferences.allowedBundleIDs)
     }
 
     private func record(_ app: NSRunningApplication?) {
-        guard let app, let target = ScreenshotDeliveryTarget(application: app, ownPID: ownPID,
-                                                              ownBundleID: Bundle.main.bundleIdentifier) else { return }
+        guard let app, let target = ScreenshotDeliveryTarget(
+            application: app, ownPID: ownPID, ownBundleID: Bundle.main.bundleIdentifier,
+            isAllowed: { [preferences] in preferences.allowedBundleIDs.contains($0) }
+        ) else { return }
         Self.record(target, in: &entries)
     }
 
+    static func candidates(from entries: [ScreenshotDeliveryTarget], allowed: Set<String>) -> [ScreenshotDeliveryTarget] {
+        Array(entries.lazy.filter { allowed.contains($0.identity.bundleID) && $0.isAvailable }.prefix(3))
+    }
+
     static func record(_ target: ScreenshotDeliveryTarget, in entries: inout [ScreenshotDeliveryTarget]) {
-        entries.removeAll { $0.identity.bundleID == target.identity.bundleID || !$0.isRunning() }
-        if target.isRunning() { entries.insert(target, at: 0) }
-        if entries.count > 16 { entries.removeLast(entries.count - 16) }
+        entries.removeAll { $0.identity.bundleID == target.identity.bundleID || !$0.isAvailable }
+        if target.isAvailable { entries.insert(target, at: 0) }
     }
 }
 
@@ -142,7 +151,7 @@ struct ScreenshotApplicationIdentity: Equatable {
         while now() < deadline {
             if Task.isCancelled { return .cancelled }
             guard clipboardCount() == clipboardLease else { return .clipboardChanged }
-            guard !interrupted(), target.isRunning() else { return .unavailable }
+            guard !interrupted(), target.isAvailable else { return .unavailable }
             if windowsClosed() {
                 if frontmostPID() == pid {
                     didReachTarget = true
@@ -151,7 +160,7 @@ struct ScreenshotApplicationIdentity: Equatable {
                         if Task.isCancelled { return .cancelled }
                         guard clipboardCount() == clipboardLease else { return .clipboardChanged }
                         guard !interrupted(), now() < deadline, frontmostPID() == pid,
-                              windowsClosed(), target.isRunning() else { return .unavailable }
+                              windowsClosed(), target.isAvailable else { return .unavailable }
                         guard hasPermission() else { return .noPermission }
                         return sendPaste(pid) ? .pastePosted : .manualPaste
                     }
@@ -166,7 +175,7 @@ struct ScreenshotApplicationIdentity: Equatable {
         }
         if Task.isCancelled { return .cancelled }
         guard clipboardCount() == clipboardLease else { return .clipboardChanged }
-        return didReachTarget && !interrupted() && target.isRunning() && frontmostPID() == pid ? .manualPaste : .unavailable
+        return didReachTarget && !interrupted() && target.isAvailable && frontmostPID() == pid ? .manualPaste : .unavailable
     }
 
     static var system: Self {

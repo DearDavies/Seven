@@ -649,6 +649,40 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(captures, 2, "最终内容采样一次，背景另采一次，始终排除采集控件")
     }
 
+    @MainActor func testDeliveryButtonsKeepLongCaptureToolbarAlignedAfterItWidens() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.screens.first).frame
+        let selection = CGRect(x: screen.minX + screen.width * 0.12, y: screen.minY + screen.height * 0.22,
+                               width: screen.width * 0.52, height: screen.height * 0.42).integral
+        let bitmap = try frame(offset: 0).image
+        let controller = ScreenshotScrollWindowController(rect: selection, capture: { _, _ in bitmap }) { _ in }
+        let coordinator = ScreenshotDeliveryCoordinator()
+        defer { controller.close(); coordinator.cancel() }
+        let toolbar = try XCTUnwrap(controller.window?.childWindows?.first {
+            $0.contentView is ScreenshotEditorToolbar
+        })
+        let original = toolbar.frame
+        let targets = (1...3).map { number in
+            ScreenshotDeliveryTarget(identity: .init(bundleID: "com.example.app\(number)", pid: pid_t(number), launched: nil),
+                                     name: "Example \(number)", icon: NSImage(), isRunning: { true }, activate: {})
+        }
+        controller.configureDelivery(targets, coordinator: coordinator)
+
+        XCTAssertGreaterThan(toolbar.frame.width, original.width)
+        XCTAssertEqual(toolbar.frame.maxX, selection.maxX, accuracy: 0.5)
+        XCTAssertEqual(toolbar.frame.maxY, selection.minY - Design.Space.s, accuracy: 0.5)
+
+        let drag = try XCTUnwrap(capturePanelViews(in: controller).compactMap { $0 as? ScreenshotToolbarDragButton }.first)
+        drag.onDragBegan?()
+        drag.onDrag?(CGSize(width: 60, height: 48))
+        drag.onDragEnded?()
+        let dragged = toolbar.frame
+        XCTAssertNotEqual(dragged.maxX, selection.maxX)
+        controller.configureDelivery([], coordinator: coordinator)
+        XCTAssertEqual(toolbar.frame.minX, dragged.minX, accuracy: 0.5)
+        XCTAssertEqual(toolbar.frame.maxY, dragged.maxY, accuracy: 0.5)
+    }
+
     @MainActor func testDeliveryButtonFinishesLongCaptureWithItsOriginalTarget() async throws {
         _ = NSApplication.shared
         let image = try frame(offset: 0).image

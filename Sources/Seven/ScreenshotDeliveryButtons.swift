@@ -4,6 +4,7 @@ import AppKit
     private var targets: [ScreenshotDeliveryTarget] = []
     private var choose: ((ScreenshotDeliveryTarget, NSButton) -> Void)?
     private var exitObserver: NSObjectProtocol?
+    private var preferencesObserver: NSObjectProtocol?
     private var busy = false
 
     convenience init() {
@@ -37,7 +38,15 @@ import AppKit
             NSWorkspace.shared.notificationCenter.removeObserver(exitObserver)
             self.exitObserver = nil
         }
+        if let preferencesObserver {
+            NotificationCenter.default.removeObserver(preferencesObserver)
+            self.preferencesObserver = nil
+        }
         guard window != nil else { return }
+        preferencesObserver = NotificationCenter.default.addObserver(forName: ScreenshotDeliveryPreferences.changed,
+                                                                      object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
         exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
                                                                           object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -54,12 +63,12 @@ import AppKit
         for (view, target) in zip(arrangedSubviews, targets) {
             guard let button = view as? NSButton else { continue }
             button.updateLocalizedLabel(L10n.format("capture.deliver.toApp", target.name))
-            button.isEnabled = !busy && target.isRunning()
+            button.isEnabled = !busy && target.isAvailable
         }
     }
 
     @objc private func selectTarget(_ button: NSButton) {
-        guard !busy, targets.indices.contains(button.tag), targets[button.tag].isRunning() else { return }
+        guard !busy, targets.indices.contains(button.tag), targets[button.tag].isAvailable else { return }
         choose?(targets[button.tag], button)
     }
 }

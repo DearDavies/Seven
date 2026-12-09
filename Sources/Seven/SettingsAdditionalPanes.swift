@@ -42,10 +42,6 @@ extension SettingsView {
             }
             SettingsGroup(L10n.text("actions")) {
                 smartSelectionToggle($smartSelectionEnabled)
-                SettingsPickerRow(L10n.text("capture.deliver.setting"), selection: $screenshotDeliveryAppCount,
-                                  explanation: L10n.text("capture.deliver.explanation")) {
-                    ForEach(ScreenshotDeliveryAppCount.allCases) { Text($0.title).tag($0) }
-                }
                 SettingsPickerRow(L10n.text("doubleClick"),selection:$screenshotDoubleClick) {ForEach(ScreenshotDoubleClickAction.allCases){Text($0.title).tag($0)}}
             }
         }.onChange(of:screenshotSaveLocation) {oldValue,newValue in
@@ -63,7 +59,13 @@ extension SettingsView {
     var toolbarPane:some View {
         SettingsForm {
             SettingsGroup(L10n.text("annotationTools")) {ForEach(ScreenshotToolbarAction.tools){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}}
-            SettingsGroup(L10n.text("actions")) {ForEach(ScreenshotToolbarAction.editableOperations){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}}
+            SettingsGroup(L10n.text("actions")) {
+                ForEach(ScreenshotToolbarAction.editableOperations) { action in
+                    SettingsToolbarRow(action: action, preferences: toolbarPreferences,
+                                       allManagers: allHotKeyManagers, recordingAction: $recordingToolbarAction)
+                }
+                ScreenshotDeliverySettingsRow(preferences: .shared)
+            }
             SettingsGroup(L10n.text("builtInActions")) {
                 ForEach(ScreenshotToolbarAction.builtInOperations){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}
                 SettingsToolbarRow(action:.drag,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)

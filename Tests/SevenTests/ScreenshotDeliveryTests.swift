@@ -22,6 +22,54 @@ import XCTest
                                               ownBundleID: nil))
     }
 
+    func testAllowListRequiresExplicitSelectionAndPersistsChanges() throws {
+        let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(3, forKey: "screenshotCapture.deliveryAppCount.v1")
+        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
+        XCTAssertTrue(preferences.allowedBundleIDs.isEmpty)
+
+        let apps = ["com.example.chat", "com.example.notes", "com.example.editor", "com.example.mail"]
+        preferences.allow(apps + [apps[0]])
+        preferences.setAllowed(false, bundleID: apps[1])
+        let reloaded = ScreenshotDeliveryPreferences(defaults: defaults)
+        XCTAssertEqual(reloaded.allowedBundleIDs, Set([apps[0], apps[2], apps[3]]))
+    }
+
+    func testRecentCandidatesFilterBeforeTakingTheThreeNewest() {
+        let allowed: Set<String> = ["com.example.chat", "com.example.notes", "com.example.editor", "com.example.mail"]
+        let entries = [
+            target(10, bundle: "com.apple.finder"),
+            target(11, bundle: "com.example.chat"),
+            target(12, bundle: "com.example.browser"),
+            target(13, bundle: "com.example.notes", running: { false }),
+            target(14, bundle: "com.example.editor"),
+            target(15, bundle: "com.example.mail"),
+            target(16, bundle: "com.example.notes")
+        ]
+        XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: allowed).map(\.identity.pid),
+                       [11, 14, 15])
+        XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: ["com.example.notes"])
+            .map(\.identity.pid), [16])
+        XCTAssertTrue(ScreenshotRecentApplications.candidates(from: entries, allowed: []).isEmpty)
+    }
+
+    func testRevokingTheSelectedAppDuringFocusCheckPreventsPasting() async {
+        let state = State()
+        state.frontmost = 10
+        var allowed = true
+        let target = ScreenshotDeliveryTarget(
+            identity: .init(bundleID: "com.example.chat", pid: 10, launched: nil),
+            name: "Example", icon: NSImage(), isRunning: { true }, activate: {}, isAllowed: { allowed }
+        )
+        var attempt = state.attempt
+        attempt.focusReady = { _ in allowed = false; return true }
+        let outcome = await attempt.run(target: target, clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(outcome, .unavailable)
+        XCTAssertTrue(state.posts.isEmpty)
+    }
+
     func testWaitsForWindowTeardownAndOnlyPostsOnceToTargetPID() async {
         let result = State()
         result.closed = false
