@@ -28,6 +28,8 @@ import XCTest
         let item = ScreenshotShareHost.shareItem(for: session.fileURL)
         XCTAssertEqual(item.suggestedName, session.fileURL.lastPathComponent)
         XCTAssertTrue(item.hasItemConformingToTypeIdentifier(UTType.image.identifier))
+        XCTAssertTrue(item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
+        XCTAssertTrue(item.canLoadObject(ofClass: URL.self))
 
         let imageLoaded = expectation(description: "PNG image data delivered")
         item.loadDataRepresentation(forTypeIdentifier: UTType.png.identifier) { data, error in
@@ -67,7 +69,31 @@ import XCTest
         await fulfillment(of: [finished], timeout: 3)
         XCTAssertEqual(events, [true, false])
         XCTAssertTrue(session.isFinished)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: session.fileURL.path))
+        // Selected shares retain the PNG past host exit so asynchronous receivers (Notes, Freeform) can finish reading it.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.fileURL.path))
+        try? FileManager.default.removeItem(at: session.fileURL.deletingLastPathComponent())
+    }
+
+    func testCompletedShareRetainsFileAfterHostExitAndRemovesExpiredDirectories() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sharedURL: URL
+        do {
+            let session = try ScreenshotSharingSession(image: image(), temporaryDirectory: folder, retentionSeconds: 300)
+            sharedURL = session.fileURL
+            let dirMode = try FileManager.default.attributesOfItem(atPath: sharedURL.deletingLastPathComponent().path)[.posixPermissions] as? NSNumber
+            let fileMode = try FileManager.default.attributesOfItem(atPath: sharedURL.path)[.posixPermissions] as? NSNumber
+            XCTAssertEqual(dirMode?.intValue, 0o700)
+            XCTAssertEqual(fileMode?.intValue, 0o600)
+            session.receive(.selected)
+            session.hostDidExit()
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sharedURL.path))
+        ScreenshotSharingSession.removeExpired(from: folder, now: Date().addingTimeInterval(60), retentionSeconds: 300)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sharedURL.path))
+        ScreenshotSharingSession.removeExpired(from: folder, now: Date().addingTimeInterval(301), retentionSeconds: 300)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sharedURL.deletingLastPathComponent().path))
     }
 
     func testClosingSourceWindowEndsPendingShareHost() async throws {

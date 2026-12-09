@@ -2,9 +2,13 @@ import AppKit
 
 /// Holds the export file and editor state until the separate AppKit sharing host exits.
 @MainActor final class ScreenshotSharingSession {
+    nonisolated private static let prefix = "Seven-Share-"
+    nonisolated static let defaultRetentionSeconds: TimeInterval = 5 * 60
     let fileURL: URL
     private let directoryID = UUID()
     private let directory: URL
+    private let retentionSeconds: TimeInterval
+    private var retainedForReceiver = false
     private var hostInput: FileHandle?
     private var hostOutput: FileHandle?
     private var sourceCloseObserver: NSObjectProtocol?
@@ -27,12 +31,14 @@ import AppKit
     private(set) var isFinished = false
 
     static func directory(id: UUID, in temporaryDirectory: URL) -> URL {
-        temporaryDirectory.appending(path: "Seven-Share-\(id.uuidString)", directoryHint: .isDirectory)
+        temporaryDirectory.appending(path: Self.prefix + id.uuidString, directoryHint: .isDirectory)
     }
 
     init(image: NSImage, temporaryDirectory: URL = FileManager.default.temporaryDirectory, windows: [NSWindow] = [],
+         retentionSeconds: TimeInterval = ScreenshotSharingSession.defaultRetentionSeconds,
          activityChanged: ((Bool) -> Void)? = nil, serviceChosen: (() -> Void)? = nil) throws {
         sourceWindows = windows.map(WindowState.init)
+        self.retentionSeconds = retentionSeconds
         self.activityChanged = activityChanged
         self.serviceChosen = serviceChosen
         directory = Self.directory(id: directoryID, in: temporaryDirectory)
@@ -47,7 +53,9 @@ import AppKit
         }
     }
 
-    deinit { try? FileManager.default.removeItem(at: directory) }
+    deinit {
+        if !retainedForReceiver { try? FileManager.default.removeItem(at: directory) }
+    }
 
     static func present(_ image: NSImage, from view: NSView, current: inout ScreenshotSharingSession?,
                         additionalWindows: [NSWindow] = [], activityChanged: ((Bool) -> Void)? = nil,
@@ -141,11 +149,51 @@ import AppKit
         for state in loweredWindows { state.window?.level = state.level }
         loweredWindows = []
         serviceChosen = nil
-        try? FileManager.default.removeItem(at: directory)
+        if serviceStarted, FileManager.default.fileExists(atPath: directory.fileSystemPath) {
+            retainDirectoryForReceiver()
+        } else {
+            try? FileManager.default.removeItem(at: directory)
+        }
         setSharingActive(false)
         keepAlive = nil
         if !presented, !presentationCancelled, let sourceWindow, sourceWindow.isVisible {
             Self.showPreparationError(from: sourceWindow)
+        }
+    }
+
+    private func retainDirectoryForReceiver() {
+        guard !retainedForReceiver else { return }
+        retainedForReceiver = true
+        let directory = self.directory
+        let retention = max(0, retentionSeconds)
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: directory.fileSystemPath)
+        Task.detached(priority: .utility) {
+            do {
+                try await Task.sleep(for: .seconds(retention))
+                try FileManager.default.removeItem(at: directory)
+            } catch {
+                // Startup cleanup also removes expired share directories if the app exits first.
+            }
+        }
+    }
+
+    nonisolated static func removeExpired(
+        from temporaryDirectory: URL = FileManager.default.temporaryDirectory,
+        now: Date = Date(),
+        retentionSeconds: TimeInterval = defaultRetentionSeconds
+    ) {
+        let files = FileManager.default
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]
+        guard let folders = try? files.contentsOfDirectory(at: temporaryDirectory, includingPropertiesForKeys: Array(keys))
+        else { return }
+        let cutoff = now.addingTimeInterval(-retentionSeconds)
+        for folder in folders {
+            let name = folder.lastPathComponent
+            guard name.hasPrefix(prefix), UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
+                  let values = try? folder.resourceValues(forKeys: keys), values.isDirectory == true,
+                  values.isSymbolicLink != true, let modified = values.contentModificationDate,
+                  modified <= cutoff else { continue }
+            try? files.removeItem(at: folder)
         }
     }
 
