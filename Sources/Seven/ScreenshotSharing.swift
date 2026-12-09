@@ -182,19 +182,9 @@ import AppKit
         now: Date = Date(),
         retentionSeconds: TimeInterval = defaultRetentionSeconds
     ) {
-        let files = FileManager.default
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]
-        guard let folders = try? files.contentsOfDirectory(at: temporaryDirectory, includingPropertiesForKeys: Array(keys))
-        else { return }
-        let cutoff = now.addingTimeInterval(-retentionSeconds)
-        for folder in folders {
-            let name = folder.lastPathComponent
-            guard name.hasPrefix(prefix), UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
-                  let values = try? folder.resourceValues(forKeys: keys), values.isDirectory == true,
-                  values.isSymbolicLink != true, let modified = values.contentModificationDate,
-                  modified <= cutoff else { continue }
-            try? files.removeItem(at: folder)
-        }
+        ScreenshotTemporaryDirectory.removeExpired(
+            prefix: prefix, from: temporaryDirectory, now: now, retentionSeconds: retentionSeconds
+        )
     }
 
     private func setSharingActive(_ active: Bool) {
