@@ -784,8 +784,7 @@
 "capture.deliver.displayLimit" = "Apps to Show";
 "capture.deliver.displayCount" = "%d";
 "capture.deliver.windowRequirement" = "Keep the destination window open and unminimized. Paste into a field that accepts images.";
-"capture.deliver.noneSelected" = "None selected";
-"capture.deliver.selectedCount" = "%d selected";
+"capture.deliver.chooseApps" = "Choose Apps…";
 "capture.deliver.addApps" = "Add Apps…";
 "capture.deliver.toApp" = "Send and paste into %@";
 "capture.deliver.manualPaste" = "Screenshot copied. Press ⌘V to paste.";

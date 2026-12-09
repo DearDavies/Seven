@@ -9,6 +9,7 @@ enum ScreenshotDeliverySuggestions {
         "com.apple.Console",
         "com.apple.Dictionary",
         "com.apple.DiskUtility",
+        "com.apple.Preview",
         "com.apple.SystemProfiler",
         "com.apple.audio.AudioMIDISetup",
         "com.apple.calculator",
@@ -32,37 +33,37 @@ struct ScreenshotDeliverySettingsRow: View {
 
     var body: some View {
         let selected = ScreenshotDeliveryApplication.selected(preferences.allowedBundleIDs)
+        let title = L10n.text("capture.deliver.chooseApps")
+        let names = selected.map(\.name).joined(separator: "\n")
         return SettingsButtonRow(L10n.text("capture.deliver.setting"), explanation: L10n.text("capture.deliver.windowRequirement")) {
-            HStack(spacing: Design.Space.m) {
-                selectionSummary(selected)
-                Button(L10n.text("choose")) { choosingApps = true }
-                    .accessibilityLabel(L10n.text("capture.deliver.setting"))
+            Button {
+                choosingApps = true
+            } label: {
+                if selected.isEmpty {
+                    Text(title)
+                } else {
+                    HStack(spacing: Design.Space.s) {
+                        HStack(spacing: -Design.Space.xs) {
+                            ForEach(selected.prefix(3)) { app in
+                                Image(nsImage: app.icon)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(width: 20, height: 20)
+                            }
+                        }
+                        Image(systemName: "ellipsis")
+                            .imageScale(.small)
+                    }
+                }
             }
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text(names))
+            .help(names.isEmpty ? title : names)
         }
         .sheet(isPresented: $choosingApps) {
             ScreenshotDeliveryApplicationPicker(preferences: preferences)
         }
     }
-
-    private func selectionSummary(_ selected: [ScreenshotDeliveryApplication]) -> some View {
-        let text = selected.isEmpty
-            ? L10n.text("capture.deliver.noneSelected")
-            : L10n.format("capture.deliver.selectedCount", selected.count)
-        let names = selected.map(\.name).joined(separator: "\n")
-        return HStack(spacing: Design.Space.xs) {
-            ForEach(selected.prefix(3)) { app in
-                Image(nsImage: app.icon)
-                    .resizable()
-                    .frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
-            }
-            SettingsNote(text: text, help: selected.isEmpty ? nil : names)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(text))
-        .accessibilityValue(Text(names))
-    }
-
 }
 
 @MainActor

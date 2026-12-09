@@ -784,8 +784,7 @@
 "capture.deliver.displayLimit" = "표시할 앱 수";
 "capture.deliver.displayCount" = "%d개";
 "capture.deliver.windowRequirement" = "대상 윈도우를 열고 최소화하지 마세요. 붙여넣을 위치는 이미지를 지원해야 합니다.";
-"capture.deliver.noneSelected" = "선택한 앱 없음";
-"capture.deliver.selectedCount" = "%d개 선택됨";
+"capture.deliver.chooseApps" = "앱 선택…";
 "capture.deliver.addApps" = "앱 추가…";
 "capture.deliver.toApp" = "%@에 보내서 붙여넣기";
 "capture.deliver.manualPaste" = "스크린샷을 복사했습니다. ⌘V를 눌러 붙여넣으세요.";

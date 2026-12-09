@@ -784,8 +784,7 @@
 "capture.deliver.displayLimit" = "Apps para mostrar";
 "capture.deliver.displayCount" = "%d";
 "capture.deliver.windowRequirement" = "Mantén abierta y sin minimizar la ventana de destino. El campo debe admitir imágenes.";
-"capture.deliver.noneSelected" = "Ninguna seleccionada";
-"capture.deliver.selectedCount" = "%d seleccionadas";
+"capture.deliver.chooseApps" = "Elegir apps…";
 "capture.deliver.addApps" = "Añadir apps…";
 "capture.deliver.toApp" = "Enviar y pegar en %@";
 "capture.deliver.manualPaste" = "Captura copiada. Pulsa ⌘V para pegarla.";

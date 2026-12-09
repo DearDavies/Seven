@@ -39,7 +39,8 @@ import XCTest
     }
 
     func testDefaultSuggestionsHideSystemUtilitiesButKeepManualSelections() {
-        let hidden = ["com.apple.ActivityMonitor", "com.apple.iCal", "com.apple.finder", "com.apple.systempreferences"]
+        let hidden = ["com.apple.ActivityMonitor", "com.apple.iCal", "com.apple.finder",
+                      "com.apple.systempreferences", "com.apple.Preview"]
         for bundleID in hidden {
             XCTAssertFalse(ScreenshotDeliverySuggestions.includes(bundleID, allowed: []), bundleID)
             XCTAssertTrue(ScreenshotDeliverySuggestions.includes(bundleID, allowed: [bundleID]), bundleID)

@@ -784,8 +784,7 @@
 "capture.deliver.displayLimit" = "展示数量";
 "capture.deliver.displayCount" = "%d 个";
 "capture.deliver.windowRequirement" = "目标窗口需打开且未最小化，粘贴位置需支持图片。";
-"capture.deliver.noneSelected" = "尚未选择";
-"capture.deliver.selectedCount" = "已选 %d 个";
+"capture.deliver.chooseApps" = "选择应用…";
 "capture.deliver.addApps" = "添加 App…";
 "capture.deliver.toApp" = "送达并粘贴到 %@";
 "capture.deliver.manualPaste" = "截图已复制，请按 ⌘V 粘贴。";

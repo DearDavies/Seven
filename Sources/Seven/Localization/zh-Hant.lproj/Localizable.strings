@@ -784,8 +784,7 @@
 "capture.deliver.displayLimit" = "顯示數量";
 "capture.deliver.displayCount" = "%d 個";
 "capture.deliver.windowRequirement" = "目標視窗需開啟且未縮到 Dock，貼上位置需支援圖片。";
-"capture.deliver.noneSelected" = "尚未選擇";
-"capture.deliver.selectedCount" = "已選 %d 個";
+"capture.deliver.chooseApps" = "選擇應用程式…";
 "capture.deliver.addApps" = "加入 App…";
 "capture.deliver.toApp" = "送達並貼到 %@";
 "capture.deliver.manualPaste" = "截圖已複製，請按 ⌘V 貼上。";

@@ -784,8 +784,7 @@
 "capture.deliver.displayLimit" = "表示するアプリ数";
 "capture.deliver.displayCount" = "%d 件";
 "capture.deliver.windowRequirement" = "貼り付け先のウィンドウを最小化せずに開き、画像を貼り付けられる位置を選んでください。";
-"capture.deliver.noneSelected" = "未選択";
-"capture.deliver.selectedCount" = "%d 件選択中";
+"capture.deliver.chooseApps" = "アプリを選択…";
 "capture.deliver.addApps" = "アプリを追加…";
 "capture.deliver.toApp" = "%@ に送信して貼り付け";
 "capture.deliver.manualPaste" = "スクリーンショットをコピーしました。⌘V で貼り付けてください。";
