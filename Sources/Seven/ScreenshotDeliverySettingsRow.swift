@@ -35,7 +35,7 @@ struct ScreenshotDeliverySettingsRow: View {
         let selected = ScreenshotDeliveryApplication.selected(preferences.allowedBundleIDs)
         let title = L10n.text("capture.deliver.chooseApps")
         let names = selected.map(\.name).joined(separator: "\n")
-        return SettingsButtonRow(L10n.text("capture.deliver.setting"), explanation: L10n.text("capture.deliver.windowRequirement")) {
+        return LabeledContent {
             Button {
                 choosingApps = true
             } label: {
@@ -56,9 +56,18 @@ struct ScreenshotDeliverySettingsRow: View {
                     }
                 }
             }
+            .buttonStyle(.bordered)
+            .settingsSmartTarget("AXButton")
             .accessibilityLabel(Text(title))
             .accessibilityValue(Text(names))
             .help(names.isEmpty ? title : names)
+        } label: {
+            VStack(alignment: .leading, spacing: Design.Space.xs) {
+                Text(L10n.text("capture.deliver.setting"))
+                    .font(Design.Settings.rowFont)
+                SettingsNote(text: L10n.text("capture.deliver.windowRequirement"), multiline: true)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .sheet(isPresented: $choosingApps) {
             ScreenshotDeliveryApplicationPicker(preferences: preferences)
