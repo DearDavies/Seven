@@ -16,9 +16,13 @@ struct FrozenScreenshotFrame: Sendable {
         guard let cropped = image.cropping(to: pixels) else { return nil }
         if independentPixels, cropped.width != image.width || cropped.height != image.height,
            let bitmap = Self.copyPixels(from: cropped) {
-            return NSImage(cgImage: bitmap, size: rect.size)
+            let result = NSImage(cgImage: bitmap, size: rect.size)
+            result.cacheMode = .never
+            return result
         }
-        return NSImage(cgImage: cropped, size: rect.size)
+        let result = NSImage(cgImage: cropped, size: rect.size)
+        result.cacheMode = .never
+        return result
     }
 
     private static func copyPixels(from image: CGImage) -> CGImage? {

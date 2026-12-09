@@ -26,6 +26,7 @@ import AppKit
         self.canvas = canvas
         self.selection = context.localSelection
         super.init(frame: CGRect(origin: .zero, size: context.screenFrame.size))
+        canvas.showsBackdropDirectly = !context.isWindowComposition
         canvas.useFrozenEffects(NSImage(cgImage: context.image, size: context.screenFrame.size), origin: selection.origin)
         canvas.frame = selection
         addSubview(canvas)
@@ -171,6 +172,12 @@ import AppKit
         window?.invalidateCursorRects(for: self)
         onSelectionChanged?()
     }
+    func releaseBackingResources() {
+        chrome?.releaseLayers()
+        chrome?.removeFromSuperview()
+        chrome = nil
+        canvas.removeFromSuperview()
+    }
     override func rightMouseDown(with event: NSEvent) { canvas.onCancel?() }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { canvas.onCancel?() } else { super.keyDown(with: event) }
@@ -194,18 +201,61 @@ final class ScreenshotEditorOverlayPanel: NSPanel {
 }
 
 private final class ScreenshotEditorSelectionChrome: ThemedDrawingView {
-    var selection = CGRect.zero { didSet { needsDisplay = true } }
-    var cornerRadii = CGSize.zero { didSet { needsDisplay = true } }
+    private let borderLayer = CAShapeLayer()
+    private let handlesLayer = CAShapeLayer()
+    var selection = CGRect.zero { didSet { updateChromeLayers() } }
+    var cornerRadii = CGSize.zero { didSet { updateChromeLayers() } }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        let root = CALayer()
+        borderLayer.fillColor = nil
+        borderLayer.lineWidth = Design.ScreenshotCapture.borderWidth
+        handlesLayer.strokeColor = nil
+        root.addSublayer(borderLayer)
+        root.addSublayer(handlesLayer)
+        layer = root
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var wantsUpdateLayer: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirtyRect: NSRect) {
-        theme.captureAccent.setStroke()
-        let border = NSBezierPath(roundedRect: selection, xRadius: cornerRadii.width, yRadius: cornerRadii.height)
-        border.lineWidth = Design.ScreenshotCapture.borderWidth
-        border.stroke()
-        for handle in FrozenSelectionHandle.allCases {
-            let point = handle.point(in: selection), size = Design.ScreenshotEditor.handleSize
-            theme.captureAccent.setFill()
-            NSRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size).fill()
+    override func layout() { super.layout(); updateChromeLayers() }
+    override func updateLayer() { updateChromeLayers() }
+    override func applyTheme(_ palette: ThemePalette) { super.applyTheme(palette); updateChromeLayers() }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateChromeLayers() }
+
+    func releaseLayers() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        borderLayer.path = nil
+        handlesLayer.path = nil
+        layer?.contents = nil
+        CATransaction.commit()
+    }
+
+    private func updateChromeLayers() {
+        var accent = theme.captureAccent.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            accent = theme.captureAccent.cgColor
         }
+        let handles = CGMutablePath()
+        let size = Design.ScreenshotEditor.handleSize
+        for handle in FrozenSelectionHandle.allCases {
+            let point = handle.point(in: selection)
+            handles.addRect(CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size))
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        borderLayer.frame = bounds
+        handlesLayer.frame = bounds
+        borderLayer.strokeColor = accent
+        handlesLayer.fillColor = accent
+        borderLayer.path = selection.isEmpty
+            ? nil
+            : CGPath(roundedRect: selection, cornerWidth: cornerRadii.width, cornerHeight: cornerRadii.height, transform: nil)
+        handlesLayer.path = selection.isEmpty ? nil : handles
+        CATransaction.commit()
     }
 }

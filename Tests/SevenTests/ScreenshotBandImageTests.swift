@@ -163,4 +163,99 @@ import XCTest
         }
         XCTAssertNil(tile)
     }
+
+    private func makeRaster(width: Int, height: Int, red: CGFloat = 0.2, green: CGFloat = 0.6, blue: CGFloat = 0.9) throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: red, green: green, blue: blue, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    func testRasterPasteboardUsesLazyProviderAndProducesRetinaPNG() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let raster = try makeRaster(width: 64, height: 48)
+        let backing = ScreenshotClipboardBacking(raster: raster, size: CGSize(width: 32, height: 24), compactionDelay: nil)
+        XCTAssertTrue(ScreenshotPasteboard.copy(backing, to: pasteboard))
+        XCTAssertTrue(backing.hasRawRaster)
+        XCTAssertFalse(backing.hasCompactedPNG)
+        XCTAssertEqual(pasteboard.pasteboardItems?.first?.types, [.png])
+
+        let data = try XCTUnwrap(pasteboard.data(forType: .png))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        XCTAssertEqual(properties[kCGImagePropertyPixelWidth] as? Int, 64)
+        XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 48)
+        XCTAssertEqual(properties[kCGImagePropertyDPIWidth] as? Double ?? 0, 144, accuracy: 0.5)
+        XCTAssertEqual(properties[kCGImagePropertyDPIHeight] as? Double ?? 0, 144, accuracy: 0.5)
+        XCTAssertFalse(backing.hasRawRaster)
+        XCTAssertTrue(backing.hasCompactedPNG)
+    }
+
+    func testRasterPasteboardCompactsToPNGAfterIdleDelayAndDropsRawBitmap() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let raster = try makeRaster(width: 40, height: 30)
+        let backing = ScreenshotClipboardBacking(raster: raster, size: CGSize(width: 20, height: 15),
+                                                 compactionDelay: .milliseconds(25))
+        XCTAssertTrue(ScreenshotPasteboard.copy(backing, to: pasteboard))
+        XCTAssertTrue(backing.hasRawRaster)
+
+        for _ in 0..<100 where backing.hasRawRaster {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(backing.hasRawRaster)
+        XCTAssertTrue(backing.hasCompactedPNG)
+
+        let bytes = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(try pixels(bytes).count, 40 * 30 * 4)
+    }
+
+    func testRasterPasteboardReleasesBackingOnOwnershipChangeAndCommitsOnQuit() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        weak var weakBacking: ScreenshotClipboardBacking?
+        do {
+            let backing = ScreenshotClipboardBacking(raster: try makeRaster(width: 32, height: 24),
+                                                     size: CGSize(width: 16, height: 12), compactionDelay: nil)
+            weakBacking = backing
+            XCTAssertTrue(ScreenshotPasteboard.copy(backing, to: pasteboard))
+        }
+        XCTAssertNotNil(weakBacking)
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("other", forType: .string))
+        for _ in 0..<60 where weakBacking != nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertNil(weakBacking)
+
+        let image = NSImage(cgImage: try makeRaster(width: 28, height: 20), size: CGSize(width: 14, height: 10))
+        XCTAssertTrue(ScreenshotPasteboard.copy(image, to: pasteboard, compactionDelay: nil))
+        ScreenshotPasteboard.finishOwnedCopy(on: pasteboard)
+        let bytes = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(try pixels(bytes).count, 28 * 20 * 4)
+    }
+
+    func testSharedBackingBetweenPasteboardAndShelfCompactsOnce() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let directory = FileManager.default.temporaryDirectory.appending(path: "Seven-ShelfBacking-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ScreenshotShelfStore(directory: directory, freeBytes: { _ in 10 * 1_024 * 1_024 * 1_024 })
+        let backing = ScreenshotClipboardBacking(raster: try makeRaster(width: 48, height: 36),
+                                                 size: CGSize(width: 24, height: 18), compactionDelay: nil)
+        XCTAssertTrue(ScreenshotPasteboard.copy(backing, to: pasteboard))
+        store.enqueue(backing)
+        await store.waitForWrites()
+
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertFalse(backing.hasRawRaster)
+        XCTAssertTrue(backing.hasCompactedPNG)
+        let entryID = try XCTUnwrap(store.entries.first?.id)
+        let archivedBytes = try Data(contentsOf: directory.appending(path: entryID.uuidString).appending(path: "Image.png"))
+        let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(pastedBytes, archivedBytes)
+    }
 }
