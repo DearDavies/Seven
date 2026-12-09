@@ -33,8 +33,8 @@ import AppKit
     static func rasterSource(_ image: NSImage, minimumPixels: Int = 12_000_000) -> Self? {
         if let existing = image.screenshotBands { return existing }
         guard let raster = ScreenshotSaving.cgImage(image), raster.width * raster.height >= minimumPixels else { return nil }
-        return Self(width: raster.width, height: raster.height, size: image.size,
-                    colorSpace: raster.colorSpace ?? CGColorSpaceCreateDeviceRGB()) { context in
+        let colorSpace = raster.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
+        return Self(width: raster.width, height: raster.height, size: image.size, colorSpace: colorSpace) { context in
             context.draw(raster, in: CGRect(x: 0, y: 0, width: raster.width, height: raster.height))
         }
     }

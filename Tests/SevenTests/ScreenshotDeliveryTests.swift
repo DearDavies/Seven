@@ -118,6 +118,42 @@ import XCTest
         XCTAssertTrue(state.posts.isEmpty)
     }
 
+    func testInactiveSourceRequestsDirectActivation() {
+        var requests: [String] = []
+        let requested = ScreenshotDeliveryTarget.requestActivation(sourceIsActive: false, cooperative: {
+            requests.append("cooperative")
+            return false
+        }, direct: {
+            requests.append("direct")
+            return true
+        })
+        XCTAssertTrue(requested)
+        XCTAssertEqual(requests, ["direct"])
+    }
+
+    func testDeniedCooperativeActivationFallsBackToDirectRequest() {
+        var requests: [String] = []
+        let requested = ScreenshotDeliveryTarget.requestActivation(sourceIsActive: true, cooperative: {
+            requests.append("cooperative")
+            return false
+        }, direct: {
+            requests.append("direct")
+            return true
+        })
+        XCTAssertTrue(requested)
+        XCTAssertEqual(requests, ["cooperative", "direct"])
+    }
+
+    func testAcceptedCooperativeActivationDoesNotRequestAgain() {
+        var usedDirect = false
+        let requested = ScreenshotDeliveryTarget.requestActivation(sourceIsActive: true, cooperative: { true }, direct: {
+            usedDirect = true
+            return false
+        })
+        XCTAssertTrue(requested)
+        XCTAssertFalse(usedDirect)
+    }
+
     func testWaitsForWindowTeardownAndOnlyPostsOnceToTargetPID() async {
         let result = State()
         result.closed = false

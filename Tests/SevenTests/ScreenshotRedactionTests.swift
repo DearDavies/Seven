@@ -230,6 +230,28 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertGreaterThan(tiles[0].columns.upperBound, tiles[1].columns.lowerBound)
     }
 
+    @MainActor func testGrayRasterCanBeCroppedIntoAnRGBBandForRedaction() throws {
+        let gray = try XCTUnwrap(CGContext(data: nil, width: 8, height: 6, bitsPerComponent: 8,
+                                           bytesPerRow: 8, space: CGColorSpaceCreateDeviceGray(),
+                                           bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        gray.setFillColor(gray: 0.5, alpha: 1)
+        gray.fill(CGRect(x: 0, y: 0, width: 8, height: 6))
+        let raster = try XCTUnwrap(gray.makeImage())
+        let image = NSImage(cgImage: raster, size: CGSize(width: 8, height: 6))
+        XCTAssertEqual(ScreenshotSaving.cgImage(image)?.colorSpace?.model, .monochrome)
+
+        let source = try XCTUnwrap(ScreenshotBandImage.rasterSource(image, minimumPixels: 0))
+        let crop = try XCTUnwrap(source.bitmap(rows: 1..<4, columns: 2..<6))
+        XCTAssertEqual(crop.width, 4)
+        XCTAssertEqual(crop.height, 3)
+        XCTAssertEqual(crop.colorSpace?.model, .rgb)
+        let pixels = try XCTUnwrap(crop.data).assumingMemoryBound(to: UInt8.self)
+        XCTAssertGreaterThan(pixels[0], 0)
+        XCTAssertEqual(pixels[0], pixels[1])
+        XCTAssertEqual(pixels[1], pixels[2])
+        XCTAssertEqual(pixels[3], 255)
+    }
+
     @MainActor func testBandCropRendersOnlyTheRequestedTopRightPixels() throws {
         let source = ScreenshotBandImage(width: 4, height: 4, size: CGSize(width: 4, height: 4)) { context in
             context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)

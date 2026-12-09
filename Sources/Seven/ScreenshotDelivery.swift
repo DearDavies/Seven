@@ -31,11 +31,20 @@ struct ScreenshotApplicationIdentity: Equatable {
                     .map { $0.bundleIdentifier == bundleID && $0.launchDate == application.launchDate } == true
             },
             activate: {
-                if NSRunningApplication.current.isActive { NSApp.yieldActivation(to: application) }
-                application.activate(from: .current)
+                _ = Self.requestActivation(sourceIsActive: NSRunningApplication.current.isActive, cooperative: {
+                    NSApp.yieldActivation(to: application)
+                    return application.activate(from: .current)
+                }, direct: {
+                    application.activate(options: [])
+                })
             },
             isAllowed: { isAllowed(bundleID) }
         )
+    }
+
+    static func requestActivation(sourceIsActive: Bool, cooperative: () -> Bool, direct: () -> Bool) -> Bool {
+        if sourceIsActive && cooperative() { return true }
+        return direct()
     }
 
     init(identity: ScreenshotApplicationIdentity, name: String, icon: NSImage,
