@@ -165,6 +165,11 @@ final class ScreenshotShelfStore: ObservableObject {
         return data
     }
 
+    private func accepts(width: Int, height: Int, size: CGSize) -> Bool {
+        limits.accepts(width: width, height: height)
+            && size.width.isFinite && size.height.isFinite && size.width > 0 && size.height > 0
+    }
+
     private func rasterize(_ source: Source) -> Image? {
         let image: Image
         switch source {
@@ -176,15 +181,13 @@ final class ScreenshotShelfStore: ObservableObject {
         case .backing:
             return nil
         }
-        guard limits.accepts(width: image.raster.width, height: image.raster.height),
-              image.size.width.isFinite, image.size.height.isFinite, image.size.width > 0, image.size.height > 0 else { return nil }
+        guard accepts(width: image.raster.width, height: image.raster.height, size: image.size) else { return nil }
         return image
     }
 
     private func acceptedBacking(_ source: Source) -> ScreenshotClipboardBacking? {
         guard case .backing(let backing) = source,
-              limits.accepts(width: backing.pixelWidth, height: backing.pixelHeight),
-              backing.size.width.isFinite, backing.size.height.isFinite, backing.size.width > 0, backing.size.height > 0
+              accepts(width: backing.pixelWidth, height: backing.pixelHeight, size: backing.size)
         else { return nil }
         return backing
     }
@@ -290,23 +293,13 @@ final class ScreenshotShelfStore: ObservableObject {
                     imageBytes = try await Self.stream(bands, stage: stage, limit: byteLimit)
                 } else if let backing {
                     size = backing.size
-                    let job = Task.detached(priority: .utility) {
+                    imageBytes = try await Self.runDetachedPrepare {
                         try await Self.prepare(backing, stage: stage, limit: byteLimit)
-                    }
-                    imageBytes = try await withTaskCancellationHandler {
-                        try await job.value
-                    } onCancel: {
-                        job.cancel()
                     }
                 } else if let image {
                     size = image.size
-                    let job = Task.detached(priority: .utility) {
+                    imageBytes = try await Self.runDetachedPrepare {
                         try await prepare(image, stage, byteLimit)
-                    }
-                    imageBytes = try await withTaskCancellationHandler {
-                        try await job.value
-                    } onCancel: {
-                        job.cancel()
                     }
                 } else {
                     return
@@ -402,10 +395,18 @@ final class ScreenshotShelfStore: ObservableObject {
 
     private func streamedBands(_ source: Source) -> ScreenshotBandImage? {
         guard case .screenshot(let screenshot) = source, let bands = screenshot.screenshotBands,
-              limits.accepts(width: bands.width, height: bands.height),
-              bands.size.width.isFinite, bands.size.height.isFinite, bands.size.width > 0, bands.size.height > 0
+              accepts(width: bands.width, height: bands.height, size: bands.size)
         else { return nil }
         return bands
+    }
+
+    private static func runDetachedPrepare(_ work: @escaping @Sendable () async throws -> Int) async throws -> Int {
+        let job = Task.detached(priority: .utility) { try await work() }
+        return try await withTaskCancellationHandler {
+            try await job.value
+        } onCancel: {
+            job.cancel()
+        }
     }
 
     /// Encodes one band at a time and yields the main actor between short slices, so the interface stays responsive.
@@ -442,15 +443,8 @@ final class ScreenshotShelfStore: ObservableObject {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.fileSystemPath)
         try Task.checkCancellation()
         let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let source = CGImageSourceCreateWithData(pngData as CFData, noCache as CFDictionary),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: thumbnailSide,
-                kCGImageSourceShouldCache: false
-              ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
-        let thumbnailURL = stage.appending(path: "Thumbnail.png")
-        try writePNG(thumbnail, to: thumbnailURL)
-        return pngData.count + (try fileSize(thumbnailURL))
+        let source = CGImageSourceCreateWithData(pngData as CFData, noCache as CFDictionary)
+        return try writeThumbnail(from: source, stage: stage, imageBytes: pngData.count)
     }
 
     nonisolated static func prepare(_ image: Image, stage: URL, limit: Int) async throws -> Int {
@@ -466,7 +460,12 @@ final class ScreenshotShelfStore: ObservableObject {
         guard bytes > 0, bytes < limit else { throw CocoaError(.fileWriteOutOfSpace) }
         try Task.checkCancellation()
         let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, noCache as CFDictionary),
+        let source = CGImageSourceCreateWithURL(url as CFURL, noCache as CFDictionary)
+        return try writeThumbnail(from: source, stage: stage, imageBytes: bytes)
+    }
+
+    nonisolated private static func writeThumbnail(from source: CGImageSource?, stage: URL, imageBytes: Int) throws -> Int {
+        guard let source,
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceThumbnailMaxPixelSize: thumbnailSide,
@@ -474,7 +473,7 @@ final class ScreenshotShelfStore: ObservableObject {
               ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
         let thumbnailURL = stage.appending(path: "Thumbnail.png")
         try writePNG(thumbnail, to: thumbnailURL)
-        return bytes + (try fileSize(thumbnailURL))
+        return imageBytes + (try fileSize(thumbnailURL))
     }
 
     nonisolated private static func writePNG(_ image: CGImage, to url: URL, options: [CFString: Any] = [:]) throws {

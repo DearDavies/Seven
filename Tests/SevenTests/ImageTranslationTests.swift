@@ -632,15 +632,26 @@ final class ImageTranslationTests: XCTestCase {
         let rendered = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
         canvas.cacheDisplay(in: canvas.bounds, to: rendered)
         let original = NSBitmapImageRep(cgImage: source)
-        var differingPixels = 0
-        for y in 0..<min(rendered.pixelsHigh, original.pixelsHigh) {
-            for x in 0..<min(rendered.pixelsWide, original.pixelsWide) {
-                if rendered.colorAt(x: x, y: y) != original.colorAt(x: x, y: y) {
-                    differingPixels += 1
+        let width = min(rendered.pixelsWide, original.pixelsWide)
+        let height = min(rendered.pixelsHigh, original.pixelsHigh)
+        // NSBitmapImageRep coordinates are top-down; the translated line at normalized y=0.56 sits in the upper half,
+        // while the lower margin (top-down y >= 75%) is untouched background and must match the source.
+        var differingInsideLine = 0
+        var matchingOutsideLine = 0
+        var totalOutsideLine = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                let same = rendered.colorAt(x: x, y: y) == original.colorAt(x: x, y: y)
+                if y < height / 2 {
+                    if !same { differingInsideLine += 1 }
+                } else if y >= height * 3 / 4 {
+                    totalOutsideLine += 1
+                    if same { matchingOutsideLine += 1 }
                 }
             }
         }
-        XCTAssertGreaterThan(differingPixels, 50)
+        XCTAssertGreaterThan(differingInsideLine, 50)
+        XCTAssertGreaterThan(Double(matchingOutsideLine) / Double(max(1, totalOutsideLine)), 0.95)
         // Switching back to original detaches the drawing subview again to keep the memory savings.
         canvas.translationLayout = nil
         XCTAssertTrue(canvas.subviews.isEmpty)

@@ -15,6 +15,8 @@ enum ScreenshotPNGFile {
 
 /// Shared immutable image backing for clipboard and shelf export. Encodes to PNG at most once and drops the raw bitmap after idle compaction or first encode.
 final class ScreenshotClipboardBacking: Sendable {
+    static let defaultCompactionDelay: Duration = .milliseconds(2500)
+
     private struct State: Sendable {
         var raster: CGImage?
         var pngData: Data?
@@ -26,7 +28,7 @@ final class ScreenshotClipboardBacking: Sendable {
     let pixelWidth: Int
     let pixelHeight: Int
 
-    init(raster: CGImage, size: CGSize, compactionDelay: Duration? = .milliseconds(2500)) {
+    init(raster: CGImage, size: CGSize, compactionDelay: Duration? = ScreenshotClipboardBacking.defaultCompactionDelay) {
         self.state = OSAllocatedUnfairLock(initialState: State(raster: raster, pngData: nil))
         self.size = size
         self.pixelWidth = raster.width
@@ -64,15 +66,9 @@ final class ScreenshotClipboardBacking: Sendable {
     }
 
     func obtainPNGData() -> Data? {
-        let current = state.withLock { ($0.pngData, $0.raster) }
-        if let png = current.0 { return png }
-        guard let raster = current.1, let png = Self.encodePNG(raster, size: size) else { return nil }
-        state.withLock { state in
-            if state.pngData == nil { state.pngData = png }
-            state.raster = nil
-        }
+        compactIfNeeded()
         cancelCompaction()
-        return png
+        return state.withLock { $0.pngData }
     }
 
     private func cancelCompaction() {
@@ -112,16 +108,25 @@ final class ScreenshotClipboardBacking: Sendable {
     private init(_ source: Source) { self.source = source }
 
     static func copy(_ image: NSImage, to pasteboard: NSPasteboard = .general,
-                     compactionDelay: Duration? = .milliseconds(2500)) -> Bool {
+                     compactionDelay: Duration? = ScreenshotClipboardBacking.defaultCompactionDelay) -> Bool {
+        copyWithBacking(image, to: pasteboard, compactionDelay: compactionDelay).copied
+    }
+
+    static func copyWithBacking(
+        _ image: NSImage,
+        to pasteboard: NSPasteboard = .general,
+        compactionDelay: Duration? = ScreenshotClipboardBacking.defaultCompactionDelay
+    ) -> (copied: Bool, backing: ScreenshotClipboardBacking?) {
         if let bands = image.screenshotBands {
-            return install(.bands(bands), on: pasteboard)
+            return (install(.bands(bands), on: pasteboard), nil)
         }
         if let raster = ScreenshotSaving.cgImage(image) {
-            return copy(ScreenshotClipboardBacking(raster: raster, size: image.size, compactionDelay: compactionDelay),
-                        to: pasteboard)
+            let backing = ScreenshotClipboardBacking(raster: raster, size: image.size, compactionDelay: compactionDelay)
+            let copied = copy(backing, to: pasteboard)
+            return (copied, copied ? backing : nil)
         }
         pasteboard.clearContents()
-        return pasteboard.writeObjects([image])
+        return (pasteboard.writeObjects([image]), nil)
     }
 
     static func copy(_ backing: ScreenshotClipboardBacking, to pasteboard: NSPasteboard = .general) -> Bool {

@@ -236,7 +236,7 @@ private final class ScreenshotEditorSelectionChrome: ThemedDrawingView {
     }
 
     private func updateChromeLayers() {
-        var accent = theme.captureAccent.cgColor
+        var accent: CGColor?
         effectiveAppearance.performAsCurrentDrawingAppearance {
             accent = theme.captureAccent.cgColor
         }

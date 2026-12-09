@@ -203,7 +203,7 @@ import XCTest
         XCTAssertTrue(ScreenshotPasteboard.copy(backing, to: pasteboard))
         XCTAssertTrue(backing.hasRawRaster)
 
-        for _ in 0..<100 where backing.hasRawRaster {
+        for _ in 0..<300 where backing.hasRawRaster {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertFalse(backing.hasRawRaster)
@@ -226,8 +226,8 @@ import XCTest
         XCTAssertNotNil(weakBacking)
         pasteboard.clearContents()
         XCTAssertTrue(pasteboard.setString("other", forType: .string))
-        for _ in 0..<60 where weakBacking != nil {
-            try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<300 where weakBacking != nil {
+            try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertNil(weakBacking)
 

@@ -34,8 +34,7 @@ enum ScreenshotShelfExportAction {
     private var editorContext: Context?
     private let soundPlayer:()->Void
     private var playedCompletionSound=false
-    private let clipboardWriter:(NSImage)->Bool
-    private let usesDefaultClipboardWriter: Bool
+    private let clipboardWriter: (NSImage) -> (copied: Bool, backing: ScreenshotClipboardBacking?)
     var translatedTextWriter: (String) -> Void = { text in
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -127,8 +126,8 @@ enum ScreenshotShelfExportAction {
 
     init(image:NSImage, context: Context, preferences: ScreenshotToolPreferences = ScreenshotToolPreferences(defaults: .standard), pinDocument:ScreenshotEditorDocument? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,clipboardWriter:((NSImage)->Bool)? = nil,soundPlayer:(()->Void)? = nil, outputCornerRadius: CGFloat? = nil, overlayPanel: ScreenshotEditorOverlayPanel? = nil) {
         self.soundPlayer=soundPlayer ?? (preferences.usesPersistentStorage ? {ScreenshotCompletionSound.play()} : {})
-        self.usesDefaultClipboardWriter = clipboardWriter == nil
-        self.clipboardWriter = clipboardWriter ?? { ScreenshotPasteboard.copy($0) }
+        self.clipboardWriter = clipboardWriter.map { writer in { (writer($0), nil) } }
+            ?? { ScreenshotPasteboard.copyWithBacking($0) }
         self.preferences = preferences
         self.editorContext = context
         isPinEditing=pinDocument != nil
@@ -910,15 +909,9 @@ enum ScreenshotShelfExportAction {
 
     @objc private func copyImage() {
         guard let output = outputForShelfAction(.copy) else { return }
-        if usesDefaultClipboardWriter, output.image.screenshotBands == nil,
-           let raster = ScreenshotSaving.cgImage(output.image) {
-            let backing = ScreenshotClipboardBacking(raster: raster, size: output.image.size)
-            guard ScreenshotPasteboard.copy(backing) else { return }
-            completeShelfAction(.copy, output: output, backing: backing)
-            return
-        }
-        guard clipboardWriter(output.image) else { return }
-        completeShelfAction(.copy, output: output)
+        let result = clipboardWriter(output.image)
+        guard result.copied else { return }
+        completeShelfAction(.copy, output: output, backing: result.backing)
     }
     @objc private func shareImage(_ sender:NSButton) {
         guard let image = exportOutput() else { return }
@@ -1617,6 +1610,7 @@ enum ScreenshotShelfExportAction {
         CATransaction.commit()
     }
     override var wantsUpdateLayer: Bool { image.screenshotBands == nil }
+    // Must inspect newValue in the setter rather than didSet: on wantsUpdateLayer views, super.needsDisplay can still read false right after setting it to true.
     override var needsDisplay: Bool {
         get { super.needsDisplay }
         set {
