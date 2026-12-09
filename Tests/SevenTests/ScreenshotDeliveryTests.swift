@@ -37,6 +37,14 @@ import XCTest
         XCTAssertEqual(reloaded.allowedBundleIDs, Set([apps[0], apps[2], apps[3]]))
     }
 
+    func testDestinationPickerFitsCompleteRowsBeforeScrolling() {
+        let rowHeight = ScreenshotDeliveryPickerLayout.rowHeight
+        let visibleRows = ScreenshotDeliveryPickerLayout.maximumVisibleRows
+        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: 3), rowHeight * 3)
+        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: visibleRows), rowHeight * CGFloat(visibleRows))
+        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: 20), rowHeight * CGFloat(visibleRows))
+    }
+
     func testDefaultSuggestionsHideSystemUtilitiesButKeepManualSelections() {
         let hidden = ["com.apple.ActivityMonitor", "com.apple.iCal", "com.apple.finder",
                       "com.apple.systempreferences", "com.apple.Preview"]

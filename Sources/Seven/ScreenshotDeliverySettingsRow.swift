@@ -26,6 +26,15 @@ enum ScreenshotDeliverySuggestions {
     }
 }
 
+enum ScreenshotDeliveryPickerLayout {
+    static let rowHeight = Design.Settings.secondaryRowHeight
+    static let maximumVisibleRows = 8
+
+    static func viewportHeight(rowCount: Int) -> CGFloat {
+        rowHeight * CGFloat(max(1, min(rowCount, maximumVisibleRows)))
+    }
+}
+
 @MainActor
 struct ScreenshotDeliverySettingsRow: View {
     let preferences: ScreenshotDeliveryPreferences
@@ -89,27 +98,15 @@ private struct ScreenshotDeliveryApplicationPicker: View {
                     .font(.headline)
                 SettingsNote(text: L10n.text("capture.deliver.pickerExplanation"), multiline: true)
             }
-            List(applications) { app in
-                Toggle(isOn: Binding(
-                    get: { preferences.allowedBundleIDs.contains(app.id) },
-                    set: { preferences.setAllowed($0, bundleID: app.id) }
-                )) {
-                    Label {
-                        Text(app.name)
-                    } icon: {
-                        Image(nsImage: app.icon)
-                            .resizable()
-                            .frame(width: 20, height: 20)
-                            .accessibilityHidden(true)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(applications.enumerated()), id: \.element.id) { index, app in
+                        applicationRow(app, shaded: !index.isMultiple(of: 2))
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
             }
-            .listStyle(.inset(alternatesRowBackgrounds: true))
-            .frame(height: 224)
+            .frame(height: ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: applications.count))
+            .clipShape(RoundedRectangle(cornerRadius: Design.Space.s))
 
             HStack {
                 Button(L10n.text("capture.deliver.addApps"), action: chooseInstalledApps)
@@ -122,6 +119,33 @@ private struct ScreenshotDeliveryApplicationPicker: View {
         .padding(Design.Space.l)
         .frame(width: 420)
         .onAppear(perform: loadApplications)
+    }
+
+    private func applicationRow(_ app: ScreenshotDeliveryApplication, shaded: Bool) -> some View {
+        HStack(spacing: Design.Space.m) {
+            Label {
+                Text(app.name)
+                    .lineLimit(1)
+            } icon: {
+                Image(nsImage: app.icon)
+                    .resizable()
+                    .frame(width: 20, height: 20)
+            }
+            .accessibilityHidden(true)
+            Spacer(minLength: Design.Space.s)
+            Toggle(app.name, isOn: Binding(
+                get: { preferences.allowedBundleIDs.contains(app.id) },
+                set: { preferences.setAllowed($0, bundleID: app.id) }
+            ))
+            .labelsHidden()
+            .toggleStyle(.checkbox)
+            .controlSize(.small)
+            .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
+        }
+        .padding(.horizontal, Design.Space.s)
+        .frame(height: ScreenshotDeliveryPickerLayout.rowHeight)
+        .background(shaded ? theme.swiftUI.ink.opacity(0.04) : Color.clear)
+        .help(app.name)
     }
 
     private func loadApplications() {
