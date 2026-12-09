@@ -782,8 +782,6 @@
 "capture.deliver.enabled" = "빠른 붙여넣기 켜기";
 "capture.deliver.setting" = "대상 앱";
 "capture.deliver.explanation" = "스크린샷 도구 막대에서 앱 아이콘을 클릭하면 Seven이 스크린샷을 복사한 뒤 해당 앱으로 전환해 붙여넣기를 시도합니다.";
-"capture.deliver.displayLimit" = "표시할 앱 수";
-"capture.deliver.displayCount" = "%d개";
 "capture.deliver.windowRequirement" = "대상 윈도우를 열고 최소화하지 마세요. 붙여넣을 위치는 이미지를 지원해야 합니다.";
 "capture.deliver.chooseApps" = "앱 선택…";
 "capture.deliver.addApps" = "앱 추가…";

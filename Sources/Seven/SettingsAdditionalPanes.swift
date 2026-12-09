@@ -63,12 +63,6 @@ extension SettingsView {
                 SettingsToggleRow(L10n.text("capture.deliver.enabled"), isOn: $deliveryPreferences.isEnabled)
                 ScreenshotDeliverySettingsRow(preferences: deliveryPreferences)
                     .disabled(!deliveryPreferences.isEnabled)
-                SettingsPickerRow(L10n.text("capture.deliver.displayLimit"), selection: $deliveryPreferences.displayLimit) {
-                    ForEach(ScreenshotDeliveryPreferences.DisplayLimit.allCases, id: \.self) { limit in
-                        Text(L10n.format("capture.deliver.displayCount", limit.rawValue)).tag(limit)
-                    }
-                }
-                .disabled(!deliveryPreferences.isEnabled)
             }
             SettingsGroup(L10n.text("annotationTools")) {ForEach(ScreenshotToolbarAction.tools){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}}
             SettingsGroup(L10n.text("actions")) {

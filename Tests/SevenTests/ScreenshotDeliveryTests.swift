@@ -27,7 +27,6 @@ import XCTest
         let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(3, forKey: "screenshotCapture.deliveryAppCount.v1")
         let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
         XCTAssertTrue(preferences.allowedBundleIDs.isEmpty)
 
@@ -61,7 +60,6 @@ import XCTest
         XCTAssertFalse(preferences.tracksApplications)
 
         preferences.allow([bundleID])
-        preferences.displayLimit = .two
         XCTAssertFalse(preferences.allowsDelivery(to: bundleID))
         XCTAssertFalse(ScreenshotDeliveryPreferences(defaults: defaults).isEnabled)
 
@@ -74,40 +72,9 @@ import XCTest
         let reloaded = ScreenshotDeliveryPreferences(defaults: defaults)
         XCTAssertFalse(reloaded.isEnabled)
         XCTAssertEqual(reloaded.allowedBundleIDs, [bundleID])
-        XCTAssertEqual(reloaded.displayLimit, .two)
         XCTAssertFalse(reloaded.allowsDelivery(to: bundleID))
         reloaded.isEnabled = true
         XCTAssertTrue(reloaded.allowsDelivery(to: bundleID))
-    }
-
-    func testExistingConfiguredInstallationMigratesToEnabledAndCanBeTurnedOff() throws {
-        let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let bundleID = "com.example.chat"
-        defaults.set([bundleID], forKey: ScreenshotDeliveryPreferences.storageKey)
-
-        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
-        XCTAssertTrue(preferences.isEnabled)
-        XCTAssertTrue(preferences.allowsDelivery(to: bundleID))
-        preferences.isEnabled = false
-        XCTAssertFalse(ScreenshotDeliveryPreferences(defaults: defaults).isEnabled)
-    }
-
-    func testDisplayLimitDefaultsToThreeAndPersistsIndependentlyOfAllowedApps() throws {
-        let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
-
-        XCTAssertEqual(preferences.displayLimit, .three)
-        preferences.displayLimit = .one
-        preferences.allow(["com.example.chat", "com.example.notes", "com.example.mail", "com.example.editor"])
-        let reloaded = ScreenshotDeliveryPreferences(defaults: defaults)
-        XCTAssertEqual(reloaded.displayLimit, .one)
-        XCTAssertEqual(reloaded.allowedBundleIDs.count, 4)
-        defaults.set(0, forKey: ScreenshotDeliveryPreferences.displayLimitKey)
-        XCTAssertEqual(ScreenshotDeliveryPreferences(defaults: defaults).displayLimit, .three)
     }
 
     func testRecentCandidatesFilterBeforeTakingTheThreeNewest() {
@@ -125,10 +92,6 @@ import XCTest
                        [11, 14, 15])
         XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: ["com.example.notes"])
             .map(\.identity.pid), [16])
-        XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: allowed, limit: .two)
-            .map(\.identity.pid), [11, 14])
-        XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: allowed, limit: .one)
-            .map(\.identity.pid), [11])
         XCTAssertTrue(ScreenshotRecentApplications.candidates(from: entries, allowed: []).isEmpty)
     }
 

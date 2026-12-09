@@ -107,7 +107,7 @@ struct ScreenshotApplicationIdentity: Equatable {
         updateTracking()
         guard preferences.tracksApplications else { return [] }
         record(workspace.frontmostApplication)
-        return Self.candidates(from: entries, allowed: preferences.allowedBundleIDs, limit: preferences.displayLimit)
+        return Self.candidates(from: entries, allowed: preferences.allowedBundleIDs)
     }
 
     private func record(_ app: NSRunningApplication?) {
@@ -118,9 +118,8 @@ struct ScreenshotApplicationIdentity: Equatable {
         Self.record(target, in: &entries)
     }
 
-    static func candidates(from entries: [ScreenshotDeliveryTarget], allowed: Set<String>,
-                           limit: ScreenshotDeliveryPreferences.DisplayLimit = .three) -> [ScreenshotDeliveryTarget] {
-        Array(entries.lazy.filter { allowed.contains($0.identity.bundleID) && $0.isAvailable }.prefix(limit.rawValue))
+    static func candidates(from entries: [ScreenshotDeliveryTarget], allowed: Set<String>) -> [ScreenshotDeliveryTarget] {
+        Array(entries.lazy.filter { allowed.contains($0.identity.bundleID) && $0.isAvailable }.prefix(3))
     }
 
     static func record(_ target: ScreenshotDeliveryTarget, in entries: inout [ScreenshotDeliveryTarget]) {

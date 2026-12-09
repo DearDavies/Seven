@@ -782,8 +782,6 @@
 "capture.deliver.enabled" = "クイック貼り付けを有効にする";
 "capture.deliver.setting" = "貼り付け先のアプリ";
 "capture.deliver.explanation" = "スクリーンショットのツールバーでアプリのアイコンをクリックすると、Seven が画像をコピーし、そのアプリに切り替えて貼り付けを試みます。";
-"capture.deliver.displayLimit" = "表示するアプリ数";
-"capture.deliver.displayCount" = "%d 件";
 "capture.deliver.windowRequirement" = "貼り付け先のウィンドウを最小化せずに開き、画像を貼り付けられる位置を選んでください。";
 "capture.deliver.chooseApps" = "アプリを選択…";
 "capture.deliver.addApps" = "アプリを追加…";
