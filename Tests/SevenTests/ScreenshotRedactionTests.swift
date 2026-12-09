@@ -30,6 +30,35 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertNil(rules.privateKeyRow("-----BEGIN PUBLIC KEY-----"))
     }
 
+    func testExplicitJWTLabelCoversTheOriginalRangeWithOCRErrors() {
+        let rules = ScreenshotRedactionRules()
+        let samples = [
+            ["eyJhbGci0iJIUzI1NiJ9", "ZGVtbw", "c2FtcGx1U21n"].joined(separator: "."),
+            ["eyJhbGciCToiSFMyNТYifQ", "ey9", "aВcDe9хyzХz"].joined(separator: ".")
+        ]
+        for value in samples {
+            let text = "JWT: \(value)"
+            XCTAssertEqual(rules.ranges(in: text).map { String(text[$0]) }, [value])
+            XCTAssertTrue(rules.ranges(in: "Example: \(value)").isEmpty)
+        }
+    }
+
+    func testValidLabeledJWTIsReturnedOnlyOnce() {
+        let rules = ScreenshotRedactionRules()
+        let header = Data(#"{"alg":"HS256"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
+        let value = [header, "e30", "sampleSignature"].joined(separator: ".")
+        let text = "JWT: \(value)"
+        XCTAssertEqual(rules.ranges(in: text).map { String(text[$0]) }, [value])
+        XCTAssertEqual(rules.ranges(in: value).map { String(value[$0]) }, [value])
+    }
+
+    func testExplicitJWTLabelAloneDoesNotMaskUnrelatedText() {
+        let rules = ScreenshotRedactionRules()
+        for text in ["JWT: example.com/path", "JWT: disabled", "JWT: eyExample.claim", "JWT: other.sample.suffix"] {
+            XCTAssertTrue(rules.ranges(in: text).isEmpty, text)
+        }
+    }
+
     func testRejectsDatesVersionsShortNumbersAndCommonNumericIdentifiers() {
         let rules = ScreenshotRedactionRules()
         for sample in [

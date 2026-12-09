@@ -9,7 +9,10 @@ struct ScreenshotRedactionRules {
     private static let labeledCredential = expression(
         #"(?i)\b(?:bearer\s+|(?:api[_ -]?key|access[_ -]?token|secret[_ -]?key|client[_ -]?secret)\s*[:=]\s*["']?)([a-z0-9_+./=-]{16,255})(?![a-z0-9_+./=-])"#)
     private static let jwt = expression(
-        #"(?<![\w.-])([A-Za-z0-9_-]{8,512})\.[A-Za-z0-9_-]{4,4096}\.[A-Za-z0-9_-]{8,2048}(?![\w.-])"#)
+        #"(?<![\w.-])([A-Za-z0-9_-]{8,512})\.[A-Za-z0-9_-]{3,4096}\.[A-Za-z0-9_-]{8,2048}(?![\w.-])"#)
+    // A labeled token can still be sensitive when OCR changes one of its Base64URL characters.
+    private static let labeledJWT = expression(
+        #"(?i:\bJWT)\s*[:=]\s*["']?([eе][yу][\p{L}\p{Nd}_-]{6,510}\.[\p{L}\p{Nd}_-]{3,4096}\.[\p{L}\p{Nd}_-]{8,2048})(?![\p{L}\p{Nd}_.-])"#)
     private static let email = expression(
         #"(?i)(?<![A-Z0-9.!#$%&'*+/=?^_{}|~-])[A-Z0-9.!#$%&'*+/=?^_{}|~-]+@[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?)*\.[A-Z]{2,63}(?![\w-])"#)
     private static let internationalPhone = expression(
@@ -43,6 +46,10 @@ struct ScreenshotRedactionRules {
         for match in Self.jwt?.matches(in: text, range: nsRange) ?? [] {
             guard let headerRange = Range(match.range(at: 1), in: text), Self.isJWTHeader(text[headerRange]) else { continue }
             ranges.append(match.range)
+        }
+        for match in Self.labeledJWT?.matches(in: text, range: nsRange) ?? [] {
+            let token = match.range(at: 1)
+            if !ranges.contains(token) { ranges.append(token) }
         }
         for match in Self.email?.matches(in: text, range: nsRange) ?? [] {
             guard let range = Range(match.range, in: text),
