@@ -49,6 +49,19 @@ final class ScreenshotShelfDragExport {
     nonisolated static func removeExpired(
         from temporaryDirectory: URL = FileManager.default.temporaryDirectory, now: Date = Date()
     ) {
+        ScreenshotTemporaryDirectory.removeExpired(
+            prefix: prefix, from: temporaryDirectory, now: now, retentionSeconds: retentionSeconds
+        )
+    }
+}
+
+enum ScreenshotTemporaryDirectory {
+    nonisolated static func removeExpired(
+        prefix: String,
+        from temporaryDirectory: URL = FileManager.default.temporaryDirectory,
+        now: Date = Date(),
+        retentionSeconds: TimeInterval
+    ) {
         let files = FileManager.default
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]
         guard let folders = try? files.contentsOfDirectory(at: temporaryDirectory, includingPropertiesForKeys: Array(keys))

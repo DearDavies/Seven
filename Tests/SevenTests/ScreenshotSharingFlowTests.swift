@@ -63,9 +63,11 @@ import XCTest
         XCTAssertEqual(completed,1);XCTAssertFalse(root.isVisible)
         XCTAssertTrue(FileManager.default.fileExists(atPath:session.fileURL.path))
         session.hostDidExit()
-        XCTAssertFalse(root.isVisible);XCTAssertFalse(FileManager.default.fileExists(atPath:session.fileURL.path))
+        XCTAssertFalse(root.isVisible);XCTAssertTrue(FileManager.default.fileExists(atPath:session.fileURL.path))
+        try? FileManager.default.removeItem(at: session.fileURL.deletingLastPathComponent())
         let cancelled=try ScreenshotSharingSession(image:image(),serviceChosen:{completed+=1})
         cancelled.hostDidExit();XCTAssertEqual(completed,1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:cancelled.fileURL.deletingLastPathComponent().path))
     }
     func testInitialFocusIsCanvasAndExplicitClickCanStillEditDimensions() throws {
         let cg=try XCTUnwrap(image().cgImage(forProposedRect:nil,context:nil,hints:nil))
