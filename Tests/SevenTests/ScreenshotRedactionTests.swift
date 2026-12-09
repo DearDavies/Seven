@@ -30,6 +30,59 @@ final class ScreenshotRedactionTests: XCTestCase {
         XCTAssertNil(rules.privateKeyRow("-----BEGIN PUBLIC KEY-----"))
     }
 
+    func testPrivateKeyPayloadAcceptsOCRLookAlikes() {
+        let rules = ScreenshotRedactionRules()
+        XCTAssertEqual(rules.privateKeyRow("АbCd7mQzХk2n9Pw4AbCd7mQzXk2n9Pw4"), .payload)
+        XCTAssertNil(rules.privateKeyRow("Status: demo only"))
+    }
+
+    func testPrivateKeyBoundarySurvivesDroppedAndLongDashes() {
+        let rules = ScreenshotRedactionRules()
+        let label = "EC PRIVATE KEY"
+        XCTAssertEqual(rules.privateKeyRow("----BEGIN \(label)-----"), .begin(label))
+        XCTAssertEqual(rules.privateKeyRow("-----END \(label)-———-"), .end(label))
+        XCTAssertNil(rules.privateKeyRow("BEGIN \(label)"))
+    }
+
+    func testPrivateKeyMaskKeepsSpacedColumnsIndependent() {
+        typealias Row = ScreenshotRedactionRules.PrivateKeyRow
+        let left = "EC PRIVATE KEY"
+        let right = "RSA PRIVATE KEY"
+        func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(x: x, y: y, width: width, height: height)
+        }
+        let leftRows: [(Row, CGRect)] = [
+            (.begin(left), box(52, 275, 334, 17)),
+            (.payload, box(52, 203, 595, 14)),
+            (.payload, box(52, 165, 316, 13)),
+            (.end(left), box(52, 110, 310, 16))
+        ]
+        let rightRows: [(Row, CGRect)] = [
+            (.begin(right), box(719, 275, 346, 16)),
+            (.payload, box(719, 219, 595, 14)),
+            (.payload, box(719, 165, 316, 13)),
+            (.end(right), box(721, 110, 322, 16))
+        ]
+        func byPosition(_ boxes: [CGRect]) -> [CGRect] {
+            boxes.sorted { ($0.minX, $0.minY) < ($1.minX, $1.minY) }
+        }
+        XCTAssertEqual(byPosition(ScreenshotRedactionScanner.privateKeyBoxes(leftRows)), byPosition(leftRows.map(\.1)))
+        XCTAssertEqual(byPosition(ScreenshotRedactionScanner.privateKeyBoxes(rightRows)), byPosition(rightRows.map(\.1)))
+        XCTAssertEqual(byPosition(ScreenshotRedactionScanner.privateKeyBoxes(leftRows + rightRows)),
+                       byPosition((leftRows + rightRows).map(\.1)))
+    }
+
+    func testPrivateKeyMaskDoesNotTakePayloadFromAnotherColumnOrDistantBlock() {
+        let label = "PRIVATE KEY"
+        let start = CGRect(x: 30, y: 320, width: 220, height: 12)
+        let otherColumn = CGRect(x: 420, y: 286, width: 290, height: 12)
+        let distant = CGRect(x: 30, y: 120, width: 290, height: 12)
+        let end = CGRect(x: 30, y: 91, width: 210, height: 12)
+        XCTAssertTrue(ScreenshotRedactionScanner.privateKeyBoxes([
+            (.begin(label), start), (.payload, otherColumn), (.payload, distant), (.end(label), end)
+        ]).isEmpty)
+    }
+
     func testExplicitJWTLabelCoversTheOriginalRangeWithOCRErrors() {
         let rules = ScreenshotRedactionRules()
         let samples = [

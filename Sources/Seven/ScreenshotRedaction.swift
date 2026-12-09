@@ -25,9 +25,11 @@ struct ScreenshotRedactionRules {
         #"(?i)(?:\b(?:version|build|order|invoice|id|ticket|timestamp|date|width|height|padding|margin|rgb|rgba|hsl)\b|版本|订单|訂單|日時|날짜)[\s#.:：=(]*$"#)
     private static let dateOrVersion = expression(
         #"(?i)(?:(?<![\d.])(?:\d{4}[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-/.](?:0?[1-9]|[12]\d|3[01])[-/.]\d{2,4})(?![\d.])|\b\d{1,2}:\d{2}(?::\d{2})?\b|\bv\d+(?:\.\d+){1,}\b|(?<![\d.])\d+(?:\.\d+){2,3}(?![\d.])|\d(?:px|pt|em|rem|vh|vw)\b)"#)
-    private static let privateKeyBegin = expression(#"^\s*-----BEGIN ([A-Z ]*PRIVATE KEY)-----\s*$"#)
-    private static let privateKeyEnd = expression(#"^\s*-----END ([A-Z ]*PRIVATE KEY)-----\s*$"#)
-    private static let privateKeyPayload = expression(#"^\s*[A-Za-z0-9+/]{12,}={0,2}\s*$"#)
+    // OCR may drop or combine a few of the printed hyphens around a boundary.
+    private static let privateKeyBoundary = expression(
+        #"^\s*[-\u2010-\u2015\u2212]{3,8}\s*(BEGIN|END) ([A-Z ]*PRIVATE KEY)\s*[-\u2010-\u2015\u2212]{3,8}\s*$"#)
+    // Vision can read Base64 letters as their Cyrillic look-alikes. The block still needs matching boundaries.
+    private static let privateKeyPayload = expression(#"^\s*[A-Za-z0-9+/АВЕКМНОРСТУХІЈЅаеорсухіјѕ]{12,}={0,2}\s*$"#)
 
     enum PrivateKeyRow: Equatable, Sendable {
         case begin(String), payload, end(String)
@@ -77,10 +79,11 @@ struct ScreenshotRedactionRules {
 
     func privateKeyRow(_ text: String) -> PrivateKeyRow? {
         let range = NSRange(text.startIndex..., in: text)
-        if let match = Self.privateKeyBegin?.firstMatch(in: text, range: range),
-           let label = Range(match.range(at: 1), in: text) { return .begin(String(text[label])) }
-        if let match = Self.privateKeyEnd?.firstMatch(in: text, range: range),
-           let label = Range(match.range(at: 1), in: text) { return .end(String(text[label])) }
+        if let match = Self.privateKeyBoundary?.firstMatch(in: text, range: range),
+           let kind = Range(match.range(at: 1), in: text),
+           let label = Range(match.range(at: 2), in: text) {
+            return text[kind] == "BEGIN" ? .begin(String(text[label])) : .end(String(text[label]))
+        }
         return Self.privateKeyPayload?.firstMatch(in: text, range: range) == nil ? nil : .payload
     }
 
@@ -254,34 +257,59 @@ struct ScreenshotRedactionScanner {
         }
     }
 
-    private static func privateKeyBoxes(_ rows: [(ScreenshotRedactionRules.PrivateKeyRow, CGRect)]) -> [CGRect] {
+    private struct PrivateKeyBlock {
+        let label: String
+        let start: CGRect
+        var payload: [CGRect] = []
+
+        var last: CGRect { payload.last ?? start }
+
+        func sharesColumn(with box: CGRect) -> Bool {
+            abs(start.minX - box.minX) <= 2 * max(start.height, box.height)
+        }
+
+        func isTooFarAbove(_ box: CGRect) -> Bool {
+            last.minY - box.maxY > 5 * max(start.height, last.height)
+        }
+    }
+
+    static func privateKeyBoxes(_ rows: [(ScreenshotRedactionRules.PrivateKeyRow, CGRect)]) -> [CGRect] {
         var boxes: [CGRect] = []
-        var active: (label: String, start: CGRect, previous: CGRect, payload: [CGRect])?
-        let sorted = rows.sorted { $0.1.midY > $1.1.midY }
-        for (row, box) in sorted {
+        var active: [PrivateKeyBlock] = []
+        for (row, box) in rows.sorted(by: { $0.1.midY > $1.1.midY }) {
+            active.removeAll { $0.isTooFarAbove(box) }
             switch row {
             case .begin(let label):
-                active = (label, box, box, [])
+                if active.contains(where: { $0.label == label && ScreenshotRedactionTile.overlaps($0.start, box) }) {
+                    continue
+                }
+                active.removeAll { $0.sharesColumn(with: box) }
+                active.append(PrivateKeyBlock(label: label, start: box))
             case .payload:
-                guard var key = active else { continue }
-                if ScreenshotRedactionTile.overlaps(key.previous, box) { continue }
-                guard adjacent(key.previous, box), key.payload.count < 128 else { active = nil; continue }
-                key.payload.append(box)
-                key.previous = box
-                active = key
+                guard let index = closestKeyBlock(in: active, to: box) else { continue }
+                if ScreenshotRedactionTile.overlaps(active[index].last, box) { continue }
+                guard active[index].payload.count < 128 else {
+                    active.remove(at: index)
+                    continue
+                }
+                active[index].payload.append(box)
             case .end(let label):
-                guard let key = active, key.label == label, !key.payload.isEmpty,
-                      adjacent(key.previous, box) else { continue }
-                boxes.append(contentsOf: [key.start] + key.payload + [box])
-                active = nil
+                guard let index = closestKeyBlock(in: active, to: box, matching: label) else { continue }
+                let block = active.remove(at: index)
+                if !block.payload.isEmpty { boxes.append(contentsOf: [block.start] + block.payload + [box]) }
             }
         }
         return boxes
     }
 
-    private static func adjacent(_ upper: CGRect, _ lower: CGRect) -> Bool {
-        lower.midY < upper.midY && upper.minY - lower.maxY <= 3 * max(upper.height, lower.height)
-            && abs(upper.minX - lower.minX) <= max(upper.height, lower.height) * 2
+    private static func closestKeyBlock(in active: [PrivateKeyBlock], to box: CGRect, matching label: String? = nil) -> Int? {
+        active.indices.filter { index in
+            let block = active[index]
+            return (label == nil || block.label == label) && block.sharesColumn(with: box)
+                && (block.last.midY > box.midY || ScreenshotRedactionTile.overlaps(block.last, box))
+        }.min {
+            abs(active[$0].start.minX - box.minX) < abs(active[$1].start.minX - box.minX)
+        }
     }
 
     static func unique(_ boxes: [CGRect], excluding existing: [CGRect] = []) -> [CGRect] {
