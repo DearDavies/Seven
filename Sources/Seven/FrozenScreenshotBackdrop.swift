@@ -90,6 +90,12 @@ import QuartzCore
     }
 
     func releaseFrame() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         background.contents = nil
+        shade.path = nil
+        border.path = nil
+        details.path = nil
+        CATransaction.commit()
     }
 }

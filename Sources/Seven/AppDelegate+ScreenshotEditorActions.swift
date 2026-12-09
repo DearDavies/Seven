@@ -12,6 +12,9 @@ extension AppDelegate {
             editor.onScreenshotShelfExport = { [weak self] _, image, savedFile in
                 self?.screenshotShelfPreferences.store.enqueue(image, savedFile: savedFile)
             }
+            editor.onScreenshotShelfBackingExport = { [weak self] _, backing, savedFile in
+                self?.screenshotShelfPreferences.store.enqueue(backing, savedFile: savedFile)
+            }
         }
         let screen = frozenScreenshotCapture.lastCaptureScreenFrame
         editor.onExportSuccess = { [weak self, weak editor] in

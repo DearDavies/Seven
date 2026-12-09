@@ -19,6 +19,7 @@ enum ScreenshotShelfExportAction {
     var onExportSuccess: (()->Void)?
     /// The URL is the file a save wrote, so the shelf can reveal it later.
     var onScreenshotShelfExport: ((ScreenshotShelfExportAction, NSImage, URL?) -> Void)?
+    var onScreenshotShelfBackingExport: ((ScreenshotShelfExportAction, ScreenshotClipboardBacking, URL?) -> Void)?
     var canOfferScreenshotShelfExport: () -> Bool = { true }
     var saveOutput: (NSImage, NSWindow?, ScreenshotSavePreferences, @escaping (URL) -> Void) -> Void = ScreenshotSaving.save
     var onPinUpdate: ((NSImage,ScreenshotEditorDocument)->Void)?
@@ -30,10 +31,10 @@ enum ScreenshotShelfExportAction {
     private let isPinEditing:Bool
     private let toolbarPreferences:ScreenshotToolbarPreferences
     private let capturePreferences:ScreenshotCapturePreferences
-    private let editorContext: Context
+    private var editorContext: Context?
     private let soundPlayer:()->Void
     private var playedCompletionSound=false
-    private let clipboardWriter:(NSImage)->Bool
+    private let clipboardWriter: (NSImage) -> (copied: Bool, backing: ScreenshotClipboardBacking?)
     var translatedTextWriter: (String) -> Void = { text in
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -125,7 +126,8 @@ enum ScreenshotShelfExportAction {
 
     init(image:NSImage, context: Context, preferences: ScreenshotToolPreferences = ScreenshotToolPreferences(defaults: .standard), pinDocument:ScreenshotEditorDocument? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,clipboardWriter:((NSImage)->Bool)? = nil,soundPlayer:(()->Void)? = nil, outputCornerRadius: CGFloat? = nil, overlayPanel: ScreenshotEditorOverlayPanel? = nil) {
         self.soundPlayer=soundPlayer ?? (preferences.usesPersistentStorage ? {ScreenshotCompletionSound.play()} : {})
-        self.clipboardWriter = clipboardWriter ?? { ScreenshotPasteboard.copy($0) }
+        self.clipboardWriter = clipboardWriter.map { writer in { (writer($0), nil) } }
+            ?? { ScreenshotPasteboard.copyWithBacking($0) }
         self.preferences = preferences
         self.editorContext = context
         isPinEditing=pinDocument != nil
@@ -459,7 +461,25 @@ enum ScreenshotShelfExportAction {
         if let sizePanel {
             window?.removeChildWindow(sizePanel); sizePanel.close(); self.sizePanel = nil
         }
-
+        // Order the overlay window off screen before clearing layer contents so the opaque window never flashes blank.
+        window?.orderOut(nil)
+        selectionOverlay?.releaseBackingResources()
+        selectionOverlay = nil
+        centeredOverlay?.releaseFrame()
+        centeredOverlay = nil
+        previewShadow?.image = nil
+        previewShadow?.layer?.contents = nil
+        previewShadow = nil
+        imageTranslationSource = nil
+        editorContext = nil
+        canvas.releaseBackingResources()
+        if let overlayPanel = window as? ScreenshotEditorOverlayPanel {
+            overlayPanel.frozenBackdrop?.releaseFrame()
+        }
+        window?.makeFirstResponder(nil)
+        window?.contentView?.layer?.contents = nil
+        window?.contentView = nil
+        CATransaction.flush()
     }
     private var activeToolbarUI: ScreenshotEditorToolbar {
         isImageTranslationActive ? translationToolbarUI : toolbarUI
@@ -866,23 +886,32 @@ enum ScreenshotShelfExportAction {
 
     private func outputForShelfAction(_ action: ScreenshotShelfExportAction) -> (image: NSImage, archive: Bool)? {
         var archive = false
-        let validate: ((Bool) -> Void)? = onScreenshotShelfExport != nil && !isImageTranslationActive
-            && !isPinEditing && canOfferScreenshotShelfExport() ? { archive = $0 } : nil
+        let validate: ((Bool) -> Void)? = (onScreenshotShelfExport != nil || onScreenshotShelfBackingExport != nil)
+            && !isImageTranslationActive && !isPinEditing && canOfferScreenshotShelfExport() ? { archive = $0 } : nil
         let image = action == .pin && !imageTranslation.showsTranslation
             ? flatOutput(archiveValidation: validate) : exportOutput(archiveValidation: validate)
         return image.map { ($0, archive) }
     }
 
     private func completeShelfAction(_ action: ScreenshotShelfExportAction, output: (image: NSImage, archive: Bool),
+                                     backing: ScreenshotClipboardBacking? = nil,
                                      savedFile: URL? = nil, playsCompletionSound: Bool = true) {
         guard !editingFinished else { return }
-        if output.archive { onScreenshotShelfExport?(action, output.image, savedFile) }
+        if output.archive {
+            if let backing, let onScreenshotShelfBackingExport {
+                onScreenshotShelfBackingExport(action, backing, savedFile)
+            } else {
+                onScreenshotShelfExport?(action, output.image, savedFile)
+            }
+        }
         didExport(output.image, playsCompletionSound: playsCompletionSound)
     }
 
     @objc private func copyImage() {
-        guard let output = outputForShelfAction(.copy), clipboardWriter(output.image) else { return }
-        completeShelfAction(.copy, output: output)
+        guard let output = outputForShelfAction(.copy) else { return }
+        let result = clipboardWriter(output.image)
+        guard result.copied else { return }
+        completeShelfAction(.copy, output: output, backing: result.backing)
     }
     @objc private func shareImage(_ sender:NSButton) {
         guard let image = exportOutput() else { return }
@@ -1147,7 +1176,7 @@ enum ScreenshotShelfExportAction {
 
     @objc private func leaveImageTranslation() {
         if imageTranslation.showsTranslation, let window, let onEditTranslatedImage {
-            guard let image = exportOutput() else { return }
+            guard let image = exportOutput(), let editorContext else { return }
             let placement = window.convertToScreen(canvas.convert(canvas.bounds, to: nil))
             let context = switch editorContext {
             case .selection(let capture):
@@ -1413,13 +1442,14 @@ enum ScreenshotShelfExportAction {
     override func applyTheme(_ palette: ThemePalette) {
         super.applyTheme(palette)
         textView?.insertionPointColor = palette.accent
-        layersOverlay.needsDisplay = true
+        if layersOverlay.superview === self { layersOverlay.needsDisplay = true }
         let hasActiveBrush = highlighterCursor.map { NSCursor.current === $0 } ?? false
         highlighterCursor = nil
         if hasActiveBrush && highlighterActive { setHighlighterCursor(height: highlighterCursorHeight) }
     }
 
     private(set) var image:NSImage
+    var showsBackdropDirectly = false { didSet { updateBaseLayer() } }
     var outputCornerRadius: CGFloat = 0 { didSet { updateOutputClip(); needsDisplay = true } }
     private var translationScanLayer: CALayer?
     private var fadingTranslationScanLayer: CALayer?
@@ -1444,6 +1474,7 @@ enum ScreenshotShelfExportAction {
         let container = CALayer()
         container.frame = bounds
         container.masksToBounds = true
+        container.zPosition = 10
         // A faint veil marks the image as busy without hiding the text being read.
         let veil = CALayer()
         veil.frame = container.bounds
@@ -1578,10 +1609,74 @@ enum ScreenshotShelfExportAction {
         layer?.mask = outputCornerRadius > 0 ? outputClip : nil
         CATransaction.commit()
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateOutputClip() }
+    override var wantsUpdateLayer: Bool { image.screenshotBands == nil }
+    // Must inspect newValue in the setter rather than didSet: on wantsUpdateLayer views, super.needsDisplay can still read false right after setting it to true.
+    override var needsDisplay: Bool {
+        get { super.needsDisplay }
+        set {
+            super.needsDisplay = newValue
+            if newValue { syncContentView() }
+        }
+    }
+    override func updateLayer() { updateBaseLayer() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateBaseLayer(); updateOutputClip(); syncContentView() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); updateOutputClip() }
-    var document=ScreenshotEditorDocument() { didSet { layersOverlay.needsDisplay = true } }
+    var document=ScreenshotEditorDocument() {
+        didSet {
+            if layersOverlay.superview === self { layersOverlay.needsDisplay = true }
+            syncContentView()
+        }
+    }
+    private lazy var contentView = ScreenshotEditorLayersOverlay { [weak self] in self?.drawCanvasContent() }
     private lazy var layersOverlay = ScreenshotEditorLayersOverlay { [weak self] in self?.drawLayersAboveTextEditor() }
+    private var needsContentDrawing: Bool {
+        image.screenshotBands == nil && (translationLayout != nil || !document.visible.isEmpty
+            || document.preview != nil || placingAnnotation || textStroke != nil || selected != nil)
+    }
+    private func updateBaseLayer() {
+        guard image.screenshotBands == nil, let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = showsBackdropDirectly ? nil : ScreenshotSaving.cgImage(image)
+        layer.contentsGravity = .resize
+        CATransaction.commit()
+    }
+    private func syncContentView() {
+        if needsContentDrawing {
+            if contentView.superview !== self {
+                contentView.frame = bounds
+                contentView.autoresizingMask = [.width, .height]
+                if let first = subviews.first {
+                    addSubview(contentView, positioned: .below, relativeTo: first)
+                } else {
+                    addSubview(contentView)
+                }
+            } else if contentView.frame != bounds {
+                contentView.frame = bounds
+            }
+            contentView.needsDisplay = true
+        } else if contentView.superview != nil {
+            contentView.layer?.contents = nil
+            contentView.removeFromSuperview()
+        }
+    }
+    func releaseBackingResources() {
+        cancelHighlighterRecognition()
+        textLines = nil
+        translationLayout = nil
+        removeImageTranslationScanImmediately()
+        contentView.layer?.contents = nil
+        contentView.removeFromSuperview()
+        layersOverlay.layer?.contents = nil
+        layersOverlay.removeFromSuperview()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contents = nil
+        layer?.mask = nil
+        CATransaction.commit()
+        image = NSImage(size: .zero)
+        effects = ScreenshotEditorEffects(base: image)
+    }
     private var effects: ScreenshotEditorEffects
     private var effectOrigin = CGPoint.zero
     private var sharedEffects = false
@@ -1707,9 +1802,8 @@ enum ScreenshotShelfExportAction {
         super.init(frame:NSRect(origin:.zero,size:image.size))
         clipsToBounds = true
         wantsLayer = image.screenshotBands == nil
-        layersOverlay.frame = bounds
-        layersOverlay.autoresizingMask = [.width, .height]
-        addSubview(layersOverlay)
+        updateBaseLayer()
+        syncContentView()
         textChrome.onResizeBegan = { [weak self] left in
             guard let self, !self.placingAnnotation else { return }
             self.onInteraction?()
@@ -1777,6 +1871,7 @@ enum ScreenshotShelfExportAction {
         } else { effects = ScreenshotEditorEffects(base: image) }
         document.rebase(by: delta)
         frame.size = image.size
+        updateBaseLayer()
         updateOutputClip()
         needsDisplay = true
     }
@@ -1798,7 +1893,12 @@ enum ScreenshotShelfExportAction {
     }
     override var acceptsFirstResponder:Bool{true}
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func draw(_ dirtyRect:NSRect){
+    override func draw(_ dirtyRect: NSRect) {
+        // Non-banded canvases use wantsUpdateLayer + lazy contentView to avoid allocating a full-size backing store.
+        guard image.screenshotBands != nil else { return }
+        drawCanvasContent()
+    }
+    private func drawCanvasContent(){
         let radii = outputCornerRadii
         if radii.width > 0 { NSBezierPath(roundedRect: bounds, xRadius: radii.width, yRadius: radii.height).addClip() }
         if let translationLayout, let context = NSGraphicsContext.current?.cgContext {
@@ -1810,7 +1910,7 @@ enum ScreenshotShelfExportAction {
         } else {
             if let bands = image.screenshotBands, let context = NSGraphicsContext.current?.cgContext {
                 bands.draw(in: context, rect: bounds)
-            } else { image.draw(at:.zero,from:.zero,operation:.sourceOver,fraction:1) }
+            }
             let strokes = document.visible
             let editingIndex = textStroke.flatMap { text in strokes.firstIndex { $0.id == text.id } }
             let range = editingIndex.map { 0..<($0 + 1) }
@@ -2055,7 +2155,10 @@ enum ScreenshotShelfExportAction {
         editor.inputLayoutChanged={ [weak self] in self?.textDidChange(Notification(name:NSText.didChangeNotification)) }
         var hidden = stroke; hidden.text = ""; hidden.isEditingPreview = true; document.preview = hidden
         addSubview(editor)
+        layersOverlay.frame = bounds
+        layersOverlay.autoresizingMask = [.width, .height]
         addSubview(layersOverlay, positioned: .above, relativeTo: editor)
+        layersOverlay.needsDisplay = true
         updateTextChrome(for: stroke)
         window?.makeFirstResponder(editor)
         if !stroke.text.isEmpty { editor.selectAll(nil) }
@@ -2203,7 +2306,11 @@ enum ScreenshotShelfExportAction {
     }
     private func updateTextChrome(for stroke: ScreenshotEditorStroke) {
         textChrome.frame = stroke.textEditorFrame
-        addSubview(textChrome, positioned: .above, relativeTo: layersOverlay)
+        if layersOverlay.superview === self {
+            addSubview(textChrome, positioned: .above, relativeTo: layersOverlay)
+        } else {
+            addSubview(textChrome)
+        }
         textChrome.needsDisplay = true
         window?.invalidateCursorRects(for: textChrome)
     }
@@ -2239,6 +2346,8 @@ enum ScreenshotShelfExportAction {
         stroke.isEditingPreview = false
         document.commit(stroke); selected = stroke.id
         editor.removeFromSuperview(); textView = nil; textStroke = nil
+        layersOverlay.layer?.contents = nil
+        layersOverlay.removeFromSuperview()
         synchronizeTextChrome()
         needsDisplay = true; onChange?()
     }
