@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import XCTest
 @testable import Seven
 
@@ -37,6 +38,22 @@ import XCTest
         XCTAssertEqual(reloaded.allowedBundleIDs, Set([apps[0], apps[2], apps[3]]))
     }
 
+    func testDisplayLimitDefaultsToThreeAndPersistsIndependentlyOfAllowedApps() throws {
+        let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
+
+        XCTAssertEqual(preferences.displayLimit, .three)
+        preferences.displayLimit = .one
+        preferences.allow(["com.example.chat", "com.example.notes", "com.example.mail", "com.example.editor"])
+        let reloaded = ScreenshotDeliveryPreferences(defaults: defaults)
+        XCTAssertEqual(reloaded.displayLimit, .one)
+        XCTAssertEqual(reloaded.allowedBundleIDs.count, 4)
+        defaults.set(0, forKey: ScreenshotDeliveryPreferences.displayLimitKey)
+        XCTAssertEqual(ScreenshotDeliveryPreferences(defaults: defaults).displayLimit, .three)
+    }
+
     func testRecentCandidatesFilterBeforeTakingTheThreeNewest() {
         let allowed: Set<String> = ["com.example.chat", "com.example.notes", "com.example.editor", "com.example.mail"]
         let entries = [
@@ -52,6 +69,10 @@ import XCTest
                        [11, 14, 15])
         XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: ["com.example.notes"])
             .map(\.identity.pid), [16])
+        XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: allowed, limit: .two)
+            .map(\.identity.pid), [11, 14])
+        XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: allowed, limit: .one)
+            .map(\.identity.pid), [11])
         XCTAssertTrue(ScreenshotRecentApplications.candidates(from: entries, allowed: []).isEmpty)
     }
 
@@ -85,6 +106,15 @@ import XCTest
         XCTAssertEqual(outcome, .pastePosted)
         XCTAssertEqual(result.activations, 1)
         XCTAssertEqual(result.posts, [10])
+    }
+
+    func testFocusedMinimizedWindowIsIneligibleForAutomaticPaste() {
+        let window = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        XCTAssertFalse(ScreenshotPasteAttempt.isUsableFocusedWindow(window) { _ in (.success, true) })
+        XCTAssertTrue(ScreenshotPasteAttempt.isUsableFocusedWindow(window) { _ in (.success, false) })
+        XCTAssertTrue(ScreenshotPasteAttempt.isUsableFocusedWindow(window) { _ in (.attributeUnsupported, nil) })
+        XCTAssertFalse(ScreenshotPasteAttempt.isUsableFocusedWindow(window) { _ in (.cannotComplete, nil) })
+        XCTAssertFalse(ScreenshotPasteAttempt.isUsableFocusedWindow(nil) { _ in (.success, false) })
     }
 
     func testNoAccessibilityPermissionStillActivatesTargetWithoutPosting() async {

@@ -8,7 +8,7 @@ struct ScreenshotDeliverySettingsRow: View {
     @State private var choosingApps = false
 
     var body: some View {
-        SettingsButtonRow(L10n.text("capture.deliver.setting"), explanation: L10n.text("capture.deliver.explanation")) {
+        SettingsButtonRow(L10n.text("capture.deliver.setting")) {
             Button(L10n.text("choose")) { choosingApps = true }
                 .accessibilityLabel(L10n.text("capture.deliver.setting"))
         }

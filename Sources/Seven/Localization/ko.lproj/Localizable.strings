@@ -778,9 +778,12 @@
 "screenshotShelf.countOfLimit" = "스크린샷 기록: %lld/%lld장";
 "screenshotShelf.copyHint" = "클릭하여 복사하고 ⌘-클릭으로 여러 개를 선택하며 드래그하여 PNG로 내보냅니다.";
 
-"capture.deliver.group" = "앱에 빠르게 붙여넣기";
+"capture.deliver.group" = "빠른 붙여넣기";
 "capture.deliver.setting" = "스크린샷을 받을 앱";
-"capture.deliver.explanation" = "선택한 앱 중 최근 사용한 앱을 도구 막대에 최대 3개 표시합니다. 아이콘을 클릭하면 해당 앱에 스크린샷 붙여넣기를 시도합니다.";
+"capture.deliver.explanation" = "스크린샷을 찍은 뒤 도구 막대의 앱 아이콘을 클릭하세요. Seven이 스크린샷을 복사하고 해당 앱으로 전환해 붙여넣기를 시도합니다. 선택한 앱은 최근 사용한 순서대로 표시됩니다.";
+"capture.deliver.displayLimit" = "표시할 앱 수";
+"capture.deliver.displayCount" = "%d개";
+"capture.deliver.windowRequirement" = "대상 앱의 윈도우를 열고 최소화하지 않은 상태에서 이미지를 붙여넣을 수 있는 위치에 커서를 두세요. 자동으로 붙여넣을 수 없으면 클립보드에서 직접 붙여넣을 수 있습니다.";
 "capture.deliver.addApps" = "앱 추가…";
 "capture.deliver.toApp" = "%@에 보내서 붙여넣기";
 "capture.deliver.manualPaste" = "스크린샷을 복사했습니다. ⌘V를 눌러 붙여넣으세요.";

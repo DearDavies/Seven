@@ -107,7 +107,7 @@ struct ScreenshotApplicationIdentity: Equatable {
         updateTracking()
         guard !preferences.allowedBundleIDs.isEmpty else { return [] }
         record(workspace.frontmostApplication)
-        return Self.candidates(from: entries, allowed: preferences.allowedBundleIDs)
+        return Self.candidates(from: entries, allowed: preferences.allowedBundleIDs, limit: preferences.displayLimit)
     }
 
     private func record(_ app: NSRunningApplication?) {
@@ -118,8 +118,9 @@ struct ScreenshotApplicationIdentity: Equatable {
         Self.record(target, in: &entries)
     }
 
-    static func candidates(from entries: [ScreenshotDeliveryTarget], allowed: Set<String>) -> [ScreenshotDeliveryTarget] {
-        Array(entries.lazy.filter { allowed.contains($0.identity.bundleID) && $0.isAvailable }.prefix(3))
+    static func candidates(from entries: [ScreenshotDeliveryTarget], allowed: Set<String>,
+                           limit: ScreenshotDeliveryPreferences.DisplayLimit = .three) -> [ScreenshotDeliveryTarget] {
+        Array(entries.lazy.filter { allowed.contains($0.identity.bundleID) && $0.isAvailable }.prefix(limit.rawValue))
     }
 
     static func record(_ target: ScreenshotDeliveryTarget, in entries: inout [ScreenshotDeliveryTarget]) {
@@ -178,17 +179,36 @@ struct ScreenshotApplicationIdentity: Equatable {
         return didReachTarget && !interrupted() && target.isAvailable && frontmostPID() == pid ? .manualPaste : .unavailable
     }
 
+    nonisolated static func isUsableFocusedWindow(
+        _ value: CFTypeRef?, readMinimized: (AXUIElement) -> (AXError, Bool?)
+    ) -> Bool {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return false }
+        let (result, minimized) = readMinimized(unsafeBitCast(value, to: AXUIElement.self))
+        switch result {
+        case .success: return minimized == false
+        case .attributeUnsupported, .noValue: return true
+        default: return false
+        }
+    }
+
     static var system: Self {
         Self(frontmostPID: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
              clipboardCount: { NSPasteboard.general.changeCount },
              hasPermission: { AXIsProcessTrusted() && CGPreflightPostEventAccess() },
              focusReady: { pid in
-                 await Task.detached(priority: .userInitiated) {
+                 guard NSRunningApplication(processIdentifier: pid)?.isHidden == false else { return false }
+                 return await Task.detached(priority: .userInitiated) {
                      let application = AXUIElementCreateApplication(pid)
                      AXUIElementSetMessagingTimeout(application, 0.15)
                      var focusedWindow: CFTypeRef?
-                     return AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString,
-                                                          &focusedWindow) == .success && focusedWindow != nil
+                     guard AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString,
+                                                         &focusedWindow) == .success else { return false }
+                     return isUsableFocusedWindow(focusedWindow) { window in
+                         AXUIElementSetMessagingTimeout(window, 0.15)
+                         var minimized: CFTypeRef?
+                         let result = AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized)
+                         return (result, minimized as? Bool)
+                     }
                  }.value
              },
              sendPaste: { NativeCommandEvent.post(keyCode: UInt16(kVK_ANSI_V), to: $0) })

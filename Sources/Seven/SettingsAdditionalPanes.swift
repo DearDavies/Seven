@@ -57,7 +57,18 @@ extension SettingsView {
         screenshotSaveFolder=url.fileSystemPath;return true
     }
     var toolbarPane:some View {
-        SettingsForm {
+        @Bindable var deliveryPreferences = ScreenshotDeliveryPreferences.shared
+        return SettingsForm {
+            SettingsGroup(L10n.text("capture.deliver.group"), description: L10n.text("capture.deliver.explanation")) {
+                ScreenshotDeliverySettingsRow(preferences: deliveryPreferences)
+                SettingsPickerRow(L10n.text("capture.deliver.displayLimit"), selection: $deliveryPreferences.displayLimit) {
+                    ForEach(ScreenshotDeliveryPreferences.DisplayLimit.allCases, id: \.self) { limit in
+                        Text(L10n.format("capture.deliver.displayCount", limit.rawValue)).tag(limit)
+                    }
+                }
+            } footer: {
+                SettingsNote(text: L10n.text("capture.deliver.windowRequirement"), multiline: true)
+            }
             SettingsGroup(L10n.text("annotationTools")) {ForEach(ScreenshotToolbarAction.tools){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}}
             SettingsGroup(L10n.text("actions")) {
                 ForEach(ScreenshotToolbarAction.editableOperations) { action in
@@ -68,9 +79,6 @@ extension SettingsView {
             SettingsGroup(L10n.text("builtInActions")) {
                 ForEach(ScreenshotToolbarAction.builtInOperations){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}
                 SettingsToolbarRow(action:.drag,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)
-            }
-            SettingsGroup(L10n.text("capture.deliver.group")) {
-                ScreenshotDeliverySettingsRow(preferences: .shared)
             }
         }
     }

@@ -778,9 +778,12 @@
 "screenshotShelf.countOfLimit" = "Historial de capturas: %lld de %lld guardadas";
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";
 
-"capture.deliver.group" = "Pegado rápido en apps";
+"capture.deliver.group" = "Pegado rápido";
 "capture.deliver.setting" = "Apps de destino de las capturas";
-"capture.deliver.explanation" = "La barra muestra hasta tres apps seleccionadas que hayas usado recientemente. Haz clic en un icono para intentar pegar la captura en esa app.";
+"capture.deliver.explanation" = "Después de hacer una captura, haz clic en el icono de una app en la barra. Seven copia la captura, cambia a esa app e intenta pegarla. Las apps seleccionadas aparecen por orden de uso reciente.";
+"capture.deliver.displayLimit" = "Apps para mostrar";
+"capture.deliver.displayCount" = "%d";
+"capture.deliver.windowRequirement" = "Mantén abierta y sin minimizar la ventana de destino, con el cursor en un campo que admita imágenes. Si el pegado automático no está disponible, puedes pegar desde el portapapeles.";
 "capture.deliver.addApps" = "Añadir apps…";
 "capture.deliver.toApp" = "Enviar y pegar en %@";
 "capture.deliver.manualPaste" = "Captura copiada. Pulsa ⌘V para pegarla.";

@@ -778,9 +778,12 @@
 "screenshotShelf.countOfLimit" = "Screenshot history: %lld of %lld kept";
 "screenshotShelf.copyHint" = "Click to copy. ⌘-click to select several. Drag to export PNGs.";
 
-"capture.deliver.group" = "Quick Paste to Apps";
+"capture.deliver.group" = "Quick Paste";
 "capture.deliver.setting" = "Apps That Receive Screenshots";
-"capture.deliver.explanation" = "The toolbar shows up to three recently used apps from your selection. Click an app icon to try to paste the screenshot into that app.";
+"capture.deliver.explanation" = "After taking a screenshot, click an app icon in the toolbar. Seven copies the screenshot, switches to that app, and tries to paste it. Selected apps are shown in order of recent use.";
+"capture.deliver.displayLimit" = "Apps to Show";
+"capture.deliver.displayCount" = "%d";
+"capture.deliver.windowRequirement" = "Keep the destination window open and unminimized, with the cursor in a field that accepts images. If automatic pasting is unavailable, you can paste manually from the clipboard.";
 "capture.deliver.addApps" = "Add Apps…";
 "capture.deliver.toApp" = "Send and paste into %@";
 "capture.deliver.manualPaste" = "Screenshot copied. Press ⌘V to paste.";
