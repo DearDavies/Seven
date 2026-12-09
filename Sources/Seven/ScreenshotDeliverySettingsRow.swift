@@ -79,40 +79,43 @@ struct ScreenshotDeliverySettingsRow: View {
 private struct ScreenshotDeliveryApplicationPicker: View {
     let preferences: ScreenshotDeliveryPreferences
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
     @State private var applications: [ScreenshotDeliveryApplication] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Space.m) {
-            Text(L10n.text("capture.deliver.setting"))
-                .font(.headline)
-            SettingsNote(text: L10n.text("capture.deliver.pickerExplanation"), multiline: true)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Design.Space.s) {
-                    ForEach(applications) { app in
-                        Toggle(isOn: Binding(
-                            get: { preferences.allowedBundleIDs.contains(app.id) },
-                            set: { preferences.setAllowed($0, bundleID: app.id) }
-                        )) {
-                            Label {
-                                Text(app.name)
-                            } icon: {
-                                Image(nsImage: app.icon)
-                                    .resizable()
-                                    .frame(width: 20, height: 20)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .toggleStyle(.checkbox)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.vertical, Design.Space.xs)
+            VStack(alignment: .leading, spacing: Design.Space.xs) {
+                Text(L10n.text("capture.deliver.setting"))
+                    .font(.headline)
+                SettingsNote(text: L10n.text("capture.deliver.pickerExplanation"), multiline: true)
             }
-            .frame(height: 220)
+            List(applications) { app in
+                Toggle(isOn: Binding(
+                    get: { preferences.allowedBundleIDs.contains(app.id) },
+                    set: { preferences.setAllowed($0, bundleID: app.id) }
+                )) {
+                    Label {
+                        Text(app.name)
+                    } icon: {
+                        Image(nsImage: app.icon)
+                            .resizable()
+                            .frame(width: 20, height: 20)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
+            }
+            .listStyle(.inset(alternatesRowBackgrounds: true))
+            .frame(height: 224)
+
             HStack {
                 Button(L10n.text("capture.deliver.addApps"), action: chooseInstalledApps)
                 Spacer()
-                Button(L10n.text("close")) { dismiss() }
+                Button(L10n.text("capture.deliver.done")) { dismiss() }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
         }

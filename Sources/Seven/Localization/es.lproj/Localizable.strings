@@ -782,7 +782,8 @@
 "capture.deliver.enabled" = "Activar el pegado rápido";
 "capture.deliver.setting" = "Apps de destino";
 "capture.deliver.explanation" = "Haz clic en un icono de la barra de capturas. Seven copia la captura, cambia a esa app e intenta pegarla.";
-"capture.deliver.pickerExplanation" = "Puedes seleccionar varias apps. La barra de capturas muestra hasta tres de las apps seleccionadas que estén abiertas, por orden de uso reciente.";
+"capture.deliver.pickerExplanation" = "Puedes seleccionar varias apps. La barra muestra hasta tres apps seleccionadas que estén abiertas, por orden de uso reciente.";
+"capture.deliver.done" = "Listo";
 "capture.deliver.windowRequirement" = "Mantén abierta y sin minimizar la ventana de destino. El campo debe admitir imágenes.";
 "capture.deliver.chooseApps" = "Elegir apps…";
 "capture.deliver.addApps" = "Añadir apps…";

@@ -782,7 +782,8 @@
 "capture.deliver.enabled" = "启用快捷粘贴";
 "capture.deliver.setting" = "目标应用";
 "capture.deliver.explanation" = "点击截图工具条上的应用图标，Seven 会复制截图、切换到该应用并尝试粘贴。";
-"capture.deliver.pickerExplanation" = "可以勾选多个应用。截图时，工具条会从已选且正在运行的应用中，显示最近使用的最多 3 个。";
+"capture.deliver.pickerExplanation" = "可多选。工具条最多显示 3 个已选且正在运行的应用，按最近使用排序。";
+"capture.deliver.done" = "完成";
 "capture.deliver.windowRequirement" = "目标窗口需打开且未最小化，粘贴位置需支持图片。";
 "capture.deliver.chooseApps" = "选择应用…";
 "capture.deliver.addApps" = "添加 App…";
