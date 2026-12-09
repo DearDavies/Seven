@@ -462,6 +462,8 @@ enum ScreenshotShelfExportAction {
         if let sizePanel {
             window?.removeChildWindow(sizePanel); sizePanel.close(); self.sizePanel = nil
         }
+        // Order the overlay window off screen before clearing layer contents so the opaque window never flashes blank.
+        window?.orderOut(nil)
         selectionOverlay?.releaseBackingResources()
         selectionOverlay = nil
         centeredOverlay?.releaseFrame()
