@@ -779,6 +779,7 @@
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";
 
 "capture.deliver.group" = "Pegado rápido";
+"capture.deliver.enabled" = "Activar el pegado rápido";
 "capture.deliver.setting" = "Apps de destino";
 "capture.deliver.explanation" = "Haz clic en un icono de la barra de capturas. Seven copia la captura, cambia a esa app e intenta pegarla.";
 "capture.deliver.displayLimit" = "Apps para mostrar";

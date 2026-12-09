@@ -779,6 +779,7 @@
 "screenshotShelf.copyHint" = "Click to copy. ⌘-click to select several. Drag to export PNGs.";
 
 "capture.deliver.group" = "Quick Paste";
+"capture.deliver.enabled" = "Enable Quick Paste";
 "capture.deliver.setting" = "Destination Apps";
 "capture.deliver.explanation" = "Click an app icon in the screenshot toolbar. Seven copies the screenshot, switches to the app, and tries to paste it.";
 "capture.deliver.displayLimit" = "Apps to Show";

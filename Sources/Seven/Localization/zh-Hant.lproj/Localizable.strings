@@ -779,6 +779,7 @@
 "screenshotShelf.copyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出 PNG。";
 
 "capture.deliver.group" = "快捷貼上";
+"capture.deliver.enabled" = "啟用快捷貼上";
 "capture.deliver.setting" = "目標應用程式";
 "capture.deliver.explanation" = "按一下截圖工具列上的應用程式圖示，Seven 會複製截圖、切換到該應用程式並嘗試貼上。";
 "capture.deliver.displayLimit" = "顯示數量";

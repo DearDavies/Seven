@@ -86,7 +86,7 @@ struct ScreenshotApplicationIdentity: Equatable {
     }
 
     private func updateTracking() {
-        guard !preferences.allowedBundleIDs.isEmpty else { stopTracking(); return }
+        guard preferences.tracksApplications else { stopTracking(); return }
         entries.removeAll { !$0.isAvailable }
         guard workspaceObservers.isEmpty else { return }
         record(workspace.frontmostApplication)
@@ -105,7 +105,7 @@ struct ScreenshotApplicationIdentity: Equatable {
 
     func snapshot() -> [ScreenshotDeliveryTarget] {
         updateTracking()
-        guard !preferences.allowedBundleIDs.isEmpty else { return [] }
+        guard preferences.tracksApplications else { return [] }
         record(workspace.frontmostApplication)
         return Self.candidates(from: entries, allowed: preferences.allowedBundleIDs, limit: preferences.displayLimit)
     }
@@ -113,7 +113,7 @@ struct ScreenshotApplicationIdentity: Equatable {
     private func record(_ app: NSRunningApplication?) {
         guard let app, let target = ScreenshotDeliveryTarget(
             application: app, ownPID: ownPID, ownBundleID: Bundle.main.bundleIdentifier,
-            isAllowed: { [preferences] in preferences.allowedBundleIDs.contains($0) }
+            isAllowed: { [preferences] in preferences.allowsDelivery(to: $0) }
         ) else { return }
         Self.record(target, in: &entries)
     }

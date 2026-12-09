@@ -779,6 +779,7 @@
 "screenshotShelf.copyHint" = "클릭하여 복사하고 ⌘-클릭으로 여러 개를 선택하며 드래그하여 PNG로 내보냅니다.";
 
 "capture.deliver.group" = "빠른 붙여넣기";
+"capture.deliver.enabled" = "빠른 붙여넣기 켜기";
 "capture.deliver.setting" = "대상 앱";
 "capture.deliver.explanation" = "스크린샷 도구 막대에서 앱 아이콘을 클릭하면 Seven이 스크린샷을 복사한 뒤 해당 앱으로 전환해 붙여넣기를 시도합니다.";
 "capture.deliver.displayLimit" = "표시할 앱 수";
