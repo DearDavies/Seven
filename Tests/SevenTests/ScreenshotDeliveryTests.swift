@@ -1,0 +1,135 @@
+import AppKit
+import XCTest
+@testable import Seven
+
+@MainActor final class ScreenshotDeliveryTests: XCTestCase {
+    func testRecentAppsDeduplicateAndPurgeExitedInstances() {
+        var isRunning = true
+        var entries: [ScreenshotDeliveryTarget] = []
+        let first = target(10, bundle: "com.example.editor", running: { isRunning })
+        let other = target(11, bundle: "com.example.other")
+        ScreenshotRecentApplications.record(first, in: &entries)
+        ScreenshotRecentApplications.record(other, in: &entries)
+        XCTAssertEqual(entries.map(\.identity.pid), [11, 10])
+        let relaunched = target(12, bundle: "com.example.editor")
+        ScreenshotRecentApplications.record(relaunched, in: &entries)
+        XCTAssertEqual(entries.map(\.identity.pid), [12, 11])
+        ScreenshotRecentApplications.record(first, in: &entries)
+        isRunning = false
+        ScreenshotRecentApplications.record(other, in: &entries)
+        XCTAssertEqual(entries.map(\.identity.pid), [11])
+        XCTAssertNil(ScreenshotDeliveryTarget(application: .current, ownPID: NSRunningApplication.current.processIdentifier,
+                                              ownBundleID: nil))
+    }
+
+    func testWaitsForWindowTeardownAndOnlyPostsOnceToTargetPID() async {
+        let result = State()
+        result.closed = false
+        let target = target(10, activate: {
+            XCTAssertTrue(result.closed)
+            result.activations += 1
+            result.frontmost = 10
+        })
+        var attempt = result.attempt
+        attempt.wait = { result.closed = true }
+        let outcome = await attempt.run(target: target, clipboardLease: 4,
+                                        windowsClosed: { result.closed }, interrupted: { false })
+        XCTAssertEqual(outcome, .pastePosted)
+        XCTAssertEqual(result.activations, 1)
+        XCTAssertEqual(result.posts, [10])
+    }
+
+    func testNoAccessibilityPermissionStillActivatesTargetWithoutPosting() async {
+        let result = State()
+        let target = target(10, activate: { result.frontmost = 10 })
+        var attempt = result.attempt
+        attempt.hasPermission = { false }
+        attempt.focusReady = { _ in XCTFail("Must not call Accessibility without permission"); return false }
+        let outcome = await attempt.run(target: target, clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(outcome, .noPermission)
+        XCTAssertEqual(result.frontmost, 10)
+        XCTAssertTrue(result.posts.isEmpty)
+    }
+
+    func testClipboardChangeDuringFocusCheckPreventsPosting() async {
+        let result = State()
+        result.frontmost = 10
+        var attempt = result.attempt
+        attempt.focusReady = { _ in result.changeCount += 1; return true }
+        let outcome = await attempt.run(target: target(10), clipboardLease: 4,
+                                        windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(outcome, .clipboardChanged)
+        XCTAssertTrue(result.posts.isEmpty)
+    }
+
+    func testFocusSwitchUserInputAndExitDuringFocusCheckPreventPosting() async {
+        let state = State()
+        state.frontmost = 10
+        var attempt = state.attempt
+        attempt.focusReady = { _ in state.frontmost = 30; return true }
+        let switched = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(switched, .unavailable)
+        state.frontmost = 10
+
+        var interrupted = false
+        attempt.focusReady = { _ in interrupted = true; return true }
+        let input = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { interrupted })
+        XCTAssertEqual(input, .unavailable)
+
+        var running = true
+        attempt.focusReady = { _ in running = false; return true }
+        let exited = await attempt.run(target: target(10, running: { running }), clipboardLease: 4,
+                                       windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(exited, .unavailable)
+        XCTAssertTrue(state.posts.isEmpty)
+    }
+
+    func testEditorDeliveryUsesCopyCompletionOnlyOnce() {
+        _ = NSApplication.shared
+        let state = State()
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        var copied = 0
+        var archived = 0
+        var completed = 0
+        var sounds = 0
+        let editor = makeScreenshotEditorForTesting(
+            image: NSImage(size: CGSize(width: 100, height: 80)), preferences: ScreenshotToolPreferences(),
+            clipboardWriter: { _ in copied += 1; return true }, soundPlayer: { sounds += 1 }
+        )
+        editor.onScreenshotShelfExport = { action, _, url in
+            XCTAssertEqual(action, .copy)
+            XCTAssertNil(url)
+            archived += 1
+        }
+        editor.onExportSuccess = { completed += 1 }
+        let request = coordinator.begin(target(10), from: NSView())
+        editor.performScrollAction(.deliver(request))
+        editor.performScrollAction(.deliver(request))
+        XCTAssertEqual(copied, 1)
+        XCTAssertEqual(archived, 1)
+        XCTAssertEqual(completed, 1)
+        XCTAssertEqual(sounds, 1)
+        coordinator.cancel()
+        editor.close()
+    }
+
+    private func target(_ pid: pid_t, bundle: String = "com.example.target", running: @escaping () -> Bool = { true },
+                        activate: @escaping () -> Void = {}) -> ScreenshotDeliveryTarget {
+        ScreenshotDeliveryTarget(identity: .init(bundleID: bundle, pid: pid, launched: nil), name: "Example",
+                                 icon: NSImage(), isRunning: running, activate: activate)
+    }
+
+    @MainActor private final class State {
+        var frontmost: pid_t? = 20
+        var changeCount = 4
+        var closed = true
+        var activations = 0
+        var posts: [pid_t] = []
+
+        var attempt: ScreenshotPasteAttempt {
+            ScreenshotPasteAttempt(frontmostPID: { self.frontmost }, clipboardCount: { self.changeCount },
+                                   hasPermission: { true }, focusReady: { _ in true },
+                                   sendPaste: { self.posts.append($0); return true })
+        }
+    }
+}

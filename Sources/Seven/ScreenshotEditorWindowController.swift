@@ -6,6 +6,13 @@ enum ScreenshotShelfExportAction {
 
 @MainActor final class ScreenshotEditorWindowController: NSWindowController, NSWindowDelegate {
     var onPin: ((NSImage, CGRect?)->Void)?
+    var allowsOneClickRedaction = false { didSet { updateControls() } }
+    var recognizeSensitiveRegions: @MainActor (NSImage) async throws -> [CGRect] = ScreenshotRedactionScanner.scan
+    private let redactButton = NSButton()
+    private var redactionFeedback: ScreenshotFeedback?
+    private var redactionTask: Task<Void, Never>?
+    private var redactionActivationObserver: NSObjectProtocol?
+    private var redactionGeneration = UUID()
     var onOCR: ((NSImage)->Void)?
     var makeImageTranslationPlan: (() throws -> ImageTranslationPlan)? { didSet { updateControls() } }
     var makeAlternateImageTranslationPlan: ((TranslationProviderID) throws -> ImageTranslationPlan)?
@@ -17,6 +24,7 @@ enum ScreenshotShelfExportAction {
     var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> Void)?
     var onScroll: ((NSImage)->Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
+    var onDeliveryCopy: (() -> Void)?
     /// The URL is the file a save wrote, so the shelf can reveal it later.
     var onScreenshotShelfExport: ((ScreenshotShelfExportAction, NSImage, URL?) -> Void)?
     var canOfferScreenshotShelfExport: () -> Bool = { true }
@@ -325,6 +333,12 @@ enum ScreenshotShelfExportAction {
         options.insertArrangedSubview(lineStyle, at: 2)
         options.insertArrangedSubview(focusShape, at: 1)
         if let cornerOption { options.addArrangedSubview(cornerOption) }
+        redactButton.target = self
+        redactButton.action = #selector(redactSensitiveRegions)
+        redactButton.bezelStyle = .rounded
+        redactButton.controlSize = .small
+        redactButton.refusesFirstResponder = true
+        options.addArrangedSubview(redactButton)
         toolbarUI.addDivider()
         for (button, action) in [(undoButton, #selector(undo)), (redoButton, #selector(redo))] {
             button.target = self; button.action = action; toolbar.addArrangedSubview(button)
@@ -351,6 +365,7 @@ enum ScreenshotShelfExportAction {
         }
         dragButton.onDrag = { [weak self] delta in self?.dragToolbar(by: delta) }
         dragButton.onDragEnded = { [weak self] in self?.toolbarDragStart = nil }
+        toolbarUI.addDeliverySlot()
         toolbar.addArrangedSubview(dragButton); actionButtons[.drag]=dragButton
         colorPanelObservers.append(NotificationCenter.default.addObserver(forName:ScreenshotToolbarPreferences.changed,object:self.toolbarPreferences,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {self?.applyToolbarPreferences()}
@@ -367,8 +382,10 @@ enum ScreenshotShelfExportAction {
             return consumed ? nil:event
         }
         canvas.onChange={ [weak self] in
-            self?.invalidateImageTranslationIfEdited()
-            self?.updateControls()
+            guard let self else { return }
+            if self.canvas.tool != .mosaic { self.cancelRedaction(refresh: false) }
+            self.invalidateImageTranslationIfEdited()
+            self.updateControls()
         }
         canvas.onInteraction = { [weak self] in self?.dismissColorPanel() }
         selectionOverlay?.onInteraction = { [weak self] in self?.dismissColorPanel() }
@@ -385,6 +402,7 @@ enum ScreenshotShelfExportAction {
             return true
         }
         selectionOverlay?.onSelectionChanged = { [weak self] in
+            self?.cancelRedaction()
             self?.imageTranslationSelectionDidChange()
             self?.refreshSelectionSize()
             self?.positionToolbar()
@@ -432,6 +450,7 @@ enum ScreenshotShelfExportAction {
     }
     private func finishEditingWindows() {
         guard !editingFinished else{return};editingFinished=true
+        cancelRedaction(refresh: false)
         imageTranslationSelectionTask?.cancel()
         imageTranslation.onChange = nil
         canvas.setImageTranslationScanning(false)
@@ -470,7 +489,10 @@ enum ScreenshotShelfExportAction {
               let stack = content.subviews.first as? NSStackView else { return }
         let translationWidth = isImageTranslationActive
             ? translationToolbarUI.primary.fittingSize.width + Design.ScreenshotEditor.toolbarBarInset * 2 : nil
-        activeToolbarUI.fitVisibleContent(maximumOptionsWidth: translationWidth)
+        let contentWidth = window?.contentView?.bounds.width ?? editorContext.screenFrame.width
+        let screenWidth = window?.screen?.visibleFrame.width ?? editorContext.screenFrame.width
+        let available = min(contentWidth, screenWidth) - Design.Space.s * 2
+        activeToolbarUI.fitVisibleContent(maximumOptionsWidth: translationWidth, maximumPrimaryWidth: available)
         content.layoutSubtreeIfNeeded()
         toolbarPanel.setContentSize(stack.fittingSize)
         content.layoutSubtreeIfNeeded()
@@ -584,6 +606,7 @@ enum ScreenshotShelfExportAction {
         selectionOverlay?.setAccessibilityLabel(L10n.text("screenshotSelectionDragTheBorderOrAny"))
         sizeToolbar.refreshInterfaceLanguage()
         dragButton.updateLocalizedLabel(L10n.text("dragToolbar"))
+        toolbarUI.deliveryButtons.refresh()
         colorWell.setAccessibilityLabel(L10n.text("annotationColor"))
         colorWell.toolTip = L10n.text("annotationColor")
         let labeledControls: [(NSControl, String)] = [
@@ -631,6 +654,7 @@ enum ScreenshotShelfExportAction {
             CATransaction.commit(); NSAnimationContext.endGrouping()
             synchronizingToolControls = false
         }
+        updateRedactionControl()
         for (action,button) in actionButtons {
             button.isHidden = !toolbarPreferences.item(action).visible || (isPinEditing && (action == .pin || action == .scroll))
             let title: String
@@ -708,9 +732,74 @@ enum ScreenshotShelfExportAction {
         guard let chosen = ScreenshotEditorTool(rawValue: sender.tag) else { return }
         canvas.commitText()
         canvas.tool = canvas.tool == chosen ? nil : chosen
+        if canvas.tool != .mosaic { cancelRedaction(refresh: false) }
         if let current = canvas.tool { preferences.options(for: current).apply(to: canvas, tool: current) }
         canvas.selected = nil; canvas.needsDisplay = true; updateControls()
     }
+    private func updateRedactionControl() {
+        redactButton.isHidden = !allowsOneClickRedaction || canvas.tool != .mosaic || isImageTranslationActive
+        redactButton.isEnabled = redactionTask == nil
+        let title = L10n.text(redactionTask == nil ? "capture.redact" : "capture.redact.scanning")
+        redactButton.title = title
+        redactButton.updateLocalizedLabel(title)
+    }
+
+    @objc func redactSensitiveRegions() {
+        guard allowsOneClickRedaction, canvas.tool == .mosaic, !editingFinished, redactionTask == nil else { return }
+        redactionFeedback?.close()
+        let image = canvas.image
+        let generation = redactionGeneration
+        let recognize = recognizeSensitiveRegions
+        redactionActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.cancelRedaction() }
+        }
+        redactionTask = Task { [weak self] in
+            do {
+                let boxes = try await recognize(image)
+                while let self, !self.canvas.canApplyDetectedRedactions {
+                    try Task.checkCancellation()
+                    try await Task.sleep(for: .milliseconds(40))
+                }
+                try Task.checkCancellation()
+                guard let self, self.redactionGeneration == generation else { return }
+                self.cancelRedaction()
+                if boxes.isEmpty {
+                    self.showRedactionFeedback("capture.redact.noMatches")
+                } else {
+                    self.canvas.addDetectedRedactions(boxes)
+                }
+            } catch {
+                guard !Task.isCancelled, let self, self.redactionGeneration == generation else { return }
+                self.cancelRedaction()
+                self.showRedactionFeedback(error is ScreenshotRedactionError ? "capture.redact.unavailable" : "capture.redact.failed")
+            }
+        }
+        updateControls()
+    }
+
+    private func cancelRedaction(refresh: Bool = true) {
+        redactionFeedback?.close()
+        guard let redactionTask else { return }
+        redactionGeneration = UUID()
+        redactionTask.cancel()
+        self.redactionTask = nil
+        if let redactionActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(redactionActivationObserver)
+            self.redactionActivationObserver = nil
+        }
+        if refresh { updateControls() }
+    }
+
+    private func showRedactionFeedback(_ key: String) {
+        guard let owner = redactButton.window, !redactButton.isHidden else { return }
+        let anchor = owner.convertToScreen(redactButton.convert(redactButton.bounds, to: nil))
+        let feedback = redactionFeedback ?? ScreenshotFeedback()
+        redactionFeedback = feedback
+        feedback.show(L10n.text(key), near: anchor, above: owner)
+    }
+
     private func saveToolOptions() {
         guard let tool = canvas.tool else { return }
         preferences.save(ScreenshotToolOptions(canvas: canvas, tool: tool), for: tool)
@@ -852,6 +941,7 @@ enum ScreenshotShelfExportAction {
         case .save: saveImage()
         case .ocr: ocrImage()
         case .pin: pinImage()
+        case .deliver(let request): deliverScreenshot(request)
         }
     }
     private func exportOutput(archiveValidation: ((Bool) -> Void)? = nil) -> NSImage? {
@@ -880,9 +970,32 @@ enum ScreenshotShelfExportAction {
         didExport(output.image, playsCompletionSound: playsCompletionSound)
     }
 
+    func configureDelivery(_ targets: [ScreenshotDeliveryTarget], coordinator: ScreenshotDeliveryCoordinator) {
+        toolbarUI.deliveryButtons.setTargets(targets) { [weak self, weak coordinator] target, button in
+            guard let self, let coordinator, !self.editingFinished, !self.isImageTranslationActive else { return }
+            self.deliverScreenshot(coordinator.begin(target, from: button))
+        }
+        fitToolbar()
+    }
+
+    private func copyOutput() -> (image: NSImage, archive: Bool)? {
+        guard !editingFinished, let output = outputForShelfAction(.copy), clipboardWriter(output.image) else { return nil }
+        return output
+    }
+
     @objc private func copyImage() {
-        guard let output = outputForShelfAction(.copy), clipboardWriter(output.image) else { return }
+        guard let output = copyOutput() else { return }
         completeShelfAction(.copy, output: output)
+    }
+
+    private func deliverScreenshot(_ request: ScreenshotDeliveryRequest) {
+        guard !editingFinished else { return }
+        guard let output = copyOutput() else { request.cancel(); return }
+        let lease = NSPasteboard.general.changeCount
+        let owner = window
+        onDeliveryCopy?()
+        completeShelfAction(.copy, output: output)
+        request.copied(clipboardLease: lease, editorWindow: owner)
     }
     @objc private func shareImage(_ sender:NSButton) {
         guard let image = exportOutput() else { return }
@@ -1026,7 +1139,7 @@ enum ScreenshotShelfExportAction {
         imageTranslationStatus.stringValue = message
         imageTranslationStatus.toolTip = message.isEmpty ? nil : message
         translationToolbarUI.hasOptions = issue != nil
-        guard let surface = translationToolbarUI.arrangedSubviews.last else { return }
+        guard let surface = translationToolbarUI.optionsSurface else { return }
         if issue == nil { surface.layer?.removeAnimation(forKey: "imageTranslationStatus") }
         if issue != nil, !wasVisible, !Design.Motion.reduced {
             let fade = CABasicAnimation(keyPath: "opacity")
@@ -1053,6 +1166,7 @@ enum ScreenshotShelfExportAction {
     @objc func beginImageTranslation() {
         guard makeImageTranslationPlan != nil, !isPinEditing, !editingFinished, !imageTranslation.isRunning,
               selectionOverlay?.isDraggingSelection != true else { return }
+        cancelRedaction(refresh: false)
         imageTranslationSelectionChanged = false
         imageTranslationSelectionTask?.cancel()
         imageTranslationSelectionTask = nil
@@ -1780,6 +1894,24 @@ enum ScreenshotShelfExportAction {
         updateOutputClip()
         needsDisplay = true
     }
+    var canApplyDetectedRedactions: Bool {
+        baseline == nil && document.preview == nil && !document.isGrouping && !draggingRegion
+    }
+
+    func addDetectedRedactions(_ boxes: [CGRect]) {
+        let existing = document.visible.filter { $0.tool == .mosaic }.map(\.rect)
+        let strokes = ScreenshotRedactionScanner.unique(boxes, excluding: existing).map { box in
+            var stroke = ScreenshotEditorStroke(id: UUID(), tool: .mosaic, start: box.origin,
+                                               end: CGPoint(x: box.maxX, y: box.maxY), color: color, width: width, opacity: 1)
+            stroke.blurred = blurred
+            return stroke
+        }
+        guard !strokes.isEmpty else { return }
+        document.commitBatch(strokes)
+        needsDisplay = true
+        onChange?()
+    }
+
     @discardableResult func deleteSelected()->Bool {
         guard textView == nil,!placingAnnotation,let selected else{return false}
         endParameterChange();document.delete(selected)

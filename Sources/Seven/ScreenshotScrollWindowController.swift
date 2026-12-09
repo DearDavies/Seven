@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-enum ScreenshotScrollAction { case edit, copy, save, ocr, pin }
+enum ScreenshotScrollAction: Equatable { case edit, copy, save, ocr, pin, deliver(ScreenshotDeliveryRequest) }
 
 @MainActor protocol ScreenshotScrollEventMonitoring {
     func addGlobal(matching mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> Void) -> Any?
@@ -164,6 +164,7 @@ private actor ScreenshotScrollProcessor {
             self.toolbarPanel.setFrameOrigin(ScreenshotScrollLayout.clamped(origin, size: self.toolbarPanel.frame.size, to: self.screenFrame))
             self.positionPreview()
         }
+        toolbar.addDeliverySlot()
         toolbar.primary.addArrangedSubview(drag);actionButtons[.drag]=drag
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false
         progress.widthAnchor.constraint(equalToConstant: Design.Icon.action).isActive = true
@@ -174,7 +175,7 @@ private actor ScreenshotScrollProcessor {
         toolbar.options.addArrangedSubview(statusLabel)
         statusLabel.lineBreakMode = .byTruncatingTail
         toolbar.fitVisibleContent(maximumOptionsWidth: previewScreen.width - Design.Space.s*2)
-        if let statusBar = toolbar.arrangedSubviews.last {
+        if let statusBar = toolbar.optionsSurface {
             toolbar.removeArrangedSubview(statusBar); statusBar.removeFromSuperview()
             statusPanel.contentView = statusBar; statusPanel.setContentSize(statusBar.fittingSize)
         }
@@ -249,6 +250,7 @@ private actor ScreenshotScrollProcessor {
         previewScroll.setAccessibilityLabel(L10n.text("scrollingScreenshotPreviewScrollToViewIt"))
         statusLabel.stringValue = statusMessage.text
         dragButton.updateLocalizedLabel(L10n.text("dragToolbar"))
+        toolbar.deliveryButtons.refresh()
         updateToolbar()
     }
 
@@ -270,7 +272,8 @@ private actor ScreenshotScrollProcessor {
             }
             button.updateLocalizedLabel(title, toolTip: key.isEmpty ? title : L10n.format("shortcutHint", title, key))
         }
-        toolbar.fitVisibleContent(maximumOptionsWidth:previewScreen.width-Design.Space.s*2)
+        toolbar.fitVisibleContent(maximumOptionsWidth: previewScreen.width - Design.Space.s*2,
+                                  maximumPrimaryWidth: previewScreen.width - Design.Space.s*2)
         toolbarPanel.setContentSize(toolbar.fittingSize)
         toolbar.layoutSubtreeIfNeeded()
         toolbar.updateShadow()
@@ -532,7 +535,8 @@ private actor ScreenshotScrollProcessor {
         statusIsError = error
         statusLabel.stringValue = message.text
         statusLabel.textColor = error ? palette.error : palette.ink
-        toolbar.fitVisibleContent(maximumOptionsWidth: previewScreen.width - Design.Space.s*2); toolbarPanel.setContentSize(toolbar.fittingSize)
+        toolbar.fitVisibleContent(maximumOptionsWidth: previewScreen.width - Design.Space.s*2, maximumPrimaryWidth: previewScreen.width - Design.Space.s*2)
+        toolbarPanel.setContentSize(toolbar.fittingSize)
         positionStatus()
         toolbarPanel.setFrameOrigin(ScreenshotScrollLayout.clamped(toolbarPanel.frame.origin, size: toolbarPanel.frame.size, to: screenFrame))
         positionPreview()
@@ -568,6 +572,14 @@ private actor ScreenshotScrollProcessor {
         if active { timer?.invalidate(); timer = nil }
         else { lastActivity = .distantPast; directionHint = 0 }
     }
+    func configureDelivery(_ targets: [ScreenshotDeliveryTarget], coordinator: ScreenshotDeliveryCoordinator) {
+        toolbar.deliveryButtons.setTargets(targets) { [weak self, weak coordinator] target, button in
+            guard let self, let coordinator, !self.stopped, !self.sharingServiceActive else { return }
+            self.finish(.deliver(coordinator.begin(target, from: button)))
+        }
+        updateToolbar()
+    }
+
     @objc private func editImage() { finish(.edit) }
     @objc private func copyImage() { finish(.copy) }
     @objc private func saveImage() { finish(.save) }
@@ -576,6 +588,7 @@ private actor ScreenshotScrollProcessor {
     private func finish(_ action: ScreenshotScrollAction) {
         guard !stopped else { return }
         stopped = true; outputAction = action; removeInputs()
+        toolbar.deliveryButtons.setBusy(true)
         toolbar.options.insertArrangedSubview(progress, at: 0)
         progress.startAnimation(nil); setStatus(.key("finishingScrollingScreenshot")); outputButtons.forEach { $0.isEnabled = false }
         let token = generation, processor = processor, inFlight = sampling, stream = streamTask, buffer = streamBuffer
@@ -621,7 +634,10 @@ private actor ScreenshotScrollProcessor {
                 self.preview.content = nil
                 self.completed(ScreenshotBandImage(content, scale: self.scale).makeImage())
                 self.close()
-            } else { self.setStatus(.key("noScreenshotIsAvailableExitAndSelect"), error: true) }
+            } else {
+                if case .deliver(let request) = action { request.cancel() }
+                self.setStatus(.key("noScreenshotIsAvailableExitAndSelect"), error: true)
+            }
         }
     }
     @objc private func cancelCapture() { close() }
@@ -630,7 +646,10 @@ private actor ScreenshotScrollProcessor {
     private func cleanUp() {
         guard !cleanedUp else { return }
         cleanedUp = true
-        if !delivered { trace?.record(.cancelled,generation:generation) }
+        if !delivered {
+            if case .deliver(let request) = outputAction { request.cancel() }
+            trace?.record(.cancelled,generation:generation)
+        }
         stopped = true; generation = UUID(); removeInputs(); clearRecovery()
         preview.content = nil; preview.viewport = nil
         processor = ScreenshotScrollProcessor()

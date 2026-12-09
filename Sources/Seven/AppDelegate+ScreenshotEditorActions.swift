@@ -6,7 +6,11 @@ enum ScreenshotEditorSource: CaseIterable {
 
 extension AppDelegate {
     func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
-                                   captureRect: CGRect? = nil) {
+                                   captureRect: CGRect? = nil, deliveryTargets: [ScreenshotDeliveryTarget] = []) {
+        editor.allowsOneClickRedaction = source == .screenshot || source == .scrollingScreenshot || source == .pin
+        if source == .screenshot || source == .scrollingScreenshot {
+            editor.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
+        }
         if source == .screenshot || source == .scrollingScreenshot || source == .shelf {
             editor.canOfferScreenshotShelfExport = { [weak self] in self?.screenshotShelfPreferences.isEnabled == true }
             editor.onScreenshotShelfExport = { [weak self] _, image, savedFile in
@@ -45,12 +49,12 @@ extension AppDelegate {
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
             editor.onScroll = { [weak editor, weak self] _ in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
-                editor?.close(); self.startScrollCapture(in: currentRect)
+                editor?.close(); self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
             }
         }
 
     }
-    func startScrollCapture(in rect: CGRect) {
+    func startScrollCapture(in rect: CGRect, deliveryTargets: [ScreenshotDeliveryTarget]) {
         hideScreenshotShelf()
         let activeID = UUID()
         let controller = ScreenshotScrollWindowController(rect: rect, sessionID: activeID) { [weak self] image in
@@ -58,10 +62,12 @@ extension AppDelegate {
             let screen = capture.backgroundFrame?.screenFrame ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) })?.frame ?? rect
             let context = ScreenshotCenteredEditorContext(screenFrame: screen, background: capture.backgroundFrame?.image)
             let result = ScreenshotEditorWindowController(image: image, context: .centered(context))
-            self.configureScreenshotEditor(result, source: .scrollingScreenshot)
+            self.configureScreenshotEditor(result, source: .scrollingScreenshot, deliveryTargets: deliveryTargets)
+            result.onDeliveryCopy = { [weak self] in self?.frozenScreenshotCapture.rememberArea(rect, on: screen) }
             let action = capture.outputAction
             self.presentScreenshotEditor(result); result.performScrollAction(action)
         }
+        controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         scrollCapture = controller
         ScreenshotAuxiliaryWindows.show(controller, activateApplication: false) { [weak self] in
             if self?.scrollCapture?.sessionID == activeID { self?.scrollCapture = nil }

@@ -649,6 +649,33 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(captures, 2, "最终内容采样一次，背景另采一次，始终排除采集控件")
     }
 
+    @MainActor func testDeliveryButtonFinishesLongCaptureWithItsOriginalTarget() async throws {
+        _ = NSApplication.shared
+        let image = try frame(offset: 0).image
+        let coordinator = ScreenshotDeliveryCoordinator()
+        let target = ScreenshotDeliveryTarget(
+            identity: .init(bundleID: "com.example.destination", pid: 42, launched: nil),
+            name: "Example", icon: NSImage(), isRunning: { true }, activate: {}
+        )
+        let completed = expectation(description: "stitched image is ready for delivery")
+        let controller = ScreenshotScrollWindowController(
+            rect: CGRect(x: 100, y: 100, width: 420, height: 300), capture: { _, _ in image }
+        ) { output in
+            XCTAssertNotNil(output.screenshotBands)
+            completed.fulfill()
+        }
+        defer { controller.close(); coordinator.cancel() }
+        controller.configureDelivery([target], coordinator: coordinator)
+        let group = try XCTUnwrap(capturePanelViews(in: controller).compactMap { $0 as? ScreenshotDeliveryButtons }.first)
+        let button = try XCTUnwrap(group.arrangedSubviews.first as? NSButton)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(button.action), to: button.target, from: button))
+        await fulfillment(of: [completed], timeout: 1)
+        guard case .deliver(let request) = controller.outputAction else {
+            return XCTFail("Expected delivery after finishing the captured content")
+        }
+        XCTAssertEqual(request.target.identity, target.identity)
+    }
+
     @MainActor func testFinishingWithoutAnyCapturedFrameShowsFailureAndKeepsCancelAvailable() async throws {
         _ = NSApplication.shared
         let delivered = expectation(description: "没有帧时不能交付空图")

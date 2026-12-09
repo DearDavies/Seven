@@ -51,13 +51,15 @@ import AppKit
         drawPixels(context)
     }
 
-    func bitmap(rows: Range<Int>) -> CGContext? {
+    func bitmap(rows: Range<Int>, columns: Range<Int>? = nil) -> CGContext? {
+        let columns = columns ?? 0..<width
         guard !rows.isEmpty, rows.lowerBound >= 0, rows.upperBound <= height,
-              let context = CGContext(data: nil, width: width, height: rows.count, bitsPerComponent: 8,
-                                      bytesPerRow: width * 4, space: colorSpace,
+              !columns.isEmpty, columns.lowerBound >= 0, columns.upperBound <= width,
+              let context = CGContext(data: nil, width: columns.count, height: rows.count, bitsPerComponent: 8,
+                                      bytesPerRow: columns.count * 4, space: colorSpace,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
-        context.translateBy(x: 0, y: CGFloat(rows.upperBound - height))
+        context.translateBy(x: -CGFloat(columns.lowerBound), y: CGFloat(rows.upperBound - height))
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
         defer { NSGraphicsContext.current = previous }

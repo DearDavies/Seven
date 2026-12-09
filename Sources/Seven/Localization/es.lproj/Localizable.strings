@@ -777,3 +777,17 @@
 "screenshotShelf.keepOpen" = "Mantener abierto";
 "screenshotShelf.countOfLimit" = "Historial de capturas: %lld de %lld guardadas";
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";
+
+"capture.deliver.setting" = "Enviar a apps recientes";
+"capture.deliver.explanation" = "Muestra las apps activas recientemente en la barra de capturas. Haz clic en un icono para copiar la captura y pegarla en esa app.";
+"capture.deliver.off" = "Desactivado";
+"capture.deliver.appCount" = "%d";
+"capture.deliver.toApp" = "Enviar y pegar en %@";
+"capture.deliver.manualPaste" = "Captura copiada. Pulsa ⌘V para pegarla.";
+"capture.deliver.switchFailed" = "Captura copiada. No se pudo cambiar a %@.";
+"capture.deliver.clipboardChanged" = "El portapapeles cambió y se omitió el pegado automático.";
+"capture.redact" = "Ocultar datos sensibles";
+"capture.redact.scanning" = "Reconociendo…";
+"capture.redact.noMatches" = "No se han detectado datos sensibles.";
+"capture.redact.unavailable" = "No se pudo leer la captura para ocultar datos.";
+"capture.redact.failed" = "Falló el reconocimiento de texto. Inténtalo de nuevo.";

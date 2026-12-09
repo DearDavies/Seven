@@ -42,6 +42,10 @@ extension SettingsView {
             }
             SettingsGroup(L10n.text("actions")) {
                 smartSelectionToggle($smartSelectionEnabled)
+                SettingsPickerRow(L10n.text("capture.deliver.setting"), selection: $screenshotDeliveryAppCount,
+                                  explanation: L10n.text("capture.deliver.explanation")) {
+                    ForEach(ScreenshotDeliveryAppCount.allCases) { Text($0.title).tag($0) }
+                }
                 SettingsPickerRow(L10n.text("doubleClick"),selection:$screenshotDoubleClick) {ForEach(ScreenshotDoubleClickAction.allCases){Text($0.title).tag($0)}}
             }
         }.onChange(of:screenshotSaveLocation) {oldValue,newValue in

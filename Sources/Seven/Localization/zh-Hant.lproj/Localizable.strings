@@ -777,3 +777,17 @@
 "screenshotShelf.keepOpen" = "保持展開";
 "screenshotShelf.countOfLimit" = "截圖歷史：%lld / %lld 張";
 "screenshotShelf.copyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出 PNG。";
+
+"capture.deliver.setting" = "一鍵送達最近使用的 App";
+"capture.deliver.explanation" = "截圖工具列會顯示最近使用的 App 圖示，按一下就會自動複製並貼到該 App。";
+"capture.deliver.off" = "關閉";
+"capture.deliver.appCount" = "%d 個";
+"capture.deliver.toApp" = "送達並貼到 %@";
+"capture.deliver.manualPaste" = "截圖已複製，請按 ⌘V 貼上。";
+"capture.deliver.switchFailed" = "截圖已複製，無法切換到 %@。";
+"capture.deliver.clipboardChanged" = "剪貼簿已變更，未自動貼上。";
+"capture.redact" = "一鍵打碼";
+"capture.redact.scanning" = "辨識中…";
+"capture.redact.noMatches" = "未偵測到敏感資訊。";
+"capture.redact.unavailable" = "無法讀取截圖以進行打碼。";
+"capture.redact.failed" = "文字辨識失敗，請再試一次。";

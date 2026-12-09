@@ -4,7 +4,14 @@ import AppKit
 final class ScreenshotEditorToolbar: NSStackView {
     let primary = NSStackView()
     let options = NSStackView()
-    var hasOptions = true { didSet { arrangedSubviews.last?.isHidden = !hasOptions } }
+    private(set) var optionsSurface: NSView?
+    var hasOptions = true { didSet { optionsSurface?.isHidden = !hasOptions } }
+    let deliveryButtons = ScreenshotDeliveryButtons()
+    private let deliverySlot = NSStackView()
+    private let deliveryDivide = ScreenshotToolbarDivider()
+    private let deliveryOverflow = NSStackView()
+    private var deliverySurface: NSView?
+
     private var primaryWidth: NSLayoutConstraint?
     private var optionsWidth: NSLayoutConstraint?
 
@@ -21,6 +28,7 @@ final class ScreenshotEditorToolbar: NSStackView {
         options.alignment = .centerY
         options.spacing = Design.ScreenshotEditor.toolbarOptionsSpacing
         let primaryBar = Self.bar(containing: primary), optionsBar = Self.bar(containing: options, compact: compactStatus)
+        optionsSurface = optionsBar
         addArrangedSubview(primaryBar); addArrangedSubview(optionsBar)
         optionsBar.heightAnchor.constraint(equalToConstant: compactStatus ? Design.ScreenshotEditor.sizeToolbarHeight : Design.ScreenshotEditor.toolbarOptionsHeight).isActive = true
         primaryWidth = primaryBar.widthAnchor.constraint(equalToConstant: 1)
@@ -53,11 +61,47 @@ final class ScreenshotEditorToolbar: NSStackView {
         return bar
     }
 
-    func fitVisibleContent(maximumOptionsWidth: CGFloat? = nil) {
+    func addDeliverySlot() {
+        deliverySlot.orientation = .horizontal
+        deliverySlot.alignment = .centerY
+        deliverySlot.spacing = Design.Space.s
+        deliveryDivide.boxType = .separator
+        deliveryDivide.widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerWidth).isActive = true
+        deliveryDivide.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerHeight).isActive = true
+        deliverySlot.addArrangedSubview(deliveryDivide)
+        deliverySlot.addArrangedSubview(deliveryButtons)
+        deliverySlot.isHidden = true
+        primary.addArrangedSubview(deliverySlot)
+
+        deliveryOverflow.orientation = .horizontal
+        deliveryOverflow.alignment = .centerY
+        let surface = Self.bar(containing: deliveryOverflow)
+        insertArrangedSubview(surface, at: 1)
+        surface.isHidden = true
+        deliverySurface = surface
+    }
+
+    func fitVisibleContent(maximumOptionsWidth: CGFloat? = nil, maximumPrimaryWidth: CGFloat? = nil) {
         var seen=false,pending:NSBox?
         for view in primary.arrangedSubviews {
             if let box=view as? NSBox {box.isHidden=true;pending=box}
-            else if !view.isHidden {if seen {pending?.isHidden=false};pending=nil;seen=true}
+            else if !view.isHidden && view !== deliverySlot {if seen {pending?.isHidden=false};pending=nil;seen=true}
+        }
+        if let deliverySurface {
+            let hasTargets = !deliveryButtons.arrangedSubviews.isEmpty
+            deliverySlot.isHidden = true
+            let insets = Design.ScreenshotEditor.toolbarBarInset * 2
+            let groupWidth = deliveryButtons.fittingSize.width + deliveryDivide.fittingSize.width
+                + deliverySlot.spacing + primary.spacing
+            let fits = primary.fittingSize.width + insets + groupWidth <= (maximumPrimaryWidth ?? .infinity)
+            let destination = fits ? deliverySlot : deliveryOverflow
+            if deliveryButtons.superview !== destination {
+                (deliveryButtons.superview as? NSStackView)?.removeArrangedSubview(deliveryButtons)
+                deliveryButtons.removeFromSuperview()
+                destination.addArrangedSubview(deliveryButtons)
+            }
+            deliverySlot.isHidden = !hasTargets || !fits
+            deliverySurface.isHidden = !hasTargets || fits
         }
         primaryWidth?.constant = primary.fittingSize.width + Design.ScreenshotEditor.toolbarBarInset * 2
         let target = options.fittingSize.width + Design.ScreenshotEditor.toolbarBarInset * 2

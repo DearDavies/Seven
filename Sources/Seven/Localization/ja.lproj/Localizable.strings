@@ -777,3 +777,17 @@
 "screenshotShelf.keepOpen" = "開いたままにする";
 "screenshotShelf.countOfLimit" = "スクリーンショット履歴：%lld / %lld 枚";
 "screenshotShelf.copyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグで PNG を書き出します。";
+
+"capture.deliver.setting" = "最近使ったアプリに送信";
+"capture.deliver.explanation" = "スクリーンショットのツールバーに最近使ったアプリを表示します。アイコンをクリックすると、画像がコピーされてそのアプリに貼り付けられます。";
+"capture.deliver.off" = "オフ";
+"capture.deliver.appCount" = "%d 件";
+"capture.deliver.toApp" = "%@ に送信して貼り付け";
+"capture.deliver.manualPaste" = "スクリーンショットをコピーしました。⌘V で貼り付けてください。";
+"capture.deliver.switchFailed" = "スクリーンショットをコピーしました。%@ に切り替えられませんでした。";
+"capture.deliver.clipboardChanged" = "クリップボードが変更されたため、自動貼り付けを中止しました。";
+"capture.redact" = "機密情報を隠す";
+"capture.redact.scanning" = "認識中…";
+"capture.redact.noMatches" = "機密情報は検出されませんでした。";
+"capture.redact.unavailable" = "機密情報を隠すための画像を読み込めませんでした。";
+"capture.redact.failed" = "文字認識に失敗しました。もう一度お試しください。";
