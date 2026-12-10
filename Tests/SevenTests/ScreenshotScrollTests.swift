@@ -425,8 +425,6 @@ final class ScreenshotScrollTests: XCTestCase {
         let shadow = try XCTUnwrap(tools.toolbarShadow)
         XCTAssertTrue(shadow.ignoresMouseEvents)
         XCTAssertTrue(excludedWindows.contains(CGWindowID(shadow.windowNumber)))
-        let preview = try XCTUnwrap(previewScroller(in: controller).window)
-        XCTAssertTrue(excludedWindows.contains(CGWindowID(preview.windowNumber)))
 
         controller.close()
         XCTAssertFalse(shadow.isVisible)
@@ -756,6 +754,22 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(captures, 0, "取消完成任务后不能再捕获屏幕")
     }
 
+    func testStatusIsAnchoredTopLeftAndPreviewAvoidsBothPanels() throws {
+        let screen = CGRect(x: -1200, y: 100, width: 1200, height: 900)
+        let selection = CGRect(x: -1000, y: 300, width: 600, height: 450)
+        let size = CGSize(width: 250, height: Design.ScreenshotEditor.sizeToolbarHeight)
+        let status = ScreenshotScrollLayout.statusRect(size: size, selection: selection, screen: screen)
+        XCTAssertEqual(status.minX, selection.minX)
+        XCTAssertEqual(status.minY, selection.maxY + Design.Space.s)
+        let topSelection = CGRect(x: -1000, y: 300, width: 600, height: 690)
+        let inside = ScreenshotScrollLayout.statusRect(size: size, selection: topSelection, screen: screen)
+        XCTAssertEqual(inside.maxY, topSelection.maxY - Design.Space.s)
+        XCTAssertTrue(screen.contains(inside))
+        let tool = CGRect(x: -700, y: 250, width: 300, height: 40)
+        let space = try XCTUnwrap(ScreenshotScrollLayout.previewSpace(outside: selection, screen: screen, avoiding: tool, alsoAvoiding: status))
+        XCTAssertFalse(space.intersects(status)); XCTAssertFalse(space.intersects(tool))
+    }
+
     func testPreviewHeightUsesSelectionOnlyWhenItExceedsTheOldLimit() throws {
         let screen = CGRect(x: -1400, y: 100, width: 1440, height: 1100)
         let shortSelection = CGRect(x: -1320, y: 200, width: 800, height: 450)
@@ -769,8 +783,8 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(tallSpace.minX, tallSelection.maxX + Design.Space.s)
 
         let tallImage = CGSize(width: 200, height: 3000)
-        let panel = ScreenshotScrollLayout.previewRect(imageSize: tallImage, footerHeight: 40, within: tallSpace, beside: tallSelection)
-        XCTAssertEqual(panel.height, tallSelection.height, "预览图和底栏合计不超过选区高度")
+        let panel = try XCTUnwrap(ScreenshotScrollLayout.previewRect(imageSize: tallImage, within: tallSpace, beside: tallSelection))
+        XCTAssertEqual(panel.height, tallSelection.height, "预览框不超过选区高度")
 
         let lessRoom = CGRect(x: -1400, y: 100, width: 1440, height: 780)
         let constrainedSpace = try XCTUnwrap(ScreenshotScrollLayout.previewSpace(outside: tallSelection, screen: lessRoom))
@@ -778,22 +792,30 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertLessThan(constrainedSpace.height, tallSelection.height)
     }
 
-    @MainActor func testInitialPromptUsesPreviewPanelWithoutInterceptingInput() throws {
+    @MainActor func testEditorKeepsItsOverlayUntilScrollCaptureIsVisible() throws {
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.screens.first)
-        let selection = CGRect(x: screen.frame.midX - 50, y: screen.frame.midY - 40, width: 100, height: 80)
-        let controller = ScreenshotScrollWindowController(
-            rect: selection, capture: { _, _ in nil }, events: ScrollEventMock(), completed: { _ in }
+        let selection = CGRect(x: screen.visibleFrame.midX - 50, y: screen.visibleFrame.midY - 40, width: 100, height: 80)
+        let image = NSImage(cgImage: try frame(offset: 0).image, size: selection.size)
+        let editor = ScreenshotEditorWindowController(
+            image: image, context: .centered(.init(screenFrame: screen.frame, background: nil, placement: selection)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
         )
-        defer { controller.close() }
-        controller.showWindow(nil)
+        let app = AppDelegate()
+        defer { app.scrollCapture?.close(); editor.close() }
+        app.configureScreenshotEditor(editor, source: .screenshot, captureRect: selection)
+        app.presentScreenshotEditor(editor)
+        let editorWindow = try XCTUnwrap(editor.window)
+        XCTAssertTrue(editorWindow.isVisible)
+        var captureVisibleWhenEditingEnded = false
+        editor.onEditingEnded = {
+            captureVisibleWhenEditingEnded = app.scrollCapture?.window?.isVisible == true
+        }
 
-        let status = try statusLabel(in: controller)
-        let panel = try XCTUnwrap(previewScroller(in: controller).window)
-        XCTAssertTrue(status.window === panel)
-        XCTAssertTrue(panel.isVisible)
-        XCTAssertTrue(panel.ignoresMouseEvents)
-        XCTAssertEqual(status.stringValue, L10n.text("scrollUpOrDownInsideTheSelection"))
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("scrollImage"), to: editor, from: nil))
+        XCTAssertTrue(captureVisibleWhenEditingEnded, "编辑覆盖层退出时，长截图覆盖层必须已经显示")
+        XCTAssertFalse(editorWindow.isVisible)
+        XCTAssertTrue(app.scrollCapture?.window?.isVisible == true)
     }
 
     func testPreviewFitsOutsideSelectionOnOffsetDisplay() throws {
@@ -895,24 +917,23 @@ final class ScreenshotScrollTests: XCTestCase {
             CGRect(x: -1100,y: -150,width: 800,height: 500),
             CGRect(x: -1100,y: -480,width: 800,height: 500)
         ]
-        let footerHeight: CGFloat = 40
         for selection in selections {
             let toolbar = CGRect(x: selection.maxX-300,y: selection.minY-70,width: 300,height: 60)
             let space = try XCTUnwrap(ScreenshotScrollLayout.previewSpace(outside: selection, screen: screen, avoiding: toolbar))
             for size in [CGSize(width: 200,height: 100),CGSize(width: 200,height: 400),CGSize(width: 200,height: 3000)] {
-                let panel = ScreenshotScrollLayout.previewRect(imageSize: size, footerHeight: footerHeight, within: space, beside: selection)
+                let panel = try XCTUnwrap(ScreenshotScrollLayout.previewRect(imageSize: size, within: space, beside: selection))
                 XCTAssertTrue(screen.contains(panel)); XCTAssertFalse(selection.intersects(panel))
                 XCTAssertFalse(toolbar.intersects(panel))
                 let content = panel.insetBy(dx: Design.Space.s,dy: Design.Space.s)
-                XCTAssertLessThanOrEqual(content.height - footerHeight, content.width*size.height/size.width+0.001)
+                XCTAssertLessThanOrEqual(content.height,content.width*size.height/size.width+0.001)
             }
         }
         let selection = selections[0]
         let space = try XCTUnwrap(ScreenshotScrollLayout.previewSpace(outside: selection, screen: screen))
-        let first = ScreenshotScrollLayout.previewRect(imageSize: CGSize(width: 200,height: 100), footerHeight: footerHeight, within: space, beside: selection)
-        let longer = ScreenshotScrollLayout.previewRect(imageSize: CGSize(width: 200,height: 300), footerHeight: footerHeight, within: space, beside: selection)
+        let first = try XCTUnwrap(ScreenshotScrollLayout.previewRect(imageSize: CGSize(width: 200,height: 100),within:space,beside:selection))
+        let longer = try XCTUnwrap(ScreenshotScrollLayout.previewRect(imageSize: CGSize(width: 200,height: 300),within:space,beside:selection))
         XCTAssertGreaterThan(longer.height,first.height)
-        let tallest = ScreenshotScrollLayout.previewRect(imageSize: CGSize(width: 200,height: 3000), footerHeight: footerHeight, within: space, beside: selection)
+        let tallest = try XCTUnwrap(ScreenshotScrollLayout.previewRect(imageSize: CGSize(width: 200,height: 3000),within:space,beside:selection))
         XCTAssertTrue(space.contains(tallest))
     }
 
@@ -929,14 +950,9 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertTrue(screen.contains(panel.frame))
         XCTAssertGreaterThan(document.frame.height,scroller.contentSize.height)
         XCTAssertFalse(panel.ignoresMouseEvents, "预览必须能单独滚动查看")
-        let status = try statusLabel(in: controller)
-        XCTAssertTrue(status.window === panel)
-        let statusFrame = status.convert(status.bounds, to: nil)
-        XCTAssertLessThanOrEqual(statusFrame.maxY, scroller.convert(scroller.bounds, to: nil).minY)
         scroller.contentView.scroll(to:CGPoint(x:0,y:200))
         controller.sample(); await controller.sampling?.value
         XCTAssertEqual(scroller.contentView.bounds.minY,200,accuracy:0.01, "静止采样不能反复抢回用户预览位置")
-        XCTAssertEqual(status.convert(status.bounds, to: nil), statusFrame, "滚动预览时，底栏留在原位")
         let tools = try XCTUnwrap(controller.window?.childWindows?.first { $0.contentView is ScreenshotEditorToolbar })
         XCTAssertFalse(panel.frame.intersects(tools.frame))
     }

@@ -76,13 +76,13 @@ private actor ScreenshotScrollProcessor {
     private var toolbarObserver:NSObjectProtocol?
     private var actionButtons:[ScreenshotToolbarAction:NSButton]=[:]
     private let dragButton = ScreenshotToolbarDragButton()
-    private let toolbar = ScreenshotEditorToolbar()
+    private let toolbar = ScreenshotEditorToolbar(compactStatus: true)
     private let toolbarPanel = ScreenshotEditorToolsPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private let statusPanel = ScreenshotEditorToolsPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private let previewPanel = ScreenshotEditorToolsPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private let preview = ScreenshotScrollPreviewImage()
     private let previewScroll = NSScrollView()
-    private let statusLabel = NSTextField.wrappingLabel(L10n.text("scrollUpOrDownInsideTheSelection"), font: Design.Text.note.nsFont)
-    private let statusDivider = LayerBackedView(frame: .zero)
+    private let statusLabel = NSTextField(labelWithString: L10n.text("scrollUpOrDownInsideTheSelection"))
     private let progress = NSProgressIndicator()
     private var outputButtons: [NSButton] = []
     private var globalMonitor: Any?, localMonitor: Any?
@@ -136,9 +136,8 @@ private actor ScreenshotScrollProcessor {
         border.contentView = ScreenshotScrollBorder(frame: CGRect(origin: .zero, size: screenFrame.size), rect: rect.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY))
         super.init(window: border)
         border.delegate = self
-        toolbarPanel.title = L10n.text("scrollingScreenshotToolbar")
-        previewPanel.title = L10n.text("liveScrollingScreenshotPreview")
-        for panel in [toolbarPanel, previewPanel] {
+        toolbarPanel.title = L10n.text("scrollingScreenshotToolbar"); statusPanel.title = L10n.text("scrollingScreenshotStatus"); previewPanel.title = L10n.text("liveScrollingScreenshotPreview")
+        for panel in [toolbarPanel, statusPanel, previewPanel] {
             panel.isReleasedWhenClosed = false; panel.animationBehavior = .none; panel.becomesKeyOnlyIfNeeded = true
             panel.isOpaque = false; panel.backgroundColor = ThemePalette.clear
             panel.hasShadow = false; panel.hidesOnDeactivate = false; panel.level = NSWindow.Level(rawValue: border.level.rawValue+1)
@@ -176,10 +175,18 @@ private actor ScreenshotScrollProcessor {
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false
         progress.widthAnchor.constraint(equalToConstant: Design.Icon.action).isActive = true
         progress.heightAnchor.constraint(equalToConstant: Design.Icon.action).isActive = true
-        toolbar.hasOptions = false
-        toolbarPanel.contentView = toolbar
-        statusLabel.isSelectable = false
+        statusLabel.font = Design.Text.note.nsFont
         statusLabel.setAccessibilityLabel(L10n.text("scrollingScreenshotStatus"))
+        statusLabel.alignment = .center
+        toolbar.options.addArrangedSubview(statusLabel)
+        statusLabel.lineBreakMode = .byTruncatingTail
+        toolbar.fitVisibleContent(maximumOptionsWidth: previewScreen.width - Design.Space.s*2)
+        if let statusBar = toolbar.optionsSurface {
+            toolbar.removeArrangedSubview(statusBar); statusBar.removeFromSuperview()
+            statusPanel.contentView = statusBar; statusPanel.setContentSize(statusBar.fittingSize)
+        }
+        statusPanel.ignoresMouseEvents = true
+        toolbarPanel.contentView = toolbar; toolbarPanel.setContentSize(toolbar.fittingSize)
         preview.focusRingType = .none; previewScroll.focusRingType = .none
         preview.setAccessibilityElement(true)
         preview.setAccessibilityRole(.image)
@@ -189,11 +196,16 @@ private actor ScreenshotScrollProcessor {
         previewScroll.hasVerticalScroller = true; previewScroll.autohidesScrollers = true
         previewScroll.drawsBackground = false; OverlayScrollerPolicy.configure(previewScroll)
         previewScroll.setAccessibilityLabel(L10n.text("scrollingScreenshotPreviewScrollToViewIt"))
-        surface.addSubview(previewScroll)
-        surface.addSubview(statusDivider)
-        surface.addSubview(statusLabel)
-        previewPanel.contentView = surface
+        previewScroll.translatesAutoresizingMaskIntoConstraints = false; surface.addSubview(previewScroll)
+        NSLayoutConstraint.activate([
+            previewScroll.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: Design.Space.s),
+            previewScroll.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -Design.Space.s),
+            previewScroll.topAnchor.constraint(equalTo: surface.topAnchor, constant: Design.Space.s),
+            previewScroll.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -Design.Space.s)
+        ])
+        previewPanel.contentView = surface; previewPanel.ignoresMouseEvents = false
         ThemeManager.shared.register(self)
+        previewPanel.setFrame(.zero, display: false)
         updateToolbar()
         toolbarObserver=NotificationCenter.default.addObserver(forName:ScreenshotToolbarPreferences.changed,object:self.toolbarPreferences,queue:.main){[weak self] _ in MainActor.assumeIsolated{self?.updateToolbar()}}
         trace?.record(.started,generation:generation,rect:rect)
@@ -202,6 +214,7 @@ private actor ScreenshotScrollProcessor {
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
         toolbarPanel.orderFrontRegardless()
+        statusPanel.orderFrontRegardless()
         if !previewPanel.frame.isEmpty { previewPanel.orderFrontRegardless() }
         if !schedulesSamples && !stopped {
             schedulesSamples = true
@@ -219,7 +232,7 @@ private actor ScreenshotScrollProcessor {
                 return event
             }
             if let captureRegion, let makeFrameSource, let window {
-                let captureWindows = [window, toolbarPanel, previewPanel] + (toolbarPanel.childWindows ?? [])
+                let captureWindows = [window, toolbarPanel, statusPanel, previewPanel] + (toolbarPanel.childWindows ?? [])
                 let exclusions = Set(captureWindows.map { CGWindowID(clamping: $0.windowNumber) })
                 startStream(makeFrameSource(captureRegion, exclusions))
             } else {
@@ -237,6 +250,7 @@ private actor ScreenshotScrollProcessor {
     func refreshInterfaceLanguage() {
         window?.title = L10n.text("scrollingScreenshotArea")
         toolbarPanel.title = L10n.text("scrollingScreenshotToolbar")
+        statusPanel.title = L10n.text("scrollingScreenshotStatus")
         previewPanel.title = L10n.text("liveScrollingScreenshotPreview")
         statusLabel.setAccessibilityLabel(L10n.text("scrollingScreenshotStatus"))
         preview.setAccessibilityLabel(L10n.text("fullStitchedScreenshot"))
@@ -297,11 +311,12 @@ private actor ScreenshotScrollProcessor {
     }
     private func resizeToolbarAndPositionPanels() {
         let maximumWidth = previewScreen.width - Design.Space.s * 2
-        toolbar.fitVisibleContent(maximumPrimaryWidth: maximumWidth)
+        toolbar.fitVisibleContent(maximumOptionsWidth: maximumWidth, maximumPrimaryWidth: maximumWidth)
         toolbarPanel.setContentSize(toolbar.fittingSize)
         toolbar.layoutSubtreeIfNeeded()
         toolbar.updateShadow()
         positionToolbar()
+        positionStatus()
         positionPreview()
     }
 
@@ -323,9 +338,13 @@ private actor ScreenshotScrollProcessor {
         }
     }
 
-    private var pointerIsOverPreview: Bool {
-        previewPanel.isVisible && !previewPanel.ignoresMouseEvents && previewPanel.frame.contains(NSEvent.mouseLocation)
+    private func positionStatus() {
+        guard let content = statusPanel.contentView else { return }
+        statusPanel.setContentSize(content.fittingSize)
+        let frame = ScreenshotScrollLayout.statusRect(size: statusPanel.frame.size, selection: rect, screen: previewScreen)
+        statusPanel.setFrameOrigin(frame.origin)
     }
+    private var pointerIsOverPreview: Bool { previewPanel.isVisible && previewPanel.frame.contains(NSEvent.mouseLocation) }
     func wheel(_ event: NSEvent) {
         guard !stopped,!sharingServiceActive, event.window !== previewPanel, rect.contains(NSEvent.mouseLocation), !pointerIsOverPreview else { return }
         if event.deltaY != 0 { directionHint = event.deltaY < 0 ? 1 : -1 }
@@ -439,13 +458,21 @@ private actor ScreenshotScrollProcessor {
     private func present(_ update: ScreenshotScrollUpdate, frameHeight: Int, received: TimeInterval, id: Int) {
         let info = update.info
         let total = frameHeight + info.upper - info.lower
-        if let content = update.preview { preview.content = content }
+        if let content = update.preview {
+            preview.content = content
+            positionPreview()
+        }
         switch update.result {
         case .noMatch, .limitReached: preview.viewport = nil
         default:
             preview.viewport = CGRect(x: 0, y: CGFloat(info.position - info.lower) / CGFloat(total),
                                       width: 1, height: CGFloat(frameHeight) / CGFloat(total))
         }
+        if update.preview != nil || update.result == .movedWithinRange {
+            followViewport(info, frameHeight: frameHeight)
+            preview.recordNextDraw(sequence: id, generation: generation, received: received, trace: trace)
+        }
+
         switch update.result {
         case .addedPixels:
             clearRecovery()
@@ -473,13 +500,7 @@ private actor ScreenshotScrollProcessor {
             if needsRecovery {
                 clearRecovery()
                 setStatus(.key("foundTheSeamYouCanContinueScrolling"))
-            } else if update.preview != nil {
-                positionPreview()
             }
-        }
-        if update.preview != nil || update.result == .movedWithinRange {
-            followViewport(info, frameHeight: frameHeight)
-            preview.recordNextDraw(sequence: id, generation: generation, received: received, trace: trace)
         }
     }
 
@@ -504,38 +525,21 @@ private actor ScreenshotScrollProcessor {
         previewScroll.reflectScrolledClipView(previewScroll.contentView)
     }
     private func positionPreview() {
-        guard let space = ScreenshotScrollLayout.previewSpace(outside: rect, screen: previewScreen, avoiding: toolbarPanel.frame) else {
-            previewPanel.orderOut(nil)
-            return
+        guard let content = preview.content,
+              let space = ScreenshotScrollLayout.previewSpace(outside:rect,screen:previewScreen,avoiding:toolbarPanel.frame,alsoAvoiding:statusPanel.frame),
+              let frame = ScreenshotScrollLayout.previewRect(imageSize:content.size,within:space,beside:rect) else {
+            previewPanel.orderOut(nil); return
         }
-        let imageSize = preview.content?.size
-        let margin = Design.Space.s
-        let gap = Design.Space.xs
-        let width = space.width - 2 * margin
-        let dividerHeight = 1 / previewPanel.backingScaleFactor
-        let dividerSpace = imageSize == nil ? 0 : 2 * gap + dividerHeight
-        let labelBounds = CGRect(x: 0, y: 0, width: width, height: space.height - 2 * margin - dividerSpace)
-        let labelHeight = min(labelBounds.height, ceil(statusLabel.cell?.cellSize(forBounds: labelBounds).height ?? 0))
-        let footerHeight = labelHeight + dividerSpace
-        let frame = ScreenshotScrollLayout.previewRect(imageSize: imageSize, footerHeight: footerHeight, within: space, beside: rect)
         let previousY = previewScroll.contentView.bounds.minY
-
-        if previewPanel.frame != frame { previewPanel.setFrame(frame, display: false) }
-        statusLabel.frame = CGRect(x: margin, y: margin, width: width, height: labelHeight)
-        statusDivider.isHidden = imageSize == nil
-        previewScroll.isHidden = imageSize == nil
-        previewPanel.ignoresMouseEvents = imageSize == nil
-
-        if let imageSize {
-            statusDivider.frame = CGRect(x: margin, y: statusLabel.frame.maxY + gap, width: width, height: dividerHeight)
-            previewScroll.frame = CGRect(x: margin, y: margin + footerHeight, width: width, height: frame.height - 2 * margin - footerHeight)
-            let documentFrame = CGRect(x: 0, y: 0, width: width, height: width * imageSize.height / imageSize.width)
-            if preview.frame != documentFrame { preview.frame = documentFrame }
-            let maximumY = max(0, preview.frame.height - previewScroll.contentSize.height)
-            previewScroll.contentView.scroll(to: CGPoint(x: 0, y: min(previousY, maximumY)))
-            previewScroll.reflectScrolledClipView(previewScroll.contentView)
+        if previewPanel.frame != frame {
+            previewPanel.setFrame(frame, display: false)
+            previewPanel.contentView?.layoutSubtreeIfNeeded()
         }
-        if previewPanel.parent !== window, let window { window.addChildWindow(previewPanel, ordered: .above) }
+        let width = max(1,frame.width-Design.Space.s*2)
+        let documentFrame = CGRect(x: 0, y: 0, width: width, height: width * content.size.height / content.size.width)
+        if preview.frame != documentFrame { preview.frame = documentFrame }
+        previewScroll.contentView.scroll(to:CGPoint(x:0,y:min(previousY,max(0,preview.frame.height-previewScroll.contentSize.height))))
+        if previewPanel.parent !== window,let window { window.addChildWindow(previewPanel,ordered:.above) }
         if window?.isVisible == true, !previewPanel.isVisible { previewPanel.orderFrontRegardless() }
     }
     private var palette = ThemePalette.system
@@ -543,8 +547,7 @@ private actor ScreenshotScrollProcessor {
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
-        statusLabel.textColor = statusIsError ? palette.error : palette.inkSecondary
-        statusDivider.fillColor = palette.separator
+        statusLabel.textColor = statusIsError ? palette.error : palette.ink
     }
 
     private var statusMessage = LocalizedMessage.key("scrollUpOrDownInsideTheSelection")
@@ -554,18 +557,15 @@ private actor ScreenshotScrollProcessor {
         statusMessage = message
         statusIsError = error
         statusLabel.stringValue = message.text
-        statusLabel.textColor = error ? palette.error : palette.inkSecondary
-        positionPreview()
+        statusLabel.textColor = error ? palette.error : palette.ink
+        resizeToolbarAndPositionPanels()
     }
     @objc func resetCapture() {
         guard !stopped else { return }
         generation = UUID(); sharingTask?.cancel();sharingTask=nil;directionHint = 0; sampling?.cancel(); sampling = nil
         trace?.record(.reset,generation:generation)
         processor = ScreenshotScrollProcessor(); clearRecovery()
-        preview.content = nil; preview.viewport = nil; lastActivity = .distantPast
-        let resetMessage = LocalizedMessage.key("captureResetStitchingWillStartFromThe")
-        if statusMessage == resetMessage { positionPreview() }
-        setStatus(resetMessage)
+        preview.content = nil; preview.viewport = nil; lastActivity = .distantPast; setStatus(.key("captureResetStitchingWillStartFromThe"))
         if let streamBuffer { streamBuffer.restartFromLatest() } else { sample() }
     }
     @objc private func shareImage(_ sender:NSButton) {
@@ -676,7 +676,7 @@ private actor ScreenshotScrollProcessor {
         streamTask?.cancel(); streamTask = nil
         if let toolbarObserver {NotificationCenter.default.removeObserver(toolbarObserver);self.toolbarObserver=nil}
         sharingTask?.cancel();sharingTask=nil;sampling?.cancel(); finishing?.cancel(); sampling = nil; finishing = nil
-        for panel in [toolbarPanel, previewPanel] { window?.removeChildWindow(panel); panel.close() }
+        for panel in [toolbarPanel, statusPanel, previewPanel] { window?.removeChildWindow(panel); panel.close() }
     }
     private func removeInputs() {
         schedulesSamples = false
@@ -694,6 +694,13 @@ enum ScreenshotScrollLayout {
         return CGPoint(x:min(max(point.x,screen.minX+m),max(screen.minX+m,screen.maxX-size.width-m)),
                        y:min(max(point.y,screen.minY+m),max(screen.minY+m,screen.maxY-size.height-m)))
     }
+    /// Matches the standard screenshot size bar position: prefer above the selection's top-left, moving inside the top-left corner when space is tight.
+    static func statusRect(size: CGSize, selection: CGRect, screen: CGRect) -> CGRect {
+        let margin = Design.Space.s
+        let above = selection.maxY + margin
+        let y = above + size.height <= screen.maxY - margin ? above : selection.maxY - size.height - margin
+        return CGRect(origin: clamped(CGPoint(x: selection.minX, y: y), size: size, to: screen), size: size)
+    }
     private static func pieces(in area:CGRect,avoiding toolbar:CGRect)->[CGRect] {
         guard !area.isNull,!area.isEmpty else { return [] }
         let m = Design.Space.s,hit = toolbar.insetBy(dx:-m,dy:-m).intersection(area)
@@ -705,10 +712,9 @@ enum ScreenshotScrollLayout {
             CGRect(x:hit.maxX,y:area.minY,width:max(0,area.maxX-hit.maxX),height:area.height)
         ]
     }
-    static func previewSpace(outside rect:CGRect,screen:CGRect,avoiding toolbar:CGRect = .zero)->CGRect? {
+    static func previewSpace(outside rect:CGRect,screen:CGRect,avoiding toolbar:CGRect = .zero,alsoAvoiding status:CGRect = .zero)->CGRect? {
         let m = Design.Space.s,safe = screen.insetBy(dx:m,dy:m)
         let minimum = Design.ScreenshotScroll.minimumPreviewWidth+2*m
-        let maximumWidth = Design.ScreenshotScroll.previewWidth + 2 * m
         let maximumHeight = max(rect.height, Design.ScreenshotScroll.previewHeight + 2 * m)
         let slots = [
             CGRect(x:rect.maxX+m,y:safe.minY,width:max(0,safe.maxX-rect.maxX-m),height:safe.height),
@@ -717,19 +723,19 @@ enum ScreenshotScrollLayout {
             CGRect(x:safe.minX,y:safe.minY,width:safe.width,height:max(0,rect.minY-m-safe.minY))
         ]
         func fitting(_ area:CGRect)->[CGRect] {
-            pieces(in:area.intersection(safe),avoiding:toolbar).filter {
+            pieces(in:area.intersection(safe),avoiding:toolbar).flatMap { pieces(in:$0,avoiding:status) }.filter {
                 $0.width>=minimum && $0.height>=Design.ScreenshotScroll.minimumPreviewSpace
             }
         }
         var options: [CGRect] = []
         for (index,slot) in slots.enumerated() {
             for area in fitting(slot).sorted(by: { $0.width*$0.height > $1.width*$1.height }) {
-                let width = min(area.width, maximumWidth)
-                let height = min(area.height, maximumHeight)
+                let width = min(area.width,Design.ScreenshotScroll.previewWidth+2*m)
+                let height = min(area.height,maximumHeight)
                 let x = index == 0 ? area.minX : index == 1 ? area.maxX-width : min(max(rect.maxX-width,area.minX),area.maxX-width)
                 let y = min(max(rect.maxY-height,area.minY),area.maxY-height)
                 let candidate = CGRect(x:x,y:y,width:width,height:height)
-                if width == maximumWidth && height == maximumHeight { return candidate }
+                if width == Design.ScreenshotScroll.previewWidth+2*m && height == maximumHeight { return candidate }
                 options.append(candidate)
             }
         }
@@ -738,18 +744,19 @@ enum ScreenshotScrollLayout {
         let inside = rect.intersection(safe).insetBy(dx:m,dy:m)
         let fallback = fitting(inside).isEmpty ? fitting(safe) : fitting(inside)
         guard let area = fallback.max(by: { $0.width*$0.height < $1.width*$1.height }) else { return nil }
-        let width = min(area.width, maximumWidth)
-        let height = min(area.height, maximumHeight)
+        let width = min(area.width,Design.ScreenshotScroll.previewWidth+2*m)
+        let height = min(area.height,maximumHeight)
         return CGRect(x:min(max(rect.maxX-width-m,area.minX),area.maxX-width),
                       y:min(max(rect.maxY-height-m,area.minY),area.maxY-height),width:width,height:height)
     }
-    static func previewRect(imageSize: CGSize?, footerHeight: CGFloat, within space: CGRect, beside rect: CGRect) -> CGRect {
-        let margin = Design.Space.s
-        let width = space.width - 2 * margin
-        let imageHeight = imageSize.map { width * $0.height / $0.width } ?? 0
-        let height = min(space.height, imageHeight + footerHeight + 2 * margin)
-        let y = min(max(rect.maxY - height, space.minY), space.maxY - height)
-        return CGRect(x: space.minX, y: y, width: space.width, height: height)
+    static func previewRect(imageSize:CGSize,within space:CGRect,beside rect:CGRect)->CGRect? {
+        let m = Design.Space.s
+        guard imageSize.width>0,imageSize.height>0,space.width>=Design.ScreenshotScroll.minimumPreviewWidth+2*m else { return nil }
+        let width = min(space.width-2*m,Design.ScreenshotScroll.previewWidth)
+        let height = min(space.height,width*imageSize.height/imageSize.width+2*m)
+        let x = space.maxX<=rect.minX ? space.maxX-width-2*m : space.minX
+        let y = min(max(rect.maxY-height,space.minY),space.maxY-height)
+        return CGRect(x:x,y:y,width:width+2*m,height:height)
     }
 }
 

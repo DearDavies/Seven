@@ -53,7 +53,11 @@ extension AppDelegate {
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
             editor.onScroll = { [weak editor, weak self] _ in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
-                editor?.close(); self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
+                self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
+                guard let replacement = self.scrollCapture?.window, replacement.isVisible else { return }
+                replacement.displayIfNeeded()
+                editor?.close()
+                CATransaction.flush()
             }
         }
 
