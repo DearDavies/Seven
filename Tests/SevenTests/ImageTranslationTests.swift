@@ -1103,6 +1103,47 @@ final class ImageTranslationTests: XCTestCase {
         await fulfillment(of: [shown], timeout: 2)
     }
 
+    @MainActor func testClosingTranslatedSelectionHidesOverlayBeforeComparisonCloses() async throws {
+        _ = NSApplication.shared
+        let image = try fixture()
+        let screen = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let context = FrozenSelectionContext(screenFrame: screen, localSelection: screen, image: image)
+        let editor = ScreenshotEditorWindowController(image: NSImage(cgImage: image, size: screen.size),
+            context: .selection(context), preferences: .init())
+        defer { editor.close() }
+        let block = line("Network settings", y: 0.56)
+        editor.makeImageTranslationPlan = { self.testPlan(RecordingOnlineTranslator(result: "网络设置")) }
+        editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: [block])
+        editor.showWindow(nil)
+        editor.beginImageTranslation()
+
+        let window = try XCTUnwrap(editor.window as? ScreenshotEditorOverlayPanel)
+        let canvas = try XCTUnwrap((window.frozenBackdrop?.interaction as? ScreenshotEditorSelectionOverlay)?.canvas)
+        for _ in 0..<100 {
+            if canvas.allowsTranslationComparison { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(canvas.allowsTranslationComparison)
+        XCTAssertEqual(canvas.translationLayout?.replacedCount, 1)
+        let close = try XCTUnwrap(toolbarButton("cancelScreenshot", in: editor))
+        let point = CGPoint(x: canvas.bounds.width * 0.3, y: canvas.bounds.height * 0.6)
+        let shown = expectation(forNotification: NSPopover.didShowNotification, object: nil)
+        XCTAssertEqual(canvas.onTranslationBlockClick?(point, false), true)
+        await fulfillment(of: [shown], timeout: 2)
+
+        XCTAssertTrue(window.isVisible)
+        let closing = expectation(forNotification: NSPopover.willCloseNotification, object: nil) { _ in
+            MainActor.assumeIsolated {
+                XCTAssertFalse(window.isVisible, "The frozen overlay should be hidden before closing its comparison popover.")
+                return true
+            }
+        }
+        close.performClick(nil)
+        await fulfillment(of: [closing], timeout: 2)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertNil(window.contentView)
+    }
+
     @MainActor func testUntranslatedBlockDoesNotOpenComparison() async throws {
         _ = NSApplication.shared
         let editor = ScreenshotEditorWindowController(

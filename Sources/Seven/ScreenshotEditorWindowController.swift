@@ -449,12 +449,14 @@ enum ScreenshotShelfExportAction {
     }
     func windowWillClose(_ notification: Notification) { finishEditingWindows() }
     func windowDidResignKey(_ notification: Notification) {
-        guard !imageTranslationResizeKeys.isEmpty else { return }
+        guard !editingFinished, !imageTranslationResizeKeys.isEmpty else { return }
         imageTranslationResizeKeys.removeAll()
         translateUpdatedSelection()
     }
     private func finishEditingWindows() {
         guard !editingFinished else{return};editingFinished=true
+        // Hide the overlay and its child windows before dismissing popovers or changing the visible layers.
+        window?.orderOut(nil)
         cancelRedaction(refresh: false)
         imageTranslationSelectionTask?.cancel()
         imageTranslation.onChange = nil
@@ -483,8 +485,6 @@ enum ScreenshotShelfExportAction {
         if let sizePanel {
             window?.removeChildWindow(sizePanel); sizePanel.close(); self.sizePanel = nil
         }
-        // Order the overlay window off screen before clearing layer contents so the opaque window never flashes blank.
-        window?.orderOut(nil)
         selectionOverlay?.releaseBackingResources()
         selectionOverlay = nil
         centeredOverlay?.releaseFrame()
