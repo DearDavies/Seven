@@ -575,7 +575,7 @@
 "speechIsUnavailableFor" = "%1$@ 읽어주기를 사용할 수 없음";
 "spotlight" = "강조";
 "spotlightShape" = "강조 영역 모양";
-"stitchedPxHigh" = "연결됨 · 높이 %1$@ px";
+"stitchedPixelDimensions" = "연결됨 · %1$@ × %2$@ px";
 "stopFollowingLatestTranslation" = "최신 번역문 따라가기 중단";
 "straightHighlighter" = "직선 형광펜";
 "straightLine" = "직선";

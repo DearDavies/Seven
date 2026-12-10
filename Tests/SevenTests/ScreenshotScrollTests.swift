@@ -488,11 +488,11 @@ final class ScreenshotScrollTests: XCTestCase {
         defer { controller.close() }
         controller.showWindow(nil)
         let status = try statusLabel(in: controller)
-        let stitched = L10n.format("stitchedPxHigh", "88")
-        for _ in 0..<100 where status.stringValue != stitched {
+        let stitchedSize = "\(first.width) × 88 px"
+        for _ in 0..<100 where !status.stringValue.contains(stitchedSize) {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertEqual(status.stringValue, stitched)
+        XCTAssertTrue(status.stringValue.contains(stitchedSize), status.stringValue)
 
         controller.setSharingServiceActive(true)
         controller.setSharingServiceActive(false)

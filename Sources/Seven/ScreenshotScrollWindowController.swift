@@ -476,7 +476,8 @@ private actor ScreenshotScrollProcessor {
         switch update.result {
         case .addedPixels:
             clearRecovery()
-            setStatus(.key("stitchedPxHigh", .text(String(total))))
+            guard let size = update.preview?.size else { return }
+            setStatus(.key("stitchedPixelDimensions", .text(String(Int(size.width))), .text(String(total))))
         case .movedWithinRange:
             clearRecovery()
             setStatus(.key("thisAreaIsAlreadyCapturedKeepScrolling"))
