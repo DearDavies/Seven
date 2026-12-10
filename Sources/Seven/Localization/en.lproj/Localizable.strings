@@ -780,3 +780,22 @@
 "screenshotShelf.keepOpen" = "Keep Open";
 "screenshotShelf.countOfLimit" = "Screenshot history: %lld of %lld kept";
 "screenshotShelf.copyHint" = "Click to copy. ⌘-click to select several. Drag to export PNGs.";
+
+"capture.deliver.group" = "Quick Paste";
+"capture.deliver.enabled" = "Enable Quick Paste";
+"capture.deliver.setting" = "Destination Apps";
+"capture.deliver.explanation" = "Click an app icon in the screenshot toolbar. Seven copies the screenshot, switches to the app, and tries to paste it.";
+"capture.deliver.pickerExplanation" = "Select one or more apps. The toolbar shows up to three of your selected apps that are running, in order of recent use.";
+"capture.deliver.done" = "Done";
+"capture.deliver.windowRequirement" = "Keep the destination window open and unminimized. Paste into a field that accepts images.";
+"capture.deliver.chooseApps" = "Choose Apps…";
+"capture.deliver.addApps" = "Add Apps…";
+"capture.deliver.toApp" = "Send and paste into %@";
+"capture.deliver.manualPaste" = "Screenshot copied. Press ⌘V to paste.";
+"capture.deliver.switchFailed" = "Screenshot copied. Could not switch to %@.";
+"capture.deliver.clipboardChanged" = "The clipboard changed. Automatic paste was skipped.";
+"capture.redact" = "Redact sensitive info";
+"capture.redact.scanning" = "Scanning…";
+"capture.redact.noMatches" = "No sensitive information detected.";
+"capture.redact.unavailable" = "Could not read the screenshot for redaction.";
+"capture.redact.failed" = "Text recognition failed. Try again.";

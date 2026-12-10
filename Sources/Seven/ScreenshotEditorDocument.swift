@@ -209,7 +209,9 @@ struct ScreenshotEditorStroke: Equatable {
 
 /// Maintains edit history across versions of the same identity; layers stay in creation order without raising on preview/edit. undo excludes the history tail, and new edits truncate redo.
 struct ScreenshotEditorDocument {
-    private(set) var history: [ScreenshotEditorStroke] = []
+    private var operations: [[ScreenshotEditorStroke]] = []
+    var history: [ScreenshotEditorStroke] { operations.flatMap { $0 } }
+    private var appliedOperations: ArraySlice<[ScreenshotEditorStroke]> { operations.dropLast(undone) }
     private(set) var undone = 0
     var preview: ScreenshotEditorStroke?
     private(set) var isGrouping = false
@@ -217,7 +219,7 @@ struct ScreenshotEditorDocument {
     var visible: [ScreenshotEditorStroke] {
         var order: [UUID] = []
         var latest: [UUID: ScreenshotEditorStroke] = [:]
-        for stroke in history.prefix(history.count - undone) {
+        for stroke in appliedOperations.joined() {
             if latest[stroke.id] == nil { order.append(stroke.id) }
             latest[stroke.id] = stroke
         }
@@ -241,25 +243,41 @@ struct ScreenshotEditorDocument {
         if isGrouping { pending = stroke; preview = stroke; return }
         preview = nil
         // Ignore no-op edits (reverting to original, selection-only, or open-then-close) without discarding the redo stack.
-        if history.prefix(history.count - undone).last(where: { $0.id == stroke.id }) == stroke { return }
-        history.removeLast(undone); undone = 0; history.append(stroke)
+        if latestStroke(stroke.id) == stroke { return }
+        commitBatch([stroke])
+    }
+    mutating func commitBatch(_ strokes: [ScreenshotEditorStroke]) {
+        guard !strokes.isEmpty else { return }
+        endOperation()
+        operations.removeLast(undone)
+        undone = 0
+        operations.append(strokes)
     }
     mutating func delete(_ id:UUID) {
         guard var stroke=visible.first(where:{$0.id==id}) else{return}
         stroke.isDeleted=true;commit(stroke)
     }
     mutating func rebase(by delta: CGPoint) {
-        for index in history.indices { history[index].translate(delta) }
+        for operation in operations.indices {
+            for stroke in operations[operation].indices { operations[operation][stroke].translate(delta) }
+        }
         preview?.translate(delta)
         pending?.translate(delta)
     }
-    mutating func undo() { endOperation(); preview = nil; undone = min(history.count,undone+1) }
+    mutating func undo() { endOperation(); preview = nil; undone = min(operations.count,undone+1) }
     mutating func redo() { endOperation(); preview = nil; undone = max(0,undone-1) }
+    private func latestStroke(_ id: UUID) -> ScreenshotEditorStroke? {
+        for operation in appliedOperations.reversed() {
+            if let stroke = operation.last(where: { $0.id == id }) { return stroke }
+        }
+        return nil
+    }
+
     private var hasPendingChange: Bool {
         guard let pending else { return false }
-        return history.prefix(history.count - undone).last(where: { $0.id == pending.id }) != pending
+        return latestStroke(pending.id) != pending
     }
-    var canUndo: Bool { undone < history.count || hasPendingChange }
+    var canUndo: Bool { undone < operations.count || hasPendingChange }
     var canRedo: Bool { undone > 0 && !hasPendingChange }
 }
 

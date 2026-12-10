@@ -19,13 +19,16 @@ extension AppDelegate {
     @objc func captureLongScreenshot() {
         guard canOpenImageEntry else { return }
         inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
+        let targets = screenshotRecentApplications.snapshot()
         let token = screenshotGate.begin()
         frozenScreenshotCapture.start(purpose: .scroll) { [weak self] result in
             guard let self, self.screenshotGate.finish(token) else { return }
             switch result {
             case .success:
                 self.crashAnalytics.recordCoreFeatureUsage()
-                if let rect = self.frozenScreenshotCapture.lastCaptureRect { self.startScrollCapture(in: rect) }
+                if let rect = self.frozenScreenshotCapture.lastCaptureRect {
+                    self.startScrollCapture(in: rect, deliveryTargets: targets)
+                }
             case .failure(.cancelled): break
             case .failure(let error):
                 ScreenshotCaptureErrorAlert.show(error)
@@ -41,6 +44,7 @@ extension AppDelegate {
         cancelSelectionWork()
         cancelScreenshotWork()
         screenshotEditors.removeAll { $0.window?.isVisible != true }
+        let targets = translateImage ? [] : screenshotRecentApplications.snapshot()
         let completion: FrozenScreenshotCaptureCoordinator.Completion = { [weak self] result in
             guard let self else { return }
             switch result {
@@ -54,7 +58,7 @@ extension AppDelegate {
                     image: image, context: .selection(context),
                     overlayPanel: self.frozenScreenshotCapture.takeEditorPanel())
                 self.configureScreenshotEditor(editor, source: translateImage ? .imageTranslation : .screenshot,
-                                               captureRect: self.frozenScreenshotCapture.lastCaptureRect)
+                                               captureRect: self.frozenScreenshotCapture.lastCaptureRect, deliveryTargets: targets)
                 if translateImage { editor.beginImageTranslation() }
                 self.presentScreenshotEditor(editor)
             case .failure(.cancelled): break

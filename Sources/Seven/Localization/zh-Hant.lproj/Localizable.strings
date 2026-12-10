@@ -780,3 +780,22 @@
 "screenshotShelf.keepOpen" = "保持展開";
 "screenshotShelf.countOfLimit" = "截圖歷史：%lld / %lld 張";
 "screenshotShelf.copyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出 PNG。";
+
+"capture.deliver.group" = "快捷貼上";
+"capture.deliver.enabled" = "啟用快捷貼上";
+"capture.deliver.setting" = "目標應用程式";
+"capture.deliver.explanation" = "按一下截圖工具列上的應用程式圖示，Seven 會複製截圖、切換到該應用程式並嘗試貼上。";
+"capture.deliver.pickerExplanation" = "可多選。工具列最多顯示 3 個已選且正在執行的應用程式，按最近使用排序。";
+"capture.deliver.done" = "完成";
+"capture.deliver.windowRequirement" = "目標視窗需開啟且未縮到 Dock，貼上位置需支援圖片。";
+"capture.deliver.chooseApps" = "選擇應用程式…";
+"capture.deliver.addApps" = "加入 App…";
+"capture.deliver.toApp" = "送達並貼到 %@";
+"capture.deliver.manualPaste" = "截圖已複製，請按 ⌘V 貼上。";
+"capture.deliver.switchFailed" = "截圖已複製，無法切換到 %@。";
+"capture.deliver.clipboardChanged" = "剪貼簿已變更，未自動貼上。";
+"capture.redact" = "一鍵打碼";
+"capture.redact.scanning" = "辨識中…";
+"capture.redact.noMatches" = "未偵測到敏感資訊。";
+"capture.redact.unavailable" = "無法讀取截圖以進行打碼。";
+"capture.redact.failed" = "文字辨識失敗，請再試一次。";

@@ -315,16 +315,7 @@ final class InputReplacementTarget: InputReplacementTargeting {
 
     /// Sends native Command key chords to the verified process for Select All, Copy, and Paste.
     private func postCommand(keyCode: UInt16) throws {
-        guard let source = CGEventSource(stateID: .combinedSessionState),
-              let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: false) else {
-            throw InputReplacementError.failed
-        }
-        for event in [down, up] {
-            event.flags = .maskCommand
-            event.setIntegerValueField(.eventSourceUserData, value: SelectionReader.syntheticEventMarker)
-            event.postToPid(pid)
-        }
+        guard NativeCommandEvent.post(keyCode: keyCode, to: pid) else { throw InputReplacementError.failed }
     }
 
     private static func focused(pid: pid_t) throws -> AXUIElement {

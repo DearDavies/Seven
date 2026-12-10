@@ -57,9 +57,20 @@ extension SettingsView {
         screenshotSaveFolder=url.fileSystemPath;return true
     }
     var toolbarPane:some View {
-        SettingsForm {
+        @Bindable var deliveryPreferences = ScreenshotDeliveryPreferences.shared
+        return SettingsForm {
+            SettingsGroup(L10n.text("capture.deliver.group"), description: L10n.text("capture.deliver.explanation")) {
+                SettingsToggleRow(L10n.text("capture.deliver.enabled"), isOn: $deliveryPreferences.isEnabled)
+                ScreenshotDeliverySettingsRow(preferences: deliveryPreferences)
+                    .disabled(!deliveryPreferences.isEnabled)
+            }
             SettingsGroup(L10n.text("annotationTools")) {ForEach(ScreenshotToolbarAction.tools){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}}
-            SettingsGroup(L10n.text("actions")) {ForEach(ScreenshotToolbarAction.editableOperations){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}}
+            SettingsGroup(L10n.text("actions")) {
+                ForEach(ScreenshotToolbarAction.editableOperations) { action in
+                    SettingsToolbarRow(action: action, preferences: toolbarPreferences,
+                                       allManagers: allHotKeyManagers, recordingAction: $recordingToolbarAction)
+                }
+            }
             SettingsGroup(L10n.text("builtInActions")) {
                 ForEach(ScreenshotToolbarAction.builtInOperations){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}
                 SettingsToolbarRow(action:.drag,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)

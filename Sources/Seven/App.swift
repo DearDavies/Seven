@@ -82,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var replacementMenuItem: NSMenuItem!
     internal var inputMenuItem: NSMenuItem!
     internal let selectionReader = SelectionReader()
+    let screenshotRecentApplications = ScreenshotRecentApplications()
+    let screenshotDelivery = ScreenshotDeliveryCoordinator()
     internal let frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator
     internal var scrollCapture: ScreenshotScrollWindowController?
     internal var screenshotEditors: [ScreenshotEditorWindowController] = []
@@ -112,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         connectModelActions()
         setupHotKeys()
         startScreenshotShelf()
+        screenshotRecentApplications.start()
         NotificationCenter.default.addObserver(
             self, selector: #selector(interfaceLanguageDidChange(_:)),
             name: InterfaceLanguageState.didChange, object: InterfaceLanguageState.shared
@@ -156,6 +159,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationWillTerminate(_ notification: Notification) {
         crashAnalytics.endSessionIfActive()
         screenshotShelfEdgeWatcher.stop()
+        screenshotRecentApplications.stop()
+        screenshotDelivery.cancel()
         screenshotShelfHotKey.stop()
         if openRequestsReady { screenshotShelfPreferences.store.stopPendingWrites() }
         ScreenshotPasteboard.finishOwnedCopy()

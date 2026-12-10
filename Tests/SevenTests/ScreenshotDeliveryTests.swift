@@ -1,0 +1,317 @@
+import AppKit
+import ApplicationServices
+import XCTest
+@testable import Seven
+
+@MainActor final class ScreenshotDeliveryTests: XCTestCase {
+    func testRecentAppsDeduplicateAndPurgeExitedInstances() {
+        var isRunning = true
+        var entries: [ScreenshotDeliveryTarget] = []
+        let first = target(10, bundle: "com.example.editor", running: { isRunning })
+        let other = target(11, bundle: "com.example.other")
+        ScreenshotRecentApplications.record(first, in: &entries)
+        ScreenshotRecentApplications.record(other, in: &entries)
+        XCTAssertEqual(entries.map(\.identity.pid), [11, 10])
+        let relaunched = target(12, bundle: "com.example.editor")
+        ScreenshotRecentApplications.record(relaunched, in: &entries)
+        XCTAssertEqual(entries.map(\.identity.pid), [12, 11])
+        ScreenshotRecentApplications.record(first, in: &entries)
+        isRunning = false
+        ScreenshotRecentApplications.record(other, in: &entries)
+        XCTAssertEqual(entries.map(\.identity.pid), [11])
+        XCTAssertNil(ScreenshotDeliveryTarget(application: .current, ownPID: NSRunningApplication.current.processIdentifier,
+                                              ownBundleID: nil))
+    }
+
+    func testAllowListRequiresExplicitSelectionAndPersistsChanges() throws {
+        let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
+        XCTAssertTrue(preferences.allowedBundleIDs.isEmpty)
+
+        let apps = ["com.example.chat", "com.example.notes", "com.example.editor", "com.example.mail"]
+        preferences.allow(apps + [apps[0]])
+        preferences.setAllowed(false, bundleID: apps[1])
+        let reloaded = ScreenshotDeliveryPreferences(defaults: defaults)
+        XCTAssertEqual(reloaded.allowedBundleIDs, Set([apps[0], apps[2], apps[3]]))
+    }
+
+    func testDestinationPickerFitsCompleteRowsBeforeScrolling() {
+        let rowHeight = ScreenshotDeliveryPickerLayout.rowHeight
+        let visibleRows = ScreenshotDeliveryPickerLayout.maximumVisibleRows
+        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: 3), rowHeight * 3)
+        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: visibleRows), rowHeight * CGFloat(visibleRows))
+        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: 20), rowHeight * CGFloat(visibleRows))
+    }
+
+    func testDefaultSuggestionsHideSystemUtilitiesButKeepManualSelections() {
+        let hidden = ["com.apple.ActivityMonitor", "com.apple.iCal", "com.apple.finder",
+                      "com.apple.systempreferences", "com.apple.Preview"]
+        for bundleID in hidden {
+            XCTAssertFalse(ScreenshotDeliverySuggestions.includes(bundleID, allowed: []), bundleID)
+            XCTAssertTrue(ScreenshotDeliverySuggestions.includes(bundleID, allowed: [bundleID]), bundleID)
+        }
+
+        for bundleID in ["com.apple.Notes", "com.apple.Safari", "com.apple.MobileSMS", "com.example.editor"] {
+            XCTAssertTrue(ScreenshotDeliverySuggestions.includes(bundleID, allowed: []), bundleID)
+        }
+    }
+
+    func testQuickPasteIsOffForNewInstallAndKeepsSelectionsWhenDisabled() throws {
+        let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bundleID = "com.example.chat"
+        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
+        XCTAssertFalse(preferences.isEnabled)
+        XCTAssertFalse(preferences.tracksApplications)
+
+        preferences.allow([bundleID])
+        XCTAssertFalse(preferences.allowsDelivery(to: bundleID))
+        XCTAssertFalse(ScreenshotDeliveryPreferences(defaults: defaults).isEnabled)
+
+        preferences.isEnabled = true
+        XCTAssertTrue(preferences.tracksApplications)
+        XCTAssertTrue(preferences.allowsDelivery(to: bundleID))
+        XCTAssertFalse(preferences.allowsDelivery(to: "com.example.other"))
+        preferences.isEnabled = false
+
+        let reloaded = ScreenshotDeliveryPreferences(defaults: defaults)
+        XCTAssertFalse(reloaded.isEnabled)
+        XCTAssertEqual(reloaded.allowedBundleIDs, [bundleID])
+        XCTAssertFalse(reloaded.allowsDelivery(to: bundleID))
+        reloaded.isEnabled = true
+        XCTAssertTrue(reloaded.allowsDelivery(to: bundleID))
+    }
+
+    func testRecentCandidatesFilterBeforeTakingTheThreeNewest() {
+        let allowed: Set<String> = ["com.example.chat", "com.example.notes", "com.example.editor", "com.example.mail"]
+        let entries = [
+            target(10, bundle: "com.apple.finder"),
+            target(11, bundle: "com.example.chat"),
+            target(12, bundle: "com.example.browser"),
+            target(13, bundle: "com.example.notes", running: { false }),
+            target(14, bundle: "com.example.editor"),
+            target(15, bundle: "com.example.mail"),
+            target(16, bundle: "com.example.notes")
+        ]
+        XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: allowed).map(\.identity.pid),
+                       [11, 14, 15])
+        XCTAssertEqual(ScreenshotRecentApplications.candidates(from: entries, allowed: ["com.example.notes"])
+            .map(\.identity.pid), [16])
+        XCTAssertTrue(ScreenshotRecentApplications.candidates(from: entries, allowed: []).isEmpty)
+    }
+
+    func testRevokingTheSelectedAppDuringFocusCheckPreventsPasting() async {
+        let state = State()
+        state.frontmost = 10
+        var allowed = true
+        let target = ScreenshotDeliveryTarget(
+            identity: .init(bundleID: "com.example.chat", pid: 10, launched: nil),
+            name: "Example", icon: NSImage(), isRunning: { true }, activate: {}, isAllowed: { allowed }
+        )
+        var attempt = state.attempt
+        attempt.focusReady = { _ in allowed = false; return true }
+        let outcome = await attempt.run(target: target, clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(outcome, .unavailable)
+        XCTAssertTrue(state.posts.isEmpty)
+    }
+
+    func testInactiveSourceRequestsDirectActivation() {
+        var requests: [String] = []
+        let requested = ScreenshotDeliveryTarget.requestActivation(sourceIsActive: false, cooperative: {
+            requests.append("cooperative")
+            return false
+        }, direct: {
+            requests.append("direct")
+            return true
+        })
+        XCTAssertTrue(requested)
+        XCTAssertEqual(requests, ["direct"])
+    }
+
+    func testDeniedCooperativeActivationFallsBackToDirectRequest() {
+        var requests: [String] = []
+        let requested = ScreenshotDeliveryTarget.requestActivation(sourceIsActive: true, cooperative: {
+            requests.append("cooperative")
+            return false
+        }, direct: {
+            requests.append("direct")
+            return true
+        })
+        XCTAssertTrue(requested)
+        XCTAssertEqual(requests, ["cooperative", "direct"])
+    }
+
+    func testAcceptedCooperativeActivationDoesNotRequestAgain() {
+        var usedDirect = false
+        let requested = ScreenshotDeliveryTarget.requestActivation(sourceIsActive: true, cooperative: { true }, direct: {
+            usedDirect = true
+            return false
+        })
+        XCTAssertTrue(requested)
+        XCTAssertFalse(usedDirect)
+    }
+
+    func testWaitsForWindowTeardownAndOnlyPostsOnceToTargetPID() async {
+        let result = State()
+        result.closed = false
+        let target = target(10, activate: {
+            XCTAssertTrue(result.closed)
+            result.activations += 1
+            result.frontmost = 10
+        })
+        var attempt = result.attempt
+        attempt.wait = { result.closed = true }
+        let outcome = await attempt.run(target: target, clipboardLease: 4,
+                                        windowsClosed: { result.closed }, interrupted: { false })
+        XCTAssertEqual(outcome, .pastePosted)
+        XCTAssertEqual(result.activations, 1)
+        XCTAssertEqual(result.posts, [10])
+    }
+
+    func testFocusedMinimizedWindowIsIneligibleForAutomaticPaste() {
+        let window = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        XCTAssertFalse(ScreenshotPasteAttempt.isUsableFocusedWindow(window) { _ in (.success, true) })
+        XCTAssertTrue(ScreenshotPasteAttempt.isUsableFocusedWindow(window) { _ in (.success, false) })
+        XCTAssertTrue(ScreenshotPasteAttempt.isUsableFocusedWindow(window) { _ in (.attributeUnsupported, nil) })
+        XCTAssertFalse(ScreenshotPasteAttempt.isUsableFocusedWindow(window) { _ in (.cannotComplete, nil) })
+        XCTAssertFalse(ScreenshotPasteAttempt.isUsableFocusedWindow(nil) { _ in (.success, false) })
+    }
+
+    func testNoAccessibilityPermissionStillActivatesTargetWithoutPosting() async {
+        let result = State()
+        let target = target(10, activate: { result.frontmost = 10 })
+        var attempt = result.attempt
+        attempt.hasPermission = { false }
+        attempt.focusReady = { _ in XCTFail("Must not call Accessibility without permission"); return false }
+        let outcome = await attempt.run(target: target, clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(outcome, .noPermission)
+        XCTAssertEqual(result.frontmost, 10)
+        XCTAssertTrue(result.posts.isEmpty)
+    }
+
+    func testClipboardChangeDuringFocusCheckPreventsPosting() async {
+        let result = State()
+        result.frontmost = 10
+        var attempt = result.attempt
+        attempt.focusReady = { _ in result.changeCount += 1; return true }
+        let outcome = await attempt.run(target: target(10), clipboardLease: 4,
+                                        windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(outcome, .clipboardChanged)
+        XCTAssertTrue(result.posts.isEmpty)
+    }
+
+    func testFocusSwitchUserInputAndExitDuringFocusCheckPreventPosting() async {
+        let state = State()
+        state.frontmost = 10
+        var attempt = state.attempt
+        attempt.focusReady = { _ in state.frontmost = 30; return true }
+        let switched = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(switched, .unavailable)
+        state.frontmost = 10
+
+        var interrupted = false
+        attempt.focusReady = { _ in interrupted = true; return true }
+        let input = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { interrupted })
+        XCTAssertEqual(input, .unavailable)
+
+        var running = true
+        attempt.focusReady = { _ in running = false; return true }
+        let exited = await attempt.run(target: target(10, running: { running }), clipboardLease: 4,
+                                       windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(exited, .unavailable)
+        XCTAssertTrue(state.posts.isEmpty)
+    }
+
+    func testEditorDeliveryUsesCopyCompletionOnlyOnce() {
+        _ = NSApplication.shared
+        let state = State()
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        var copied = 0
+        var archived = 0
+        var completed = 0
+        var sounds = 0
+        let editor = makeScreenshotEditorForTesting(
+            image: NSImage(size: CGSize(width: 100, height: 80)), preferences: ScreenshotToolPreferences(),
+            clipboardWriter: { _ in copied += 1; return true }, soundPlayer: { sounds += 1 }
+        )
+        editor.onScreenshotShelfExport = { action, _, url in
+            XCTAssertEqual(action, .copy)
+            XCTAssertNil(url)
+            archived += 1
+        }
+        editor.onExportSuccess = { completed += 1 }
+        let request = coordinator.begin(target(10), from: NSView())
+        editor.performScrollAction(.deliver(request))
+        editor.performScrollAction(.deliver(request))
+        XCTAssertEqual(copied, 1)
+        XCTAssertEqual(archived, 1)
+        XCTAssertEqual(completed, 1)
+        XCTAssertEqual(sounds, 1)
+        coordinator.cancel()
+        editor.close()
+    }
+
+    func testQuickPasteSharesClipboardBackingWithScreenshotHistory() throws {
+        _ = NSApplication.shared
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer {
+            pasteboard.clearContents()
+            pasteboard.releaseGlobally()
+        }
+        let size = CGSize(width: 36, height: 24)
+        let raster = try XCTUnwrap(CGContext(
+            data: nil, width: 72, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        raster.setFillColor(NSColor.blue.cgColor)
+        raster.fill(CGRect(x: 0, y: 0, width: 72, height: 48))
+        let image = NSImage(cgImage: try XCTUnwrap(raster.makeImage()), size: size)
+        let context = ScreenshotCenteredEditorContext(
+            screenFrame: CGRect(x: 0, y: 0, width: 700, height: 480), background: nil,
+            placement: CGRect(origin: .zero, size: size)
+        )
+        let editor = ScreenshotEditorWindowController(image: image, context: .centered(context),
+                                                      preferences: ScreenshotToolPreferences(), pasteboard: pasteboard)
+        let state = State()
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        defer { coordinator.cancel(); editor.close() }
+        var backing: ScreenshotClipboardBacking?
+        editor.onScreenshotShelfExport = { _, _, _ in XCTFail("Quick Paste should archive the shared backing") }
+        editor.onScreenshotShelfBackingExport = { action, shared, url in
+            XCTAssertEqual(action, .copy)
+            XCTAssertNil(url)
+            backing = shared
+        }
+
+        let request = coordinator.begin(target(10), from: NSView())
+        editor.performScrollAction(.deliver(request))
+        let archived = try XCTUnwrap(backing)
+        XCTAssertEqual(archived.size, size)
+        XCTAssertEqual(archived.pixelWidth, raster.width)
+        XCTAssertEqual(archived.pixelHeight, raster.height)
+        XCTAssertEqual(try XCTUnwrap(pasteboard.data(forType: .png)), try XCTUnwrap(archived.obtainPNGData()))
+    }
+
+    private func target(_ pid: pid_t, bundle: String = "com.example.target", running: @escaping () -> Bool = { true },
+                        activate: @escaping () -> Void = {}) -> ScreenshotDeliveryTarget {
+        ScreenshotDeliveryTarget(identity: .init(bundleID: bundle, pid: pid, launched: nil), name: "Example",
+                                 icon: NSImage(), isRunning: running, activate: activate)
+    }
+
+    @MainActor private final class State {
+        var frontmost: pid_t? = 20
+        var changeCount = 4
+        var closed = true
+        var activations = 0
+        var posts: [pid_t] = []
+
+        var attempt: ScreenshotPasteAttempt {
+            ScreenshotPasteAttempt(frontmostPID: { self.frontmost }, clipboardCount: { self.changeCount },
+                                   hasPermission: { true }, focusReady: { _ in true },
+                                   sendPaste: { self.posts.append($0); return true })
+        }
+    }
+}
