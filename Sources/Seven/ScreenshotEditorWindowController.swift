@@ -98,7 +98,6 @@ enum ScreenshotShelfExportAction {
     private var imageTranslationTarget: String?
     private var imageTranslationSelectionTask: Task<Void, Never>?
     private var imageTranslationSelectionChanged = false
-    private var imageTranslationResizeKeys: Set<UInt16> = []
     private var imageTranslationDefaultTarget = LanguageCatalog.automatic
     private var imageTranslationPopover: NSPopover?
     private var imageTranslationSettingsObserver: NSObjectProtocol?
@@ -375,10 +374,9 @@ enum ScreenshotShelfExportAction {
         colorPanelObservers.append(NotificationCenter.default.addObserver(forName:ScreenshotToolbarPreferences.changed,object:self.toolbarPreferences,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {self?.applyToolbarPreferences()}
         })
-        keyboardMonitor=NSEvent.addLocalMonitorForEvents(matching:[.keyDown, .keyUp]) { [weak self] event in
+        keyboardMonitor=NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let consumed = MainActor.assumeIsolated {
                 guard let self else { return false }
-                if event.type == .keyUp { return self.finishImageTranslationResizeKey(event.keyCode) }
                 guard let owner = event.window else { return false }
                 guard owner === self.window || owner === self.toolbarPanel,
                       !(owner.firstResponder is NSTextView),!(owner.firstResponder is NSTextField) else{return false}
@@ -448,11 +446,6 @@ enum ScreenshotShelfExportAction {
         super.close()
     }
     func windowWillClose(_ notification: Notification) { finishEditingWindows() }
-    func windowDidResignKey(_ notification: Notification) {
-        guard !editingFinished, !imageTranslationResizeKeys.isEmpty else { return }
-        imageTranslationResizeKeys.removeAll()
-        translateUpdatedSelection()
-    }
     private func finishEditingWindows() {
         guard !editingFinished else{return};editingFinished=true
         // Hide the overlay and its child windows before dismissing popovers or changing the visible layers.
@@ -1255,7 +1248,7 @@ enum ScreenshotShelfExportAction {
         imageTranslationSelectionChanged = true
         imageTranslationSelectionTask?.cancel()
         updateControls()
-        guard selectionOverlay?.isDraggingSelection != true, imageTranslationResizeKeys.isEmpty else { return }
+        guard selectionOverlay?.isDraggingSelection != true else { return }
         imageTranslationSelectionTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(160))
             guard !Task.isCancelled else { return }
@@ -1263,14 +1256,8 @@ enum ScreenshotShelfExportAction {
         }
     }
 
-    @discardableResult func finishImageTranslationResizeKey(_ keyCode: UInt16) -> Bool {
-        guard imageTranslationResizeKeys.remove(keyCode) != nil else { return false }
-        if imageTranslationResizeKeys.isEmpty { translateUpdatedSelection() }
-        return true
-    }
-
     private func translateUpdatedSelection() {
-        guard imageTranslationSelectionChanged, isImageTranslationActive, imageTranslationResizeKeys.isEmpty else {
+        guard imageTranslationSelectionChanged, isImageTranslationActive else {
             if isImageTranslationActive { updateControls() }
             return
         }
@@ -1314,7 +1301,6 @@ enum ScreenshotShelfExportAction {
         imageTranslationSelectionTask?.cancel()
         imageTranslationSelectionTask = nil
         imageTranslationSelectionChanged = false
-        imageTranslationResizeKeys.removeAll()
         imageTranslationPopover?.close()
         imageTranslationSource = nil
         imageTranslation.reset()
@@ -1324,17 +1310,6 @@ enum ScreenshotShelfExportAction {
     private func performImageTranslationShortcut(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
         if flags.isEmpty, event.keyCode == 53 { cancelEditing(); return true }
-        if flags == .shift, let selectionOverlay, !selectionOverlay.isDraggingSelection,
-           (123...126).contains(event.keyCode) {
-            let size = selectionOverlay.pixelSize
-            imageTranslationResizeKeys.insert(event.keyCode)
-            if event.keyCode <= 124 {
-                selectionOverlay.setPixelSize(width: Int(size.width) + (event.keyCode == 123 ? -1 : 1))
-            } else {
-                selectionOverlay.setPixelSize(height: Int(size.height) + (event.keyCode == 125 ? -1 : 1))
-            }
-            return true
-        }
         if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
            let text = canvas.selectedTranslationText, !text.isEmpty {
             if !event.isARepeat { translatedTextWriter(text) }

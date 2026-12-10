@@ -969,7 +969,7 @@ final class ImageTranslationTests: XCTestCase {
             clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1))
     }
 
-    @MainActor func testSelectionDragRestartsRecognitionOnceOnMouseUp() async throws {
+    @MainActor func testSelectionDragRetranslatesOnMouseUpWithoutKeyboardResize() async throws {
         _ = NSApplication.shared
         let original = try fixture()
         let screen = CGRect(x: 0, y: 0, width: original.width, height: original.height)
@@ -1009,24 +1009,12 @@ final class ImageTranslationTests: XCTestCase {
         }
         let callsOnRelease = await translator.calls
         XCTAssertEqual(callsOnRelease, ["Confirm settings", "Confirm settings"])
-        let widthAfterDrag = overlay.pixelSize.width
+        let selectionAfterDrag = overlay.selection
         let nudge = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.shift],
             timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{f703}",
-            charactersIgnoringModifiers: "\u{f703}", isARepeat: true, keyCode: 124))
-        XCTAssertTrue(editor.performShortcut(nudge))
-        try await Task.sleep(for: .milliseconds(190))
-        let callsBeforeKeyRepeat = await translator.calls
-        XCTAssertEqual(callsBeforeKeyRepeat.count, 2)
-        for _ in 0..<2 { XCTAssertTrue(editor.performShortcut(nudge)) }
-        XCTAssertEqual(overlay.pixelSize.width, widthAfterDrag + 3)
-        XCTAssertTrue(editor.finishImageTranslationResizeKey(nudge.keyCode))
-        for _ in 0..<100 {
-            if await translator.calls.count == 3 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let callsAfterNudges = await translator.calls
-        XCTAssertEqual(callsAfterNudges, ["Confirm settings", "Confirm settings", "Confirm settings"])
-
+            charactersIgnoringModifiers: "\u{f703}", isARepeat: false, keyCode: 124))
+        XCTAssertFalse(editor.performShortcut(nudge))
+        XCTAssertEqual(overlay.selection, selectionAfterDrag)
     }
 
     @MainActor func testRunButtonRestartsLocalRecognition() async throws {
