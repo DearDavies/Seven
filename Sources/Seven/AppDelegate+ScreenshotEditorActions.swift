@@ -16,6 +16,9 @@ extension AppDelegate {
             editor.onScreenshotShelfExport = { [weak self] _, image, savedFile in
                 self?.screenshotShelfPreferences.store.enqueue(image, savedFile: savedFile)
             }
+            editor.onScreenshotShelfBackingExport = { [weak self] _, backing, savedFile in
+                self?.screenshotShelfPreferences.store.enqueue(backing, savedFile: savedFile)
+            }
         }
         let screen = frozenScreenshotCapture.lastCaptureScreenFrame
         editor.onExportSuccess = { [weak self, weak editor] in
@@ -55,6 +58,7 @@ extension AppDelegate {
 
     }
     func startScrollCapture(in rect: CGRect, deliveryTargets: [ScreenshotDeliveryTarget]) {
+        crashAnalytics.recordCoreFeatureUsage()
         hideScreenshotShelf()
         let activeID = UUID()
         let controller = ScreenshotScrollWindowController(rect: rect, sessionID: activeID) { [weak self] image in
@@ -81,6 +85,7 @@ extension AppDelegate {
         }
     }
     func showScreenshotOCR(_ image: NSImage, level: NSWindow.Level? = nil) {
+        crashAnalytics.recordCoreFeatureUsage()
         let controller = ScreenshotOCRWindowController(image: image, contentFontSize: .shared)
         presentOCR(controller,level:level)
     }

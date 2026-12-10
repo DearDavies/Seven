@@ -72,7 +72,6 @@ final class AppUpdaterTests: XCTestCase {
             XCTAssertFalse(backend.downloadsEnabledAtStart)
 
             updater.automaticDownloadsEnabled = true
-            updater.updateButtonEnabled = false
             XCTAssertTrue(backend.automaticallyChecksForUpdates)
             XCTAssertTrue(backend.automaticallyDownloadsUpdates)
 
@@ -80,7 +79,6 @@ final class AppUpdaterTests: XCTestCase {
             let reopened = AppUpdater(defaults: defaults, configuration: configuration()) { nextBackend }
             XCTAssertTrue(nextBackend.checksEnabledAtStart)
             XCTAssertTrue(nextBackend.downloadsEnabledAtStart)
-            XCTAssertFalse(reopened.updateButtonEnabled)
 
             nextBackend.automaticallyDownloadsUpdates = false
             nextBackend.onChange?(.automaticDownloadsChanged(false))
@@ -139,13 +137,6 @@ final class AppUpdaterTests: XCTestCase {
             backend.allowChecks()
             XCTAssertFalse(updater.isChecking)
 
-            updater.updateButtonEnabled = false
-            XCTAssertFalse(updater.showsUpdateShortcut)
-            updater.installAvailableUpdate()
-            XCTAssertEqual(backend.checks, 1)
-
-            updater.updateButtonEnabled = true
-            XCTAssertTrue(updater.showsUpdateShortcut)
             updater.installAvailableUpdate()
             XCTAssertEqual(backend.checks, 2)
             backend.onChange?(.availableVersion(nil))
@@ -178,11 +169,7 @@ final class AppUpdaterTests: XCTestCase {
                 AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
                 XCTAssertNil(item.action)
                 XCTAssertEqual(item.title, "Update Available · 2.5.0")
-                updater.updateButtonEnabled = false
-                AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
-                XCTAssertTrue(item.isHidden)
 
-                updater.updateButtonEnabled = true
                 backend.onChange?(.availableVersion(nil))
                 AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
                 XCTAssertTrue(item.isHidden)

@@ -76,7 +76,6 @@ final class AppUpdater: ObservableObject {
     private var backend: (any AppUpdateBackend)?
     private static let legacyAutomaticKey = "updates.automatic.v1"
     private static let automaticDownloadsKey = "updates.automaticDownloads.v1"
-    private static let shortcutKey = "updates.showShortcut.v1"
 
     @Published private(set) var availability: AppUpdateConfiguration.Availability
     @Published private(set) var canCheckForUpdates = false
@@ -88,12 +87,9 @@ final class AppUpdater: ObservableObject {
             syncAutomaticDownloads()
         }
     }
-    @Published var updateButtonEnabled: Bool {
-        didSet { defaults.set(updateButtonEnabled, forKey: Self.shortcutKey) }
-    }
     let releaseNotesURL: URL
 
-    var showsUpdateShortcut: Bool { availability == .supported && availableVersion != nil && updateButtonEnabled }
+    var showsUpdateShortcut: Bool { availability == .supported && availableVersion != nil }
     var isChecking: Bool { availability == .supported && !canCheckForUpdates }
 
     init(defaults: UserDefaults, configuration: AppUpdateConfiguration, makeBackend: () -> any AppUpdateBackend) {
@@ -103,7 +99,6 @@ final class AppUpdater: ObservableObject {
         let legacyAutomatic = defaults.object(forKey: Self.legacyAutomaticKey) as? Bool
         let storedDownloads = defaults.object(forKey: Self.automaticDownloadsKey) as? Bool
         automaticDownloadsEnabled = storedDownloads ?? legacyAutomatic ?? false
-        updateButtonEnabled = defaults.object(forKey: Self.shortcutKey) as? Bool ?? true
         if storedDownloads == nil, let legacyAutomatic {
             defaults.set(legacyAutomatic, forKey: Self.automaticDownloadsKey)
         }

@@ -54,9 +54,14 @@ import UniformTypeIdentifiers
     }
 
     static func shareItem(for fileURL: URL) -> NSItemProvider {
+        // NSItemProvider(contentsOf:) registers public.png, public.file-url, and public.url so Copy gets PNG data
+        // and Share Extensions like Notes and Freeform can load either inline image data or a file URL.
+        if let item = NSItemProvider(contentsOf: fileURL) {
+            item.suggestedName = fileURL.lastPathComponent
+            return item
+        }
         let item = NSItemProvider()
         item.suggestedName = fileURL.lastPathComponent
-        // Expose the PNG through a file representation so Copy receives image content and file destinations can still attach it.
         item.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all) { completion in
             completion(fileURL, false, nil)
             return nil
@@ -93,8 +98,8 @@ import UniformTypeIdentifiers
     }
 
     func sharingService(_ service: NSSharingService, willShareItems items: [Any]) { selectService() }
-    func sharingService(_ service: NSSharingService, didShareItems items: [Any]) { finish() }
-    func sharingService(_ service: NSSharingService, didFailToShareItems items: [Any], error: Error) { finish() }
+    func sharingService(_ service: NSSharingService, didShareItems items: [Any]) { finish(removeDirectory: false) }
+    func sharingService(_ service: NSSharingService, didFailToShareItems items: [Any], error: Error) { finish(removeDirectory: true) }
 
     private nonisolated static func isEscape(_ event: NSEvent) -> Bool {
         event.keyCode == 53 && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
@@ -117,7 +122,7 @@ import UniformTypeIdentifiers
         catch { finish() }
     }
 
-    private func finish() {
+    private func finish(removeDirectory: Bool = true) {
         guard !finished else { return }
         finished = true
         FileHandle.standardInput.readabilityHandler = nil
@@ -129,7 +134,9 @@ import UniformTypeIdentifiers
             self.picker?.close()
             self.picker = nil
             self.anchor.close()
-            try? FileManager.default.removeItem(at: self.fileURL.deletingLastPathComponent())
+            if removeDirectory {
+                try? FileManager.default.removeItem(at: self.fileURL.deletingLastPathComponent())
+            }
             NSApp.terminate(nil)
         }
     }

@@ -25,6 +25,12 @@
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <strong>Español</strong>
 </p>
 
+## Filosofía
+
+Seven reúne los flujos de pantalla que ocurren juntos cada día —traducción, capturas, anotaciones, fijado y OCR (con grabación de pantalla en camino)— en una sola herramienta nativa de macOS **ligera, limpia y contenida**. La meta no es volver las funciones más complejas, sino hacer lo más importante **más simple y natural**.
+
+En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y complejas dejan de hacer falta. Seven se centra en capturar y organizar lo que hay en tu pantalla para que puedas llevar texto, capturas o vídeo sin esfuerzo a **otras aplicaciones o a tu AI Agent**, y apartarse en cuanto terminas.
+
 ## Funciones principales
 
 ### Traduce y reescribe en cualquier app
@@ -78,13 +84,19 @@
       <sub><b>Captura con desplazamiento</b> — unión fluida a 60fps con vista previa en directo para páginas largas</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="Demostración del historial de capturas" /><br />
+      <sub><b>Historial de capturas</b> — desliza las capturas recientes desde el borde de la pantalla para copiar, arrastrar, seleccionar varias o ejecutar OCR y traducción</sub>
+    </td>
+  </tr>
 </table>
 
 ### OCR local y personalización
 
 - **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión, con selección directa sobre la imagen original, reorganización de párrafos, copia silenciosa al portapapeles e importación desde Finder, arrastrar y soltar o portapapeles. En los ajustes de OCR puedes desactivar la detección automática de códigos QR, la copia automática de resultados o la selección de texto en la imagen original. Las capturas pueden incluir la ventana de OCR. Al iniciar OCR de forma independiente o abrir una imagen local para editarla, la ventana de OCR permanece visible si está fijada.
 - **OCR visual con IA (opcional)** — El reconocimiento inicial y el OCR silencioso siempre usan Apple Vision en local; también puedes añadir modelos con visión en Ajustes y la imagen actual solo se envía al endpoint elegido cuando seleccionas ese servicio o vuelves a ejecutarlo.
-- **Temas y preferencias** — Configura atajos globales, orden de servicios de traducción y OCR, barra de captura y seis idiomas de interfaz; elige temas distintos para modo claro y oscuro mientras Ajustes conserva el aspecto nativo de macOS con el color de acento del tema.
+- **Temas y preferencias** — Configura atajos globales, orden de servicios de traducción y OCR, barra de captura y seis idiomas de interfaz; elige temas distintos para modo claro y oscuro mientras Ajustes conserva el aspecto nativo de macOS con el color de acento del tema; también permite ocultar el icono de la barra de menús y centrar la ventana de traducción en la pantalla del puntero.
 
 <table>
   <tr>
@@ -99,20 +111,18 @@
   </tr>
 </table>
 
-Puedes desactivar **Mostrar el icono en la barra de menús** en **Ajustes → Configuración general**. Usa un atajo de traducción o vuelve a abrir Seven para mostrar la ventana de traducción y abrir Ajustes desde la barra de título. En **Ajustes → Configuración de traducción → Posición de la ventana**, elige **Centrar en la pantalla del puntero** para abrir la ventana en el centro del área disponible de esa pantalla. Una ventana fijada y visible conserva su posición.
-
 ## Esquema URL e integraciones
 
 | URL | Acción |
 | --- | --- |
-| `seven://translate?text=Hello&from=en&to=ja` | Traduce el texto enviado. Si se omite `text`, abre la ventana para escribir. |
-| `seven://translate-selection` | Traduce el texto seleccionado. |
-| `seven://translate-screenshot` | Traduce el texto de una región de la pantalla. |
-| `seven://ocr` | Ejecuta OCR en una región de la pantalla. |
-| `seven://screenshot` | Captura una región de la pantalla. |
-| `seven://long-screenshot` | Inicia una captura con desplazamiento. |
-| `seven://pin-clipboard` | Fija una imagen o texto del portapapeles. |
-| `seven://settings` | Abre Ajustes. |
+| `seven://translate` | Traducción por entrada (con `text`, `from` y `to` opcionales) |
+| `seven://translate-selection` | Traducción de selección |
+| `seven://translate-screenshot` | Traducción de captura |
+| `seven://ocr` | OCR de región |
+| `seven://screenshot` | Captura de región |
+| `seven://long-screenshot` | Captura con desplazamiento |
+| `seven://pin-clipboard` | Fijar desde el portapapeles |
+| `seven://settings` | Abrir Ajustes |
 
 Codifica `text` como UTF-8 con porcentajes. Seven admite hasta 20 000 bytes después de decodificarlo. Los parámetros opcionales `from` y `to` aceptan códigos compatibles como `en`, `zh-Hans`, `zh-Hant` o `ja`, además de `auto`. Al omitir un parámetro, se usa el idioma actual de ese lado. Los parámetros se aplican a la sesión actual de la ventana y conservan las preferencias de idioma guardadas.
 
@@ -155,7 +165,7 @@ Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y r
 
 ## Privacidad
 
-- **Cero telemetría** — Seven no recopila estadísticas de uso.
+- **Diagnósticos anónimos opcionales de fallos y estabilidad** — Las compilaciones oficiales configuradas con Sentry envían por defecto informes anónimos de fallos y sesiones de estabilidad de versión mediante un identificador de instalación seudónimo (excluyendo texto, traducciones, contenido del portapapeles o de OCR, capturas, títulos de ventanas, claves API y rutas con nombres de usuario locales). Puedes desactivarlo en cualquier momento en **Ajustes → Acerca de**, lo que detiene de inmediato el envío y borra la caché local pendiente. Las compilaciones de desarrollo y las compiladas sin DSN no envían nada.
 - **Credenciales en tu Mac** — Las claves API se guardan por instancia de servicio en un archivo local (permisos `0700` en directorio y `0600` en archivo) y se excluyen de exportaciones y registros.
 - **OCR local y envíos opcionales** — El reconocimiento inicial y el OCR silencioso siempre se ejecutan en local con Apple Vision; la imagen actual solo se envía a un endpoint remoto cuando seleccionas un servicio de OCR visual con IA o vuelves a ejecutarlo. La traducción en línea envía el texto únicamente al proveedor elegido. Si la detección local de idioma no es concluyente, el detector en línea seleccionado (Youdao por defecto) puede recibir hasta 500 caracteres de la entrada; puedes cambiar a detección solo local en Ajustes. La síntesis de voz usa Youdao por defecto y solo solicita audio cuando inicias la reproducción.
 - **Diagnósticos técnicos** — El panel de diagnóstico está oculto en las versiones oficiales. Los registros de desarrollo solo guardan eventos y métricas técnicas como tiempos y dimensiones, excluyendo textos del usuario, portapapeles, OCR, imágenes, títulos de ventanas y credenciales.

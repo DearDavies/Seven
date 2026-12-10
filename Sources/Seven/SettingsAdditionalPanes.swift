@@ -127,8 +127,13 @@ extension SettingsView {
                 SettingsButtonRow(L10n.text("about.whatsNew")) {
                     Button(L10n.text("open")) { NSWorkspace.shared.open(updater.releaseNotesURL) }
                 }
-                SettingsToggleRow(L10n.text("about.updateButton"), isOn: $updater.updateButtonEnabled)
                 SettingsToggleRow(L10n.text("about.automaticDownloads"), isOn: $updater.automaticDownloadsEnabled)
+                SettingsToggleRow(
+                    L10n.text("about.crashReports"),
+                    isOn: crashAnalytics.availability == .supported ? $crashAnalytics.isEnabled : .constant(false),
+                    explanation: crashReportsExplanation
+                )
+                .disabled(crashAnalytics.availability != .supported)
                 SettingsButtonRow("GitHub") {
                     Link(L10n.text("about.openGitHub"), destination: AppUpdateConfiguration.repositoryURL)
                 }
@@ -143,6 +148,14 @@ extension SettingsView {
         case .supported:
             if updater.isChecking { return L10n.text("about.checkingForUpdates") }
             return nil
+        }
+    }
+
+    private var crashReportsExplanation: String {
+        switch crashAnalytics.availability {
+        case .supported: return L10n.text("about.crashReportsDescription")
+        case .development: return L10n.text("about.crashReportsDevelopmentUnavailable")
+        case .unconfigured: return L10n.text("about.crashReportsUnconfigured")
         }
     }
 }

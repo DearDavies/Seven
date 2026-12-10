@@ -161,6 +161,7 @@ struct SettingsView: View {
     @ObservedObject var dictionaryManager: ECDictionaryManager
     let diagnostics: DiagnosticLogging
     @ObservedObject var updater: AppUpdater
+    @ObservedObject var crashAnalytics: CrashAnalyticsController
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
     let onMenuBarVisibilityChange: (Bool) -> Void
 

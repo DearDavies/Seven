@@ -63,8 +63,12 @@ struct ScreenshotCenteredEditorContext {
                width: size.width, height: size.height)
     }
 
-    private let background: NSImage?
+    private var background: NSImage?
     required init?(coder: NSCoder) { nil }
+    func releaseFrame() {
+        background = nil
+        layer?.contents = nil
+    }
     override func draw(_ dirtyRect: NSRect) {
         background?.draw(in: bounds)
         Design.ScreenshotCapture.maskFill.setFill()

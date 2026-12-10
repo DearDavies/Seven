@@ -25,6 +25,12 @@
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
 
+## Philosophy
+
+Seven brings the everyday screen workflows that naturally connect—translation, screenshots, annotations, pinning, and OCR (with screen recording on the way)—into one **lightweight, clean, and restrained** native macOS app. The goal is not to make features more complex, but to make the most important ones **simpler and more effortless**.
+
+As AI grows more capable, many heavy, complex features are no longer needed. Seven focuses on capturing and organizing what is on your screen so you can hand text, screenshots, or video smoothly to **other apps or your AI Agent**, then get out of your way.
+
 ## Features
 
 ### Translate and rewrite across apps
@@ -78,13 +84,19 @@
       <sub><b>Scrolling capture</b> — smooth 60fps stitching with live preview across long pages</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="Screenshot history demo" /><br />
+      <sub><b>Screenshot history</b> — slide open recent captures from the screen edge to copy, drag out, multi-select, or run OCR / translate</sub>
+    </td>
+  </tr>
 </table>
 
 ### On-device OCR and customization
 
 - **On-device OCR and smart layout** — Apple Vision recognizes text offline, with direct selection on the original image, smart paragraph reflow, silent copy to clipboard, and image import via Finder, drag and drop, or clipboard. In OCR settings, you can turn off automatic QR detection, automatic copying of results, or text selection on the original image. Screenshots can include the OCR window. Starting standalone OCR or opening a local image for editing keeps a pinned OCR window visible.
 - **Optional AI vision OCR** — Initial recognition and silent OCR always use on-device Apple Vision; you can also add vision-capable models in Settings and switch to them on demand, sending the current image to the chosen endpoint only when you explicitly select or rerun that service.
-- **Themes and preferences** — Configure global shortcuts, translation and OCR service order, screenshot toolbars, and six interface languages; pick separate built-in themes for light and dark while Settings keeps the native macOS look with your theme's accent color.
+- **Themes and preferences** — Configure global shortcuts, translation and OCR service order, screenshot toolbars, and six interface languages; pick separate built-in themes for light and dark while Settings keeps the native macOS look with your theme's accent color; optionally hide the menu bar icon and center the translation window on the pointer's display.
 
 <table>
   <tr>
@@ -99,20 +111,18 @@
   </tr>
 </table>
 
-Hide the menu bar icon in **Settings → General Settings**. Use a translation shortcut or reopen Seven to show the translation window and access Settings from its title bar. Choose **Center on Pointer’s Display** under **Settings → Translation Settings → Window Position** to center the window in that display’s available area. A visible, pinned window stays in place.
-
 ## URL scheme and integrations
 
 | URL | Action |
 | --- | --- |
-| `seven://translate?text=Hello&from=en&to=ja` | Translate text, or open the input window when `text` is omitted. |
-| `seven://translate-selection` | Translate selected text. |
-| `seven://translate-screenshot` | Translate text in a screen region. |
-| `seven://ocr` | Run OCR on a screen region. |
-| `seven://screenshot` | Capture a screen region. |
-| `seven://long-screenshot` | Start a scrolling capture. |
-| `seven://pin-clipboard` | Pin an image or text from the clipboard. |
-| `seven://settings` | Open Settings. |
+| `seven://translate` | Input Translate (optionally pass `text`, `from`, `to`) |
+| `seven://translate-selection` | Selection Translate |
+| `seven://translate-screenshot` | Screenshot Translate |
+| `seven://ocr` | Region OCR |
+| `seven://screenshot` | Region Screenshot |
+| `seven://long-screenshot` | Scrolling Screenshot |
+| `seven://pin-clipboard` | Pin from Clipboard |
+| `seven://settings` | Open Settings |
 
 Percent-encode `text` as UTF-8. Seven accepts up to 20,000 decoded bytes. Optional `from` and `to` values accept supported language codes such as `en`, `zh-Hans`, `zh-Hant`, `ja`, or `auto`. Omit either to use the current language for that side. The values apply to the current window session and leave saved language preferences intact.
 
@@ -155,7 +165,7 @@ Grant **Accessibility** for cross-app selection, Translate & Replace, and option
 
 ## Privacy
 
-- **Zero telemetry** — Seven collects no usage analytics.
+- **Optional anonymous crash & release-health diagnostics** — Official release builds configured with Sentry send anonymous crash stack traces and pseudonymous per-installation daily session health counts by default. Payloads exclude text, translations, clipboard and OCR content, screenshots, window titles, API keys, and local username paths. You can turn this off at any time in **Settings → About** (immediately halting uploads and clearing queued local cache). Development builds and self-built binaries without a DSN send nothing.
 - **Credentials stay on your Mac** — API keys are stored per service instance in a local file with `0700` directory and `0600` file permissions. Keys are excluded from exports and logs.
 - **On-device OCR & opt-in cloud requests** — Initial recognition and silent OCR always run locally with Apple Vision; the current image is sent to a remote endpoint only when you explicitly switch to an AI vision OCR service or rerun it. Online translation sends text to the chosen provider. If local language detection is uncertain, the selected online detector (Youdao by default) can receive up to 500 characters of translation input. You can choose on-device detection in Settings. Speech synthesis defaults to Youdao and requests audio only when you start playback.
 - **Technical diagnostics** — The diagnostics pane is hidden in official releases. Development logs record technical events and metrics such as timings and dimensions. They exclude user text, clipboard and OCR content, images, window titles, and credentials.

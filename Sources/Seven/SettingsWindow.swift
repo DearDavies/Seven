@@ -26,9 +26,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         dictionaryManager: ECDictionaryManager,
         diagnostics: DiagnosticLogging,
         updater: AppUpdater,
+        crashAnalytics: CrashAnalyticsController? = nil,
         onMenuBarVisibilityChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.launchAtLogin = launchAtLogin
+        let resolvedCrashAnalytics = crashAnalytics ?? CrashAnalyticsController.makeForCurrentApp(defaults: .standard)
         makeWindow = { [sectionRequests] in
             let window = SettingsCloseConfirmingWindow(
                 contentRect: NSRect(x: 0, y: 0, width: Design.Settings.windowWidth, height: 680),
@@ -66,6 +68,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 dictionaryManager: dictionaryManager,
                 diagnostics: diagnostics,
                 updater: updater,
+                crashAnalytics: resolvedCrashAnalytics,
                 sectionRequests: sectionRequests,
                 onMenuBarVisibilityChange: onMenuBarVisibilityChange
             ))

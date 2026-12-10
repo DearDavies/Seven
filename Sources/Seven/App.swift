@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private let launchAtLogin = LaunchAtLoginController()
     private let onboarding: OnboardingFlow?
     internal private(set) lazy var updater = AppUpdater.makeForCurrentApp(defaults: .standard)
+    internal private(set) lazy var crashAnalytics = CrashAnalyticsController.makeForCurrentApp(defaults: .standard)
     internal private(set) var onboardingWindowController: OnboardingWindowController?
 
     init(onboarding: OnboardingFlow? = nil, frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator? = nil) {
@@ -104,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        crashAnalytics.startIfEligible()
         NSApp.setActivationPolicy(.accessory)
         ThemeManager.shared.start(observing: NSApp)
         setupMenu()
@@ -155,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        crashAnalytics.endSessionIfActive()
         screenshotShelfEdgeWatcher.stop()
         screenshotRecentApplications.stop()
         screenshotDelivery.cancel()
@@ -197,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             dictionaryManager: dictionaryManager,
             diagnostics: logger,
             updater: updater,
+            crashAnalytics: crashAnalytics,
             onMenuBarVisibilityChange: { [weak self] in self?.updateStatusItemVisibility($0) }
         )
         historyWindowController = HistoryWindowController(store: historyStore, speech: model.speech)
@@ -223,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.onOpenSettings = { [weak self] in self?.showSettings() }
         model.onOpenHistory = { [weak self] in self?.showHistory() }
         model.onStartScreenshot = { [weak self] in self?.startScreenshotTranslation() }
+        model.onUsage = { [weak self] in self?.crashAnalytics.recordCoreFeatureUsage() }
     }
 
 }

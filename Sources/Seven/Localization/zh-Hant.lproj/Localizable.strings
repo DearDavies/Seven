@@ -3,12 +3,15 @@
 "about.automaticDownloads" = "自動下載並安裝";
 "about.checkForUpdates" = "檢查";
 "about.checkingForUpdates" = "正在檢查更新…";
+"about.crashReports" = "傳送匿名當機資訊";
+"about.crashReportsDescription" = "用於排查當機並統計版本穩定性（含偽匿名安裝識別碼），不包含原文、譯文、截圖、OCR 內容或金鑰。";
+"about.crashReportsDevelopmentUnavailable" = "開發版本不會傳送當機資訊。";
+"about.crashReportsUnconfigured" = "此版本未設定當機收集服務。";
 "about.developmentUpdatesUnavailable" = "開發版本不支援自動更新或手動檢查。";
 "about.updatesUnconfigured" = "此版本尚未設定更新來源。";
 "about.updateAvailable" = "發現新版本";
 "about.updateAvailableVersion" = "發現新版本 · %@";
 "about.openGitHub" = "前往";
-"about.updateButton" = "更新按鈕";
 "about.whatsNew" = "更新內容";
 "aboutSeven" = "關於 Seven";
 "accessDeniedCheckTheAPIKeyAnd" = "服務拒絕存取。請檢查 API Key 和帳號權限。";

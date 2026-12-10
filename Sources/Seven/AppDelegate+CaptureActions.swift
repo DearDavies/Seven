@@ -6,6 +6,7 @@ extension AppDelegate {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               pid != ProcessInfo.processInfo.processIdentifier else { return }
         cancelSelectionWork(); cancelScreenshotWork()
+        crashAnalytics.recordCoreFeatureUsage()
         inputReplacement.start(pid: pid)
     }
     @objc func screenshotTranslate() { startScreenshotTranslation() }
@@ -24,7 +25,10 @@ extension AppDelegate {
             guard let self, self.screenshotGate.finish(token) else { return }
             switch result {
             case .success:
-                if let rect = self.frozenScreenshotCapture.lastCaptureRect { self.startScrollCapture(in: rect, deliveryTargets: targets) }
+                self.crashAnalytics.recordCoreFeatureUsage()
+                if let rect = self.frozenScreenshotCapture.lastCaptureRect {
+                    self.startScrollCapture(in: rect, deliveryTargets: targets)
+                }
             case .failure(.cancelled): break
             case .failure(let error):
                 ScreenshotCaptureErrorAlert.show(error)
@@ -45,6 +49,7 @@ extension AppDelegate {
             guard let self else { return }
             switch result {
             case .success(let image):
+                self.crashAnalytics.recordCoreFeatureUsage()
                 guard let context = self.frozenScreenshotCapture.lastSelectionContext else {
                     ScreenshotCaptureErrorAlert.show(.captureFailed)
                     return
@@ -128,6 +133,7 @@ extension AppDelegate {
             guard let self, screenshotGate.accepts(generation) else { return }
             switch result {
             case .success(let image):
+                self.crashAnalytics.recordCoreFeatureUsage()
                 screenshotTask = Task {
                     do {
                         guard let cg = ScreenshotSaving.cgImage(image) else { throw ScreenshotTranslationError.captureFailed }

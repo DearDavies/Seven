@@ -16,9 +16,13 @@ struct FrozenScreenshotFrame: Sendable {
         guard let cropped = image.cropping(to: pixels) else { return nil }
         if independentPixels, cropped.width != image.width || cropped.height != image.height,
            let bitmap = Self.copyPixels(from: cropped) {
-            return NSImage(cgImage: bitmap, size: rect.size)
+            let result = NSImage(cgImage: bitmap, size: rect.size)
+            result.cacheMode = .never
+            return result
         }
-        return NSImage(cgImage: cropped, size: rect.size)
+        let result = NSImage(cgImage: cropped, size: rect.size)
+        result.cacheMode = .never
+        return result
     }
 
     private static func copyPixels(from image: CGImage) -> CGImage? {
@@ -219,11 +223,13 @@ final class FrozenScreenshotCaptureCoordinator {
         defaults.set(NSStringFromRect(local), forKey: Self.previousAreaKey)
     }
 
-    /// Reuses the last region on the current display, clamping its origin inside bounds while preserving size.
+    /// Reuses the last region on the current display in points: moves it inside bounds, and clips it only when it is larger than the display.
     static func previousArea(_ rect: CGRect, fitting size: CGSize) -> CGRect {
         var adjusted = rect
-        if adjusted.maxX > size.width { adjusted.origin.x = size.width - adjusted.width }
-        if adjusted.maxY > size.height { adjusted.origin.y = size.height - adjusted.height }
+        adjusted.size.width = min(adjusted.width, size.width)
+        adjusted.size.height = min(adjusted.height, size.height)
+        adjusted.origin.x = max(0, min(adjusted.minX, size.width - adjusted.width))
+        adjusted.origin.y = max(0, min(adjusted.minY, size.height - adjusted.height))
         return adjusted
     }
 
@@ -495,7 +501,16 @@ final class FrozenSelectionView: ThemedDrawingView {
     }
     override func mouseMoved(with event: NSEvent) {
         guard anchor == nil else { return }
+        takeKeyboardFocus(modifiers: event.modifierFlags)
         refreshHover(at: convert(event.locationInWindow, from: nil))
+    }
+    /// Keyboard commands act on the display under the pointer, so focus moves with it across displays.
+    /// A held Command key comes along, so releasing it on this display still finishes the window selection.
+    private func takeKeyboardFocus(modifiers: NSEvent.ModifierFlags) {
+        guard let window, !window.isKeyWindow else { return }
+        commandHeld = purpose == .screenshot && modifiers.contains(.command)
+        window.makeKey()
+        window.makeFirstResponder(self)
     }
     func refreshHover(at point: CGPoint) {
         guard !awaitingWindowCapture else { return }

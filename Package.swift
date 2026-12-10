@@ -8,7 +8,8 @@ let package = Package(
     products: [.executable(name: "Seven", targets: ["Seven"])],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
-        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.7.3")
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.7.3"),
+        .package(url: "https://github.com/getsentry/sentry-cocoa", from: "9.36.1")
     ],
     targets: [
         .target(name: "ScrollRegistrationCore", cSettings: [.unsafeFlags(["-O2"])]),
@@ -17,7 +18,8 @@ let package = Package(
             dependencies: [
                 "ScrollRegistrationCore",
                 .product(name: "Sparkle", package: "Sparkle"),
-                .product(name: "Markdown", package: "swift-markdown")
+                .product(name: "Markdown", package: "swift-markdown"),
+                .product(name: "Sentry", package: "sentry-cocoa")
             ],
             resources: [.process("Localization"), .copy("Art/Shiba.usdz")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]

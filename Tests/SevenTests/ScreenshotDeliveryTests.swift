@@ -254,6 +254,47 @@ import XCTest
         editor.close()
     }
 
+    func testQuickPasteSharesClipboardBackingWithScreenshotHistory() throws {
+        _ = NSApplication.shared
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer {
+            pasteboard.clearContents()
+            pasteboard.releaseGlobally()
+        }
+        let size = CGSize(width: 36, height: 24)
+        let raster = try XCTUnwrap(CGContext(
+            data: nil, width: 72, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        raster.setFillColor(NSColor.blue.cgColor)
+        raster.fill(CGRect(x: 0, y: 0, width: 72, height: 48))
+        let image = NSImage(cgImage: try XCTUnwrap(raster.makeImage()), size: size)
+        let context = ScreenshotCenteredEditorContext(
+            screenFrame: CGRect(x: 0, y: 0, width: 700, height: 480), background: nil,
+            placement: CGRect(origin: .zero, size: size)
+        )
+        let editor = ScreenshotEditorWindowController(image: image, context: .centered(context),
+                                                      preferences: ScreenshotToolPreferences(), pasteboard: pasteboard)
+        let state = State()
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        defer { coordinator.cancel(); editor.close() }
+        var backing: ScreenshotClipboardBacking?
+        editor.onScreenshotShelfExport = { _, _, _ in XCTFail("Quick Paste should archive the shared backing") }
+        editor.onScreenshotShelfBackingExport = { action, shared, url in
+            XCTAssertEqual(action, .copy)
+            XCTAssertNil(url)
+            backing = shared
+        }
+
+        let request = coordinator.begin(target(10), from: NSView())
+        editor.performScrollAction(.deliver(request))
+        let archived = try XCTUnwrap(backing)
+        XCTAssertEqual(archived.size, size)
+        XCTAssertEqual(archived.pixelWidth, raster.width)
+        XCTAssertEqual(archived.pixelHeight, raster.height)
+        XCTAssertEqual(try XCTUnwrap(pasteboard.data(forType: .png)), try XCTUnwrap(archived.obtainPNGData()))
+    }
+
     private func target(_ pid: pid_t, bundle: String = "com.example.target", running: @escaping () -> Bool = { true },
                         activate: @escaping () -> Void = {}) -> ScreenshotDeliveryTarget {
         ScreenshotDeliveryTarget(identity: .init(bundleID: bundle, pid: pid, launched: nil), name: "Example",
