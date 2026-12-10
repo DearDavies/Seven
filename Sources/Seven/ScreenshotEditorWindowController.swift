@@ -21,7 +21,7 @@ enum ScreenshotShelfExportAction {
         prioritizesQRCode: false, separatesImageMetadata: true
     )
     var onOpenImageTranslationSettings: (() -> NSWindow?)?
-    var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> Void)?
+    var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> NSWindow?)?
     var onScroll: ((NSImage)->Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
     var onDeliveryCopy: (() -> Void)?
@@ -1302,9 +1302,12 @@ enum ScreenshotShelfExportAction {
             case .centered(let editor):
                 ScreenshotCenteredEditorContext(screenFrame: editor.screenFrame, background: editor.background, placement: placement)
             }
-            let captureRect = self.captureRect
+            guard let replacement = onEditTranslatedImage(image, context, captureRect),
+                  replacement.isVisible else { return }
+            // Draw the replacement before removing the preview so the original screen cannot show through.
+            replacement.displayIfNeeded()
+            CATransaction.flush()
             close()
-            onEditTranslatedImage(image, context, captureRect)
             return
         }
         isImageTranslationActive = false

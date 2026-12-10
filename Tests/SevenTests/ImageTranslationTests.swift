@@ -529,12 +529,27 @@ final class ImageTranslationTests: XCTestCase {
             preferences: ScreenshotToolPreferences(defaults: nil)
         )
         defer { editor.close() }
+        let delegate = AppDelegate()
+        delegate.configureScreenshotEditor(editor, source: .imageTranslation)
         let lines = [line("Network settings", y: 0.56)]
         let plan = testPlan(RecordingOnlineTranslator(result: "网络设置"))
         editor.imageTranslationLocalRecognizer = ImageTranslationRecognizer(lines: lines)
         editor.makeImageTranslationPlan = { plan }
+        let sourceWindow = try XCTUnwrap(editor.window)
+        let openEditor = try XCTUnwrap(editor.onEditTranslatedImage)
         var handoff: (NSImage, ScreenshotCenteredEditorContext)?
-        editor.onEditTranslatedImage = { image, context, _ in handoff = (image, context) }
+        var replacement: ScreenshotEditorWindowController?
+        defer { replacement?.close() }
+        editor.onEditTranslatedImage = { image, context, captureRect in
+            XCTAssertTrue(sourceWindow.isVisible, "The translated preview should cover the screen until the replacement is ready.")
+            handoff = (image, context)
+            let destination = openEditor(image, context, captureRect)
+            replacement = delegate.screenshotEditors.last
+            return destination
+        }
+        editor.onEditingEnded = {
+            XCTAssertTrue(replacement?.window?.isVisible == true, "The replacement must be visible before tearing down the preview.")
+        }
         editor.showWindow(nil)
         editor.beginImageTranslation()
         for _ in 0..<100 {
@@ -544,6 +559,12 @@ final class ImageTranslationTests: XCTestCase {
         let toolbar = try XCTUnwrap(editor.window?.childWindows?.compactMap(\.contentView).first)
         XCTAssertTrue(toolbarButton("saveScreenshot", in: editor)?.isEnabled == true)
         try XCTUnwrap(editButton(in: toolbar)).performClick(nil)
+        XCTAssertFalse(sourceWindow.isVisible)
+        let replacementWindow = try XCTUnwrap(replacement?.window)
+        XCTAssertTrue(replacementWindow.isVisible)
+        let overlay = try XCTUnwrap(replacementWindow.contentView as? ScreenshotCenteredEditorOverlay)
+        let replacementCanvas = try XCTUnwrap(overlay.subviews.compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        XCTAssertEqual(replacementWindow.convertToScreen(replacementCanvas.convert(replacementCanvas.bounds, to: nil)), placement)
         let (image, context) = try XCTUnwrap(handoff)
         XCTAssertEqual(context.placement, placement)
         let received = try XCTUnwrap(ScreenshotSaving.cgImage(image))

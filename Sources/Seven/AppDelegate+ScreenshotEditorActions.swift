@@ -28,7 +28,7 @@ extension AppDelegate {
         editor.onPin = { [weak self] image, placement in self?.showScreenshotPin(image, placement: placement) }
         editor.onOCR = { [weak self] image in self?.showScreenshotOCR(image) }
         editor.onEditTranslatedImage = { [weak self] image, context, captureRect in
-            guard let self else { return }
+            guard let self else { return nil }
             // The translated bitmap already includes the source annotations and output clip.
             let editor = ScreenshotEditorWindowController(image: image, context: .centered(context), outputCornerRadius: 0)
             self.configureScreenshotEditor(editor, source: .imageTranslation)
@@ -38,6 +38,7 @@ extension AppDelegate {
                 }
             }
             self.presentScreenshotEditor(editor)
+            return editor.window
         }
         editor.makeImageTranslationPlan = { [weak self] in
             guard let self else { throw CancellationError() }
