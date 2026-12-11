@@ -614,11 +614,13 @@ struct SettingsLanguageChoice: Identifiable {
 struct SettingsLanguageAddition: View {
     @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
     let availableCodes: [String]
     let add: ([String]) -> Void
     @State private var query = ""
     @State private var selection: Set<String> = []
     private var choices: [SettingsLanguageChoice] { SettingsLanguageChoice.filtered(codes: availableCodes, query: query) }
+    private var selectedCodes: [String] { SettingsLanguageChoice.selectedCodes(in: choices, selection: selection) }
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -643,16 +645,21 @@ struct SettingsLanguageAddition: View {
                 Spacer()
                 Button { dismiss() } label: {
                     Text(L10n.text("cancel")).frame(minWidth: Design.Settings.languageAdditionButtonLabelWidth)
-                }.keyboardShortcut(.cancelAction)
-                Button {
-                    add(SettingsLanguageChoice.selectedCodes(in: choices, selection: selection)); dismiss()
-                } label: {
-                    Text(L10n.text("add")).frame(minWidth: Design.Settings.languageAdditionButtonLabelWidth)
                 }
+                .buttonStyle(.bordered)
+                .keyboardShortcut(.cancelAction)
+                Button {
+                    add(selectedCodes); dismiss()
+                } label: {
+                    let label = Text(L10n.text("add")).frame(minWidth: Design.Settings.languageAdditionButtonLabelWidth)
+                    if theme.usesNativeAccent || selectedCodes.isEmpty { label }
+                    else { label.foregroundStyle(theme.swiftUI.onAccent) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
                 .keyboardShortcut(.defaultAction)
-                .disabled(SettingsLanguageChoice.selectedCodes(in: choices, selection: selection).isEmpty)
+                .disabled(selectedCodes.isEmpty)
             }
-            .buttonStyle(.bordered)
             .padding(.top, Design.Settings.languageAdditionActionsSpacing)
         }
         .padding(.horizontal, Design.Settings.languageAdditionInset)

@@ -111,9 +111,14 @@ private struct ScreenshotDeliveryApplicationPicker: View {
             HStack {
                 Button(L10n.text("capture.deliver.addApps"), action: chooseInstalledApps)
                 Spacer()
-                Button(L10n.text("capture.deliver.done")) { dismiss() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+                Button { dismiss() } label: {
+                    let label = Text(L10n.text("capture.deliver.done"))
+                    if theme.usesNativeAccent { label }
+                    else { label.foregroundStyle(theme.swiftUI.onAccent) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(Design.Space.l)
