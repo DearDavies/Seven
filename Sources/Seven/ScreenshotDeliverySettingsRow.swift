@@ -86,6 +86,8 @@ struct ScreenshotDeliverySettingsRow: View {
 
 @MainActor
 private struct ScreenshotDeliveryApplicationPicker: View {
+    private static let checkboxScrollerClearance: CGFloat = 3
+
     let preferences: ScreenshotDeliveryPreferences
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
@@ -146,6 +148,7 @@ private struct ScreenshotDeliveryApplicationPicker: View {
             .toggleStyle(.checkbox)
             .controlSize(.small)
             .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
+            .padding(.trailing, Self.checkboxScrollerClearance)
         }
         .padding(.horizontal, Design.Space.s)
         .frame(height: ScreenshotDeliveryPickerLayout.rowHeight)

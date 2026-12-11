@@ -766,7 +766,7 @@ struct SettingsLanguageAdditionList: NSViewRepresentable {
         init(_ parent: SettingsLanguageAdditionList) { self.parent = parent }
         func numberOfRows(in tableView: NSTableView) -> Int { parent.choices.count }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            palette.usesNativeAccent ? nil : ThemedTableRow(palette: palette)
+            palette.usesNativeAccent ? nil : ThemedTableRow(palette: palette, selectionCornerRadius: 0)
         }
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let choice = parent.choices[row]

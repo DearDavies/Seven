@@ -160,9 +160,11 @@ extension NSPopUpButton {
 /// neutral fill, and full-width rows use the accent-tinted selection fill.
 class ThemedTableRow: NSTableRowView {
     let palette: ThemePalette
+    private let selectionCornerRadius: CGFloat
 
-    init(palette: ThemePalette) {
+    init(palette: ThemePalette, selectionCornerRadius: CGFloat = Design.Radius.control) {
         self.palette = palette
+        self.selectionCornerRadius = selectionCornerRadius
         super.init(frame: .zero)
     }
 
@@ -180,7 +182,7 @@ class ThemedTableRow: NSTableRowView {
             let rect = inset ? bounds.insetBy(dx: Design.Layout.cardInset, dy: 0) : bounds
             guard !rect.isEmpty else { return }
             (inset ? palette.sidebarSelectionFill : palette.selectionFill).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: Design.Radius.control, yRadius: Design.Radius.control).fill()
+            NSBezierPath(roundedRect: rect, xRadius: selectionCornerRadius, yRadius: selectionCornerRadius).fill()
         }
     }
 
