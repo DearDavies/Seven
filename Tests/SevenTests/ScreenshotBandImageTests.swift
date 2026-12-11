@@ -61,6 +61,78 @@ import XCTest
                        "First differing byte: \(zip(output, reference).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1)")
     }
 
+    func testRetinaLongScreenshotMosaicsSampleTheEditedRegion() throws {
+        let width = 1_024, height = 1_152
+        let size = CGSize(width: width / 2, height: height / 2)
+        let bands = ScreenshotBandImage(width: width, height: height, size: size) { context in
+            context.setFillColor(red: 0.14, green: 0.64, blue: 0.23, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            context.setFillColor(red: 0.79, green: 0.19, blue: 0.26, alpha: 1)
+            context.fill(CGRect(x: width / 2, y: height / 2, width: width / 2, height: height / 2))
+            context.setFillColor(red: 0.93, green: 0.89, blue: 0.75, alpha: 1)
+            for x in stride(from: 0, to: width, by: 16) {
+                context.fill(CGRect(x: x, y: 0, width: 5, height: height))
+            }
+        }
+        let raster = try XCTUnwrap(bands.bitmap(rows: 0..<height)?.makeImage())
+        let flat = NSImage(cgImage: raster, size: size)
+        let source = bands.makeImage()
+        let strokes = [false, true].enumerated().map { index, blurred in
+            let start = CGPoint(x: 325 + index * 62, y: 350 + index * 70)
+            var stroke = ScreenshotEditorStroke(id: UUID(), tool: .mosaic, start: start,
+                                               end: CGPoint(x: start.x + 52, y: start.y + 48),
+                                               color: .black, width: 5, opacity: 1)
+            stroke.blurred = blurred
+            return stroke
+        }
+        let expectedImage = ScreenshotEditorRenderer.image(base: flat, strokes: strokes)
+        let expected = try pixels(XCTUnwrap(ScreenshotSaving.data(expectedImage, format: .png)))
+        let rendered = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(base: source, strokes: strokes,
+            effects: ScreenshotEditorEffects(base: source), effectOrigin: .zero, cornerRadiusPixels: 0)?.screenshotBands)
+        let actual = try pixels(encode(rendered, bandHeight: 128))
+        let original = try ScreenshotScrollFrame(image: raster).pixels
+        let canvas = ScreenshotEditorCanvas(image: source)
+        canvas.document.commitBatch(strokes)
+        let sampleSide = 24
+
+        for stroke in strokes {
+            let startX = Int(stroke.rect.midX * 2) - sampleSide / 2
+            let startY = Int(stroke.rect.midY * 2) - sampleSide / 2
+            let viewport = try XCTUnwrap(CGContext(data: nil, width: sampleSide, height: sampleSide,
+                bitsPerComponent: 8, bytesPerRow: sampleSide * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            viewport.translateBy(x: -CGFloat(startX), y: -CGFloat(startY))
+            viewport.scaleBy(x: 2, y: 2)
+            do {
+                let previous = NSGraphicsContext.current
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: viewport, flipped: false)
+                defer { NSGraphicsContext.current = previous }
+                canvas.draw(viewport.boundingBoxOfClipPath)
+            }
+            let preview = try ScreenshotScrollFrame(image: XCTUnwrap(viewport.makeImage())).pixels
+            var previewDifference = 0
+            var exportDifference = 0
+            var changedPixels = 0
+            for row in 0..<sampleSide {
+                for column in 0..<sampleSide {
+                    let previewPixel = (row * sampleSide + column) * 4
+                    let outputPixel = ((height - startY - sampleSide + row) * width + startX + column) * 4
+                    for channel in 0..<3 {
+                        let reference = Int(expected[outputPixel + channel])
+                        previewDifference = max(previewDifference, abs(Int(preview[previewPixel + channel]) - reference))
+                        exportDifference = max(exportDifference, abs(Int(actual[outputPixel + channel]) - reference))
+                    }
+                    if (0..<3).contains(where: { abs(Int(actual[outputPixel + $0]) - Int(original[outputPixel + $0])) > 10 }) {
+                        changedPixels += 1
+                    }
+                }
+            }
+            XCTAssertLessThanOrEqual(previewDifference, 3, "The editor must draw the same effect as the flat renderer")
+            XCTAssertLessThanOrEqual(exportDifference, 3, "The export must sample the same region as the flat renderer")
+            XCTAssertGreaterThan(changedPixels, 100, "The export must actually apply the effect")
+        }
+    }
+
     func testSpotlightUnionMatchesFlatPNGAcrossBands() throws {
         let width = 160, height = 1_024, size = CGSize(width: width, height: height)
         let bands = ScreenshotBandImage(width: width, height: height, size: size) { context in
