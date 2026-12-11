@@ -61,6 +61,18 @@ import XCTest
                        "First differing byte: \(zip(output, reference).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1)")
     }
 
+    func testResamplingSkipsAnEmptyDestination() throws {
+        var drewSource = false
+        let image = ScreenshotBandImage(width: 8, height: 8, size: CGSize(width: 8, height: 8)) { _ in
+            drewSource = true
+        }
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        image.drawResampled(in: context, to: CGRect(x: 0, y: 0, width: 0, height: 8))
+        image.drawResampled(in: context, to: CGRect(x: 0, y: 0, width: 8, height: 0))
+        XCTAssertFalse(drewSource)
+    }
+
     func testScaledLongScreenshotPreviewAndEditorKeepTileSeamsOpaque() throws {
         _ = NSApplication.shared
         let width = 960

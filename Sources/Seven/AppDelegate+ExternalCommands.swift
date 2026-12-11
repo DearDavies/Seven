@@ -7,8 +7,7 @@ extension AppDelegate {
             inputReplacement.cancel()
             cancelSelectionWork()
             cancelScreenshotWork()
-            if text == nil { setupTranslationPanel().prepareForInputPresentation() }
-            model.prepareExternalTranslation(text: text, from: from, to: to)
+            Self.prepareExternalTranslation(text: text, from: from, to: to, model: model, panel: setupTranslationPanel())
             presentPanel(near: NSEvent.mouseLocation)
             if text != nil { model.translate() }
         case .translateSelection: selectionTranslate()
@@ -19,5 +18,15 @@ extension AppDelegate {
         case .pinClipboard: pinFromClipboard()
         case .settings: showSettings()
         }
+    }
+
+    /// A URL that carries text or languages first ends a hidden session still running from an earlier URL,
+    /// so a plain-open step cannot resume it; a bare URL is a plain open and leaves that session alone.
+    static func prepareExternalTranslation(
+        text: String?, from: String?, to: String?, model: TranslationModel, panel: TranslationPanel
+    ) {
+        if text != nil || from != nil || to != nil { model.endHiddenExternalSession() }
+        if text == nil { panel.prepareForInputPresentation() }
+        model.prepareExternalTranslation(text: text, from: from, to: to)
     }
 }

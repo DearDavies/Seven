@@ -1,6 +1,6 @@
 # Seven 工程规范
 
-Seven 是原生 macOS 效率套件（AI 翻译、截图、本机 OCR），以 Swift Package 构建。用户文档为 [README](README.md) 及译本（[简中](README.zh-CN.md)、[繁中](README.zh-TW.md)、[日](README.ja.md)、[韩](README.ko.md)、[西](README.es.md)）：修改用户可见功能、安装方式或链接时同步全部 6 份，结构与链接一致由测试检查，内容需人工核对。
+Seven 是原生 macOS 效率套件（AI 翻译、截图、本机 OCR），以 Swift Package 构建。用户文档为 [README](README.md) 及译本（[简中](README.zh-CN.md)、[繁中](README.zh-TW.md)、[日](README.ja.md)、[韩](README.ko.md)、[西](README.es.md)）。
 
 ## 开发任务与必读文档
 
@@ -24,9 +24,11 @@ swift test               # 每次提交前运行，须全部通过
 ./Tools/release.sh       # Universal 发布包、公证与 Sparkle appcast
 ```
 
+打包需要 Developer ID Application 证书或本机开发签名钥匙串；沙箱只运行 `swift build` 和 `swift test`；打包前退出正在运行的 Seven。
+
 ## 由测试执行的规则
 
-以下规则以测试为准，违反即失败，不在此重复细节：`RepositoryPolicyLintTests`（`try!`/`as!`、已删除旧类型、英文注释、凭据与本机路径、离线测试、诊断字段白名单、README 结构）、`AppDelegateStateLintTests` 与 `TranslationModelStateLintTests`（受保护状态的写入文件）、`InterfaceLocalizationTests`（六种界面语言的键、复数、InfoPlist 与占位符）、`DevelopmentDiagnosticsTests` 与 `ScreenshotScrollTraceTests`（诊断仅限开发渠道）、`DocumentationIntegrityTests`（文档链接与上表路由）。
+以下规则以测试为准，违反即失败，不在此重复细节：`RepositoryPolicyLintTests`（`try!`/`as!`、已删除旧类型、英文注释、凭据与本机路径、离线测试、诊断字段白名单、README 结构）、`AppDelegateStateLintTests` 与 `TranslationModelStateLintTests`（受保护状态的写入文件）、`InterfaceLocalizationTests`（六种界面语言的键、复数、InfoPlist 与占位符）、`DevelopmentDiagnosticsTests` 与 `ScreenshotScrollTraceTests`（诊断仅限开发渠道）、`DocumentationIntegrityTests`（文档链接与上表路由）、`DesignTokenLintTests`（颜色、字号与动画时长只取自设计令牌或带理由的例外）。
 
 ## 需要判断的规则
 
@@ -34,15 +36,25 @@ swift test               # 每次提交前运行，须全部通过
 2. 诊断日志的值只放脱敏技术指标；在白名单加字段前确认它不会带出用户文本、窗口标题、图像、凭据或含用户名的路径。
 3. 第三方网页公开下发的非凭据参数可写在对应服务实现中，注明来源与核对日期。
 4. 新增用户可见文案用简体中文并沿用现有界面用语，同时补齐其余五种语言。
-5. 行为变更时原地改该行为的主定义，删除失效描述；历史留在提交记录。
+5. 行为变更时原地改该行为的主定义，删除失效描述；历史留在提交记录。模块文档每个列表项只写一个行为，使差异能看出改了哪个行为。
 6. 自动化测试验证可观察的行为契约：核心逻辑、协议解析、状态转换与取消、持久化与迁移、隐私边界，以及导出像素、命中与焦点等影响正确性的约定。优先经生产逻辑断言结果，必经 AppKit 时用最小夹具。不为视觉样式、控件结构、菜单顺序、默认值写测试或一次性快照，这些靠试用验收。
-7. 打包需要 Developer ID Application 证书或本机开发签名钥匙串；沙箱只运行 `swift build` 和 `swift test`；打包前退出正在运行的 Seven。
-8. 禁止私自新增用户未明确要求的功能、按钮、入口或设置项；如发现需求提到仓库内原本不存在的功能，须先核实并向用户确认，不得擅自补造。
+7. 修改用户可见功能、安装方式或链接时同步全部 6 份 README：结构与链接一致由测试检查，内容需人工核对。
 
 ## 协作与审查
 
-- 同一文件族同一时刻只由一人修改，开始前确认范围：`App.swift` 与 `AppDelegate+*.swift`；`TranslationModel*.swift`；`DesignSystem.swift` 与 `SettingsComponents.swift`。
-- 在独立分支开发，`main` 只经合并更新，合并前运行 `git branch --show-current`。提交信息用英文，首行概括改动。
-- 界面、声音或交互改动先交付试用并处理反馈，再审查最终差异。自审 `git diff main...<分支>`，每个发现注明文件行号、触发场景、实际结果、严重度与修法，并列出已查无问题的路径和待确认项。
+- 在独立分支开发，`main` 只经合并更新。提交信息用英文，首行概括改动。
+- 同一文件族同一时刻只由一人修改：`App.swift` 与 `AppDelegate+*.swift`；`TranslationModel*.swift`；`DesignSystem.swift` 与 `SettingsComponents.swift`。开始前用 `git worktree list` 列出活跃 worktree，在各 worktree 中用 `git status --short` 与 `git diff --name-only main...HEAD` 查看正在改的文件；有人在改同一文件族时先问用户。
+- 改用户可见行为（界面、入口、设置项、快捷键、交互、默认行为）前：
+  - 先列出本次改动清单，每项附用户原话为依据，用户确认后再动手。
+  - 涉及界面时，清单同时写明参照的现有界面和复用的组件；没有可参照的界面时写明“无参照”，说明由哪些现有令牌和组件组成。需要新增的共享令牌、组件或可见变体逐项列出，随清单一并确认；难以用文字说清时，先交可运行的粗略版本试用再细化。拆分私有子视图等实现选择不必列入。
+  - 找不到原话依据的项、需求的歧义，以及需求提到但仓库内不存在的功能，都作为问题向用户提出，不自行补全。
+  - 派给其他 agent 的任务附上确认的清单与用户原话，写明只做清单内各项。
+  - 经 agentama 接手的一方以该清单为准，其他想法在回复中提出而不实现；缺清单或原话、发现歧义或仓库内不存在的功能时，用 `reply` 报给派活方，由派活方向用户确认。
+  - 审查意见中超出确认清单的新增改动同样先交用户决定；修复审查指出的缺陷不受此限。
+- 界面、声音或交互改动先用 `./build-app.sh release --variant <name>` 打试用包交用户试用；沙箱内无法签名打包时，说明由具备本机签名钥匙串的一方或用户打包。需要他人审查时，处理完试用反馈再审查最终差异；每个功能只审查一次最终改动，审查后的修正只复审修正部分。
+- 自审 `git diff main...<分支>`：
+  - 每个发现注明文件行号、触发场景、实际结果、严重度（P1 崩溃、丢数据或隐私；P2 功能明显错误且可稳定复现；P3 边缘情况）与修法，不报风格与命名建议。
+  - 列出已查无问题的路径；拿不准的单列待确认，写明缺什么信息。
+  - 有确认的改动清单时，按清单逐项说明实现，并单列“清单外的改动”：正常应为空，不为空时说明原因，由用户决定保留或删除。
 - 涉及并发、网络签名、隐私与日志、凭据或持久化语义的改动，须由未参与实现的人独立审查。
 - 修缺陷先复现，确认回归测试在旧代码上失败；验证报告附命令与输出摘要。

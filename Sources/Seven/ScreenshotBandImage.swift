@@ -69,13 +69,15 @@ import AppKit
 
     /// Resamples across the original tile boundaries with neighboring rows available to the filter.
     func drawResampled(in context: CGContext, to destination: CGRect) {
+        guard width > 0, height > 0, destination.size.width > 0, destination.size.height > 0,
+              destination.size.width.isFinite, destination.size.height.isFinite else { return }
         let scaleY = destination.height / CGFloat(height)
-        let halo = Int(ceil(4 / scaleY))
+        guard let halo = Int(exactly: ceil(4 / scaleY)) else { return }
         let step = max(1, min(128, (4 * 1024 * 1024) / max(1, width * 4)))
         for top in stride(from: 0, to: height, by: step) {
             autoreleasepool {
                 let end = min(height, top + step)
-                let first = max(0, top - halo), last = min(height, end + halo)
+                let first = max(0, top - halo), last = end + min(halo, height - end)
                 guard let raster = bitmap(rows: first..<last)?.makeImage() else { return }
                 // Clip on output pixel boundaries while preserving the global resampling transform.
                 let bottom = floor(CGFloat(height - end) * scaleY)

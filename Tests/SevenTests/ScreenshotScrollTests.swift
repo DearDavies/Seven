@@ -854,6 +854,29 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertTrue(app.scrollCapture?.window?.isVisible == true)
     }
 
+    @MainActor func testIncompleteScrollCaptureHandoffClosesTheReplacementAndKeepsEditor() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.screens.first)
+        let selection = CGRect(x: screen.visibleFrame.midX - 50, y: screen.visibleFrame.midY - 40, width: 100, height: 80)
+        let image = NSImage(cgImage: try frame(offset: 0).image, size: selection.size)
+        let editor = ScreenshotEditorWindowController(
+            image: image, context: .centered(.init(screenFrame: screen.frame, background: nil, placement: selection)),
+            preferences: ScreenshotToolPreferences(defaults: nil)
+        )
+        let capture = ScreenshotScrollWindowController(rect: selection, capture: { _, _ in nil }, completed: { _ in })
+        let app = AppDelegate()
+        defer { capture.close(); editor.close() }
+        app.presentScreenshotEditor(editor)
+        app.scrollCapture = capture
+        XCTAssertFalse(try XCTUnwrap(capture.window).isVisible)
+
+        app.completeScrollCaptureHandoff(from: editor)
+
+        XCTAssertNil(app.scrollCapture)
+        XCTAssertFalse(capture.isCapturing)
+        XCTAssertTrue(try XCTUnwrap(editor.window).isVisible)
+    }
+
     func testPreviewFitsOutsideSelectionOnOffsetDisplay() throws {
         let screen = CGRect(x: -1200, y: 300, width: 1200, height: 900)
         for region in [CGRect(x: -1100, y: 500, width: 700, height: 500), CGRect(x: -800, y: 500, width: 700, height: 500)] {

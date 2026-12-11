@@ -289,7 +289,7 @@ final class RepositoryPolicyLintTests: XCTestCase {
 /// Splits Swift source into same-length code and comment layers (other characters become spaces,
 /// newlines are kept) so line numbers and UTF-16 offsets match the original text.
 /// Handles nested block comments, raw and multiline strings, interpolation and #/regex/# literals.
-private struct SwiftSourceLayers {
+struct SwiftSourceLayers {
     private enum Kind { case code, comment, string }
     private enum Context { case code(interpolationDepth: Int?), string(hashes: Int, multiline: Bool) }
 
