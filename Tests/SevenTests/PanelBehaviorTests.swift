@@ -512,6 +512,138 @@ extension PanelBehaviorTests {
         XCTAssertEqual(model.target, "ja")
     }
 
+    func testHidingPanelRestoresSavedLanguagesAfterExternalRequest() throws {
+        let model = try panelModel()
+        let panel = TranslationPanel(model: model)
+        defer { panel.orderOut(nil); model.cancel() }
+        model.setSource("en")
+        model.setTarget("ja")
+
+        model.prepareExternalTranslation(text: nil, from: "fr", to: "zh-Hant")
+        panel.orderFront(nil)
+        panel.dismiss()
+        XCTAssertEqual(model.source, "en", "URL languages only last until the panel hides")
+        XCTAssertEqual(model.target, "ja")
+
+        model.prepareExternalTranslation(text: nil, from: nil, to: "ko")
+        model.setSource("de")
+        panel.orderFront(nil)
+        panel.performClose(nil)
+        XCTAssertEqual(model.source, "de", "A manual choice made while the URL language is active is saved and kept")
+        XCTAssertEqual(model.target, "ja")
+        XCTAssertEqual(model.settings.sourceLanguage, "de")
+        XCTAssertEqual(model.settings.targetLanguage, "ja")
+    }
+
+    func testHidingDuringExternalTranslationKeepsTheSessionUntilTheRoundEnds() throws {
+        let model = try panelModel()
+        let panel = TranslationPanel(model: model)
+        defer { panel.orderOut(nil); model.cancel() }
+        model.setSource("en")
+        model.setTarget("ja")
+
+        model.prepareExternalTranslation(text: nil, from: "fr", to: "zh-Hant")
+        model.prepareSelectedText("Bonjour")
+        model.serviceResults = [panelResult(text: "你好", phase: .streaming)]
+        model.isLoading = true
+        panel.orderFront(nil)
+        panel.dismiss()
+        XCTAssertEqual(model.target, "zh-Hant", "A round still running keeps its URL languages")
+        XCTAssertEqual(model.serviceResults.first?.text, "你好", "Hiding must not cancel or clear a running round")
+
+        model.isLoading = false
+        panel.prepareForInputPresentation()
+        XCTAssertEqual(model.source, "en")
+        XCTAssertEqual(model.target, "ja")
+        XCTAssertEqual(model.input, "Bonjour")
+        XCTAssertTrue(model.serviceResults.isEmpty, "Results from the temporary languages are dropped once the round has ended")
+
+        model.prepareExternalTranslation(text: nil, from: nil, to: "ko")
+        model.isLoading = true
+        panel.orderFront(nil)
+        panel.dismiss()
+        model.prepareSelectedText("Hello")
+        XCTAssertEqual(model.target, "ja", "New content ends a hidden URL session before using the languages")
+        XCTAssertFalse(model.isLoading)
+
+        model.prepareExternalTranslation(text: nil, from: nil, to: "ko")
+        model.isLoading = true
+        panel.orderFront(nil)
+        panel.dismiss()
+        panel.prepareForInputPresentation()
+        XCTAssertEqual(model.target, "ko", "Reopening before the round ends returns to the same session")
+        XCTAssertTrue(model.isLoading, "Reopening does not cancel the running round")
+        model.prepareSelectedText("Again")
+        XCTAssertEqual(model.target, "ko", "While the session is shown again, new content keeps its languages")
+        model.isLoading = false
+        panel.orderFront(nil)
+        panel.dismiss()
+        XCTAssertEqual(model.target, "ja", "The next idle hide restores the saved languages")
+
+        model.prepareExternalTranslation(text: nil, from: nil, to: "ko")
+        model.isLoading = true
+        panel.orderFront(nil)
+        panel.dismiss()
+        model.prepareExternalTranslation(text: nil, from: nil, to: nil)
+        XCTAssertTrue(model.isLoading, "A bare translate URL is a plain open and keeps the running round")
+        model.cancel()
+    }
+
+    func testLanguageOnlyURLEndsAHiddenSessionBeforeApplyingItsLanguage() throws {
+        let model = try panelModel()
+        let panel = TranslationPanel(model: model)
+        defer { panel.orderOut(nil); model.cancel() }
+        model.setSource("en")
+        model.setTarget("ja")
+        model.prepareExternalTranslation(text: nil, from: "fr", to: nil)
+        model.isLoading = true
+        panel.orderFront(nil)
+        panel.dismiss()
+
+        AppDelegate.prepareExternalTranslation(text: nil, from: nil, to: "ko", model: model, panel: panel)
+        XCTAssertEqual(model.source, "en", "The earlier session's temporary source ends before the new URL applies")
+        XCTAssertEqual(model.target, "ko")
+        XCTAssertFalse(model.isLoading)
+
+        model.isLoading = true
+        panel.orderFront(nil)
+        panel.dismiss()
+        AppDelegate.prepareExternalTranslation(text: nil, from: nil, to: nil, model: model, panel: panel)
+        XCTAssertEqual(model.target, "ko", "A bare URL is a plain open that returns to the running session")
+        XCTAssertTrue(model.isLoading)
+    }
+
+    func testReopeningAfterEnablingClearingRestoresAPendingSession() throws {
+        let model = try panelModel()
+        let panel = TranslationPanel(model: model)
+        defer { panel.orderOut(nil); model.cancel() }
+        model.setTarget("ja")
+        model.prepareExternalTranslation(text: nil, from: nil, to: "ko")
+        model.isLoading = true
+        panel.orderFront(nil)
+        panel.dismiss()
+        XCTAssertEqual(model.target, "ko")
+
+        model.clearTranslationOnDismiss = true
+        panel.prepareForInputPresentation()
+        XCTAssertEqual(model.target, "ja", "Clearing cancels the round, so the reopen restores the saved languages")
+    }
+
+    func testRestoringAutomaticSourceRefreshesDetectionForKeptText() throws {
+        let model = try panelModel()
+        let panel = TranslationPanel(model: model)
+        defer { panel.orderOut(nil); model.cancel() }
+        model.setSource(LanguageCatalog.automatic)
+        model.prepareSelectedText("这是一段用于检测语言的中文句子。")
+        model.prepareExternalTranslation(text: nil, from: "fr", to: nil)
+        XCTAssertEqual(model.source, "fr")
+
+        panel.orderFront(nil)
+        panel.dismiss()
+        XCTAssertEqual(model.source, LanguageCatalog.automatic)
+        XCTAssertNotNil(model.detectedSource, "Auto source detects the text that stays in the panel")
+    }
+
     func testEnablingWhileHiddenClearsOnNextInputPresentation() throws {
         let model = try panelModel()
         let panel = TranslationPanel(model: model)

@@ -81,6 +81,7 @@ extension TranslationModel {
     }
 
     func prepareSelectedText(_ value: String) {
+        endHiddenExternalSession()
         speech.stop()
         cancel()
         input = value
@@ -95,6 +96,7 @@ extension TranslationModel {
     }
 
     func presentSelectionError(_ error: SelectionReadError) {
+        endHiddenExternalSession()
         speech.stop()
         cancel()
         historyRound = nil
@@ -112,6 +114,7 @@ extension TranslationModel {
     }
 
     func presentScreenshotError(_ error: ScreenshotTranslationError) {
+        endHiddenExternalSession()
         speech.stop()
         cancel()
         historyRound = nil
