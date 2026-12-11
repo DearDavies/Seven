@@ -550,6 +550,9 @@
 "showMagnifier" = "확대경 표시";
 "showMenuBarIcon" = "메뉴 막대 아이콘 표시";
 "showMenuBarIconDescription" = "숨긴 후에도 단축키를 누르거나 Seven을 다시 열면 번역 윈도우가 나타납니다. 제목 막대에서 설정을 열 수 있습니다.";
+"menuBarIcon.title" = "메뉴 막대 아이콘";
+"menuBarIcon.default" = "기본값";
+"menuBarIcon.numbered" = "아이콘 %1$@";
 "showOrHideAllPins" = "고정 이미지 모두 표시 또는 가리기";
 "showOriginalImage" = "원본 이미지 보기";
 "showScreenshotShortcuts" = "캡처 중 단축키 표시";

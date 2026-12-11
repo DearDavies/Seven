@@ -550,6 +550,9 @@
 "showMagnifier" = "顯示放大鏡";
 "showMenuBarIcon" = "顯示選單列圖示";
 "showMenuBarIconDescription" = "隱藏後，仍可用快速鍵或再次開啟 Seven 叫出翻譯視窗，再從標題列進入設定。";
+"menuBarIcon.title" = "選單列圖示";
+"menuBarIcon.default" = "預設";
+"menuBarIcon.numbered" = "圖示 %1$@";
 "showOrHideAllPins" = "隱藏／顯示所有釘圖";
 "showOriginalImage" = "顯示原圖";
 "showScreenshotShortcuts" = "顯示截圖快速鍵提示";

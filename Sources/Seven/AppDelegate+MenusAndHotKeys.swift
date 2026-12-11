@@ -4,9 +4,8 @@ extension AppDelegate {
 
     internal func setupStatusItem() {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(named: "SevenMenu")
-            ?? NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Seven")
-        item.button?.image?.isTemplate = true
+        let savedIcon = UserDefaults.standard.string(forKey: MenuBarIcon.storageKey)
+        updateStatusItemIcon(savedIcon.flatMap(MenuBarIcon.init(rawValue:)) ?? .standard)
         item.button?.setAccessibilityLabel("Seven")
         item.button?.toolTip = "Seven"
         refreshStatusMenu()
@@ -15,6 +14,10 @@ extension AppDelegate {
 
     func updateStatusItemVisibility(_ visible: Bool) {
         item?.isVisible = visible
+    }
+
+    func updateStatusItemIcon(_ icon: MenuBarIcon) {
+        item?.button?.image = icon.image
     }
 
     private func refreshStatusMenu() {

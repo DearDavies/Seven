@@ -550,6 +550,9 @@
 "showMagnifier" = "拡大鏡を表示";
 "showMenuBarIcon" = "メニューバーアイコンを表示";
 "showMenuBarIconDescription" = "非表示にしても、ショートカットを使うか Seven を開き直すと翻訳ウィンドウが表示されます。設定はタイトルバーから開けます。";
+"menuBarIcon.title" = "メニューバーアイコン";
+"menuBarIcon.default" = "デフォルト";
+"menuBarIcon.numbered" = "アイコン %1$@";
 "showOrHideAllPins" = "固定画像をすべて表示／非表示";
 "showOriginalImage" = "元の画像を表示";
 "showScreenshotShortcuts" = "撮影時のショートカットを表示";

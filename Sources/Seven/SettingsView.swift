@@ -164,6 +164,7 @@ struct SettingsView: View {
     @ObservedObject var crashAnalytics: CrashAnalyticsController
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
     let onMenuBarVisibilityChange: (Bool) -> Void
+    let onMenuBarIconChange: (MenuBarIcon) -> Void
 
     @ObservedObject var interfaceLanguage = InterfaceLanguageState.shared
     @State private var selection: SettingsSection = .translation
@@ -189,6 +190,7 @@ struct SettingsView: View {
     @ObservedObject var contentFontSize = ContentFontSize.shared
     @AppStorage(PanelPlacementMode.storageKey) var panelPlacement = PanelPlacementMode.remember
     @AppStorage(SettingsStore.menuBarIconVisibilityKey) var showsMenuBarIcon = true
+    @AppStorage(MenuBarIcon.storageKey) var menuBarIcon = MenuBarIcon.standard
     @State var recordingShortcut = false
     @State var recordingScreenshotShortcut = false
     @State var recordingImageTranslationShortcut = false

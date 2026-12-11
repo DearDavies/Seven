@@ -550,6 +550,9 @@
 "showMagnifier" = "Mostrar lupa";
 "showMenuBarIcon" = "Mostrar el icono en la barra de menús";
 "showMenuBarIconDescription" = "Si lo ocultas, usa un atajo o vuelve a abrir Seven para mostrar la ventana de traducción. Puedes abrir Ajustes desde su barra de título.";
+"menuBarIcon.title" = "Icono de la barra de menús";
+"menuBarIcon.default" = "Predeterminado";
+"menuBarIcon.numbered" = "Icono %1$@";
 "showOrHideAllPins" = "Mostrar u ocultar todas las imágenes fijadas";
 "showOriginalImage" = "Mostrar imagen original";
 "showScreenshotShortcuts" = "Mostrar atajos de captura";

@@ -201,7 +201,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             diagnostics: logger,
             updater: updater,
             crashAnalytics: crashAnalytics,
-            onMenuBarVisibilityChange: { [weak self] in self?.updateStatusItemVisibility($0) }
+            onMenuBarVisibilityChange: { [weak self] in self?.updateStatusItemVisibility($0) },
+            onMenuBarIconChange: { [weak self] in self?.updateStatusItemIcon($0) }
         )
         historyWindowController = HistoryWindowController(store: historyStore, speech: model.speech)
     }

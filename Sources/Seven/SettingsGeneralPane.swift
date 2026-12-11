@@ -15,6 +15,16 @@ extension SettingsView {
                 SettingsToggleRow(L10n.text("showMenuBarIcon"), isOn: $showsMenuBarIcon,
                                   explanation: L10n.text("showMenuBarIconDescription"))
                     .onChange(of: showsMenuBarIcon) { _, visible in onMenuBarVisibilityChange(visible) }
+                let menuBarIconTitle = L10n.text("menuBarIcon.title")
+                LabeledContent {
+                    SettingsMenuBarIconPicker(title: menuBarIconTitle, selection: $menuBarIcon)
+                        .fixedSize()
+                        .settingsSmartTarget("AXPopUpButton")
+                } label: {
+                    Text(menuBarIconTitle).font(Design.Settings.rowFont)
+                }
+                .settingsSmartTarget("AXRow")
+                .onChange(of: menuBarIcon) { _, icon in onMenuBarIconChange(icon) }
                 VStack(alignment: .leading, spacing: Design.Space.xs) {
                     SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
                         get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }

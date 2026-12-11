@@ -550,6 +550,9 @@
 "showMagnifier" = "显示放大镜";
 "showMenuBarIcon" = "显示菜单栏图标";
 "showMenuBarIconDescription" = "隐藏后，仍可用快捷键或再次打开 Seven 唤起翻译窗，再从标题栏进入设置。";
+"menuBarIcon.title" = "菜单栏图标";
+"menuBarIcon.default" = "默认";
+"menuBarIcon.numbered" = "图标 %1$@";
 "showOrHideAllPins" = "隐藏／显示所有钉图";
 "showOriginalImage" = "显示原图";
 "showScreenshotShortcuts" = "显示截图快捷键提示";
