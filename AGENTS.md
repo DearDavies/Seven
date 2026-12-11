@@ -26,7 +26,7 @@ swift test               # 每次提交前运行，须全部通过
 
 ## 由测试执行的规则
 
-以下规则以测试为准，违反即失败，不在此重复细节：`RepositoryPolicyLintTests`（`try!`/`as!`、已删除旧类型、英文注释、凭据与本机路径、离线测试、诊断字段白名单、README 结构）、`AppDelegateStateLintTests` 与 `TranslationModelStateLintTests`（受保护状态的写入文件）、`InterfaceLocalizationTests`（六种界面语言的键、复数、InfoPlist 与占位符）、`DevelopmentDiagnosticsTests` 与 `ScreenshotScrollTraceTests`（诊断仅限开发渠道）、`DocumentationIntegrityTests`（文档链接与上表路由）。
+以下规则以测试为准，违反即失败，不在此重复细节：`RepositoryPolicyLintTests`（`try!`/`as!`、已删除旧类型、英文注释、凭据与本机路径、离线测试、诊断字段白名单、README 结构）、`AppDelegateStateLintTests` 与 `TranslationModelStateLintTests`（受保护状态的写入文件）、`InterfaceLocalizationTests`（六种界面语言的键、复数、InfoPlist 与占位符）、`DevelopmentDiagnosticsTests` 与 `ScreenshotScrollTraceTests`（诊断仅限开发渠道）、`DocumentationIntegrityTests`（文档链接与上表路由）、`DesignTokenLintTests`（颜色、字号与动画时长只取自设计令牌或带理由的例外）。
 
 ## 需要判断的规则
 
