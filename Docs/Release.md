@@ -1,6 +1,6 @@
 # Seven 发版与公证
 
-Seven 通过 GitHub Releases 分发支持 Apple 芯片与 Intel 的通用包，以 Sparkle 为已安装的正式版提供更新。构建和打包使用 Xcode 26 或更新版本。项目声明的 Swift 工具版本为 5.9，锁定的 Markdown 依赖要求 Swift 6.2 或更新版本。
+Seven 通过 GitHub Releases 分发支持 Apple 芯片与 Intel 的通用包，以 Sparkle 为已安装的正式版提供更新。构建和打包使用 Xcode 26 或更新版本。项目声明的 Swift 工具版本为 5.9，锁定的 Markdown 依赖主清单声明 Swift 6.2（另附供旧工具链使用的 5.7 清单）。
 
 ## 1. 配置签名
 
@@ -38,7 +38,7 @@ export SEVEN_NOTARY_PROFILE=seven-notary
 
 ### 匿名崩溃与日活诊断（可选）
 
-正式发版如需启用 Sentry 崩溃与活跃诊断，在执行 `./Tools/release.sh`（或 `./build-app.sh release`）前通过环境变量注入 DSN 与符号表上传凭据（不要写入仓库）：
+正式发版如需启用 Sentry 崩溃与活跃诊断，在执行 `./Tools/release.sh`（或 `./build-app.sh release`）前通过环境变量注入 DSN；符号表上传凭据只由发布脚本使用（均不要写入仓库）：
 
 ```sh
 export SEVEN_SENTRY_DSN="https://<public-key>@<host>/<project-id>"
