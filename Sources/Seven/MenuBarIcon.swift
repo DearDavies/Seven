@@ -4,6 +4,9 @@ enum MenuBarIcon: String, CaseIterable, Identifiable {
     case standard
     case logo1
     case logo2
+    case logo4
+    case logo5
+    case logo6
 
     static let storageKey = "menuBarIcon.v1"
 
@@ -14,6 +17,9 @@ enum MenuBarIcon: String, CaseIterable, Identifiable {
         case .standard: return L10n.text("menuBarIcon.default")
         case .logo1: return L10n.format("menuBarIcon.numbered", "1")
         case .logo2: return L10n.format("menuBarIcon.numbered", "2")
+        case .logo4: return L10n.format("menuBarIcon.numbered", "4")
+        case .logo5: return L10n.format("menuBarIcon.numbered", "5")
+        case .logo6: return L10n.format("menuBarIcon.numbered", "6")
         }
     }
 
@@ -22,6 +28,9 @@ enum MenuBarIcon: String, CaseIterable, Identifiable {
         case .standard: return "SevenMenu"
         case .logo1: return "SevenMenuLogo1"
         case .logo2: return "SevenMenuLogo2"
+        case .logo4: return "SevenMenuLogo4"
+        case .logo5: return "SevenMenuLogo5"
+        case .logo6: return "SevenMenuLogo6"
         }
     }
 
