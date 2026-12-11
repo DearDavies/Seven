@@ -316,6 +316,61 @@ extension SettingsServiceDraftTests {
         XCTAssertTrue(window.contentView === host)
     }
 
+    func testMenuBarIconPickerExposesItsControlAndChoicesToAccessibility() async throws {
+        _ = NSApplication.shared
+        let (model, _, _, _, _) = try fixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let defaults = UserDefaults.standard
+        let language = InterfaceLanguageState.shared
+        let originalLanguage = language.selection
+        let savedLanguage = defaults.object(forKey: InterfaceLanguage.preferenceKey)
+        let savedIcon = defaults.object(forKey: MenuBarIcon.storageKey)
+        defer {
+            language.select(originalLanguage)
+            defaults.set(savedLanguage, forKey: InterfaceLanguage.preferenceKey)
+            defaults.set(savedIcon, forKey: MenuBarIcon.storageKey)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        language.select(.english)
+        defaults.set(MenuBarIcon.logo1.rawValue, forKey: MenuBarIcon.storageKey)
+        let controller = try settingsWindow(for: model, in: directory)
+        defer { controller.close() }
+        controller.show(section: .general)
+        let content = try XCTUnwrap(controller.window?.contentView)
+        func iconPicker(in view: NSView) -> NSPopUpButton? {
+            if let button = view as? NSPopUpButton, button.title.isEmpty { return button }
+            return view.subviews.lazy.compactMap(iconPicker).first
+        }
+        for _ in 0..<20 where iconPicker(in: content) == nil {
+            content.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let picker = try XCTUnwrap(iconPicker(in: content))
+        XCTAssertEqual(picker.accessibilityLabel(), "Menu Bar Icon")
+        XCTAssertEqual(picker.accessibilityValue() as? String, "Icon 1")
+        let choices = ["Default", "Icon 1", "Icon 2", "Icon 5"]
+        XCTAssertEqual(picker.itemArray.map { $0.accessibilityLabel() ?? "" }, choices)
+
+        let menu = try XCTUnwrap(picker.menu)
+        let secondIconIndex = try XCTUnwrap(menu.items.firstIndex { $0.accessibilityLabel() == "Icon 2" })
+        menu.performActionForItem(at: secondIconIndex)
+        for _ in 0..<20 where picker.accessibilityValue() as? String != "Icon 2" {
+            content.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(picker.accessibilityValue() as? String, "Icon 2")
+        XCTAssertEqual(defaults.string(forKey: MenuBarIcon.storageKey), MenuBarIcon.logo2.rawValue)
+
+        language.select(.simplifiedChinese)
+        for _ in 0..<20 where picker.accessibilityLabel() != "菜单栏图标" {
+            content.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(picker.accessibilityLabel(), "菜单栏图标")
+        XCTAssertEqual(picker.accessibilityValue() as? String, "图标 2")
+        XCTAssertEqual(picker.itemArray.map { $0.accessibilityLabel() ?? "" }, ["默认", "图标 1", "图标 2", "图标 5"])
+    }
+
     func testConfirmedSettingsCloseClearsKeyRevealAndTemporaryFeedback() async throws {
         _ = NSApplication.shared
         let (model, _, _, _, _) = try fixture()
