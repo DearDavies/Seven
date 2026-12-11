@@ -1248,7 +1248,8 @@ struct SettingsSecondaryList: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { false }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !parent.items[row].isGroup }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = NeutralRow(palette: palette)
+            let selectionPalette = parent.compactLanguages ? ThemePalette.system : palette
+            let view = NeutralRow(palette: selectionPalette)
             if parent.compactLanguages {
                 view.languageRowFill = row.isMultiple(of: 2) ? palette.commonLanguageRowFill : palette.commonLanguageAlternateRowFill
             }
