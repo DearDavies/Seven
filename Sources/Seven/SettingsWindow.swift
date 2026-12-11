@@ -27,7 +27,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         diagnostics: DiagnosticLogging,
         updater: AppUpdater,
         crashAnalytics: CrashAnalyticsController? = nil,
-        onMenuBarVisibilityChange: @escaping (Bool) -> Void = { _ in }
+        onMenuBarVisibilityChange: @escaping (Bool) -> Void = { _ in },
+        onMenuBarIconChange: @escaping (MenuBarIcon) -> Void = { _ in }
     ) {
         self.launchAtLogin = launchAtLogin
         let resolvedCrashAnalytics = crashAnalytics ?? CrashAnalyticsController.makeForCurrentApp(defaults: .standard)
@@ -70,7 +71,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 updater: updater,
                 crashAnalytics: resolvedCrashAnalytics,
                 sectionRequests: sectionRequests,
-                onMenuBarVisibilityChange: onMenuBarVisibilityChange
+                onMenuBarVisibilityChange: onMenuBarVisibilityChange,
+                onMenuBarIconChange: onMenuBarIconChange
             ))
             window.center()
             return window

@@ -550,6 +550,9 @@
 "showMagnifier" = "Show Magnifier";
 "showMenuBarIcon" = "Show Menu Bar Icon";
 "showMenuBarIconDescription" = "When hidden, use a shortcut or reopen Seven to show the translation window. Open Settings from its title bar.";
+"menuBarIcon.title" = "Menu Bar Icon";
+"menuBarIcon.default" = "Default";
+"menuBarIcon.numbered" = "Icon %1$@";
 "showOrHideAllPins" = "Show or Hide All Pins";
 "showOriginalImage" = "Show Original Image";
 "showScreenshotShortcuts" = "Show Screenshot Shortcuts";
