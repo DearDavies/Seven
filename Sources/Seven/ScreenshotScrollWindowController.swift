@@ -529,7 +529,8 @@ private actor ScreenshotScrollProcessor {
     }
     private func positionPreview() {
         guard let content = preview.content,
-              let space = ScreenshotScrollLayout.previewSpace(outside:rect,screen:previewScreen,avoiding:toolbarPanel.frame,alsoAvoiding:statusPanel.frame),
+              let space = ScreenshotScrollLayout.previewSpace(outside: rect, screen: screenFrame, visibleScreen: previewScreen,
+                                                              avoiding: toolbarPanel.frame, alsoAvoiding: statusPanel.frame),
               let frame = ScreenshotScrollLayout.previewRect(imageSize:content.size,within:space,beside:rect) else {
             previewPanel.orderOut(nil); return
         }
@@ -715,42 +716,55 @@ enum ScreenshotScrollLayout {
             CGRect(x:hit.maxX,y:area.minY,width:max(0,area.maxX-hit.maxX),height:area.height)
         ]
     }
-    static func previewSpace(outside rect:CGRect,screen:CGRect,avoiding toolbar:CGRect = .zero,alsoAvoiding status:CGRect = .zero)->CGRect? {
-        let m = Design.Space.s,safe = screen.insetBy(dx:m,dy:m)
-        let minimum = Design.ScreenshotScroll.minimumPreviewWidth+2*m
-        let maximumHeight = max(rect.height, Design.ScreenshotScroll.previewHeight + 2 * m)
-        let slots = [
-            CGRect(x:rect.maxX+m,y:safe.minY,width:max(0,safe.maxX-rect.maxX-m),height:safe.height),
-            CGRect(x:safe.minX,y:safe.minY,width:max(0,rect.minX-m-safe.minX),height:safe.height),
-            CGRect(x:safe.minX,y:rect.maxY+m,width:safe.width,height:max(0,safe.maxY-rect.maxY-m)),
-            CGRect(x:safe.minX,y:safe.minY,width:safe.width,height:max(0,rect.minY-m-safe.minY))
-        ]
-        func fitting(_ area:CGRect)->[CGRect] {
-            pieces(in:area.intersection(safe),avoiding:toolbar).flatMap { pieces(in:$0,avoiding:status) }.filter {
-                $0.width>=minimum && $0.height>=Design.ScreenshotScroll.minimumPreviewSpace
+    static func previewSpace(outside rect: CGRect, screen: CGRect, visibleScreen: CGRect,
+                             avoiding toolbar: CGRect = .zero, alsoAvoiding status: CGRect = .zero) -> CGRect? {
+        let margin = Design.Space.s
+        let safe = visibleScreen.insetBy(dx: margin, dy: margin)
+        let minimumWidth = Design.ScreenshotScroll.minimumPreviewWidth + 2 * margin
+        let maximumWidth = Design.ScreenshotScroll.previewWidth + 2 * margin
+        let maximumHeight = max(rect.height, Design.ScreenshotScroll.previewHeight + 2 * margin)
+        func fitting(_ area: CGRect) -> [CGRect] {
+            pieces(in: area, avoiding: toolbar).flatMap { pieces(in: $0, avoiding: status) }.filter {
+                $0.width >= minimumWidth && $0.height >= Design.ScreenshotScroll.minimumPreviewSpace
             }
         }
+
+        // Grow the right-side preview down from the selection's top, within the full display vertically.
+        let rightTop = min(rect.maxY, screen.maxY)
+        let rightX = max(rect.maxX + margin, safe.minX)
+        let rightHeight = min(maximumHeight, max(0, rightTop - screen.minY))
+        let rightSlot = CGRect(x: rightX, y: rightTop - rightHeight, width: max(0, safe.maxX - rightX), height: rightHeight)
+        let aligned = fitting(rightSlot).filter { $0.maxY == rightSlot.maxY }.map { area in
+            CGRect(x: area.minX, y: area.minY, width: min(area.width, maximumWidth), height: area.height)
+        }
+        if let right = aligned.max(by: { $0.width * $0.height < $1.width * $1.height }) { return right }
+
+        let slots = [
+            CGRect(x: safe.minX, y: safe.minY, width: max(0, rect.minX - margin - safe.minX), height: safe.height),
+            CGRect(x: safe.minX, y: rect.maxY + margin, width: safe.width, height: max(0, safe.maxY - rect.maxY - margin)),
+            CGRect(x: safe.minX, y: safe.minY, width: safe.width, height: max(0, rect.minY - margin - safe.minY))
+        ]
         var options: [CGRect] = []
-        for (index,slot) in slots.enumerated() {
-            for area in fitting(slot).sorted(by: { $0.width*$0.height > $1.width*$1.height }) {
-                let width = min(area.width,Design.ScreenshotScroll.previewWidth+2*m)
-                let height = min(area.height,maximumHeight)
-                let x = index == 0 ? area.minX : index == 1 ? area.maxX-width : min(max(rect.maxX-width,area.minX),area.maxX-width)
-                let y = min(max(rect.maxY-height,area.minY),area.maxY-height)
-                let candidate = CGRect(x:x,y:y,width:width,height:height)
-                if width == Design.ScreenshotScroll.previewWidth+2*m && height == maximumHeight { return candidate }
+        for (index, slot) in slots.enumerated() {
+            for area in fitting(slot.intersection(safe)).sorted(by: { $0.width * $0.height > $1.width * $1.height }) {
+                let width = min(area.width, maximumWidth)
+                let height = min(area.height, maximumHeight)
+                let x = index == 0 ? area.maxX - width : min(max(rect.maxX - width, area.minX), area.maxX - width)
+                let y = min(max(rect.maxY - height, area.minY), area.maxY - height)
+                let candidate = CGRect(x: x, y: y, width: width, height: height)
+                if width == maximumWidth && height == maximumHeight { return candidate }
                 options.append(candidate)
             }
         }
-        if let outside = options.max(by: { $0.width*$0.height < $1.width*$1.height }) { return outside }
+        if let outside = options.max(by: { $0.width * $0.height < $1.width * $1.height }) { return outside }
         // Allow overflowing the selection edge when narrower than 160pt while maintaining the minimum width and clamping to the current screen.
-        let inside = rect.intersection(safe).insetBy(dx:m,dy:m)
-        let fallback = fitting(inside).isEmpty ? fitting(safe) : fitting(inside)
-        guard let area = fallback.max(by: { $0.width*$0.height < $1.width*$1.height }) else { return nil }
-        let width = min(area.width,Design.ScreenshotScroll.previewWidth+2*m)
-        let height = min(area.height,maximumHeight)
-        return CGRect(x:min(max(rect.maxX-width-m,area.minX),area.maxX-width),
-                      y:min(max(rect.maxY-height-m,area.minY),area.maxY-height),width:width,height:height)
+        let inside = fitting(rect.intersection(safe).insetBy(dx: margin, dy: margin))
+        let fallback = inside.isEmpty ? fitting(safe) : inside
+        guard let area = fallback.max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
+        let width = min(area.width, maximumWidth)
+        let height = min(area.height, maximumHeight)
+        return CGRect(x: min(max(rect.maxX - width - margin, area.minX), area.maxX - width),
+                      y: min(max(rect.maxY - height - margin, area.minY), area.maxY - height), width: width, height: height)
     }
     static func previewRect(imageSize:CGSize,within space:CGRect,beside rect:CGRect)->CGRect? {
         let m = Design.Space.s
