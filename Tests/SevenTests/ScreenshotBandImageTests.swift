@@ -61,6 +61,54 @@ import XCTest
                        "First differing byte: \(zip(output, reference).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1)")
     }
 
+    func testScaledLongScreenshotPreviewAndEditorKeepTileSeamsOpaque() throws {
+        _ = NSApplication.shared
+        let width = 960
+        let tileHeight = 37
+        let tileCount = 36
+        let height = tileHeight * tileCount
+        let strip = try makeRaster(width: width, height: tileHeight)
+        let origin = -tileHeight
+        let content = ScreenshotScrollPreviewContent(size: CGSize(width: width, height: height), origin: origin,
+            tiles: (0..<tileCount).map { .init(origin: origin + $0 * tileHeight, image: strip) })
+        let image = ScreenshotBandImage(content, scale: 2)
+
+        func render(_ view: NSView, pixelWidth: Int) throws -> CGContext {
+            let scale = CGFloat(pixelWidth) / view.bounds.width
+            let pixelHeight = Int((view.bounds.height * scale).rounded(.down))
+            let context = try XCTUnwrap(CGContext(data: nil, width: pixelWidth, height: pixelHeight,
+                bitsPerComponent: 8, bytesPerRow: pixelWidth * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let top = view.isFlipped ? CGFloat(pixelHeight) : 0
+            context.translateBy(x: 0, y: top + 0.375)
+            context.scaleBy(x: scale, y: view.isFlipped ? -scale : scale)
+            let previous = NSGraphicsContext.current
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: view.isFlipped)
+            defer { NSGraphicsContext.current = previous }
+            view.draw(view.bounds)
+            return context
+        }
+
+        func minimumInteriorAlpha(_ context: CGContext) throws -> UInt8 {
+            let data = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            let center = context.width / 2 * 4 + 3
+            return try XCTUnwrap((1..<(context.height - 1)).map { data[$0 * context.bytesPerRow + center] }.min())
+        }
+
+        let previewWidth: CGFloat = 200
+        let preview = ScreenshotScrollPreviewImage(frame: CGRect(x: 0, y: 0, width: previewWidth,
+            height: previewWidth * content.size.height / content.size.width))
+        preview.content = content
+        let editor = ScreenshotEditorCanvas(image: image.makeImage())
+
+        let native = try XCTUnwrap(image.bitmap(rows: 0..<height))
+        XCTAssertEqual(try minimumInteriorAlpha(native), 255, "Original-size output stays opaque")
+        XCTAssertEqual(try minimumInteriorAlpha(render(preview, pixelWidth: 400)), 255,
+                       "The live preview cannot expose the background at a tile join")
+        XCTAssertEqual(try minimumInteriorAlpha(render(editor, pixelWidth: 671)), 255,
+                       "The editor cannot expose the background at a tile join")
+    }
+
     func testRetinaLongScreenshotMosaicsSampleTheEditedRegion() throws {
         let width = 1_024, height = 1_152
         let size = CGSize(width: width / 2, height: height / 2)
