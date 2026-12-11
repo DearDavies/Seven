@@ -24,6 +24,7 @@ extension SettingsView {
                                 Image(nsImage: image)
                             }
                         }
+                        .labelStyle(.iconOnly)
                         .tag(icon)
                     }
                 }
