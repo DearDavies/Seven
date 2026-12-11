@@ -393,7 +393,7 @@ final class ScreenshotEditorToolsPanel: NSPanel {
     private(set) var toolbarShadow: NSPanel?
     override var canBecomeKey: Bool { true }
 
-    func installToolbarShadow() {
+    func installToolbarShadow(cornerRadius: CGFloat = Design.ScreenshotEditor.toolbarRadius) {
         let shadow = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         shadow.isReleasedWhenClosed = false
         shadow.isOpaque = false
@@ -404,7 +404,7 @@ final class ScreenshotEditorToolsPanel: NSPanel {
         shadow.animationBehavior = .none
         shadow.collectionBehavior = collectionBehavior
         shadow.level = level
-        shadow.contentView = ScreenshotToolbarShadowView()
+        shadow.contentView = ScreenshotToolbarShadowView(cornerRadius: cornerRadius)
         toolbarShadow = shadow
         addChildWindow(shadow, ordered: .below)
     }
@@ -428,6 +428,14 @@ final class ScreenshotEditorToolsPanel: NSPanel {
 }
 
 private final class ScreenshotToolbarShadowView: NSView {
+    private let cornerRadius: CGFloat
+
+    init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+    }
+    required init?(coder: NSCoder) { nil }
+
     var barFrames: [CGRect] = [] {
         didSet { if barFrames != oldValue { needsDisplay = true } }
     }
@@ -438,9 +446,8 @@ private final class ScreenshotToolbarShadowView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
         let body = CGMutablePath()
-        let radius = Design.ScreenshotEditor.toolbarRadius
         for frame in barFrames {
-            body.addRoundedRect(in: frame, cornerWidth: radius, cornerHeight: radius)
+            body.addRoundedRect(in: frame, cornerWidth: cornerRadius, cornerHeight: cornerRadius)
         }
         let outside = CGMutablePath()
         outside.addRect(bounds)

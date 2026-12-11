@@ -53,11 +53,23 @@ extension AppDelegate {
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
             editor.onScroll = { [weak editor, weak self] _ in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
-                editor?.close(); self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
+                self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
+                self.completeScrollCaptureHandoff(from: editor)
             }
         }
 
     }
+    func completeScrollCaptureHandoff(from editor: ScreenshotEditorWindowController?) {
+        guard let replacement = scrollCapture?.window, replacement.isVisible else {
+            scrollCapture?.close()
+            scrollCapture = nil
+            return
+        }
+        replacement.displayIfNeeded()
+        editor?.close()
+        CATransaction.flush()
+    }
+
     func startScrollCapture(in rect: CGRect, deliveryTargets: [ScreenshotDeliveryTarget]) {
         crashAnalytics.recordCoreFeatureUsage()
         hideScreenshotShelf()

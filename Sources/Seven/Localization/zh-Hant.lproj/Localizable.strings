@@ -575,7 +575,7 @@
 "speechIsUnavailableFor" = "暫不支援朗讀%1$@";
 "spotlight" = "聚焦";
 "spotlightShape" = "聚焦形狀";
-"stitchedPxHigh" = "已拼接，高度 %1$@ px";
+"stitchedPixelDimensions" = "已拼接，%1$@ × %2$@ px";
 "stopFollowingLatestTranslation" = "停止跟隨最新譯文";
 "straightHighlighter" = "直線熒光筆";
 "straightLine" = "直線";

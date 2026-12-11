@@ -220,6 +220,11 @@ struct ScreenshotScrollPreviewContent: Sendable {
     /// The native scroll view supplies a dirty rect. Find the first visible strip
     /// without traversing or flattening the growing screenshot.
     func draw(in context: CGContext, rows: Range<CGFloat>) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        // Fractional tile edges otherwise blend with each other and expose the background.
+        // Keep image interpolation enabled while rasterizing the tile edges without antialiasing.
+        context.setShouldAntialias(false)
         var start = 0, end = tiles.count
         while start < end {
             let middle = (start + end) / 2

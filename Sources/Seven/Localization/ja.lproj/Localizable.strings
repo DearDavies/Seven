@@ -575,7 +575,7 @@
 "speechIsUnavailableFor" = "%1$@ は読み上げに対応していません";
 "spotlight" = "強調";
 "spotlightShape" = "強調枠の形";
-"stitchedPxHigh" = "結合済み · 高さ %1$@ px";
+"stitchedPixelDimensions" = "結合済み · %1$@ × %2$@ px";
 "stopFollowingLatestTranslation" = "訳文への追従を停止";
 "straightHighlighter" = "直線マーカー";
 "straightLine" = "直線";

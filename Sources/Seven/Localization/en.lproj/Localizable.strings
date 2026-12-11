@@ -575,7 +575,7 @@
 "speechIsUnavailableFor" = "Speech is unavailable for %1$@";
 "spotlight" = "Spotlight";
 "spotlightShape" = "Spotlight Shape";
-"stitchedPxHigh" = "Stitched · %1$@ px high";
+"stitchedPixelDimensions" = "Stitched · %1$@ × %2$@ px";
 "stopFollowingLatestTranslation" = "Stop Following Latest Translation";
 "straightHighlighter" = "Straight Highlighter";
 "straightLine" = "Straight Line";

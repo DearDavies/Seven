@@ -68,23 +68,27 @@ import AppKit
     }
 
     /// Resamples across the original tile boundaries with neighboring rows available to the filter.
-    func drawResampled(in context: CGContext, scale: CGFloat) {
+    func drawResampled(in context: CGContext, to destination: CGRect) {
+        guard width > 0, height > 0, destination.size.width > 0, destination.size.height > 0,
+              destination.size.width.isFinite, destination.size.height.isFinite else { return }
+        let scaleY = destination.height / CGFloat(height)
+        guard let halo = Int(exactly: ceil(4 / scaleY)) else { return }
         let step = max(1, min(128, (4 * 1024 * 1024) / max(1, width * 4)))
         for top in stride(from: 0, to: height, by: step) {
             autoreleasepool {
                 let end = min(height, top + step)
-                let halo = Int(ceil(4 / scale))
-                let first = max(0, top - halo), last = min(height, end + halo)
+                let first = max(0, top - halo), last = end + min(halo, height - end)
                 guard let raster = bitmap(rows: first..<last)?.makeImage() else { return }
                 // Clip on output pixel boundaries while preserving the global resampling transform.
-                let bottom = floor(CGFloat(height - end) * scale)
-                let upper = end == height && top == 0 ? CGFloat(height) * scale : floor(CGFloat(height - top) * scale)
-                let viewport = CGRect(x: 0, y: bottom, width: CGFloat(width) * scale, height: upper - bottom)
+                let bottom = floor(CGFloat(height - end) * scaleY)
+                let upper = end == height && top == 0 ? destination.height : floor(CGFloat(height - top) * scaleY)
+                let viewport = CGRect(x: destination.minX, y: destination.minY + bottom,
+                                      width: destination.width, height: upper - bottom)
                 context.saveGState()
                 defer { context.restoreGState() }
                 context.clip(to: viewport)
-                context.draw(raster, in: CGRect(x: 0, y: CGFloat(height - last) * scale,
-                    width: CGFloat(width) * scale, height: CGFloat(last - first) * scale))
+                context.draw(raster, in: CGRect(x: destination.minX, y: destination.minY + CGFloat(height - last) * scaleY,
+                                                width: destination.width, height: CGFloat(last - first) * scaleY))
             }
         }
     }

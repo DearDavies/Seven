@@ -575,7 +575,7 @@
 "speechIsUnavailableFor" = "La lectura en voz alta no está disponible para %1$@";
 "spotlight" = "Resaltar";
 "spotlightShape" = "Forma del resaltado";
-"stitchedPxHigh" = "Combinada · %1$@ px de alto";
+"stitchedPixelDimensions" = "Combinada · %1$@ × %2$@ px";
 "stopFollowingLatestTranslation" = "Dejar de seguir la traducción";
 "straightHighlighter" = "Resaltador recto";
 "straightLine" = "Línea recta";

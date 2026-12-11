@@ -455,7 +455,7 @@ enum ScreenshotEditorGeometry {
         guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,space:space,bitmapInfo: .init(alpha: .premultipliedFirst, byteOrder: .order32Little)) else{return nil}
         let destination = CGRect(x: 0, y: 0, width: base.size.width * factor, height: base.size.height * factor)
         if let image { context.draw(image, in: destination) }
-        else if let bands { bands.drawResampled(in: context, scale: factor) }
+        else if let bands { bands.drawResampled(in: context, to: destination) }
         return context.makeImage()
     }()
     init(base:NSImage){self.base=base}
