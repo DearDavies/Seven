@@ -31,6 +31,7 @@ extension TranslationModel {
     }
 
     func setSource(_ code: String) {
+        externalSourceOverride = false
         if code != settings.sourceLanguage { settings.sourceLanguage = code }
         guard updateSourceLanguage(code) else { return }
         languageDidChange()
@@ -49,6 +50,7 @@ extension TranslationModel {
     }
 
     func setTarget(_ code: String) {
+        externalTargetOverride = false
         if code != settings.targetLanguage { settings.targetLanguage = code }
         guard code != target else { return }
         target = code
@@ -59,6 +61,8 @@ extension TranslationModel {
         let sourceChanged = from.map(updateSourceLanguage) ?? false
         let targetChanged = to.map { $0 != target } ?? false
         if let to, targetChanged { target = to }
+        if from != nil { externalSourceOverride = source != settings.sourceLanguage }
+        if to != nil { externalTargetOverride = target != settings.targetLanguage }
         if let text, text != input {
             updateInput(text)
         } else if text != nil || sourceChanged || targetChanged {
@@ -67,6 +71,16 @@ extension TranslationModel {
         if sourceChanged, source == LanguageCatalog.automatic, !input.isEmpty {
             detectedSource = detectedLanguage(for: input.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+    }
+
+    /// Called when the panel hides: sides set by a URL command return to the saved preferences without sending a new request.
+    func restoreSavedLanguagesAfterExternalRequest() {
+        let sourceChanged = externalSourceOverride && updateSourceLanguage(settings.sourceLanguage)
+        let targetChanged = externalTargetOverride && target != settings.targetLanguage
+        if targetChanged { target = settings.targetLanguage }
+        externalSourceOverride = false
+        externalTargetOverride = false
+        if sourceChanged || targetChanged { editOccurred() }
     }
 
     /// Result used as the new source text on swap: the topmost successful translation result.
@@ -106,6 +120,8 @@ extension TranslationModel {
         target = swapped.target
         settings.sourceLanguage = swapped.source
         settings.targetLanguage = swapped.target
+        externalSourceOverride = false
+        externalTargetOverride = false
         if let replacement {
             input = replacement
         }

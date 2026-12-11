@@ -18,11 +18,13 @@ final class TranslationPanel: ContentFontPanel {
     func dismiss() {
         guard isVisible else { return }
         orderOut(nil)
+        model.restoreSavedLanguagesAfterExternalRequest()
         model.clearPanelContentIfEnabled()
     }
 
     override func close() {
         super.close()
+        model.restoreSavedLanguagesAfterExternalRequest()
         model.clearPanelContentIfEnabled()
     }
 

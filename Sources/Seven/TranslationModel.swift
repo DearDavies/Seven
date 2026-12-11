@@ -41,6 +41,9 @@ final class TranslationModel: ObservableObject {
     internal var retryAfterDetection: [TranslationProviderID] = []
     @Published var source = LanguageCatalog.automatic
     @Published var target = LanguageRouting.automaticTarget
+    /// Languages set by a URL command and not saved; hiding the panel returns these sides to the saved preferences.
+    internal var externalSourceOverride = false
+    internal var externalTargetOverride = false
     @Published var serviceResults: [TranslationServiceResult] = []
     @Published var isLoading = false
     @Published var status = "准备好，开始一段翻译。"

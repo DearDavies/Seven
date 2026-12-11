@@ -15,7 +15,8 @@ final class TranslationModelStateLintTests: XCTestCase {
         // Mutable caches, detection state, and task handles from formerly private storage; excludes read-only injected dependencies and constants.
         "confirmedDetection", "localDetectionCache", "detectionTask", "detectingText", "isDetectingOnline",
         "translateAfterDetection", "retryAfterDetection", "serviceTasks",
-        "configurationTestTask", "generation", "primaryResultID", "historyRound", "systemTranslationBridgeAvailable"
+        "configurationTestTask", "generation", "primaryResultID", "historyRound", "systemTranslationBridgeAvailable",
+        "externalSourceOverride", "externalTargetOverride"
     ]
 
     private static func isModelFile(_ name: String) -> Bool {

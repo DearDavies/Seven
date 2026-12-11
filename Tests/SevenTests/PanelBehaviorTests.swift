@@ -512,6 +512,29 @@ extension PanelBehaviorTests {
         XCTAssertEqual(model.target, "ja")
     }
 
+    func testHidingPanelRestoresSavedLanguagesAfterExternalRequest() throws {
+        let model = try panelModel()
+        let panel = TranslationPanel(model: model)
+        defer { panel.orderOut(nil); model.cancel() }
+        model.setSource("en")
+        model.setTarget("ja")
+
+        model.prepareExternalTranslation(text: nil, from: "fr", to: "zh-Hant")
+        panel.orderFront(nil)
+        panel.dismiss()
+        XCTAssertEqual(model.source, "en", "URL languages only last until the panel hides")
+        XCTAssertEqual(model.target, "ja")
+
+        model.prepareExternalTranslation(text: nil, from: nil, to: "ko")
+        model.setSource("de")
+        panel.orderFront(nil)
+        panel.performClose(nil)
+        XCTAssertEqual(model.source, "de", "A manual choice made while the URL language is active is saved and kept")
+        XCTAssertEqual(model.target, "ja")
+        XCTAssertEqual(model.settings.sourceLanguage, "de")
+        XCTAssertEqual(model.settings.targetLanguage, "ja")
+    }
+
     func testEnablingWhileHiddenClearsOnNextInputPresentation() throws {
         let model = try panelModel()
         let panel = TranslationPanel(model: model)
