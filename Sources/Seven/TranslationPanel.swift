@@ -12,20 +12,22 @@ final class TranslationPanel: ContentFontPanel {
     }
 
     func prepareForInputPresentation() {
-        if !isVisible { model.clearPanelContentIfEnabled() }
+        guard !isVisible else { return }
+        model.clearPanelContentIfEnabled()
+        model.resumePendingLanguageRestore()
     }
 
     func dismiss() {
         guard isVisible else { return }
         orderOut(nil)
-        model.restoreSavedLanguagesAfterExternalRequest()
         model.clearPanelContentIfEnabled()
+        model.restoreSavedLanguagesAfterExternalRequest()
     }
 
     override func close() {
         super.close()
-        model.restoreSavedLanguagesAfterExternalRequest()
         model.clearPanelContentIfEnabled()
+        model.restoreSavedLanguagesAfterExternalRequest()
     }
 
     override var canBecomeKey: Bool { true }

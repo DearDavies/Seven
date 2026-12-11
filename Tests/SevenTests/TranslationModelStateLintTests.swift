@@ -16,7 +16,7 @@ final class TranslationModelStateLintTests: XCTestCase {
         "confirmedDetection", "localDetectionCache", "detectionTask", "detectingText", "isDetectingOnline",
         "translateAfterDetection", "retryAfterDetection", "serviceTasks",
         "configurationTestTask", "generation", "primaryResultID", "historyRound", "systemTranslationBridgeAvailable",
-        "externalSourceOverride", "externalTargetOverride"
+        "externalSourceOverride", "externalTargetOverride", "languageRestorePending"
     ]
 
     private static func isModelFile(_ name: String) -> Bool {

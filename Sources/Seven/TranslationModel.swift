@@ -44,6 +44,8 @@ final class TranslationModel: ObservableObject {
     /// Languages set by a URL command and not saved; hiding the panel returns these sides to the saved preferences.
     internal var externalSourceOverride = false
     internal var externalTargetOverride = false
+    /// The panel hid while the URL session was still translating; its languages are restored once that round ends.
+    internal var languageRestorePending = false
     @Published var serviceResults: [TranslationServiceResult] = []
     @Published var isLoading = false
     @Published var status = "准备好，开始一段翻译。"

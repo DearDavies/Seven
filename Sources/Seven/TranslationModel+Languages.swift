@@ -58,6 +58,7 @@ extension TranslationModel {
     }
 
     func prepareExternalTranslation(text: String?, from: String?, to: String?) {
+        if text != nil || from != nil || to != nil { endHiddenExternalSession() }
         let sourceChanged = from.map(updateSourceLanguage) ?? false
         let targetChanged = to.map { $0 != target } ?? false
         if let to, targetChanged { target = to }
@@ -73,14 +74,41 @@ extension TranslationModel {
         }
     }
 
-    /// Called when the panel hides: sides set by a URL command return to the saved preferences without sending a new request.
+    /// Called when the panel hides. An idle URL session returns its sides to the saved preferences and drops
+    /// the results made with them; a session still translating or detecting keeps its languages until that round ends.
     func restoreSavedLanguagesAfterExternalRequest() {
+        guard externalSourceOverride || externalTargetOverride else { languageRestorePending = false; return }
+        guard !isLoading else { languageRestorePending = true; return }
+        languageRestorePending = false
         let sourceChanged = externalSourceOverride && updateSourceLanguage(settings.sourceLanguage)
         let targetChanged = externalTargetOverride && target != settings.targetLanguage
         if targetChanged { target = settings.targetLanguage }
         externalSourceOverride = false
         externalTargetOverride = false
-        if sourceChanged || targetChanged { editOccurred() }
+        guard sourceChanged || targetChanged else { return }
+        editOccurred()
+        if sourceChanged, source == LanguageCatalog.automatic {
+            let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            detectedSource = text.isEmpty ? nil : detectedLanguage(for: text)
+        }
+    }
+
+    /// Plain open of a hidden panel: finish a restore that hiding deferred if the round has ended meanwhile;
+    /// otherwise the user is back in the same session, which runs on until the next hide.
+    func resumePendingLanguageRestore() {
+        guard languageRestorePending else { return }
+        if isLoading {
+            languageRestorePending = false
+        } else {
+            restoreSavedLanguagesAfterExternalRequest()
+        }
+    }
+
+    /// New content replaces a hidden URL session that was still running: end it so the new request uses saved languages.
+    func endHiddenExternalSession() {
+        guard languageRestorePending else { return }
+        cancel()
+        restoreSavedLanguagesAfterExternalRequest()
     }
 
     /// Result used as the new source text on swap: the topmost successful translation result.
