@@ -405,7 +405,7 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(region.sourceRect(pixelScale: 2), CGRect(x: 1058, y: 696, width: 107, height: 121))
     }
 
-    @MainActor func testToolbarShadowPassesMouseEventsAndIsExcludedFromCapture() throws {
+    @MainActor func testToolbarAndStatusShadowsPassMouseEventsAndAreExcludedFromCapture() throws {
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.screens.first)
         let source = ScrollFrameSourceMock { _ in }
@@ -420,14 +420,17 @@ final class ScreenshotScrollTests: XCTestCase {
         )
         defer { controller.close() }
         controller.showWindow(nil)
-        let tools = try XCTUnwrap(controller.window?.childWindows?.compactMap { $0 as? ScreenshotEditorToolsPanel }
-            .first { $0.title == L10n.text("scrollingScreenshotToolbar") })
-        let shadow = try XCTUnwrap(tools.toolbarShadow)
-        XCTAssertTrue(shadow.ignoresMouseEvents)
-        XCTAssertTrue(excludedWindows.contains(CGWindowID(shadow.windowNumber)))
+        let panels = try XCTUnwrap(controller.window?.childWindows)
+        let shadows = try ["scrollingScreenshotToolbar", "scrollingScreenshotStatus"].map { title in
+            let panel = try XCTUnwrap(panels.first { $0.title == L10n.text(title) } as? ScreenshotEditorToolsPanel)
+            let shadow = try XCTUnwrap(panel.toolbarShadow, title)
+            XCTAssertTrue(shadow.ignoresMouseEvents)
+            XCTAssertTrue(excludedWindows.contains(CGWindowID(shadow.windowNumber)), title)
+            return shadow
+        }
 
         controller.close()
-        XCTAssertFalse(shadow.isVisible)
+        XCTAssertTrue(shadows.allSatisfy { !$0.isVisible })
     }
 
     @MainActor func testStreamFinishDrainsPendingFramesAndIncludesTheFinalViewport() async throws {
