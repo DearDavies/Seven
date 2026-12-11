@@ -653,16 +653,29 @@ final class ImageTranslationTests: XCTestCase {
         let rendered = try XCTUnwrap(canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds))
         canvas.cacheDisplay(in: canvas.bounds, to: rendered)
         let original = NSBitmapImageRep(cgImage: source)
-        let width = min(rendered.pixelsWide, original.pixelsWide)
-        let height = min(rendered.pixelsHigh, original.pixelsHigh)
-        // NSBitmapImageRep coordinates are top-down; the translated line at normalized y=0.56 sits in the upper half,
-        // while the lower margin (top-down y >= 75%) is untouched background and must match the source.
+        let width = rendered.pixelsWide
+        let height = rendered.pixelsHigh
+        XCTAssertGreaterThan(width, 0)
+        XCTAssertGreaterThan(height, 0)
+        // NSBitmapImageRep coordinates are top-down; map proportionally into `original` so 1x displays
+        // (where `rendered` is 180x120 while `original` is 360x240) compare corresponding pixels.
+        // The translated line at normalized y=0.56 sits in the upper half, while the lower margin (y >= 75%)
+        // is untouched background and must match the source.
+        func colorsMatch(_ a: NSColor?, _ b: NSColor?) -> Bool {
+            guard let ca = a?.usingColorSpace(.sRGB), let cb = b?.usingColorSpace(.sRGB) else { return a == b }
+            return abs(ca.redComponent - cb.redComponent) < 0.02
+                && abs(ca.greenComponent - cb.greenComponent) < 0.02
+                && abs(ca.blueComponent - cb.blueComponent) < 0.02
+                && abs(ca.alphaComponent - cb.alphaComponent) < 0.02
+        }
         var differingInsideLine = 0
         var matchingOutsideLine = 0
         var totalOutsideLine = 0
         for y in 0..<height {
+            let oy = min(original.pixelsHigh - 1, Int((Double(y) + 0.5) * Double(original.pixelsHigh) / Double(height)))
             for x in 0..<width {
-                let same = rendered.colorAt(x: x, y: y) == original.colorAt(x: x, y: y)
+                let ox = min(original.pixelsWide - 1, Int((Double(x) + 0.5) * Double(original.pixelsWide) / Double(width)))
+                let same = colorsMatch(rendered.colorAt(x: x, y: y), original.colorAt(x: ox, y: oy))
                 if y < height / 2 {
                     if !same { differingInsideLine += 1 }
                 } else if y >= height * 3 / 4 {
