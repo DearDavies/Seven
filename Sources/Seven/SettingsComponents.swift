@@ -614,11 +614,13 @@ struct SettingsLanguageChoice: Identifiable {
 struct SettingsLanguageAddition: View {
     @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
     let availableCodes: [String]
     let add: ([String]) -> Void
     @State private var query = ""
     @State private var selection: Set<String> = []
     private var choices: [SettingsLanguageChoice] { SettingsLanguageChoice.filtered(codes: availableCodes, query: query) }
+    private var selectedCodes: [String] { SettingsLanguageChoice.selectedCodes(in: choices, selection: selection) }
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -643,16 +645,21 @@ struct SettingsLanguageAddition: View {
                 Spacer()
                 Button { dismiss() } label: {
                     Text(L10n.text("cancel")).frame(minWidth: Design.Settings.languageAdditionButtonLabelWidth)
-                }.keyboardShortcut(.cancelAction)
-                Button {
-                    add(SettingsLanguageChoice.selectedCodes(in: choices, selection: selection)); dismiss()
-                } label: {
-                    Text(L10n.text("add")).frame(minWidth: Design.Settings.languageAdditionButtonLabelWidth)
                 }
+                .buttonStyle(.bordered)
+                .keyboardShortcut(.cancelAction)
+                Button {
+                    add(selectedCodes); dismiss()
+                } label: {
+                    let label = Text(L10n.text("add")).frame(minWidth: Design.Settings.languageAdditionButtonLabelWidth)
+                    if theme.usesNativeAccent || selectedCodes.isEmpty { label }
+                    else { label.foregroundStyle(theme.swiftUI.onAccent) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
                 .keyboardShortcut(.defaultAction)
-                .disabled(SettingsLanguageChoice.selectedCodes(in: choices, selection: selection).isEmpty)
+                .disabled(selectedCodes.isEmpty)
             }
-            .buttonStyle(.bordered)
             .padding(.top, Design.Settings.languageAdditionActionsSpacing)
         }
         .padding(.horizontal, Design.Settings.languageAdditionInset)
@@ -759,7 +766,7 @@ struct SettingsLanguageAdditionList: NSViewRepresentable {
         init(_ parent: SettingsLanguageAdditionList) { self.parent = parent }
         func numberOfRows(in tableView: NSTableView) -> Int { parent.choices.count }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            palette.usesNativeAccent ? nil : ThemedTableRow(palette: palette)
+            palette.usesNativeAccent ? nil : ThemedTableRow(palette: palette, selectionCornerRadius: 0)
         }
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let choice = parent.choices[row]
@@ -1241,7 +1248,8 @@ struct SettingsSecondaryList: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { false }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !parent.items[row].isGroup }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let view = NeutralRow(palette: palette)
+            let selectionPalette = parent.compactLanguages ? ThemePalette.system : palette
+            let view = NeutralRow(palette: selectionPalette)
             if parent.compactLanguages {
                 view.languageRowFill = row.isMultiple(of: 2) ? palette.commonLanguageRowFill : palette.commonLanguageAlternateRowFill
             }

@@ -81,6 +81,7 @@ private struct SettingsAddModelSheet: View {
     @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     let add: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
     @State private var name = ""
     private var normalized: String { SettingsModelChoices.normalized(name) }
 
@@ -95,7 +96,15 @@ private struct SettingsAddModelSheet: View {
             HStack(spacing: Design.Space.s) {
                 Spacer()
                 Button(L10n.text("cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(L10n.text("add"), action: submit).keyboardShortcut(.defaultAction).disabled(normalized.isEmpty)
+                Button(action: submit) {
+                    let label = Text(L10n.text("add"))
+                    if theme.usesNativeAccent || normalized.isEmpty { label }
+                    else { label.foregroundStyle(theme.swiftUI.onAccent) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
+                .keyboardShortcut(.defaultAction)
+                .disabled(normalized.isEmpty)
             }
         }.padding(Design.Space.xl).frame(width: Design.Settings.providerGridWidth)
     }

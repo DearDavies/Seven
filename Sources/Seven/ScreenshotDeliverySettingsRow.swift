@@ -86,6 +86,8 @@ struct ScreenshotDeliverySettingsRow: View {
 
 @MainActor
 private struct ScreenshotDeliveryApplicationPicker: View {
+    private static let checkboxScrollerClearance: CGFloat = 3
+
     let preferences: ScreenshotDeliveryPreferences
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
@@ -111,9 +113,14 @@ private struct ScreenshotDeliveryApplicationPicker: View {
             HStack {
                 Button(L10n.text("capture.deliver.addApps"), action: chooseInstalledApps)
                 Spacer()
-                Button(L10n.text("capture.deliver.done")) { dismiss() }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+                Button { dismiss() } label: {
+                    let label = Text(L10n.text("capture.deliver.done"))
+                    if theme.usesNativeAccent { label }
+                    else { label.foregroundStyle(theme.swiftUI.onAccent) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(Design.Space.l)
@@ -141,6 +148,7 @@ private struct ScreenshotDeliveryApplicationPicker: View {
             .toggleStyle(.checkbox)
             .controlSize(.small)
             .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
+            .padding(.trailing, Self.checkboxScrollerClearance)
         }
         .padding(.horizontal, Design.Space.s)
         .frame(height: ScreenshotDeliveryPickerLayout.rowHeight)
