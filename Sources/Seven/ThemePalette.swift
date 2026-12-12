@@ -62,9 +62,15 @@ struct ThemePalette: Equatable {
 
     var usesThemedTitlebar: Bool { !isSystem || variant == .dark }
 
-    var windowBackground: NSColor {
-        guard isSystem, usesThemedTitlebar, let appearance = AppearanceMode.dark.appearance else { return surface }
-        // AppKit can add wallpaper tint to the semantic window background in the titlebar.
+    var windowBackground: NSColor { isSystem && usesThemedTitlebar ? resolvedSurface : surface }
+
+    /// The surface flattened to a fixed sRGB color in this palette's own appearance.
+    /// AppKit can add wallpaper tint to the semantic window background in the titlebar,
+    /// and macOS 14 and 15 also shade it differently while the window is inactive.
+    var resolvedSurface: NSColor {
+        guard isSystem, let appearance = (variant == .dark ? AppearanceMode.dark : AppearanceMode.light).appearance else {
+            return surface
+        }
         var resolved = surface
         appearance.performAsCurrentDrawingAppearance {
             resolved = surface.usingColorSpace(.sRGB) ?? surface
