@@ -74,6 +74,10 @@ export SEVEN_SENTRY_DSN="https://<public-key>@<host>/<project-id>"
 
 应用包注册 `seven://`。使用 `./build-app.sh release --variant <name>` 构建的试用包使用独立的 Bundle ID 和 `seven-<name>://`。
 
+### 冒烟验收（必须）
+
+发布 GitHub Release 前，退出正在运行的 Seven，打开 `dist/v<version>/` 中待发布的包，把[冒烟清单](冒烟清单.md)每份清单的第一项各跑一次。有失败项时不发布。
+
 ## 4. 发布 GitHub Release 和更新源
 
 将 `dist/v<version>/` 中的 `Seven-<version>.zip` 和生成的可选 `Seven-<version>.dmg` 上传到 GitHub Release `v<version>`。确认 Release 已公开且 ZIP 可下载，再通过项目的合并流程将脚本更新的 [appcast.xml](../appcast.xml) 发布到 `main`，让 Sparkle 读到可用的下载链接。若本次发布了 DMG，同时在 `crismakes/homebrew-tap` 更新 `Casks/seven.rb` 的 `version` 与 `sha256`（`shasum -a 256 dist/v<version>/Seven-<version>.dmg`）。发布后可在先前安装的正式版中通过「设置 → 关于」检查更新。
