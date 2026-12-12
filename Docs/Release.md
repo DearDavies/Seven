@@ -76,7 +76,7 @@ export SEVEN_SENTRY_DSN="https://<public-key>@<host>/<project-id>"
 
 ### 冒烟验收（必须）
 
-发布 GitHub Release 前，退出正在运行的 Seven，打开 `dist/v<version>/` 中待发布的包，把[冒烟清单](冒烟清单.md)每份清单的第一项各跑一次。有失败项时不发布。
+发布 GitHub Release 前，退出正在运行的 Seven，打开 `dist/v<version>/` 中待发布的包，按[冒烟清单](冒烟清单.md)「什么时候跑」执行。有失败项时不发布。
 
 ## 4. 发布 GitHub Release 和更新源
 
