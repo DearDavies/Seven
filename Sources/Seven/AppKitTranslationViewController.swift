@@ -162,7 +162,8 @@ final class AppKitTranslationViewController: NSViewController, ThemeApplying {
     func applyTheme(_ palette: ThemePalette) {
         guard isViewLoaded, let root = view as? LayerBackedView else { return }
         root.fillColor = palette.surface
-        root.window?.backgroundColor = palette.windowBackground
+        // The panel keeps its titlebar on the content surface in every theme, including the light system theme.
+        root.window?.backgroundColor = palette.resolvedSurface
         root.effectiveAppearance.performAsCurrentDrawingAppearance {
             followButton.layer?.backgroundColor = palette.surface.cgColor
         }
