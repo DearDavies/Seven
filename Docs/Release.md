@@ -40,7 +40,16 @@ export SEVEN_NOTARY_PROFILE=seven-notary
 
 每次正式发版都必须把 `Seven.dSYM` 上传到 Sentry，否则线上崩溃栈只有地址、无法定位代码。`./Tools/release.sh` 在构建前检查 `sentry-cli`，未安装、未配置或上传失败时中止发布，不提供跳过开关。
 
-每台用于发版的 Mac 需要一次性配置：安装 `sentry-cli`（`brew install getsentry/tools/sentry-cli`），在 Sentry 生成具有上传调试文件权限的 token，写入用户目录下的 `~/.sentryclirc`（不要写入仓库）：
+每台用于发版的 Mac 需要一次性配置：安装 3.x 版 `sentry-cli`，在 Sentry 生成具有上传调试文件权限的 token，写入用户目录下的 `~/.sentryclirc`（不要写入仓库）。安装需要较新的 Command Line Tools，Sentry 的 tap 首次使用前需显式信任：
+
+```sh
+brew trust --formula getsentry/tools/sentry-cli@3
+brew install getsentry/tools/sentry-cli@3
+```
+
+不要安装 `getsentry/tools/sentry`：它是 4.x 起改名为 `sentry` 的新工具，其中的 `sentry-cli` 只是提示改名的兼容入口，发布脚本按 3.x 的命令与 `~/.sentryclirc` 编写。
+
+`~/.sentryclirc` 的内容：
 
 ```ini
 [auth]
