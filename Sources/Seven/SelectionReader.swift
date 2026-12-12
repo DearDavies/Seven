@@ -221,7 +221,7 @@ final class SelectionReader: @unchecked Sendable {
             return selection
         }
         try Task.checkCancellation()
-        let menu = copyMenuState()
+        let menu = mode == .unknownSelection ? copyMenuState() : .unknown
         if mode == .unknownSelection, case .disabled = menu { throw SelectionReadError.noSelection }
         return SelectedText(text: try await copyFallback(mode, menu), appKitBounds: nil)
     }
@@ -415,10 +415,8 @@ final class SelectionReader: @unchecked Sendable {
             targetIsFrontmost: { NSWorkspace.shared.frontmostApplication?.processIdentifier == applicationPID },
             invokeMenuCopy: {
                 guard case .enabled(let item) = menu else { return false }
-                AXUIElementSetMessagingTimeout(item, 0.05)
-                let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
-                // A timed-out action may have already been dispatched. Wait for the pasteboard result first to avoid immediately issuing a duplicate copy.
-                return result == .success || result == .cannotComplete
+                AXUIElementSetMessagingTimeout(item, 0.2)
+                return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
             },
             sendCopyShortcut: { await self.postShortcut(keyCode: UInt16(kVK_ANSI_C), to: applicationPID) }
         )
@@ -442,7 +440,8 @@ final class SelectionReader: @unchecked Sendable {
         let clearedChangeCount = pasteboard.clearContents()
         var restoreChangeCount = clearedChangeCount
         defer { _ = snapshot.restore(to: pasteboard, ifUnchangedSince: restoreChangeCount) }
-        let invokedCopy = invokeMenuCopy() ? true : await sendCopyShortcut()
+        let usedShortcut = await sendCopyShortcut()
+        let invokedCopy = usedShortcut ? true : invokeMenuCopy()
         guard invokedCopy else { throw SelectionReadError.copyTimedOut }
 
         let started = ContinuousClock.now
@@ -471,8 +470,12 @@ final class SelectionReader: @unchecked Sendable {
             }
             if allowsRetry, !retriedCopy, ContinuousClock.now >= retryAt {
                 retriedCopy = true
-                if !invokeMenuCopy() {
-                    _ = await sendCopyShortcut()
+                if usedShortcut {
+                    if !invokeMenuCopy() {
+                        _ = await sendCopyShortcut()
+                    }
+                } else if !(await sendCopyShortcut()) {
+                    _ = invokeMenuCopy()
                 }
             }
         }
@@ -532,7 +535,7 @@ final class SelectionReader: @unchecked Sendable {
     }
 
     private func postShortcut(keyCode: UInt16, to applicationPID: pid_t) async -> Bool {
-        guard let source = CGEventSource(stateID: .hidSystemState),
+        guard let source = CGEventSource(stateID: .privateState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: false) else {
             return false

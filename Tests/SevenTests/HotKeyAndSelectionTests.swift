@@ -530,6 +530,34 @@ final class HotKeyAndSelectionTests: XCTestCase {
         XCTAssertEqual(result.text, "Selected rename text")
     }
 
+    func testCopyFallbackPrefersShortcutOverSilentMenuAction() async throws {
+        let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Before copy", forType: .string))
+        var menuAttempts = 0
+        var shortcutAttempts = 0
+        let result = try await SelectionReader().readUsingCopyFallback(
+            pasteboard: pasteboard,
+            mode: .unknownSelection,
+            targetIsFrontmost: { true },
+            invokeMenuCopy: {
+                menuAttempts += 1
+                // Simulates an app whose AXPress on a closed menu item returns without writing to the pasteboard.
+                return true
+            },
+            sendCopyShortcut: {
+                shortcutAttempts += 1
+                pasteboard.clearContents()
+                return pasteboard.setString("Copied via shortcut", forType: .string)
+            }
+        )
+        XCTAssertEqual(result, "Copied via shortcut")
+        XCTAssertEqual(shortcutAttempts, 1)
+        XCTAssertEqual(menuAttempts, 0)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Before copy")
+    }
+
     func testUnknownCopyTimesOutWithoutRetryingOrChangingExistingClipboard() async throws {
         let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
