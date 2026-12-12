@@ -39,7 +39,7 @@ IFS=$'\t' read -r signing_identity _ <<< "$identity_record"
 [[ -n "${SEVEN_NOTARY_PROFILE:-}" ]] || fail "缺少 SEVEN_NOTARY_PROFILE。请先运行 xcrun notarytool store-credentials 并设置钥匙串配置名。"
 # Every release uploads its dSYM to Sentry, so check sentry-cli before the long build and notarization steps.
 command -v sentry-cli >/dev/null 2>&1 ||
-  fail "缺少 sentry-cli。发版必须上传 dSYM 到 Sentry：请先 brew install getsentry/tools/sentry-cli，再按 Docs/Release.md 配置 ~/.sentryclirc。"
+  fail "缺少 sentry-cli。发版必须上传 dSYM 到 Sentry：请先 brew trust --formula getsentry/tools/sentry-cli@3 && brew install getsentry/tools/sentry-cli@3，再按 Docs/Release.md 配置 ~/.sentryclirc。"
 sentry_status="$(sentry-cli info --config-status-json 2>/dev/null)" || sentry_status=""
 /usr/bin/python3 -c '
 import json, sys
