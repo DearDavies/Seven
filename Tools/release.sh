@@ -20,7 +20,7 @@ case "${1:-}" in
     ;;
   -h|--help)
     print "用法：./Tools/release.sh [--dmg]"
-    print "需要可用的 Developer ID Application 证书、SEVEN_NOTARY_PROFILE 和 Sparkle 签名密钥。"
+    print "需要可用的 Developer ID Application 证书、SEVEN_NOTARY_PROFILE、Sparkle 签名密钥，以及已配置的 sentry-cli。"
     exit 0
     ;;
   *) fail "用法：./Tools/release.sh [--dmg]" ;;
@@ -37,6 +37,17 @@ identity_record="$(find_signing_identity "${SEVEN_SIGN_IDENTITY:-}" true)"
 [[ -n "$identity_record" ]] || fail "缺少可用的 Developer ID Application 签名身份。请安装证书与私钥，或检查 SEVEN_SIGN_IDENTITY。"
 IFS=$'\t' read -r signing_identity _ <<< "$identity_record"
 [[ -n "${SEVEN_NOTARY_PROFILE:-}" ]] || fail "缺少 SEVEN_NOTARY_PROFILE。请先运行 xcrun notarytool store-credentials 并设置钥匙串配置名。"
+# Every release uploads its dSYM to Sentry, so check sentry-cli before the long build and notarization steps.
+command -v sentry-cli >/dev/null 2>&1 ||
+  fail "缺少 sentry-cli。发版必须上传 dSYM 到 Sentry：请先 brew install getsentry/tools/sentry-cli，再按 Docs/Release.md 配置 ~/.sentryclirc。"
+sentry_status="$(sentry-cli info --config-status-json 2>/dev/null)" || sentry_status=""
+/usr/bin/python3 -c '
+import json, sys
+status = json.load(sys.stdin)
+config, auth = status.get("config") or {}, status.get("auth") or {}
+sys.exit(0 if auth.get("successful") and config.get("org") and config.get("project") else 1)
+' <<< "$sentry_status" 2>/dev/null ||
+  fail "sentry-cli 未配置好：需要有效的 token 以及 org、project。请按 Docs/Release.md 配置 ~/.sentryclirc 后重试。"
 
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
 build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Info.plist)"
@@ -92,11 +103,7 @@ fi
 rm -f "$dwarf_dump"
 mkdir -p "$stage_dir/symbols"
 ditto -c -k --keepParent "$dsym_bundle" "$stage_dir/symbols/Seven-$version.dSYM.zip"
-if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]]; then
-  command -v sentry-cli >/dev/null 2>&1 || fail "已设置 SENTRY_AUTH_TOKEN，但未找到 sentry-cli。请先安装 getsentry/tools/sentry-cli。"
-  [[ -n "${SENTRY_ORG:-}" && -n "${SENTRY_PROJECT:-}" ]] || fail "上传符号表需要同时设置 SENTRY_ORG 与 SENTRY_PROJECT。"
-  sentry-cli debug-files upload "$dsym_bundle"
-fi
+sentry-cli debug-files upload "$dsym_bundle" || fail "dSYM 上传到 Sentry 失败，已中止发布。请检查网络与 ~/.sentryclirc 后重试。"
 # Apple accepts ZIPs for notarization, but the ticket is stapled to the app bundle; repackage the final ZIP from the stapled app.
 ditto -c -k --keepParent "$app" "$stage_dir/notarization.zip"
 notarize "$stage_dir/notarization.zip"
@@ -175,6 +182,3 @@ else
   print "公开发布产物位于 dist/v$version。请仅将 Seven-$version.zip 上传到 GitHub Release v$version，再提交 appcast.xml。"
 fi
 print "私有符号表已归档于 dist/symbols/Seven-$version.dSYM.zip（请勿上传到公开 Release）。"
-if [[ -n "${SEVEN_SENTRY_DSN:-}" && -z "${SENTRY_AUTH_TOKEN:-}" ]]; then
-  print "提示：本次已注入 SEVEN_SENTRY_DSN，但未设置 SENTRY_AUTH_TOKEN；如需在 Sentry 符号化堆栈，请上传 dist/symbols/Seven-$version.dSYM.zip。"
-fi

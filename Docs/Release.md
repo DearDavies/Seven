@@ -36,18 +36,32 @@ export SEVEN_NOTARY_PROFILE=seven-notary
 
 加上 `--dmg` 可在 ZIP 之外生成签名、公证的 DMG。生成 DMG 需要可运行 Finder 的 macOS 桌面会话。脚本会构建并签名 Universal 应用、通过 `-debug-prefix-map` 映射源码路径并扫描 DWARF 后将私有符号表归档到 `dist/symbols/Seven-<version>.dSYM.zip`（与公开发布目录 `dist/v<version>/` 隔离，勿上传到 GitHub Release）、提交 Apple 公证、粘贴并验证公证票据，再用 Sparkle 为最终 ZIP 签名。参阅[发布脚本](../Tools/release.sh)。
 
+### 上传 Sentry 符号表（必须）
+
+每次正式发版都必须把 `Seven.dSYM` 上传到 Sentry，否则线上崩溃栈只有地址、无法定位代码。`./Tools/release.sh` 在构建前检查 `sentry-cli`，未安装、未配置或上传失败时中止发布，不提供跳过开关。
+
+每台用于发版的 Mac 需要一次性配置：安装 `sentry-cli`（`brew install getsentry/tools/sentry-cli`），在 Sentry 生成具有上传调试文件权限的 token，写入用户目录下的 `~/.sentryclirc`（不要写入仓库）：
+
+```ini
+[auth]
+token=<auth-token>
+
+[defaults]
+org=<org-slug>
+project=<project-slug>
+```
+
+`sentry-cli` 在任何 shell 中都会读取这个文件，不依赖环境变量是否加载。执行 `sentry-cli info` 能显示 org、project 且认证成功即配置完成。
+
 ### 匿名崩溃与日活诊断（可选）
 
-正式发版如需启用 Sentry 崩溃与活跃诊断，在执行 `./Tools/release.sh`（或 `./build-app.sh release`）前通过环境变量注入 DSN；符号表上传凭据只由发布脚本使用（均不要写入仓库）：
+正式发版如需启用 Sentry 崩溃与活跃诊断，在执行 `./Tools/release.sh`（或 `./build-app.sh release`）前通过环境变量注入 DSN（不要写入仓库）：
 
 ```sh
 export SEVEN_SENTRY_DSN="https://<public-key>@<host>/<project-id>"
-export SENTRY_AUTH_TOKEN="<auth-token>"
-export SENTRY_ORG="<org-slug>"
-export SENTRY_PROJECT="<project-slug>"
 ```
 
-安装 `sentry-cli`（`brew install getsentry/tools/sentry-cli`）且配置了 `SENTRY_AUTH_TOKEN`、`SENTRY_ORG`、`SENTRY_PROJECT` 时，发布脚本会自动上传 `Seven.dSYM`；未设置 `SEVEN_SENTRY_DSN` 时正式包保持静默关闭，开发包（`DEBUG` 与 `--variant`）始终关闭上报。
+未设置 `SEVEN_SENTRY_DSN` 时正式包保持静默关闭，开发包（`DEBUG` 与 `--variant`）始终关闭上报。
 
 应用包注册 `seven://`。使用 `./build-app.sh release --variant <name>` 构建的试用包使用独立的 Bundle ID 和 `seven-<name>://`。
 
