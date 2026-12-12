@@ -182,6 +182,3 @@ else
   print "公开发布产物位于 dist/v$version。请仅将 Seven-$version.zip 上传到 GitHub Release v$version，再提交 appcast.xml。"
 fi
 print "私有符号表已归档于 dist/symbols/Seven-$version.dSYM.zip（请勿上传到公开 Release）。"
-if [[ -n "${SEVEN_SENTRY_DSN:-}" && -z "${SENTRY_AUTH_TOKEN:-}" ]]; then
-  print "提示：本次已注入 SEVEN_SENTRY_DSN，但未设置 SENTRY_AUTH_TOKEN；如需在 Sentry 符号化堆栈，请上传 dist/symbols/Seven-$version.dSYM.zip。"
-fi
