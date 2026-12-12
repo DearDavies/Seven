@@ -5,11 +5,7 @@ enum FrozenCaptureMask {
     static func shadePath(in bounds: CGRect, revealing rects: [CGRect], cornerRadii: CGSize) -> CGPath {
         let shade = CGMutablePath()
         shade.addRect(bounds)
-        let holes = rects.filter { !$0.isEmpty }.map {
-            let width = max(0, min(cornerRadii.width, $0.width / 2))
-            let height = max(0, min(cornerRadii.height, $0.height / 2))
-            return CGPath(roundedRect: $0, cornerWidth: width, cornerHeight: height, transform: nil)
-        }
+        let holes = rects.filter { !$0.isEmpty }.map { RoundedRectPath.make($0, cornerRadii: cornerRadii) }
         // Merge overlapping windows so the even-odd mask does not dim their shared area.
         if let first = holes.first {
             shade.addPath(holes.dropFirst().reduce(first) { $0.union($1) })

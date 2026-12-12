@@ -248,7 +248,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let radius = Design.ScreenshotShelf.barRadius
         let bar = barRect
-        let body = CGPath(roundedRect: bar, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let body = RoundedRectPath.make(bar, cornerRadius: radius)
 
         // The same lift as the screenshot toolbar, drawn inside the window so the gutters hold it.
         context.saveGState()
@@ -262,8 +262,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         context.restoreGState()
 
         let width = 1 / (window?.backingScaleFactor ?? 2)
-        let outline = CGPath(roundedRect: bar.insetBy(dx: width / 2, dy: width / 2),
-                             cornerWidth: radius - width / 2, cornerHeight: radius - width / 2, transform: nil)
+        let outline = RoundedRectPath.make(bar.insetBy(dx: width / 2, dy: width / 2), cornerRadius: radius - width / 2)
         context.addPath(outline)
         context.setStrokeColor(theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).cgColor)
         context.setLineWidth(width)

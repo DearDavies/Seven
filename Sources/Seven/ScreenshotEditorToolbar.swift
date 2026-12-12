@@ -39,8 +39,11 @@ final class ScreenshotEditorToolbar: NSStackView {
 
     func updateShadow() {
         guard let panel = window as? ScreenshotEditorToolsPanel else { return }
-        let frames = arrangedSubviews.filter { !$0.isHidden }.map { convert($0.frame, to: nil) }
-        panel.updateToolbarShadow(frames: frames)
+        let bars = arrangedSubviews.filter { !$0.isHidden }.map {
+            ScreenshotToolbarShadowBar(frame: convert($0.frame, to: nil),
+                                       cornerRadius: ($0 as? ScreenshotToolbarSurface)?.cornerRadius ?? Design.ScreenshotEditor.toolbarRadius)
+        }
+        panel.updateToolbarShadow(bars: bars)
     }
 
     private static func bar(containing content: NSStackView, compact: Bool = false) -> NSView {
@@ -258,7 +261,7 @@ final class ScreenshotToolbarDragButton: ScreenshotToolbarButton {
 }
 
 final class ScreenshotToolbarSurface: ThemedDrawingView {
-    private let cornerRadius: CGFloat
+    let cornerRadius: CGFloat
 
     init(cornerRadius: CGFloat) {
         self.cornerRadius = cornerRadius
@@ -393,7 +396,7 @@ final class ScreenshotEditorToolsPanel: NSPanel {
     private(set) var toolbarShadow: NSPanel?
     override var canBecomeKey: Bool { true }
 
-    func installToolbarShadow(cornerRadius: CGFloat = Design.ScreenshotEditor.toolbarRadius) {
+    func installToolbarShadow() {
         let shadow = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         shadow.isReleasedWhenClosed = false
         shadow.isOpaque = false
@@ -404,17 +407,21 @@ final class ScreenshotEditorToolsPanel: NSPanel {
         shadow.animationBehavior = .none
         shadow.collectionBehavior = collectionBehavior
         shadow.level = level
-        shadow.contentView = ScreenshotToolbarShadowView(cornerRadius: cornerRadius)
+        shadow.contentView = ScreenshotToolbarShadowView()
         toolbarShadow = shadow
         addChildWindow(shadow, ordered: .below)
     }
 
-    func updateToolbarShadow(frames: [CGRect]) {
+    /// Each bar casts a shadow with its own corner radius, so a compact status bar is not shadowed as a full toolbar.
+    func updateToolbarShadow(bars: [ScreenshotToolbarShadowBar]) {
         guard let toolbarShadow, let shadowView = toolbarShadow.contentView as? ScreenshotToolbarShadowView else { return }
         let inset = Design.ScreenshotEditor.toolbarShadowInset
         let shadowFrame = frame.insetBy(dx: -inset, dy: -inset)
         if toolbarShadow.frame != shadowFrame { toolbarShadow.setFrame(shadowFrame, display: false) }
-        shadowView.barFrames = frames.map { convertToScreen($0).offsetBy(dx: -shadowFrame.minX, dy: -shadowFrame.minY) }
+        shadowView.bars = bars.map {
+            ScreenshotToolbarShadowBar(frame: convertToScreen($0.frame).offsetBy(dx: -shadowFrame.minX, dy: -shadowFrame.minY),
+                                       cornerRadius: $0.cornerRadius)
+        }
     }
 
     override func close() {
@@ -427,17 +434,14 @@ final class ScreenshotEditorToolsPanel: NSPanel {
     }
 }
 
+struct ScreenshotToolbarShadowBar: Equatable {
+    var frame: CGRect
+    var cornerRadius: CGFloat
+}
+
 private final class ScreenshotToolbarShadowView: NSView {
-    private let cornerRadius: CGFloat
-
-    init(cornerRadius: CGFloat) {
-        self.cornerRadius = cornerRadius
-        super.init(frame: .zero)
-    }
-    required init?(coder: NSCoder) { nil }
-
-    var barFrames: [CGRect] = [] {
-        didSet { if barFrames != oldValue { needsDisplay = true } }
+    var bars: [ScreenshotToolbarShadowBar] = [] {
+        didSet { if bars != oldValue { needsDisplay = true } }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -446,8 +450,8 @@ private final class ScreenshotToolbarShadowView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
         let body = CGMutablePath()
-        for frame in barFrames {
-            body.addRoundedRect(in: frame, cornerWidth: cornerRadius, cornerHeight: cornerRadius)
+        for bar in bars {
+            body.addPath(RoundedRectPath.make(bar.frame, cornerRadius: bar.cornerRadius))
         }
         let outside = CGMutablePath()
         outside.addRect(bounds)
