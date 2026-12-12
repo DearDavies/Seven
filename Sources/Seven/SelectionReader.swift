@@ -18,18 +18,36 @@ enum SelectionReadError: LocalizableIssue, Equatable {
             return .key("theOtherAppDidNotProvideIts")
         }
     }
+
+    /// Fixed technical name for the diagnostic log, independent of the interface language.
+    var diagnosticReason: String {
+        switch self {
+        case .accessibilityPermission: return "accessibilityPermission"
+        case .noSelection: return "noSelection"
+        case .copyTimedOut: return "copyTimedOut"
+        }
+    }
 }
 
 struct SelectedText: Equatable, Sendable {
+    /// How the text was obtained. Logged so that a broken copy fallback shows up in diagnostics.
+    enum Route: String, Sendable {
+        case accessibility
+        case copy
+    }
+
     let text: String
     let appKitBounds: CGRect?
+    let route: Route
 
     init(
         text: String,
-        appKitBounds: CGRect?
+        appKitBounds: CGRect?,
+        route: Route = .accessibility
     ) {
         self.text = text
         self.appKitBounds = appKitBounds
+        self.route = route
     }
 }
 
@@ -144,7 +162,7 @@ final class SelectionReader: @unchecked Sendable {
     }
 
     enum CopyMenuState {
-        case enabled(AXUIElement)
+        case enabled
         case disabled
         case unknown
     }
@@ -191,8 +209,8 @@ final class SelectionReader: @unchecked Sendable {
             focused: focusedElement(applicationPID: targetPID),
             applicationPID: targetPID,
             copyMenuState: { self.copyMenuState(application: AXUIElementCreateApplication(targetPID)) },
-            copyFallback: { mode, menu in
-                try await self.readUsingCopyFallback(applicationPID: targetPID, mode: mode, menu: menu)
+            copyFallback: { mode in
+                try await self.readUsingCopyFallback(applicationPID: targetPID, mode: mode)
             }
         )
     }
@@ -200,7 +218,7 @@ final class SelectionReader: @unchecked Sendable {
     func readSelection(
         focused: AXUIElement?, applicationPID: pid_t?,
         copyMenuState: () -> CopyMenuState = { .unknown },
-        copyFallback: (CopyMode, CopyMenuState) async throws -> String
+        copyFallback: (CopyMode) async throws -> String
     ) async throws -> SelectedText {
         if let focused, let applicationPID {
             var owner: pid_t = 0
@@ -221,9 +239,8 @@ final class SelectionReader: @unchecked Sendable {
             return selection
         }
         try Task.checkCancellation()
-        let menu = copyMenuState()
-        if mode == .unknownSelection, case .disabled = menu { throw SelectionReadError.noSelection }
-        return SelectedText(text: try await copyFallback(mode, menu), appKitBounds: nil)
+        if mode == .unknownSelection, case .disabled = copyMenuState() { throw SelectionReadError.noSelection }
+        return SelectedText(text: try await copyFallback(mode), appKitBounds: nil, route: .copy)
     }
 
     private func hasReportedTextRange(in element: AXUIElement, primary: CFRange?) -> Bool {
@@ -408,18 +425,11 @@ final class SelectionReader: @unchecked Sendable {
         return nil
     }
 
-    private func readUsingCopyFallback(applicationPID: pid_t, mode: CopyMode, menu: CopyMenuState) async throws -> String {
+    private func readUsingCopyFallback(applicationPID: pid_t, mode: CopyMode) async throws -> String {
         try await readUsingCopyFallback(
             pasteboard: .general,
             mode: mode,
             targetIsFrontmost: { NSWorkspace.shared.frontmostApplication?.processIdentifier == applicationPID },
-            invokeMenuCopy: {
-                guard case .enabled(let item) = menu else { return false }
-                AXUIElementSetMessagingTimeout(item, 0.05)
-                let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
-                // A timed-out action may have already been dispatched. Wait for the pasteboard result first to avoid immediately issuing a duplicate copy.
-                return result == .success || result == .cannotComplete
-            },
             sendCopyShortcut: { await self.postShortcut(keyCode: UInt16(kVK_ANSI_C), to: applicationPID) }
         )
     }
@@ -428,7 +438,6 @@ final class SelectionReader: @unchecked Sendable {
         pasteboard: NSPasteboard,
         mode: CopyMode = .confirmedSelection,
         targetIsFrontmost: () -> Bool,
-        invokeMenuCopy: () -> Bool,
         sendCopyShortcut: () async -> Bool
     ) async throws -> String {
         try Task.checkCancellation()
@@ -442,8 +451,8 @@ final class SelectionReader: @unchecked Sendable {
         let clearedChangeCount = pasteboard.clearContents()
         var restoreChangeCount = clearedChangeCount
         defer { _ = snapshot.restore(to: pasteboard, ifUnchangedSince: restoreChangeCount) }
-        let invokedCopy = invokeMenuCopy() ? true : await sendCopyShortcut()
-        guard invokedCopy else { throw SelectionReadError.copyTimedOut }
+        // Pressing a closed Copy menu item can report success without copying, so only a posted Command-C counts as a copy request.
+        guard await sendCopyShortcut() else { throw SelectionReadError.copyTimedOut }
 
         let started = ContinuousClock.now
         let allowsRetry = mode == .confirmedSelection
@@ -471,9 +480,7 @@ final class SelectionReader: @unchecked Sendable {
             }
             if allowsRetry, !retriedCopy, ContinuousClock.now >= retryAt {
                 retriedCopy = true
-                if !invokeMenuCopy() {
-                    _ = await sendCopyShortcut()
-                }
+                _ = await sendCopyShortcut()
             }
         }
 
@@ -512,7 +519,7 @@ final class SelectionReader: @unchecked Sendable {
                     guard match == nil, let enabled = query(kAXEnabledAttribute, from: element),
                           CFGetTypeID(enabled) == CFBooleanGetTypeID(),
                           let value = enabled as? NSNumber else { return .unknown }
-                    match = value.boolValue ? .enabled(element) : .disabled
+                    match = value.boolValue ? .enabled : .disabled
                 }
             }
 
@@ -532,7 +539,7 @@ final class SelectionReader: @unchecked Sendable {
     }
 
     private func postShortcut(keyCode: UInt16, to applicationPID: pid_t) async -> Bool {
-        guard let source = CGEventSource(stateID: .hidSystemState),
+        guard let source = CGEventSource(stateID: .privateState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode), keyDown: false) else {
             return false
