@@ -145,7 +145,7 @@ private actor ScreenshotScrollProcessor {
             border.addChildWindow(panel, ordered: .above)
         }
         toolbarPanel.installToolbarShadow()
-        statusPanel.installToolbarShadow(cornerRadius: Design.ScreenshotEditor.sizeToolbarRadius)
+        statusPanel.installToolbarShadow()
         for (symbol, title, action) in [
             ("square.and.pencil", L10n.text("editScrollingScreenshot"), #selector(editImage)), ("arrow.counterclockwise", L10n.text("resetScrollingScreenshot"), #selector(resetCapture)),
             ("text.viewfinder", L10n.text("recognizeText"), #selector(ocrImage)), ("square.and.arrow.down", L10n.text("saveScreenshot"), #selector(saveImage)),
@@ -345,7 +345,8 @@ private actor ScreenshotScrollProcessor {
         statusPanel.setContentSize(content.fittingSize)
         let frame = ScreenshotScrollLayout.statusRect(size: statusPanel.frame.size, selection: rect, screen: previewScreen)
         statusPanel.setFrameOrigin(frame.origin)
-        statusPanel.updateToolbarShadow(frames: [content.convert(content.bounds, to: nil)])
+        let radius = (content as? ScreenshotToolbarSurface)?.cornerRadius ?? Design.ScreenshotEditor.sizeToolbarRadius
+        statusPanel.updateToolbarShadow(bars: [ScreenshotToolbarShadowBar(frame: content.convert(content.bounds, to: nil), cornerRadius: radius)])
     }
     private var pointerIsOverPreview: Bool { previewPanel.isVisible && previewPanel.frame.contains(NSEvent.mouseLocation) }
     func wheel(_ event: NSEvent) {

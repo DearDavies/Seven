@@ -440,7 +440,10 @@ final class ScreenshotScrollTests: XCTestCase {
                                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         defer { panel.close() }
         panel.installToolbarShadow()
-        panel.updateToolbarShadow(frames: [CGRect(x: 10, y: 10, width: 12, height: 40), CGRect(x: 40, y: 10, width: 0, height: 0)])
+        panel.updateToolbarShadow(bars: [
+            ScreenshotToolbarShadowBar(frame: CGRect(x: 10, y: 10, width: 12, height: 40), cornerRadius: Design.ScreenshotEditor.toolbarRadius),
+            ScreenshotToolbarShadowBar(frame: CGRect(x: 40, y: 10, width: 0, height: 0), cornerRadius: Design.ScreenshotEditor.toolbarRadius)
+        ])
         let view = try XCTUnwrap(panel.toolbarShadow?.contentView)
         let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
         view.cacheDisplay(in: view.bounds, to: bitmap)
