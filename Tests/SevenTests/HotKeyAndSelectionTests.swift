@@ -388,7 +388,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
 
         var attempts = 0
         do {
-            _ = try await reader.readSelection(focused: AXUIElementCreateSystemWide(), applicationPID: nil) { _, _ in
+            _ = try await reader.readSelection(focused: AXUIElementCreateSystemWide(), applicationPID: nil) { _ in
                 attempts += 1
                 throw SelectionReadError.copyTimedOut
             }
@@ -410,11 +410,10 @@ final class HotKeyAndSelectionTests: XCTestCase {
         let result = try await reader.readSelection(focused: nil, applicationPID: nil, copyMenuState: {
             queries += 1
             return .unknown
-        }) { mode, _ in
+        }) { mode in
             XCTAssertEqual(mode, .unknownSelection)
             return try await reader.readUsingCopyFallback(
                 pasteboard: pasteboard, mode: mode, targetIsFrontmost: { true },
-                invokeMenuCopy: { false },
                 sendCopyShortcut: {
                     copies += 1
                     pasteboard.clearContents()
@@ -435,7 +434,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
             _ = try await reader.readSelection(focused: nil, applicationPID: nil, copyMenuState: {
                 queries += 1
                 return .disabled
-            }) { _, _ in
+            }) { _ in
                 XCTFail("A disabled copy command must not start copying")
                 return ""
             }
@@ -467,10 +466,8 @@ final class HotKeyAndSelectionTests: XCTestCase {
                 }
             })
             switch (isEnabled, reader.copyMenuState(application: application, timeout: 1)) {
-            case (false?, .disabled), (nil, .unknown):
+            case (false?, .disabled), (true?, .enabled), (nil, .unknown):
                 break
-            case (true?, .enabled(let item)):
-                XCTAssertTrue(CFEqual(item, command))
             default:
                 XCTFail("Copy availability must preserve a missing enabled attribute as unknown")
             }
@@ -499,7 +496,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
             _ = try await reader.readSelection(focused: AXUIElementCreateSystemWide(), applicationPID: nil, copyMenuState: {
                 XCTFail("A selected row is not a text selection")
                 return .unknown
-            }) { _, _ in
+            }) { _ in
                 XCTFail("An object selection cannot start copying")
                 return ""
             }
@@ -523,38 +520,30 @@ final class HotKeyAndSelectionTests: XCTestCase {
             default: return nil
             }
         })
-        let result = try await reader.readSelection(focused: focused, applicationPID: nil) { _, _ in
+        let result = try await reader.readSelection(focused: focused, applicationPID: nil) { _ in
             XCTFail("The rename field supplies text directly")
             return ""
         }
         XCTAssertEqual(result.text, "Selected rename text")
     }
 
-    func testCopyFallbackPrefersShortcutOverSilentMenuAction() async throws {
+    func testConfirmedCopyRepeatsCommandCOnceWhenTheFirstCopyIsIgnored() async throws {
         let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
         XCTAssertTrue(pasteboard.setString("Before copy", forType: .string))
-        var menuAttempts = 0
-        var shortcutAttempts = 0
+        var copies = 0
         let result = try await SelectionReader().readUsingCopyFallback(
-            pasteboard: pasteboard,
-            mode: .unknownSelection,
-            targetIsFrontmost: { true },
-            invokeMenuCopy: {
-                menuAttempts += 1
-                // Simulates an app whose AXPress on a closed menu item returns without writing to the pasteboard.
-                return true
-            },
+            pasteboard: pasteboard, mode: .confirmedSelection, targetIsFrontmost: { true },
             sendCopyShortcut: {
-                shortcutAttempts += 1
+                copies += 1
+                guard copies > 1 else { return true }
                 pasteboard.clearContents()
-                return pasteboard.setString("Copied via shortcut", forType: .string)
+                return pasteboard.setString("Copied on retry", forType: .string)
             }
         )
-        XCTAssertEqual(result, "Copied via shortcut")
-        XCTAssertEqual(shortcutAttempts, 1)
-        XCTAssertEqual(menuAttempts, 0)
+        XCTAssertEqual(result, "Copied on retry")
+        XCTAssertEqual(copies, 2)
         XCTAssertEqual(pasteboard.string(forType: .string), "Before copy")
     }
 
@@ -568,7 +557,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
         do {
             _ = try await SelectionReader().readUsingCopyFallback(
                 pasteboard: pasteboard, mode: .unknownSelection, targetIsFrontmost: { true },
-                invokeMenuCopy: { false }, sendCopyShortcut: { copies += 1; return true }
+                sendCopyShortcut: { copies += 1; return true }
             )
             XCTFail("The clipboard did not receive text")
         } catch {
@@ -587,13 +576,13 @@ final class HotKeyAndSelectionTests: XCTestCase {
         do {
             _ = try await SelectionReader().readUsingCopyFallback(
                 pasteboard: pasteboard, mode: .unknownSelection, targetIsFrontmost: { true },
-                invokeMenuCopy: {
+                sendCopyShortcut: {
                     let file = NSPasteboardItem()
                     XCTAssertTrue(file.setString("file:///Example.app", forType: .fileURL))
                     XCTAssertTrue(file.setString("Example", forType: .string))
                     pasteboard.clearContents()
                     return pasteboard.writeObjects([file])
-                }, sendCopyShortcut: { false }
+                }
             )
             XCTFail("A file name must not become a translation source")
         } catch {
@@ -620,7 +609,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
             do {
                 let result = try await reader.readSelection(focused: focused, applicationPID: nil, copyMenuState: {
                     length == 3 ? .disabled : .unknown
-                }) { mode, _ in
+                }) { mode in
                     XCTAssertNotEqual(length, 0)
                     XCTAssertEqual(mode, length == 3 ? .confirmedSelection : .unknownSelection)
                     return "Copied text"
@@ -651,7 +640,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
             default: return nil
             }
         })
-        let result = try await reader.readSelection(focused: AXUIElementCreateSystemWide(), applicationPID: nil) { _, _ in
+        let result = try await reader.readSelection(focused: AXUIElementCreateSystemWide(), applicationPID: nil) { _ in
             XCTFail("The marker should supply text before copy")
             return ""
         }
@@ -672,7 +661,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
             }
         })
         do {
-            _ = try await reader.readSelection(focused: focused, applicationPID: nil, copyMenuState: { .disabled }) { _, _ in
+            _ = try await reader.readSelection(focused: focused, applicationPID: nil, copyMenuState: { .disabled }) { _ in
                 XCTFail("A window label has no copyable text selection")
                 return "Seven"
             }
@@ -701,7 +690,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
             }
         })
         do {
-            _ = try await reader.readSelection(focused: focused, applicationPID: targetPID, copyMenuState: { .disabled }) { _, _ in
+            _ = try await reader.readSelection(focused: focused, applicationPID: targetPID, copyMenuState: { .disabled }) { _ in
                 XCTFail("No text selection was confirmed on the focused element")
                 return ""
             }
@@ -724,7 +713,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
             default: return nil
             }
         })
-        let result = try await reader.readSelection(focused: AXUIElementCreateSystemWide(), applicationPID: nil) { _, _ in
+        let result = try await reader.readSelection(focused: AXUIElementCreateSystemWide(), applicationPID: nil) { _ in
             "Another selection"
         }
         XCTAssertEqual(result, SelectedText(text: "Another selection", appKitBounds: nil))
@@ -743,7 +732,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
             default: return nil
             }
         })
-        let result = try await reader.readSelection(focused: focused, applicationPID: nil) { _, _ in
+        let result = try await reader.readSelection(focused: focused, applicationPID: nil) { _ in
             XCTFail("The web document supplies selected text directly")
             return ""
         }
@@ -763,7 +752,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
         defer { copy.cancel() }
         let result = try await SelectionReader().readUsingCopyFallback(
             pasteboard: pasteboard, targetIsFrontmost: { true },
-            invokeMenuCopy: { true }, sendCopyShortcut: { false }
+            sendCopyShortcut: { true }
         )
         try await copy.value
         XCTAssertEqual(result, "Copied after a delay")

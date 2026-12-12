@@ -144,7 +144,7 @@ final class SelectionReader: @unchecked Sendable {
     }
 
     enum CopyMenuState {
-        case enabled(AXUIElement)
+        case enabled
         case disabled
         case unknown
     }
@@ -191,8 +191,8 @@ final class SelectionReader: @unchecked Sendable {
             focused: focusedElement(applicationPID: targetPID),
             applicationPID: targetPID,
             copyMenuState: { self.copyMenuState(application: AXUIElementCreateApplication(targetPID)) },
-            copyFallback: { mode, menu in
-                try await self.readUsingCopyFallback(applicationPID: targetPID, mode: mode, menu: menu)
+            copyFallback: { mode in
+                try await self.readUsingCopyFallback(applicationPID: targetPID, mode: mode)
             }
         )
     }
@@ -200,7 +200,7 @@ final class SelectionReader: @unchecked Sendable {
     func readSelection(
         focused: AXUIElement?, applicationPID: pid_t?,
         copyMenuState: () -> CopyMenuState = { .unknown },
-        copyFallback: (CopyMode, CopyMenuState) async throws -> String
+        copyFallback: (CopyMode) async throws -> String
     ) async throws -> SelectedText {
         if let focused, let applicationPID {
             var owner: pid_t = 0
@@ -221,9 +221,8 @@ final class SelectionReader: @unchecked Sendable {
             return selection
         }
         try Task.checkCancellation()
-        let menu = mode == .unknownSelection ? copyMenuState() : .unknown
-        if mode == .unknownSelection, case .disabled = menu { throw SelectionReadError.noSelection }
-        return SelectedText(text: try await copyFallback(mode, menu), appKitBounds: nil)
+        if mode == .unknownSelection, case .disabled = copyMenuState() { throw SelectionReadError.noSelection }
+        return SelectedText(text: try await copyFallback(mode), appKitBounds: nil)
     }
 
     private func hasReportedTextRange(in element: AXUIElement, primary: CFRange?) -> Bool {
@@ -408,16 +407,11 @@ final class SelectionReader: @unchecked Sendable {
         return nil
     }
 
-    private func readUsingCopyFallback(applicationPID: pid_t, mode: CopyMode, menu: CopyMenuState) async throws -> String {
+    private func readUsingCopyFallback(applicationPID: pid_t, mode: CopyMode) async throws -> String {
         try await readUsingCopyFallback(
             pasteboard: .general,
             mode: mode,
             targetIsFrontmost: { NSWorkspace.shared.frontmostApplication?.processIdentifier == applicationPID },
-            invokeMenuCopy: {
-                guard case .enabled(let item) = menu else { return false }
-                AXUIElementSetMessagingTimeout(item, 0.2)
-                return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
-            },
             sendCopyShortcut: { await self.postShortcut(keyCode: UInt16(kVK_ANSI_C), to: applicationPID) }
         )
     }
@@ -426,7 +420,6 @@ final class SelectionReader: @unchecked Sendable {
         pasteboard: NSPasteboard,
         mode: CopyMode = .confirmedSelection,
         targetIsFrontmost: () -> Bool,
-        invokeMenuCopy: () -> Bool,
         sendCopyShortcut: () async -> Bool
     ) async throws -> String {
         try Task.checkCancellation()
@@ -440,9 +433,8 @@ final class SelectionReader: @unchecked Sendable {
         let clearedChangeCount = pasteboard.clearContents()
         var restoreChangeCount = clearedChangeCount
         defer { _ = snapshot.restore(to: pasteboard, ifUnchangedSince: restoreChangeCount) }
-        let usedShortcut = await sendCopyShortcut()
-        let invokedCopy = usedShortcut ? true : invokeMenuCopy()
-        guard invokedCopy else { throw SelectionReadError.copyTimedOut }
+        // Pressing a closed Copy menu item can report success without copying, so only a posted Command-C counts as a copy request.
+        guard await sendCopyShortcut() else { throw SelectionReadError.copyTimedOut }
 
         let started = ContinuousClock.now
         let allowsRetry = mode == .confirmedSelection
@@ -470,13 +462,7 @@ final class SelectionReader: @unchecked Sendable {
             }
             if allowsRetry, !retriedCopy, ContinuousClock.now >= retryAt {
                 retriedCopy = true
-                if usedShortcut {
-                    if !invokeMenuCopy() {
-                        _ = await sendCopyShortcut()
-                    }
-                } else if !(await sendCopyShortcut()) {
-                    _ = invokeMenuCopy()
-                }
+                _ = await sendCopyShortcut()
             }
         }
 
@@ -515,7 +501,7 @@ final class SelectionReader: @unchecked Sendable {
                     guard match == nil, let enabled = query(kAXEnabledAttribute, from: element),
                           CFGetTypeID(enabled) == CFBooleanGetTypeID(),
                           let value = enabled as? NSNumber else { return .unknown }
-                    match = value.boolValue ? .enabled(element) : .disabled
+                    match = value.boolValue ? .enabled : .disabled
                 }
             }
 
