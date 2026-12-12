@@ -10,29 +10,80 @@ protocol AppleTranslationAvailabilityChecking: Sendable {
     func availability(source: String, target: String) async -> AppleTranslationAvailability
 }
 
-struct SystemAppleTranslationAvailability: AppleTranslationAvailabilityChecking {
-    func availability(source: String, target: String) async -> AppleTranslationAvailability {
+/// Pair status as reported by the system translation service.
+enum AppleLanguagePairStatus: Equatable, Sendable {
+    case installed, supported, unsupported
+}
+
+protocol AppleLanguagePairStatusReading: Sendable {
+    func status(from source: Locale.Language, to target: Locale.Language) async -> AppleLanguagePairStatus
+    func supportedLanguages() async -> [Locale.Language]
+}
+
+struct SystemAppleLanguagePairStatuses: AppleLanguagePairStatusReading {
+    func status(from source: Locale.Language, to target: Locale.Language) async -> AppleLanguagePairStatus {
         guard #available(macOS 15, *) else { return .unsupported }
-        let checker = LanguageAvailability()
+        switch await LanguageAvailability().status(from: source, to: target) {
+        case .installed: return .installed
+        case .supported: return .supported
+        case .unsupported: return .unsupported
+        @unknown default: return .unsupported
+        }
+    }
+
+    func supportedLanguages() async -> [Locale.Language] {
+        guard #available(macOS 15, *) else { return [] }
+        return await LanguageAvailability().supportedLanguages
+    }
+}
+
+struct SystemAppleTranslationAvailability: AppleTranslationAvailabilityChecking {
+    private let statuses: AppleLanguagePairStatusReading
+    private let recheckInterval: Duration
+    private let recheckLimit: Int
+
+    init(
+        statuses: AppleLanguagePairStatusReading = SystemAppleLanguagePairStatuses(),
+        recheckInterval: Duration = .milliseconds(300),
+        recheckLimit: Int = 5
+    ) {
+        self.statuses = statuses
+        self.recheckInterval = recheckInterval
+        self.recheckLimit = recheckLimit
+    }
+
+    func availability(source: String, target: String) async -> AppleTranslationAvailability {
         let from = Locale.Language(identifier: source), to = Locale.Language(identifier: target)
-        switch await checker.status(from: from, to: to) {
+        switch await confirmedStatus(from: from, to: to) {
         case .installed: return .installed
         case .unsupported: return .unsupported
         case .supported:
             // The system only reports pair status; an installed edge proves both endpoints are installed.
             // When no installed pair is found, conservatively list unverified languages in the current pair without reading private system files.
-            let languages = await checker.supportedLanguages
+            let languages = await statuses.supportedLanguages()
             var missing: [String] = []
             for code in [source, target] {
                 let language = Locale.Language(identifier: code)
                 var installed = false
                 for other in languages where other != language {
-                    if await checker.status(from: language, to: other) == .installed { installed = true; break }
+                    if await statuses.status(from: language, to: other) == .installed { installed = true; break }
                 }
                 if !installed && !missing.contains(code) { missing.append(code) }
             }
             return .requiresDownload(missing)
-        @unknown default: return .unsupported
         }
+    }
+
+    /// For roughly 300 ms after translationd relaunches it reports installed pairs as supported (observed on macOS 26.3, 2026-12-12).
+    /// Re-reads a supported answer until it turns installed or stays supported past that warm-up window; installed answers are never false.
+    private func confirmedStatus(from: Locale.Language, to: Locale.Language) async -> AppleLanguagePairStatus {
+        var status = await statuses.status(from: from, to: to)
+        var rechecks = 0
+        while status == .supported, rechecks < recheckLimit {
+            do { try await Task.sleep(for: recheckInterval) } catch { break }
+            rechecks += 1
+            status = await statuses.status(from: from, to: to)
+        }
+        return status
     }
 }
