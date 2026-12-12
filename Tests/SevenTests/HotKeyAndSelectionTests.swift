@@ -716,7 +716,7 @@ final class HotKeyAndSelectionTests: XCTestCase {
         let result = try await reader.readSelection(focused: AXUIElementCreateSystemWide(), applicationPID: nil) { _ in
             "Another selection"
         }
-        XCTAssertEqual(result, SelectedText(text: "Another selection", appKitBounds: nil))
+        XCTAssertEqual(result, SelectedText(text: "Another selection", appKitBounds: nil, route: .copy))
     }
 
     func testFocusedWebDocumentCanProvideSelectedText() async throws {

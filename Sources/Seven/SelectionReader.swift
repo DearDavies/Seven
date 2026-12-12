@@ -18,18 +18,36 @@ enum SelectionReadError: LocalizableIssue, Equatable {
             return .key("theOtherAppDidNotProvideIts")
         }
     }
+
+    /// Fixed technical name for the diagnostic log, independent of the interface language.
+    var diagnosticReason: String {
+        switch self {
+        case .accessibilityPermission: return "accessibilityPermission"
+        case .noSelection: return "noSelection"
+        case .copyTimedOut: return "copyTimedOut"
+        }
+    }
 }
 
 struct SelectedText: Equatable, Sendable {
+    /// How the text was obtained. Logged so that a broken copy fallback shows up in diagnostics.
+    enum Route: String, Sendable {
+        case accessibility
+        case copy
+    }
+
     let text: String
     let appKitBounds: CGRect?
+    let route: Route
 
     init(
         text: String,
-        appKitBounds: CGRect?
+        appKitBounds: CGRect?,
+        route: Route = .accessibility
     ) {
         self.text = text
         self.appKitBounds = appKitBounds
+        self.route = route
     }
 }
 
@@ -222,7 +240,7 @@ final class SelectionReader: @unchecked Sendable {
         }
         try Task.checkCancellation()
         if mode == .unknownSelection, case .disabled = copyMenuState() { throw SelectionReadError.noSelection }
-        return SelectedText(text: try await copyFallback(mode), appKitBounds: nil)
+        return SelectedText(text: try await copyFallback(mode), appKitBounds: nil, route: .copy)
     }
 
     private func hasReportedTextRange(in element: AXUIElement, primary: CFRange?) -> Bool {

@@ -112,7 +112,7 @@ final class RepositoryPolicyLintTests: XCTestCase {
     private static let allowedDiagnosticKeys: Set<String> = [
         "bytes", "characters", "confidence", "elapsed_ms", "enabled", "endpoint", "engine",
         "error_type", "errorType", "has_bounds", "host", "language", "primary", "reason",
-        "screen_sizes_px", "secondary", "shortcut", "version"
+        "route", "screen_sizes_px", "secondary", "shortcut", "version"
     ]
 
     func testDiagnosticMetadataUsesAllowlistedRedactedFields() throws {

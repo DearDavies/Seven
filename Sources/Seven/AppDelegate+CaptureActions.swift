@@ -89,7 +89,8 @@ extension AppDelegate {
                 guard selectionGate.accepts(generation), !Task.isCancelled else { return }
                 await logger.record(.info, "selection_read_succeeded", metadata: [
                     "characters": String(selection.text.count),
-                    "has_bounds": String(selection.appKitBounds != nil)
+                    "has_bounds": String(selection.appKitBounds != nil),
+                    "route": selection.route.rawValue
                 ])
                 model.prepareSelectedText(selection.text)
                 presentPanel(near: anchor, avoiding: selection.appKitBounds)
@@ -100,7 +101,7 @@ extension AppDelegate {
                 return
             } catch let error as SelectionReadError {
                 guard selectionGate.accepts(generation), !Task.isCancelled else { return }
-                await logger.record(.warning, "selection_read_failed", metadata: ["reason": String(describing: type(of: error))])
+                await logger.record(.warning, "selection_read_failed", metadata: ["reason": error.diagnosticReason])
                 guard !Task.isCancelled, selectionGate.finish(generation) else { return }
                 selectionTask = nil
                 Self.routeTranslationCaptureFailure(.selection(error), model: model) {
