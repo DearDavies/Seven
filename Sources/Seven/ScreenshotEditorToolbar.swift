@@ -447,7 +447,7 @@ private final class ScreenshotToolbarShadowView: NSView {
 
         let body = CGMutablePath()
         for frame in barFrames {
-            body.addRoundedRect(in: frame, cornerWidth: cornerRadius, cornerHeight: cornerRadius)
+            body.addPath(RoundedRectPath.make(frame, cornerRadius: cornerRadius))
         }
         let outside = CGMutablePath()
         outside.addRect(bounds)

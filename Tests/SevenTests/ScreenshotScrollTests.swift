@@ -433,6 +433,41 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertTrue(shadows.allSatisfy { !$0.isVisible })
     }
 
+    /// CoreGraphics aborts on a corner radius wider than half a bar, so a bar still shrunk during layout must draw safely.
+    @MainActor func testToolbarShadowDrawsBarsSmallerThanTheirCornerRadius() throws {
+        _ = NSApplication.shared
+        let panel = ScreenshotEditorToolsPanel(contentRect: CGRect(x: 100, y: 100, width: 200, height: 80),
+                                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        defer { panel.close() }
+        panel.installToolbarShadow()
+        panel.updateToolbarShadow(frames: [CGRect(x: 10, y: 10, width: 12, height: 40), CGRect(x: 40, y: 10, width: 0, height: 0)])
+        let view = try XCTUnwrap(panel.toolbarShadow?.contentView)
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        XCTAssertGreaterThan(bitmap.pixelsWide, 0)
+    }
+
+    func testRoundedRectRadiiNeverExceedHalfTheRectangle() {
+        let cases: [(CGRect, CGSize)] = [
+            (CGRect(x: 0, y: 0, width: 12, height: 40), CGSize(width: 14, height: 14)),
+            (CGRect(x: 5, y: 5, width: 0, height: 0), CGSize(width: 14, height: 14)),
+            (CGRect(x: 0, y: 0, width: 100, height: 40), CGSize(width: -3, height: 7)),
+            (CGRect(x: 0, y: 0, width: 0.1 + 0.2, height: 10.3), CGSize(width: 0.15000000000000002, height: 5.15)),
+            (CGRect(x: 0, y: 0, width: 100, height: 40), CGSize(width: CGFloat.nan, height: .infinity)),
+            (.null, CGSize(width: 4, height: 4))
+        ]
+        for (rect, requested) in cases {
+            let radii = RoundedRectPath.radii(requested, fitting: rect)
+            XCTAssertTrue(radii.width >= 0 && radii.height >= 0, "\(rect) \(requested)")
+            if !rect.isNull {
+                XCTAssertLessThanOrEqual(2 * radii.width, rect.width, "\(rect) \(requested)")
+                XCTAssertLessThanOrEqual(2 * radii.height, rect.height, "\(rect) \(requested)")
+            }
+        }
+        XCTAssertEqual(RoundedRectPath.radii(CGSize(width: 7, height: 7), fitting: CGRect(x: 0, y: 0, width: 100, height: 24)),
+                       CGSize(width: 7, height: 7))
+    }
+
     @MainActor func testStreamFinishDrainsPendingFramesAndIncludesTheFinalViewport() async throws {
         _ = NSApplication.shared
         let first = try frame(offset: 0, height: 160).image

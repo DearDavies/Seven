@@ -562,8 +562,7 @@ enum ScreenshotEditorGeometry {
 
     private static func spotlightPath(_ stroke: ScreenshotEditorStroke) -> CGPath {
         if stroke.focusIsEllipse { return CGPath(ellipseIn: stroke.rect, transform: nil) }
-        let radius = min(max(0, stroke.cornerRadius), min(stroke.rect.width, stroke.rect.height) / 2)
-        return CGPath(roundedRect: stroke.rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        return RoundedRectPath.make(stroke.rect, cornerRadius: stroke.cornerRadius)
     }
 
     static func bandImage(base: NSImage, strokes: [ScreenshotEditorStroke], effects: ScreenshotEditorEffects,

@@ -254,7 +254,7 @@ private final class ScreenshotEditorSelectionChrome: ThemedDrawingView {
         handlesLayer.fillColor = accent
         borderLayer.path = selection.isEmpty
             ? nil
-            : CGPath(roundedRect: selection, cornerWidth: cornerRadii.width, cornerHeight: cornerRadii.height, transform: nil)
+            : RoundedRectPath.make(selection, cornerRadii: cornerRadii)
         handlesLayer.path = selection.isEmpty ? nil : handles
         CATransaction.commit()
     }

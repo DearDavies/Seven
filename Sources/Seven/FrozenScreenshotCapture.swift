@@ -630,7 +630,7 @@ final class FrozenSelectionView: ThemedDrawingView {
             ? ScreenshotSelectionSizing.cornerRadii(outputCornerRadius, logicalSize: selection.size, pixelSize: pixels) : .zero
         backdrop.reveal(revealed, cornerRadii: radii)
         let border = selection.isEmpty ? nil
-            : CGPath(roundedRect: selection, cornerWidth: radii.width, cornerHeight: radii.height, transform: nil)
+            : RoundedRectPath.make(selection, cornerRadii: radii)
         let details = CGMutablePath()
         details.addRects(selected)
         if radii == .zero, selection.width > Design.ScreenshotCapture.cornerMinimumSize,

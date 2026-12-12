@@ -1699,7 +1699,7 @@ enum ScreenshotShelfExportAction {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         outputClip.frame = bounds
         outputClip.contentsScale = window?.backingScaleFactor ?? 1
-        outputClip.path = CGPath(roundedRect: bounds, cornerWidth: radii.width, cornerHeight: radii.height, transform: nil)
+        outputClip.path = RoundedRectPath.make(bounds, cornerRadii: radii)
         outputClip.fillColor = Design.ScreenshotEditor.highlightFill.cgColor
         layer?.mask = outputCornerRadius > 0 ? outputClip : nil
         CATransaction.commit()
