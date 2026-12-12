@@ -203,6 +203,15 @@ import XCTest
         let character = ScreenshotEditorGeometry.textSize("你", font: Design.ScreenshotEditor.font(size: 100))
         XCTAssertGreaterThanOrEqual(mark.rect.width, character.width, "手动窄框也不能裁掉单个字形")
     }
+
+    /// A thin spotlight keeps circular corners sized by its short side rather than stretching them along the long side.
+    @MainActor func testThinSpotlightKeepsCircularCorners() {
+        var focus = stroke(.highlight, end: CGPoint(x: 100, y: 10))
+        focus.cornerRadius = 20
+        let path = ScreenshotEditorRenderer.spotlightPath(focus)
+        XCTAssertTrue(path.contains(CGPoint(x: 3, y: 1.5)))
+        XCTAssertFalse(path.contains(CGPoint(x: 0.5, y: 0.5)))
+    }
 }
 
 extension ScreenshotEditorTests {

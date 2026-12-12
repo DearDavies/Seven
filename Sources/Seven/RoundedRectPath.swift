@@ -13,7 +13,10 @@ enum RoundedRectPath {
                       height: 2 * clampedHeight > rect.height ? clampedHeight.nextDown : clampedHeight)
     }
 
+    /// A null, infinite or non-finite rectangle yields an empty path instead of a degenerate one.
     static func make(_ rect: CGRect, cornerRadii: CGSize) -> CGPath {
+        guard !rect.isNull, !rect.isInfinite, rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.width.isFinite, rect.height.isFinite else { return CGMutablePath() }
         let fitted = radii(cornerRadii, fitting: rect)
         return CGPath(roundedRect: rect, cornerWidth: fitted.width, cornerHeight: fitted.height, transform: nil)
     }

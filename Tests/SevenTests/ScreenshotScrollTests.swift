@@ -466,6 +466,9 @@ final class ScreenshotScrollTests: XCTestCase {
         }
         XCTAssertEqual(RoundedRectPath.radii(CGSize(width: 7, height: 7), fitting: CGRect(x: 0, y: 0, width: 100, height: 24)),
                        CGSize(width: 7, height: 7))
+        for invalid in [CGRect.null, .infinite, CGRect(x: CGFloat.nan, y: 0, width: 10, height: 10)] {
+            XCTAssertTrue(RoundedRectPath.make(invalid, cornerRadius: 4).isEmpty, "\(invalid)")
+        }
     }
 
     @MainActor func testStreamFinishDrainsPendingFramesAndIncludesTheFinalViewport() async throws {
