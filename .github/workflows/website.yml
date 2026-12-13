@@ -1,0 +1,48 @@
+# Rebuilds the Seven website, which reads versions, downloads and release notes from GitHub Releases at build time.
+name: Website
+
+on:
+  release:
+    types: [published, edited, deleted]
+  schedule:
+    # Daily refresh for the star count and anything a release event missed.
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-rebuild
+  cancel-in-progress: true
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Release assets are uploaded by hand and may land after the release is published.
+      - name: Wait for release assets
+        if: github.event_name == 'release' && github.event.action == 'published' && !github.event.release.prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          for attempt in $(seq 1 20); do
+            assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" --jq '[.[] | select(.state == "uploaded") | .name] | join(" ")')
+            case " $assets " in
+              *" Seven-"*".zip "*) echo "Found assets: $assets"; exit 0 ;;
+            esac
+            sleep 30
+          done
+          echo "::warning::No Seven ZIP after 10 minutes; rebuilding anyway."
+
+      - name: Trigger Vercel deploy hook
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::VERCEL_DEPLOY_HOOK secret is not set."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 30 -X POST "$HOOK"
