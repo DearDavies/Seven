@@ -20,11 +20,26 @@ extension AppleTranslationAvailabilityChecking {
 
 enum AppleInstalledTranslation {
     /// Sessions from translationTask present the system download sheet whenever translationd answers from its not-yet-loaded cache,
-    /// which happens for about 300 ms after it relaunches (observed on macOS 26.3, 2026-12-12). Installed-only sessions wait for the
-    /// service instead and throw notInstalled when a pack is really missing, so Seven shows its own download card.
+    /// which happens for about 300 ms after it relaunches (observed on macOS 26.3, 2026-12-12). Installed-only sessions never present it
+    /// and throw notInstalled instead, so Seven shows its own download card.
     @available(macOS 26, *)
     static func session(source: String, target: String) -> TranslationSession {
         TranslationSession(installedSource: Locale.Language(identifier: source), target: Locale.Language(identifier: target))
+    }
+
+    /// Installed-only sessions also reject installed packs as notInstalled during that warm-up (observed on macOS 26.3, 2026-12-13),
+    /// so a missing-pack answer is retried across the window before it is trusted.
+    @MainActor
+    static func retryingWarmUp<T>(
+        interval: Duration = .milliseconds(300), limit: Int = 5, _ operation: () async throws -> T
+    ) async throws -> T {
+        var retries = 0
+        while true {
+            do { return try await operation() } catch where isLanguagePackMissing(error) && retries < limit {
+                retries += 1
+                try await Task.sleep(for: interval)
+            }
+        }
     }
 
     static func isLanguagePackMissing(_ error: Error) -> Bool {

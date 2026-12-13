@@ -45,11 +45,17 @@ final class ImageAppleTranslationHost {
     }
 
     func run(_ batch: Batch, using session: TranslationSession) async {
+        await run(batch) { try await session.translations(from: $0) }
+    }
+
+    func run(
+        _ batch: Batch, translate: ([TranslationSession.Request]) async throws -> [TranslationSession.Response]
+    ) async {
         let requests = batch.texts.enumerated().map {
             TranslationSession.Request(sourceText: $0.element, clientIdentifier: String($0.offset))
         }
         do {
-            let responses = try await session.translations(from: requests)
+            let responses = try await translate(requests)
             var translated = [String?](repeating: nil, count: requests.count)
             for item in responses {
                 guard let identifier = item.clientIdentifier, let index = Int(identifier),

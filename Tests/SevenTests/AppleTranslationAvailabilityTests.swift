@@ -2,6 +2,51 @@ import XCTest
 @testable import Seven
 
 final class AppleTranslationAvailabilityTests: XCTestCase {
+    /// Installed-only sessions reject installed packs as notInstalled while translationd loads its cache; the translation must still succeed.
+    @MainActor func testMissingPackDuringWarmUpIsRetriedUntilTranslationSucceeds() async throws {
+        guard let notInstalled = appleNotInstalledError() else { throw XCTSkip("Installed-only Apple Translation sessions require macOS 26") }
+        var calls = 0
+        let text = try await AppleInstalledTranslation.retryingWarmUp(interval: .milliseconds(1), limit: 5) {
+            calls += 1
+            if calls <= 2 { throw notInstalled }
+            return "translated"
+        }
+        XCTAssertEqual(text, "translated")
+        XCTAssertEqual(calls, 3)
+    }
+
+    @MainActor func testMissingPackPastWarmUpIsReported() async throws {
+        guard let notInstalled = appleNotInstalledError() else { throw XCTSkip("Installed-only Apple Translation sessions require macOS 26") }
+        var calls = 0
+        do {
+            _ = try await AppleInstalledTranslation.retryingWarmUp(interval: .milliseconds(1), limit: 5) { () async throws -> String in
+                calls += 1
+                throw notInstalled
+            }
+            XCTFail("A pack that stays missing must be reported")
+        } catch {
+            XCTAssertTrue(AppleInstalledTranslation.isLanguagePackMissing(error))
+        }
+        XCTAssertEqual(calls, 6)
+    }
+
+    @MainActor func testOtherTranslationErrorsAreNotRetried() async throws {
+        guard appleNotInstalledError() != nil, let internalError = appleInternalError() else {
+            throw XCTSkip("Installed-only Apple Translation sessions require macOS 26")
+        }
+        var calls = 0
+        do {
+            _ = try await AppleInstalledTranslation.retryingWarmUp(interval: .milliseconds(1), limit: 5) { () async throws -> String in
+                calls += 1
+                throw internalError
+            }
+            XCTFail("The error must propagate")
+        } catch {
+            XCTAssertFalse(AppleInstalledTranslation.isLanguagePackMissing(error))
+        }
+        XCTAssertEqual(calls, 1)
+    }
+
     func testOnlyTheNotInstalledErrorCountsAsAMissingPack() throws {
         guard let notInstalled = appleNotInstalledError(), let internalError = appleInternalError() else {
             throw XCTSkip("Installed-only Apple Translation sessions require macOS 26")
