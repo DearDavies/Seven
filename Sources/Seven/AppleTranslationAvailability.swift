@@ -10,6 +10,29 @@ protocol AppleTranslationAvailabilityChecking: Sendable {
     func availability(source: String, target: String) async -> AppleTranslationAvailability
 }
 
+extension AppleTranslationAvailabilityChecking {
+    /// Languages to name after a translation reports missing packs; names both sides when the pair check cannot single one out.
+    func missingLanguages(source: String, target: String) async -> [String] {
+        if case .requiresDownload(let missing) = await availability(source: source, target: target), !missing.isEmpty { return missing }
+        return [source, target]
+    }
+}
+
+enum AppleInstalledTranslation {
+    /// Sessions from translationTask present the system download sheet whenever translationd answers from its not-yet-loaded cache,
+    /// which happens for about 300 ms after it relaunches (observed on macOS 26.3, 2026-12-12). Installed-only sessions wait for the
+    /// service instead and throw notInstalled when a pack is really missing, so Seven shows its own download card.
+    @available(macOS 26, *)
+    static func session(source: String, target: String) -> TranslationSession {
+        TranslationSession(installedSource: Locale.Language(identifier: source), target: Locale.Language(identifier: target))
+    }
+
+    static func isLanguagePackMissing(_ error: Error) -> Bool {
+        guard #available(macOS 26, *) else { return false }
+        return Translation.TranslationError.notInstalled ~= error
+    }
+}
+
 /// Pair status as reported by the system translation service.
 enum AppleLanguagePairStatus: Equatable, Sendable {
     case installed, supported, unsupported

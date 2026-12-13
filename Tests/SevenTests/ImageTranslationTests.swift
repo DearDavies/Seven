@@ -88,6 +88,15 @@ final class ImageTranslationTests: XCTestCase {
         XCTAssertNil(outcome.issue)
     }
 
+    @MainActor func testAppleMissingPackDuringTranslationAsksForTheDownload() async throws {
+        let notInstalled = try XCTUnwrap(appleNotInstalledError() ?? { throw XCTSkip("Installed-only Apple Translation sessions require macOS 26") }())
+        let plan = ImageTranslationPlan(service: .appleTranslation, serviceName: "Apple", engine: .apple(InstalledImageTranslationLanguages()),
+            source: LanguageCatalog.automatic, target: "zh-Hans", primary: "zh-Hans", secondary: "en")
+        let outcome = try await plan.translate([line("Open", y: 0.5)]) { _, _, _ in throw notInstalled }
+        XCTAssertNil(outcome.blocks.first?.translation)
+        XCTAssertEqual(outcome.issue, .key("downloadTheLanguagePacksToUseApple", .languages(["en", "zh-Hans"])))
+    }
+
     @MainActor func testAmbiguousShortBlockUsesTheImageLanguage() async throws {
         let plan = ImageTranslationPlan(service: .youdao, serviceName: "Youdao", engine: .text { _, source, _ in
             XCTAssertEqual(source, "en")

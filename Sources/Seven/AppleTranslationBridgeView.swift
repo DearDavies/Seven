@@ -18,6 +18,10 @@ struct AppleTranslationBridgeRoot: View {
                             if request.prepareOnly {
                                 try await session.prepareTranslation()
                                 model.completeApplePreparation(request)
+                            } else if #available(macOS 26, *), let source = request.sourceIdentifier {
+                                let installed = AppleInstalledTranslation.session(source: source, target: request.targetIdentifier)
+                                let response = try await installed.translate(request.text)
+                                model.completeAppleTranslation(request, text: response.targetText)
                             } else {
                                 let response = try await session.translate(request.text)
                                 model.completeAppleTranslation(request, text: response.targetText)

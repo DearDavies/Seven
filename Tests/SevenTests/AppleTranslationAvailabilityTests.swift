@@ -2,6 +2,15 @@ import XCTest
 @testable import Seven
 
 final class AppleTranslationAvailabilityTests: XCTestCase {
+    func testOnlyTheNotInstalledErrorCountsAsAMissingPack() throws {
+        guard let notInstalled = appleNotInstalledError(), let internalError = appleInternalError() else {
+            throw XCTSkip("Installed-only Apple Translation sessions require macOS 26")
+        }
+        XCTAssertTrue(AppleInstalledTranslation.isLanguagePackMissing(notInstalled))
+        XCTAssertFalse(AppleInstalledTranslation.isLanguagePackMissing(internalError))
+        XCTAssertFalse(AppleInstalledTranslation.isLanguagePackMissing(CancellationError()))
+    }
+
     /// translationd answers "supported" for installed pairs right after it relaunches; the pair must not be reported as needing a download.
     func testInstalledPairReportedAsSupportedDuringWarmUpIsInstalled() async {
         let statuses = ScriptedPairStatuses(

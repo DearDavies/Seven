@@ -152,6 +152,9 @@ struct AppleTranslationRequest: Identifiable, Equatable, Sendable {
     let text: String
     let sourceIdentifier: String?
     let targetIdentifier: String
+    /// Seven language codes behind the Apple locale identifiers, used to name missing packs.
+    let sourceLanguage: String
+    let targetLanguage: String
     var prepareOnly = false
 }
 
