@@ -85,9 +85,13 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="Demostración del historial de capturas" /><br />
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="400" alt="Demostración del historial de capturas" /><br />
       <sub><b>Historial de capturas</b> — desliza las capturas recientes desde el borde de la pantalla para copiar, arrastrar, seleccionar varias o ejecutar OCR y traducción</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-quick-paste.gif" width="400" alt="Demostración de pegado rápido" /><br />
+      <sub><b>Pegado rápido</b> — haz clic en un icono de app reciente en la barra para copiar y pegar la captura directamente en ella</sub>
     </td>
   </tr>
 </table>
