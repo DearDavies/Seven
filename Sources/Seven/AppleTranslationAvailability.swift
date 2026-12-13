@@ -96,6 +96,8 @@ struct SystemAppleTranslationAvailability: AppleTranslationAvailabilityChecking 
         case .installed: return .installed
         case .unsupported: return .unsupported
         case .supported:
+            // A cancelled caller discards the answer, so skip the endpoint scan instead of querying translationd for nothing.
+            guard !Task.isCancelled else { return .requiresDownload([]) }
             // The system only reports pair status; an installed edge proves both endpoints are installed.
             // When no installed pair is found, conservatively list unverified languages in the current pair without reading private system files.
             let languages = await statuses.supportedLanguages()
@@ -104,6 +106,7 @@ struct SystemAppleTranslationAvailability: AppleTranslationAvailabilityChecking 
                 let language = Locale.Language(identifier: code)
                 var installed = false
                 for other in languages where other != language {
+                    guard !Task.isCancelled else { return .requiresDownload([]) }
                     if await statuses.status(from: language, to: other) == .installed { installed = true; break }
                 }
                 if !installed && !missing.contains(code) { missing.append(code) }

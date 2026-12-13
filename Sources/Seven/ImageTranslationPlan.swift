@@ -135,6 +135,7 @@ struct ImageTranslationPlan {
             func translateInstalled(_ texts: [String], _ source: String, _ target: String) async throws -> [String] {
                 do { return try await translateApple(texts, source, target) } catch where AppleInstalledTranslation.isLanguagePackMissing(error) {
                     let languages = await availability.missingLanguages(source: source, target: target)
+                    try Task.checkCancellation()
                     throw TranslationError.configuration(.key("downloadTheLanguagePacksToUseApple", .languages(languages)))
                 }
             }
@@ -147,14 +148,15 @@ struct ImageTranslationPlan {
                     guard source != LanguageCatalog.automatic else {
                         throw TranslationError.unsupportedLanguage(.key("imageTranslation.sourceUnknown"))
                     }
-                    switch await availability.availability(source: source, target: target) {
+                    let status = await availability.availability(source: source, target: target)
+                    try Task.checkCancellation()
+                    switch status {
                     case .installed: break
                     case .unsupported:
                         throw unsupportedPair(source: source, target: target)
                     case .requiresDownload(let languages):
                         throw TranslationError.configuration(.key("downloadTheLanguagePacksToUseApple", .languages(languages.isEmpty ? [source, target] : languages)))
                     }
-                    try Task.checkCancellation()
                     let prepared = entries.map { ImageTranslationTextPolicy.prepare($0.text) }
                     let response = try await translateInstalled(prepared.map(\.masked), source, target)
                     guard response.count == entries.count else { throw TranslationError.malformed }

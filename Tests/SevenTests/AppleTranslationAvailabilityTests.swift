@@ -80,6 +80,20 @@ final class AppleTranslationAvailabilityTests: XCTestCase {
         XCTAssertEqual(availability, .requiresDownload(["fr"]))
     }
 
+    /// Cancelling during the warm-up recheck must not fall through to the endpoint scan, which queries every supported language.
+    func testCancelledCheckStopsQueryingTranslationd() async {
+        let statuses = ScriptedPairStatuses(installed: [], falseSupportedReads: 0)
+        let checker = SystemAppleTranslationAvailability(statuses: statuses, recheckInterval: .seconds(10), recheckLimit: 5)
+        let check = Task { await checker.availability(source: "fr", target: "zh-Hans") }
+        while await statuses.totalReads() == 0 { await Task.yield() }
+
+        check.cancel()
+        _ = await check.value
+
+        let reads = await statuses.totalReads()
+        XCTAssertEqual(reads, 1)
+    }
+
     func testUnsupportedPairIsNotRechecked() async {
         let statuses = ScriptedPairStatuses(installed: [], falseSupportedReads: 0, unsupported: ["xx"])
         let checker = SystemAppleTranslationAvailability(statuses: statuses, recheckInterval: .milliseconds(1), recheckLimit: 5)
@@ -117,6 +131,8 @@ private actor ScriptedPairStatuses: AppleLanguagePairStatusReading {
     func supportedLanguages() -> [Locale.Language] {
         ["zh-Hans", "en", "fr", "ja"].map(Locale.Language.init(identifier:))
     }
+
+    func totalReads() -> Int { readCounts.values.reduce(0, +) }
 
     func reads(from source: String, to target: String) -> Int {
         readCounts[[Locale.Language(identifier: source).minimalIdentifier, Locale.Language(identifier: target).minimalIdentifier], default: 0]
