@@ -82,6 +82,8 @@ export SEVEN_SENTRY_DSN="https://<public-key>@<host>/<project-id>"
 
 将 `dist/v<version>/` 中的 `Seven-<version>.zip` 和生成的可选 `Seven-<version>.dmg` 上传到 GitHub Release `v<version>`。确认 Release 已公开且 ZIP 可下载，再通过项目的合并流程将脚本更新的 [appcast.xml](../appcast.xml) 发布到 `main`，让 Sparkle 读到可用的下载链接。若本次发布了 DMG，同时在 `crismakes/homebrew-tap` 更新 `Casks/seven.rb` 的 `version` 与 `sha256`（`shasum -a 256 dist/v<version>/Seven-<version>.dmg`）。发布后可在先前安装的正式版中通过「设置 → 关于」检查更新。
 
+官网在构建时读取 GitHub Releases。Release 公开后，[官网工作流](../.github/workflows/website.yml)等待 `Seven-<version>.zip` 上传完成（最多 10 分钟），再调用仓库 Secret `VERCEL_DEPLOY_HOOK` 触发重建；Release 修改或删除时立即重建，另每天定时重建一次以刷新 Star 数。
+
 ## 预览 DMG 安装窗口
 
 在 macOS 桌面会话下，使用已打包的 `Seven.app` 生成预览镜像：
