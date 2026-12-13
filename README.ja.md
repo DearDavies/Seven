@@ -85,9 +85,13 @@ AI がますます強力になる時代、重く複雑な機能の多くはも�
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="スクリーンショット履歴のデモ" /><br />
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="400" alt="スクリーンショット履歴のデモ" /><br />
       <sub><b>スクリーンショット履歴</b> —— 画面端から最近のキャプチャを呼び出し、コピー・ドラッグ書き出し・複数選択・OCR／翻訳に対応</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-quick-paste.gif" width="400" alt="クイック貼り付けのデモ" /><br />
+      <sub><b>クイック貼り付け</b> —— ツールバーの最近使ったアプリアイコンをクリックし、ワンクリックで対象アプリへコピー＆貼り付け</sub>
     </td>
   </tr>
 </table>

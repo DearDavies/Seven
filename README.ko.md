@@ -85,9 +85,13 @@ AI가 점점 더 강력해지는 시대에 무겁고 복잡한 기능의 상당�
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="스크린샷 기록 데모" /><br />
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="400" alt="스크린샷 기록 데모" /><br />
       <sub><b>스크린샷 기록</b> — 화면 가장자리에서 최근 캡처를 열어 복사, 드래그 내보내기, 다중 선택 및 OCR·번역 실행</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-quick-paste.gif" width="400" alt="빠른 붙여넣기 데모" /><br />
+      <sub><b>빠른 붙여넣기</b> — 도구 막대의 최근 사용한 앱 아이콘을 클릭해 대상 앱으로 한 번에 복사 및 붙여넣기</sub>
     </td>
   </tr>
 </table>

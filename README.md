@@ -85,9 +85,13 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="Screenshot history demo" /><br />
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="400" alt="Screenshot history demo" /><br />
       <sub><b>Screenshot history</b> — slide open recent captures from the screen edge to copy, drag out, multi-select, or run OCR / translate</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-quick-paste.gif" width="400" alt="Quick Paste demo" /><br />
+      <sub><b>Quick Paste</b> — click a recent app icon on the toolbar to copy and paste captures straight into it</sub>
     </td>
   </tr>
 </table>

@@ -85,9 +85,13 @@ Seven 把日常高頻銜接的螢幕工作流程——翻譯、截圖、標註�
     </td>
   </tr>
   <tr>
-    <td align="center" colspan="2">
-      <img src="Docs/assets/demo-screenshot-history.gif" width="480" alt="截圖歷史示範" /><br />
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screenshot-history.gif" width="400" alt="截圖歷史示範" /><br />
       <sub><b>截圖歷史</b> —— 從螢幕邊緣喚出最近截圖，支援單擊複製、拖出匯出、多選與右鍵 OCR／翻譯</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-quick-paste.gif" width="400" alt="快捷貼上示範" /><br />
+      <sub><b>快捷貼上</b> —— 按一下工具列上的最近使用 App 圖示，一鍵複製並貼上截圖到目標應用程式</sub>
     </td>
   </tr>
 </table>
