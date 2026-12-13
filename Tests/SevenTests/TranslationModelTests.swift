@@ -1086,6 +1086,31 @@ final class TranslationModelTests: XCTestCase {
         }
     }
 
+    func testMissingPackReportedDuringAppleTranslationShowsDownloadCard() async throws {
+        let notInstalled = try XCTUnwrap(appleNotInstalledError() ?? { throw XCTSkip("Installed-only Apple Translation sessions require macOS 26") }())
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(modelDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let checker = MockAppleAvailability(value: .installed)
+        let model = TranslationModel(service: ImmediateService(response: "unused"), dictionaryService: ImmediateDictionaryService(entry: nil), credentials: MemoryCredentials(), settings: SettingsStore(defaults: defaults), appleAvailability: checker)
+        model.setSystemTranslationBridgeAvailable(true)
+        for item in model.serviceInstances where item.provider != .apple { try model.deleteService(item.id) }
+        model.setSource("fr"); model.setTarget("zh-Hans"); model.updateInput("Bonjour")
+        model.translate(); await model.serviceTasks[.appleTranslation]?.value
+        let request = try XCTUnwrap(model.appleTranslationRequest)
+
+        checker.value = .requiresDownload(["fr"])
+        model.failAppleTranslation(request, error: notInstalled)
+        await model.serviceTasks[.appleTranslation]?.value
+
+        XCTAssertEqual(model.serviceResults.first?.phase, .skipped)
+        XCTAssertEqual(model.serviceResults.first?.appleMissingLanguages, ["fr"])
+        XCTAssertEqual(model.serviceResults.first?.issue, .key("downloadTheLanguagePacksToUseApple", .languages(["fr"])))
+        XCTAssertFalse(model.isLoading)
+        model.downloadAppleLanguagePacks()
+        XCTAssertEqual(model.appleTranslationRequest?.prepareOnly, true)
+    }
+
     func testApplePreparationRechecksPacksAndDoesNotRestartOtherCards() async throws {
         let suite = "SevenTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(modelDefaults(suiteName: suite))

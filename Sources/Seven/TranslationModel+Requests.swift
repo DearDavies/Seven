@@ -272,19 +272,16 @@ extension TranslationModel {
         case .appleTranslation:
             let source = appleTranslationSource(for: text, target: requestTarget)
             let request = AppleTranslationRequest(id: UUID(), generation: id, text: text,
-                sourceIdentifier: Self.localeIdentifier(for: source), targetIdentifier: Self.localeIdentifier(for: requestTarget) ?? "zh-Hans")
+                sourceIdentifier: Self.localeIdentifier(for: source), targetIdentifier: Self.localeIdentifier(for: requestTarget) ?? "zh-Hans",
+                sourceLanguage: source, targetLanguage: requestTarget)
             serviceTasks[provider]?.cancel()
             appleTranslationRequest = nil
             serviceTasks[provider] = Task { [weak self, appleAvailability] in
                 let availability = await appleAvailability.availability(source: source, target: requestTarget)
                 guard let self, !Task.isCancelled, self.generation == id else { return }
                 self.serviceTasks[provider] = nil
-                if case .requiresDownload(let missing) = availability, let index = self.resultIndex(provider) {
-                    self.serviceResults[index].phase = .skipped
-                    self.serviceResults[index].appleMissingLanguages = missing.isEmpty ? [source, requestTarget] : missing
-                    let languages = self.serviceResults[index].appleMissingLanguages
-                    self.serviceResults[index].issue = .key("downloadTheLanguagePacksToUseApple", .languages(languages))
-                    self.refreshOverallState(generation: id)
+                if case .requiresDownload(let missing) = availability {
+                    self.showAppleLanguageDownload(missing.isEmpty ? [source, requestTarget] : missing, generation: id)
                 } else { self.appleTranslationRequest = request }
             }
 
@@ -331,9 +328,10 @@ extension TranslationModel {
         serviceResults[index].phase = .loading
         serviceResults[index].issue = nil
         isLoading = true
+        let source = appleTranslationSource(for: text, target: target)
         appleTranslationRequest = AppleTranslationRequest(id: UUID(), generation: id, text: text,
-            sourceIdentifier: Self.localeIdentifier(for: appleTranslationSource(for: text, target: target)),
-            targetIdentifier: Self.localeIdentifier(for: target) ?? "zh-Hans", prepareOnly: true)
+            sourceIdentifier: Self.localeIdentifier(for: source), targetIdentifier: Self.localeIdentifier(for: target) ?? "zh-Hans",
+            sourceLanguage: source, targetLanguage: target, prepareOnly: true)
     }
 
     func completeApplePreparation(_ request: AppleTranslationRequest) {
@@ -355,9 +353,26 @@ extension TranslationModel {
     func failAppleTranslation(_ request: AppleTranslationRequest, error: Error) {
         guard appleTranslationRequest?.id == request.id, generation == request.generation else { return }
         appleTranslationRequest = nil
-        if !(error is CancellationError) {
+        if error is CancellationError { return }
+        guard AppleInstalledTranslation.isLanguagePackMissing(error) else {
             failResult(.appleTranslation, error: error, generation: request.generation)
+            return
         }
+        serviceTasks[.appleTranslation] = Task { [weak self, appleAvailability] in
+            let missing = await appleAvailability.missingLanguages(source: request.sourceLanguage, target: request.targetLanguage)
+            guard let self, !Task.isCancelled, self.generation == request.generation else { return }
+            self.serviceTasks[.appleTranslation] = nil
+            self.showAppleLanguageDownload(missing, generation: request.generation)
+        }
+    }
+
+    /// Shows the download card in place of a translation; the system download sheet appears only after the user clicks Download.
+    private func showAppleLanguageDownload(_ missing: [String], generation id: UUID) {
+        guard let index = resultIndex(.appleTranslation) else { return }
+        serviceResults[index].phase = .skipped
+        serviceResults[index].appleMissingLanguages = missing
+        serviceResults[index].issue = .key("downloadTheLanguagePacksToUseApple", .languages(missing))
+        refreshOverallState(generation: id)
     }
 
     private func finishDictionary(

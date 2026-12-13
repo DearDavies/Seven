@@ -132,6 +132,13 @@ struct ImageTranslationPlan {
                 }
             }
         case .apple(let availability):
+            func translateInstalled(_ texts: [String], _ source: String, _ target: String) async throws -> [String] {
+                do { return try await translateApple(texts, source, target) } catch where AppleInstalledTranslation.isLanguagePackMissing(error) {
+                    let languages = await availability.missingLanguages(source: source, target: target)
+                    try Task.checkCancellation()
+                    throw TranslationError.configuration(.key("downloadTheLanguagePacksToUseApple", .languages(languages)))
+                }
+            }
             let groups = Dictionary(grouping: work, by: \.source)
             for source in groups.keys.sorted() {
                 try Task.checkCancellation()
@@ -141,16 +148,17 @@ struct ImageTranslationPlan {
                     guard source != LanguageCatalog.automatic else {
                         throw TranslationError.unsupportedLanguage(.key("imageTranslation.sourceUnknown"))
                     }
-                    switch await availability.availability(source: source, target: target) {
+                    let status = await availability.availability(source: source, target: target)
+                    try Task.checkCancellation()
+                    switch status {
                     case .installed: break
                     case .unsupported:
                         throw unsupportedPair(source: source, target: target)
                     case .requiresDownload(let languages):
                         throw TranslationError.configuration(.key("downloadTheLanguagePacksToUseApple", .languages(languages.isEmpty ? [source, target] : languages)))
                     }
-                    try Task.checkCancellation()
                     let prepared = entries.map { ImageTranslationTextPolicy.prepare($0.text) }
-                    let response = try await translateApple(prepared.map(\.masked), source, target)
+                    let response = try await translateInstalled(prepared.map(\.masked), source, target)
                     guard response.count == entries.count else { throw TranslationError.malformed }
                     try Task.checkCancellation()
                     for ((item, text), protected) in zip(zip(entries, response), prepared) {
@@ -158,7 +166,7 @@ struct ImageTranslationPlan {
                             if let restored = protected.restore(text) {
                                 accept(item, .success(restored))
                             } else {
-                                let pieces = try await translateApple(protected.piecesToTranslate, source, target)
+                                let pieces = try await translateInstalled(protected.piecesToTranslate, source, target)
                                 try Task.checkCancellation()
                                 accept(item, .success(try protected.reassemble(pieces)))
                             }

@@ -14,7 +14,15 @@ struct ImageAppleTranslationBridge: View {
                     source: Locale.Language(identifier: batch.source),
                     target: Locale.Language(identifier: batch.target)
                 ) { session in
-                    await host.run(batch, using: session)
+                    if #available(macOS 26, *) {
+                        await host.run(batch) { requests in
+                            try await AppleInstalledTranslation.retryingWarmUp {
+                                try await AppleInstalledTranslation.session(source: batch.source, target: batch.target).translations(from: requests)
+                            }
+                        }
+                    } else {
+                        await host.run(batch, using: session)
+                    }
                 }
                 .id(batch.id)
         }
