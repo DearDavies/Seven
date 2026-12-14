@@ -395,7 +395,7 @@
 "persian" = "Persian";
 "pinFromClipboard" = "Pin from Clipboard";
 "pin.selectText" = "Select and Copy Text in Pinned Images";
-"pin.selectText.detail" = "Hover over a pinned image to select and copy text directly. Hold ⌘ to drag text-heavy pins.";
+"pin.selectText.detail" = "Hover over a pinned image to select and copy text directly.";
 "pinImage" = "Pin Image";
 "pinShadow" = "Pin Shadow";
 "pinWindow" = "Pin Window";

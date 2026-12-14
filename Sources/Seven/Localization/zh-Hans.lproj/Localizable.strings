@@ -395,7 +395,7 @@
 "persian" = "波斯语";
 "pinFromClipboard" = "从剪贴板钉图";
 "pin.selectText" = "钉图文字选择与复制";
-"pin.selectText.detail" = "悬停后可直接在钉图上划选并复制文字，按住 ⌘ 可拖动满屏文字的钉图。";
+"pin.selectText.detail" = "悬停后可直接在钉图上划选并复制文字。";
 "pinImage" = "钉图";
 "pinShadow" = "钉图阴影";
 "pinWindow" = "钉住窗口";
