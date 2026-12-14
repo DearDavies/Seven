@@ -8,9 +8,7 @@ extension AppDelegate {
     func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
                                    captureRect: CGRect? = nil, deliveryTargets: [ScreenshotDeliveryTarget] = []) {
         editor.allowsOneClickRedaction = source == .screenshot || source == .scrollingScreenshot || source == .pin
-        if source == .screenshot || source == .scrollingScreenshot {
-            editor.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
-        }
+        editor.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         if source == .screenshot || source == .scrollingScreenshot || source == .shelf {
             editor.canOfferScreenshotShelfExport = { [weak self] in self?.screenshotShelfPreferences.isEnabled == true }
             editor.onScreenshotShelfExport = { [weak self] _, image, savedFile in
@@ -31,7 +29,7 @@ extension AppDelegate {
             guard let self else { return nil }
             // The translated bitmap already includes the source annotations and output clip.
             let editor = ScreenshotEditorWindowController(image: image, context: .centered(context), outputCornerRadius: 0)
-            self.configureScreenshotEditor(editor, source: .imageTranslation)
+            self.configureScreenshotEditor(editor, source: .imageTranslation, deliveryTargets: deliveryTargets)
             if let captureRect {
                 editor.onExportSuccess = { [weak self] in
                     self?.frozenScreenshotCapture.rememberArea(captureRect, on: context.screenFrame)
@@ -148,7 +146,8 @@ extension AppDelegate {
         let controller = ScreenshotPinWindowController(image:image,placement:placement,closeShortcut:closePinHotKeyManager,closeAllShortcut:closeAllPinsHotKeyManager)
         controller.onAnnotate = { [weak self, weak controller] image in
             guard let self, let editor = controller?.makeEditor() else { return }
-            self.configureScreenshotEditor(editor, source: .pin)
+            self.configureScreenshotEditor(editor, source: .pin,
+                                           deliveryTargets: self.screenshotRecentApplications.snapshot())
             editor.onOCR={ [weak self,weak controller] image in self?.showScreenshotOCR(image,level:controller?.window?.level) }
             self.presentScreenshotEditor(editor)
             editor.window?.makeKey() // Only let the non-activating editor panel receive input without raising normal windows like Settings.

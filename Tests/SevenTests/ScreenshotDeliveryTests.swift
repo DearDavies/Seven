@@ -254,6 +254,64 @@ import XCTest
         editor.close()
     }
 
+    func testEveryEditorEntryOffersQuickPasteTargets() throws {
+        _ = NSApplication.shared
+        let delegate = AppDelegate()
+        for source in ScreenshotEditorSource.allCases {
+            let editor = makeScreenshotEditorForTesting(image: NSImage(size: CGSize(width: 100, height: 80)),
+                                                        preferences: ScreenshotToolPreferences(), soundPlayer: {})
+            defer { editor.close() }
+            delegate.configureScreenshotEditor(editor, source: source, deliveryTargets: [target(10)])
+            XCTAssertEqual(try deliveryButtonCount(editor), 1, "\(source)")
+        }
+    }
+
+    func testEditingTheTranslatedImageKeepsTheQuickPasteTargets() throws {
+        _ = NSApplication.shared
+        let delegate = AppDelegate()
+        let editor = makeScreenshotEditorForTesting(image: NSImage(size: CGSize(width: 100, height: 80)),
+                                                    preferences: ScreenshotToolPreferences(), soundPlayer: {})
+        defer { editor.close() }
+        delegate.configureScreenshotEditor(editor, source: .imageTranslation, deliveryTargets: [target(10), target(11)])
+        let context = ScreenshotCenteredEditorContext(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)
+        _ = try XCTUnwrap(editor.onEditTranslatedImage)(NSImage(size: CGSize(width: 100, height: 80)), context, nil)
+        let replacement = try XCTUnwrap(delegate.screenshotEditors.last)
+        defer { replacement.close() }
+        XCTAssertFalse(replacement === editor)
+        XCTAssertEqual(try deliveryButtonCount(replacement), 2)
+    }
+
+    private func deliveryButtonCount(_ editor: ScreenshotEditorWindowController) throws -> Int {
+        try XCTUnwrap(try screenshotEditorTestSubviews(editor).compactMap { $0 as? ScreenshotDeliveryButtons }.first)
+            .arrangedSubviews.count
+    }
+
+    func testPinEditorDeliveryCopiesAndAppliesChangesToThePin() throws {
+        _ = NSApplication.shared
+        let state = State()
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        let pin = ScreenshotPinWindowController(image: NSImage(size: CGSize(width: 100, height: 80)),
+                                                preferences: ScreenshotPinPreferences(),
+                                                toolbarPreferences: ScreenshotToolbarPreferences())
+        defer { coordinator.cancel(); pin.close() }
+        ScreenshotAuxiliaryWindows.show(pin, activateApplication: false)
+        var copied = 0
+        let editor = try XCTUnwrap(pin.makeEditor(preferences: ScreenshotToolPreferences(),
+                                                  clipboardWriter: { _ in copied += 1; return true }))
+        let canvas = try XCTUnwrap(screenshotDescendants(of: try XCTUnwrap(editor.window?.contentView))
+            .compactMap { $0 as? ScreenshotEditorCanvas }.first)
+        canvas.document.commit(ScreenshotEditorStroke(id: UUID(), tool: .rectangle, start: CGPoint(x: 10, y: 10),
+                                                      end: CGPoint(x: 60, y: 50), color: .red, width: 2, opacity: 1))
+        ScreenshotAuxiliaryWindows.show(editor, activateApplication: false)
+        XCTAssertTrue(editor.window?.isVisible ?? false)
+        let request = coordinator.begin(target(10), from: NSView())
+        editor.performScrollAction(.deliver(request))
+        editor.performScrollAction(.deliver(request))
+        XCTAssertEqual(copied, 1)
+        XCTAssertEqual(pin.annotationDocument.visible.count, 1)
+        XCTAssertFalse(editor.window?.isVisible ?? false)
+    }
+
     func testQuickPasteSharesClipboardBackingWithScreenshotHistory() throws {
         _ = NSApplication.shared
         let pasteboard = NSPasteboard.withUniqueName()

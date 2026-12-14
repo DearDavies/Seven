@@ -63,7 +63,7 @@ extension AppDelegate {
         ocrWindowController?.hide()
         let context = ScreenshotCenteredEditorContext(screenFrame: screen.frame, background: nil)
         let editor = ScreenshotEditorWindowController(image: image, context: .centered(context), outputCornerRadius: 0)
-        configureScreenshotEditor(editor, source: .shelf)
+        configureScreenshotEditor(editor, source: .shelf, deliveryTargets: screenshotRecentApplications.snapshot())
         if translate { editor.beginImageTranslation() }
         presentScreenshotEditor(editor)
     }

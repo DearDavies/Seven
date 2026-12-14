@@ -44,7 +44,7 @@ extension AppDelegate {
         cancelSelectionWork()
         cancelScreenshotWork()
         screenshotEditors.removeAll { $0.window?.isVisible != true }
-        let targets = translateImage ? [] : screenshotRecentApplications.snapshot()
+        let targets = screenshotRecentApplications.snapshot()
         let completion: FrozenScreenshotCaptureCoordinator.Completion = { [weak self] result in
             guard let self else { return }
             switch result {
