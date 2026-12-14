@@ -254,7 +254,7 @@ import XCTest
         editor.close()
     }
 
-    func testEveryEditorEntryExceptImageTranslationOffersQuickPasteTargets() throws {
+    func testEveryEditorEntryOffersQuickPasteTargets() throws {
         _ = NSApplication.shared
         let delegate = AppDelegate()
         for source in ScreenshotEditorSource.allCases {
@@ -262,10 +262,28 @@ import XCTest
                                                         preferences: ScreenshotToolPreferences(), soundPlayer: {})
             defer { editor.close() }
             delegate.configureScreenshotEditor(editor, source: source, deliveryTargets: [target(10)])
-            let group = try XCTUnwrap(try screenshotEditorTestSubviews(editor)
-                .compactMap { $0 as? ScreenshotDeliveryButtons }.first)
-            XCTAssertEqual(group.arrangedSubviews.count, source == .imageTranslation ? 0 : 1, "\(source)")
+            XCTAssertEqual(try deliveryButtonCount(editor), 1, "\(source)")
         }
+    }
+
+    func testEditingTheTranslatedImageKeepsTheQuickPasteTargets() throws {
+        _ = NSApplication.shared
+        let delegate = AppDelegate()
+        let editor = makeScreenshotEditorForTesting(image: NSImage(size: CGSize(width: 100, height: 80)),
+                                                    preferences: ScreenshotToolPreferences(), soundPlayer: {})
+        defer { editor.close() }
+        delegate.configureScreenshotEditor(editor, source: .imageTranslation, deliveryTargets: [target(10), target(11)])
+        let context = ScreenshotCenteredEditorContext(screenFrame: CGRect(x: 0, y: 0, width: 1280, height: 800), background: nil)
+        _ = try XCTUnwrap(editor.onEditTranslatedImage)(NSImage(size: CGSize(width: 100, height: 80)), context, nil)
+        let replacement = try XCTUnwrap(delegate.screenshotEditors.last)
+        defer { replacement.close() }
+        XCTAssertFalse(replacement === editor)
+        XCTAssertEqual(try deliveryButtonCount(replacement), 2)
+    }
+
+    private func deliveryButtonCount(_ editor: ScreenshotEditorWindowController) throws -> Int {
+        try XCTUnwrap(try screenshotEditorTestSubviews(editor).compactMap { $0 as? ScreenshotDeliveryButtons }.first)
+            .arrangedSubviews.count
     }
 
     func testPinEditorDeliveryCopiesAndAppliesChangesToThePin() throws {
