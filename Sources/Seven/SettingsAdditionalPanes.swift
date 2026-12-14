@@ -88,7 +88,7 @@ extension SettingsView {
                     SettingsShadowColorRow(title:L10n.text("color"),hex:$pinShadowColor)
                 }
             }
-            SettingsGroup(L10n.text("actions")) {
+            SettingsGroup(L10n.text("keyboardShortcuts")) {
                 SettingsShortcutRow(title:L10n.text("closePin"),manager:closePinHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingClosePinShortcut)
                 SettingsShortcutRow(title:L10n.text("closeAllPins"),manager:closeAllPinsHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingCloseAllPinsShortcut)
                 SettingsShortcutRow(title: L10n.text("showOrHideAllPins"), manager: pinVisibilityHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingPinVisibilityShortcut)
@@ -99,6 +99,8 @@ extension SettingsView {
                     ForEach(ScreenshotPinWheel.available(excluding: pinZoomWheel)) { choice in Text(choice.title).tag(choice) }
                 }
                 SettingsShortcutRow(title: L10n.text("pinFromClipboard"), manager: clipboardPinHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingClipboardPinShortcut, explanation: L10n.text("supportsImagesAndTextImagesTakePriority"))
+            }
+            SettingsGroup {
                 SettingsToggleRow(L10n.text("pin.selectText"), isOn: $pinTextSelection, explanation: L10n.text("pin.selectText.detail"))
             }
         }
