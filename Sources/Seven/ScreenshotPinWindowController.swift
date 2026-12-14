@@ -207,11 +207,11 @@ enum ScreenshotPinGeometry {
         if closeShortcut.matches(event) {if !event.isARepeat {close()};return true}
         if closeAllShortcut.matches(event) {if !event.isARepeat {onCloseAll?()};return true}
         if event.isARepeat {return true}
-        if modifiers == .command, event.keyCode == 8 {
-            if view?.copySelectedText() != true { copyImage() }
+        if event.modifierFlags.contains(.command), event.keyCode == 8 {
+            if modifiers != .command || view?.copySelectedText() != true { copyImage() }
             return true
         }
-        if modifiers == .command, event.keyCode == 1 {saveImage();return true}
+        if event.modifierFlags.contains(.command), event.keyCode == 1 {saveImage();return true}
         guard let action=toolbarPreferences.action(for:event,context:.pinIdle) else{return false}
         switch action {
         case .edit:onAnnotate?(currentImage)
@@ -461,7 +461,7 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
             switch event.type {
             case .scrollWheel, .magnify, .rightMouseDown, .rightMouseUp, .mouseMoved:
                 return self
-            case .leftMouseDown where event.modifierFlags.contains(.command),
+            case .leftMouseDown where event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control),
                  .leftMouseDragged where event.modifierFlags.contains(.command):
                 return self
             default: break
