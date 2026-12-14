@@ -99,6 +99,7 @@ extension SettingsView {
                     ForEach(ScreenshotPinWheel.available(excluding: pinZoomWheel)) { choice in Text(choice.title).tag(choice) }
                 }
                 SettingsShortcutRow(title: L10n.text("pinFromClipboard"), manager: clipboardPinHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingClipboardPinShortcut, explanation: L10n.text("supportsImagesAndTextImagesTakePriority"))
+                SettingsToggleRow(L10n.text("pin.selectText"), isOn: $pinTextSelection, explanation: L10n.text("pin.selectText.detail"))
             }
         }
     }

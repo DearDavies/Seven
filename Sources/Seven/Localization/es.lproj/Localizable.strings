@@ -394,6 +394,8 @@
 "permissions" = "Permisos";
 "persian" = "Persa";
 "pinFromClipboard" = "Fijar desde el portapapeles";
+"pin.selectText" = "Seleccionar y copiar texto en imágenes fijadas";
+"pin.selectText.detail" = "Pasa el cursor por una imagen fijada para seleccionar y copiar texto directamente. Mantén pulsada ⌘ para arrastrar imágenes llenas de texto.";
 "pinImage" = "Fijar imagen";
 "pinShadow" = "Sombra de la imagen fijada";
 "pinWindow" = "Fijar ventana";

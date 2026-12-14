@@ -31,13 +31,23 @@ enum ScreenshotPinWheel: String, CaseIterable, Identifiable {
 final class ScreenshotPinPreferences {
     static let zoomKey = "screenshotPin.zoomWheel.v1"
     static let opacityWheelKey = "screenshotPin.opacityWheel.v1"
+    static let textSelectionKey = "screenshotPin.selectText.v1"
+    static let defaultTextSelectionEnabled = true
     var usesPersistentStorage: Bool { defaults != nil }
     private let defaults: UserDefaults?
-    init(defaults: UserDefaults? = nil) { self.defaults = defaults }
+    private let fallbackTextSelection: Bool
+    init(defaults: UserDefaults? = nil, allowsTextSelection: Bool = ScreenshotPinPreferences.defaultTextSelectionEnabled) {
+        self.defaults = defaults
+        self.fallbackTextSelection = allowsTextSelection
+    }
     var shortcutDefaults:UserDefaults? {defaults}
     var shadowStyle:ScreenshotShadowStyle {ScreenshotShadowPreferences(defaults:defaults).style(.pin)}
     var zoomWheel: ScreenshotPinWheel { defaults?.string(forKey: Self.zoomKey).flatMap(ScreenshotPinWheel.init) ?? .command }
     var opacityWheel: ScreenshotPinWheel { defaults?.string(forKey: Self.opacityWheelKey).flatMap(ScreenshotPinWheel.init) ?? .option }
+    var allowsTextSelection: Bool {
+        guard let defaults else { return fallbackTextSelection }
+        return defaults.object(forKey: Self.textSelectionKey) == nil ? Self.defaultTextSelectionEnabled : defaults.bool(forKey: Self.textSelectionKey)
+    }
 }
 
 @MainActor enum ScreenshotPinShortcuts {
