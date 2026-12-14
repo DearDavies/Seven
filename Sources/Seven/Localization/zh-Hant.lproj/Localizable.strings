@@ -394,6 +394,8 @@
 "permissions" = "權限";
 "persian" = "波斯語";
 "pinFromClipboard" = "從剪貼簿釘圖";
+"pin.selectText" = "釘圖文字選取與複製";
+"pin.selectText.detail" = "游標移入後可直接在釘圖上選取並複製文字，按住 ⌘ 可拖動滿版文字的釘圖。";
 "pinImage" = "釘圖";
 "pinShadow" = "釘圖陰影";
 "pinWindow" = "釘住視窗";

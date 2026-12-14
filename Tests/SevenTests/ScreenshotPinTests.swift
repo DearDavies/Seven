@@ -1,6 +1,21 @@
 import AppKit
+import VisionKit
 import XCTest
 @testable import Seven
+
+@MainActor private final class HeldPinImageAnalysis: OCRImageAnalyzing {
+    private var continuations: [CheckedContinuation<ImageAnalysis?, Never>] = []
+    private(set) var invocations = 0
+    func analyze(_ input: OCRImageAnalysisInput, language: String) async throws -> ImageAnalysis? {
+        invocations += 1
+        return await withCheckedContinuation { continuations.append($0) }
+    }
+    func finishAll() {
+        let pending = continuations
+        continuations.removeAll()
+        pending.forEach { $0.resume(returning: nil) }
+    }
+}
 
 final class ScreenshotPinTests: XCTestCase {
     func testPinResizeKeepsMouseAnchorAndAspectRatio() {
@@ -223,5 +238,117 @@ final class ScreenshotPinTests: XCTestCase {
         XCTAssertLessThanOrEqual(pin.contentFrame.height, screen.visibleFrame.height)
         XCTAssertGreaterThanOrEqual(pin.contentFrame.minY, screen.visibleFrame.minY - 1)
         XCTAssertLessThanOrEqual(pin.contentFrame.maxY, screen.visibleFrame.maxY + 1)
+    }
+
+    @MainActor func testPinTextSelectionAnalyzesLazilyOnHoverAndHonorsLivePreference() async throws {
+        let suite = "SevenPinTextSelection.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotPinPreferences(defaults: defaults)
+        XCTAssertTrue(preferences.allowsTextSelection)
+
+        let analyzer = HeldPinImageAnalysis()
+        var controller: ScreenshotPinWindowController? = ScreenshotPinWindowController(
+            image: image(),
+            preferences: preferences,
+            imageAnalyzer: analyzer
+        )
+        weak let weakController = controller
+        weak let weakView = controller?.window?.contentView
+        defer { controller?.close(); analyzer.finishAll() }
+
+        do {
+            let view = try XCTUnwrap(controller?.window?.contentView as? ScreenshotPinnedImageView)
+            XCTAssertEqual(analyzer.invocations, 0, "Text analysis must stay idle until the pointer enters the pin.")
+            XCTAssertFalse(view.isAnalyzingText)
+
+            view.mouseEntered(with: try event())
+            for _ in 0..<100 where analyzer.invocations == 0 { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(analyzer.invocations, 1)
+            XCTAssertTrue(view.isAnalyzingText)
+
+            defaults.set(false, forKey: ScreenshotPinPreferences.textSelectionKey)
+            for _ in 0..<100 where view.isAnalyzingText { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertFalse(view.isAnalyzingText)
+            XCTAssertNil(view.textOverlay.analysis)
+
+            defaults.set(true, forKey: ScreenshotPinPreferences.textSelectionKey)
+            for _ in 0..<100 where analyzer.invocations < 2 { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(analyzer.invocations, 2)
+            XCTAssertTrue(view.isAnalyzingText)
+        }
+
+        controller?.close()
+        controller = nil
+        analyzer.finishAll()
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        XCTAssertNil(weakController, "Closing a pin observing defaults must release the controller.")
+        XCTAssertNil(weakView, "Closing a pin observing defaults must release the view.")
+    }
+
+    @MainActor func testPinTextSelectionDisabledPreferenceSkipsAnalysisAndKeepsCopyImageMenu() throws {
+        let suite = "SevenPinTextSelectionOff.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: ScreenshotPinPreferences.textSelectionKey)
+        let preferences = ScreenshotPinPreferences(defaults: defaults)
+        XCTAssertFalse(preferences.allowsTextSelection)
+
+        let analyzer = HeldPinImageAnalysis()
+        let controller = ScreenshotPinWindowController(image: image(), preferences: preferences, imageAnalyzer: analyzer)
+        defer { controller.close(); analyzer.finishAll() }
+        let view = try XCTUnwrap(controller.window?.contentView as? ScreenshotPinnedImageView)
+        view.mouseEntered(with: try event())
+        XCTAssertEqual(analyzer.invocations, 0)
+        XCTAssertFalse(view.isAnalyzingText)
+
+        let menu = try XCTUnwrap(view.menu(for: try event()))
+        XCTAssertFalse(menu.items.contains { $0.action == NSSelectorFromString("copySelectedTextAction") })
+        XCTAssertTrue(menu.items.contains { $0.action == NSSelectorFromString("copyImage") })
+    }
+
+    @MainActor func testPinDoubleClickSelectsWordAndTripleClickSelectsLine() async throws {
+        guard ImageAnalyzer.isSupported else { throw XCTSkip("Live Text unavailable") }
+        _ = NSApplication.shared
+        let source = NSImage(size: NSSize(width: 400, height: 200), flipped: false) { rect in
+            NSColor.white.setFill(); rect.fill()
+            ("Alpha Beta Gamma" as NSString).draw(at: CGPoint(x: 40, y: 150), withAttributes: [.font: NSFont.systemFont(ofSize: 28), .foregroundColor: NSColor.black])
+            return true
+        }
+        let analyzed = try await SystemOCRImageAnalyzer().analyze(.original(source), language: LanguageCatalog.automatic)
+        let analysis = try XCTUnwrap(analyzed)
+        struct ReadyAnalyzer: OCRImageAnalyzing {
+            let analysis: ImageAnalysis
+            func analyze(_ input: OCRImageAnalysisInput, language: String) async throws -> ImageAnalysis? { analysis }
+        }
+        let controller = ScreenshotPinWindowController(
+            image: source,
+            placement: CGRect(x: 100, y: 100, width: 400, height: 200),
+            preferences: ScreenshotPinPreferences(),
+            imageAnalyzer: ReadyAnalyzer(analysis: analysis)
+        )
+        defer { controller.close() }
+        controller.showWindow(nil)
+        let window = try XCTUnwrap(controller.window)
+        let view = try XCTUnwrap(window.contentView as? ScreenshotPinnedImageView)
+        view.mouseEntered(with: try event())
+        for _ in 0..<100 where view.textOverlay.analysis == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(view.textOverlay.analysis)
+
+        let localText = CGPoint(x: view.imageRect.minX + 80, y: view.imageRect.minY + 165)
+        XCTAssertTrue(view.textOverlay.hasText(at: view.analysisPoint(from: localText)))
+        let windowPoint = view.convert(localText, to: nil)
+
+        for click in 1...3 {
+            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: windowPoint, modifierFlags: [], timestamp: Double(click) * 0.05, windowNumber: window.windowNumber, context: nil, eventNumber: click * 2, clickCount: click, pressure: 1))
+            let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: windowPoint, modifierFlags: [], timestamp: Double(click) * 0.05 + 0.02, windowNumber: window.windowNumber, context: nil, eventNumber: click * 2 + 1, clickCount: click, pressure: 0))
+            window.sendEvent(down)
+            window.sendEvent(up)
+            if click == 2 {
+                XCTAssertEqual(view.textOverlay.selectedText, "Alpha", "Double-click on a word must select that word.")
+            } else if click == 3 {
+                XCTAssertEqual(view.textOverlay.selectedText, "Alpha Beta Gamma", "Triple-click must select the line.")
+            }
+        }
     }
 }

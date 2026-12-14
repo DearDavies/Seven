@@ -1,4 +1,5 @@
 import AppKit
+import VisionKit
 
 /// Snaps pinned image frames to physical pixel boundaries and scales resize steps with scroll-wheel magnitude.
 enum ScreenshotPinGeometry {
@@ -46,11 +47,14 @@ enum ScreenshotPinGeometry {
     private let closeAllShortcut:HotKeyManager
     private let toolbarPreferences:ScreenshotToolbarPreferences
     private let savePreferences:ScreenshotSavePreferences
+    private let preferences: ScreenshotPinPreferences
+    private var defaultsObserver: NSObjectProtocol?
     private(set) var isClosed = false
     var onAnnotate: ((NSImage) -> Void)?
     var onOCR: ((NSImage) -> Void)?
     var onCloseAll: (() -> Void)?
-    init(image: NSImage, placement: CGRect? = nil, preferences: ScreenshotPinPreferences = ScreenshotPinPreferences(defaults: .standard), onAnnotate: ((NSImage) -> Void)? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,closeShortcut:HotKeyManager? = nil,closeAllShortcut:HotKeyManager? = nil) {
+    init(image: NSImage, placement: CGRect? = nil, preferences: ScreenshotPinPreferences = ScreenshotPinPreferences(defaults: .standard), onAnnotate: ((NSImage) -> Void)? = nil, toolbarPreferences:ScreenshotToolbarPreferences? = nil, savePreferences:ScreenshotSavePreferences? = nil,closeShortcut:HotKeyManager? = nil,closeAllShortcut:HotKeyManager? = nil, imageAnalyzer: (any OCRImageAnalyzing)? = nil, textClipboardWriter: ((String) -> Bool)? = nil) {
+        self.preferences = preferences
         self.closeShortcut=closeShortcut ?? ScreenshotPinShortcuts.closeCurrent(defaults:preferences.shortcutDefaults)
         self.closeAllShortcut=closeAllShortcut ?? ScreenshotPinShortcuts.closeAll(defaults:preferences.shortcutDefaults)
         originalImage = image; renderedImage=image; self.onAnnotate = onAnnotate
@@ -62,10 +66,20 @@ enum ScreenshotPinGeometry {
         window.hidesOnDeactivate = false; window.animationBehavior = .none
         window.hasShadow = false; window.level = NSWindow.Level(rawValue: 25)
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.isMovableByWindowBackground = true
-        let view = ScreenshotPinnedImageView(image: image, preferences: preferences, toolbarPreferences:self.toolbarPreferences,closeShortcut:self.closeShortcut,closeAllShortcut:self.closeAllShortcut)
+        window.isMovableByWindowBackground = false
+        window.acceptsMouseMovedEvents = true
+        let view = ScreenshotPinnedImageView(image: image, preferences: preferences, toolbarPreferences:self.toolbarPreferences,closeShortcut:self.closeShortcut,closeAllShortcut:self.closeAllShortcut, analyzer: imageAnalyzer, textClipboardWriter: textClipboardWriter)
         view.autoresizingMask = [.width, .height]; window.contentView = view
         super.init(window: window); window.delegate = self
+        if let defaults = preferences.shortcutDefaults {
+            defaultsObserver = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification,
+                object: defaults,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshTextSelectionPreference() }
+            }
+        }
         view.onAnnotate = { [weak self] in guard let self,!self.isClosed else{return};self.onAnnotate?(self.currentImage) }; window.onAnnotate = view.onAnnotate
         window.onKey = { [weak self] in self?.handleKey($0) ?? false }
         view.onShare = { [weak self,weak view] in
@@ -95,9 +109,21 @@ enum ScreenshotPinGeometry {
         } else { window.center() }
     }
     required init?(coder: NSCoder) { nil }
+    deinit { if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) } }
+    private func refreshTextSelectionPreference() {
+        guard !isClosed else { return }
+        (window?.contentView as? ScreenshotPinnedImageView)?.setTextSelectionEnabled(preferences.allowsTextSelection)
+    }
+    private func tearDownTextSelection() {
+        if let defaultsObserver {
+            NotificationCenter.default.removeObserver(defaultsObserver)
+            self.defaultsObserver = nil
+        }
+        (window?.contentView as? ScreenshotPinnedImageView)?.cancelTextAnalysis(clearingResult: true)
+    }
     override func showWindow(_ sender:Any?) {super.showWindow(sender);updateShadow()}
-    override func close() { isClosed = true; activeEditor?.close();closeShadow();super.close() }
-    func windowWillClose(_ notification: Notification) { isClosed = true;activeEditor?.close();closeShadow() }
+    override func close() { isClosed = true; tearDownTextSelection(); activeEditor?.close();closeShadow();super.close() }
+    func windowWillClose(_ notification: Notification) { isClosed = true; tearDownTextSelection(); activeEditor?.close();closeShadow() }
     func windowDidMove(_ notification:Notification){updateShadow()}
     func windowDidResize(_ notification:Notification){updateShadow()}
     private func closeShadow(){if let shadowPanel {window?.removeChildWindow(shadowPanel);shadowPanel.close();self.shadowPanel=nil}}
@@ -176,11 +202,16 @@ enum ScreenshotPinGeometry {
             setContentFrame(contentFrame.offsetBy(dx:movement.dx,dy:movement.dy));return true
         }
         let view=window.contentView as? ScreenshotPinnedImageView
+        let modifiers = event.modifierFlags.intersection([.command,.option,.control,.shift])
+        if event.keyCode == 53, modifiers.isEmpty, view?.clearTextSelectionIfActive() == true { return true }
         if closeShortcut.matches(event) {if !event.isARepeat {close()};return true}
         if closeAllShortcut.matches(event) {if !event.isARepeat {onCloseAll?()};return true}
         if event.isARepeat {return true}
-        if event.modifierFlags.contains(.command),event.keyCode==8 {copyImage();return true}
-        if event.modifierFlags.contains(.command),event.keyCode==1 {saveImage();return true}
+        if event.modifierFlags.contains(.command), event.keyCode == 8 {
+            if modifiers != .command || view?.copySelectedText() != true { copyImage() }
+            return true
+        }
+        if event.modifierFlags.contains(.command), event.keyCode == 1 {saveImage();return true}
         guard let action=toolbarPreferences.action(for:event,context:.pinIdle) else{return false}
         switch action {
         case .edit:onAnnotate?(currentImage)
@@ -207,10 +238,32 @@ private final class ScreenshotPinPanel: NSPanel {
     }
 }
 
-final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
-    var image:NSImage? {didSet{needsDisplay=true;onShadowChanged?()}}
-    var isEditing=false {didSet{closeButton.isHidden=true;needsDisplay=true;onShadowChanged?()}}
-    var imageRect:CGRect = .zero {didSet{updateClosePosition();needsDisplay=true}}
+final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageAnalysisOverlayViewDelegate {
+    var image:NSImage? {
+        didSet {
+            textTrackingImageView.image = image
+            if oldValue !== image {
+                cancelTextAnalysis(clearingResult: true)
+                if !isEditing, !closeButton.isHidden { beginTextAnalysisIfNeeded() }
+            }
+            needsDisplay=true;onShadowChanged?()
+        }
+    }
+    var isEditing=false {
+        didSet {
+            closeButton.isHidden=true
+            if isEditing {
+                cancelTextAnalysis(clearingResult: false)
+                textOverlay.resetSelection()
+                textTrackingImageView.isHidden = true
+            } else {
+                textTrackingImageView.isHidden = !allowsTextSelection
+                if hasHoveredForAnalysis { beginTextAnalysisIfNeeded() }
+            }
+            needsDisplay=true;onShadowChanged?()
+        }
+    }
+    var imageRect:CGRect = .zero {didSet{updateClosePosition();updateTextOverlayGeometry();needsDisplay=true}}
     var shadowStyle:ScreenshotShadowStyle
     var onShadowChanged:(()->Void)?
     var onFrameChange:((CGRect)->Void)?
@@ -231,20 +284,45 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
     private let toolbarPreferences: ScreenshotToolbarPreferences
     private(set) var displayOpacity: CGFloat
     private let closeButton = NSButton()
+    private let textTrackingImageView = PinTextTrackingImageView()
+    let textOverlay = ImageAnalysisOverlayView()
+    private let analyzer: any OCRImageAnalyzing
+    private let textClipboardWriter: (String) -> Bool
+    private var analysisTask: Task<Void, Never>?
+    private var analysisGeneration = UUID()
+    private var hasAnalyzedCurrentImage = false
+    private var hasHoveredForAnalysis = false
+    private var allowsTextSelection: Bool
+    private(set) var isAnalyzingText = false
+    var hasActiveTextSelection: Bool { allowsTextSelection && !isEditing && textOverlay.hasActiveTextSelection }
     func refreshInterfaceLanguage() {
         setAccessibilityLabel(L10n.text("pinnedImageDragToMoveItOr"))
         closeButton.updateLocalizedLabel(L10n.text("closePin"))
     }
 
     private var tracking: NSTrackingArea?
-    init(image: NSImage, preferences: ScreenshotPinPreferences,toolbarPreferences:ScreenshotToolbarPreferences,closeShortcut:HotKeyManager,closeAllShortcut:HotKeyManager) {
+    init(image: NSImage, preferences: ScreenshotPinPreferences,toolbarPreferences:ScreenshotToolbarPreferences,closeShortcut:HotKeyManager,closeAllShortcut:HotKeyManager, analyzer: (any OCRImageAnalyzing)? = nil, textClipboardWriter: ((String) -> Bool)? = nil) {
         self.closeShortcut=closeShortcut;self.closeAllShortcut=closeAllShortcut
         baseSize = image.size; self.preferences = preferences;self.toolbarPreferences=toolbarPreferences
         shadowStyle=preferences.shadowStyle
         displayOpacity = 1
+        self.analyzer = analyzer ?? SystemOCRImageAnalyzer()
+        self.textClipboardWriter = textClipboardWriter ?? { text in
+            NSPasteboard.general.clearContents(); return NSPasteboard.general.setString(text, forType: .string)
+        }
+        self.allowsTextSelection = preferences.allowsTextSelection
         super.init(frame: CGRect(origin:.zero,size:image.size)); self.image = image;imageRect=bounds
         focusRingType = .none
         setAccessibilityRole(.group); setAccessibilityLabel(L10n.text("pinnedImageDragToMoveItOr"))
+        textTrackingImageView.image = image
+        textTrackingImageView.imageScaling = .scaleProportionallyUpOrDown
+        textTrackingImageView.isHidden = !allowsTextSelection
+        addSubview(textTrackingImageView)
+        textOverlay.delegate = self
+        textOverlay.trackingImageView = textTrackingImageView
+        textOverlay.preferredInteractionTypes = .textSelection
+        textOverlay.isSupplementaryInterfaceHidden = true
+        textTrackingImageView.addSubview(textOverlay)
         closeButton.imagePosition = .imageOnly; closeButton.isBordered = false; closeButton.focusRingType = .none
         closeButton.target = self; closeButton.action = #selector(closePin); closeButton.isHidden = true
         closeButton.toolTip = L10n.text("closePin"); closeButton.setAccessibilityLabel(L10n.text("closePin"))
@@ -286,11 +364,148 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
         closeLeading?.constant=imageRect.minX+Design.ScreenshotPin.closeInset
         closeTop?.constant=bounds.maxY-imageRect.maxY+Design.ScreenshotPin.closeInset
     }
+    private func updateTextOverlayGeometry() {
+        textTrackingImageView.frame = imageRect
+        textOverlay.frame = textTrackingImageView.bounds
+        textOverlay.setContentsRectNeedsUpdate()
+        textTrackingImageView.layoutSubtreeIfNeeded()
+        window?.invalidateCursorRects(for: self)
+    }
+    override func layout() {
+        super.layout()
+        updateTextOverlayGeometry()
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { cancelTextAnalysis(clearingResult: false) }
+    }
+    func setTextSelectionEnabled(_ enabled: Bool) {
+        guard allowsTextSelection != enabled else { return }
+        allowsTextSelection = enabled
+        textTrackingImageView.isHidden = !enabled || isEditing
+        if enabled {
+            if hasHoveredForAnalysis { beginTextAnalysisIfNeeded() }
+        } else {
+            cancelTextAnalysis(clearingResult: true)
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+    func beginTextAnalysisIfNeeded() {
+        guard allowsTextSelection, !isEditing, window != nil, image != nil,
+              !hasAnalyzedCurrentImage, analysisTask == nil else { return }
+        let token = UUID()
+        analysisGeneration = token
+        isAnalyzingText = true
+        analysisTask = Task { [weak self, analyzer] in
+            defer {
+                if let self, self.analysisGeneration == token {
+                    self.analysisTask = nil
+                    self.isAnalyzingText = false
+                }
+            }
+            do {
+                let input = try await self?.prepareTextAnalysisInput()
+                try Task.checkCancellation()
+                let analysis: ImageAnalysis?
+                if let input { analysis = try await analyzer.analyze(input, language: LanguageCatalog.automatic) }
+                else { analysis = nil }
+                guard let self, !Task.isCancelled, self.analysisGeneration == token,
+                      self.allowsTextSelection, !self.isEditing else { return }
+                self.textOverlay.analysis = analysis
+                self.hasAnalyzedCurrentImage = true
+                self.updateTextOverlayGeometry()
+            } catch {
+                // System error descriptions may contain recognized text.
+            }
+        }
+    }
+    private func prepareTextAnalysisInput() async throws -> OCRImageAnalysisInput? {
+        guard let image else { return nil }
+        return try await OCRImageAnalysisInput.prepare(image)
+    }
+    func cancelTextAnalysis(clearingResult: Bool) {
+        analysisGeneration = UUID()
+        analysisTask?.cancel()
+        analysisTask = nil
+        isAnalyzingText = false
+        if clearingResult {
+            hasAnalyzedCurrentImage = false
+            textOverlay.resetSelection()
+            textOverlay.analysis = nil
+        }
+    }
+    func waitForTextAnalysisToFinish() async {
+        await analysisTask?.value
+    }
+    @discardableResult
+    func copySelectedText() -> Bool {
+        guard allowsTextSelection, !isEditing, !textOverlay.selectedText.isEmpty else { return false }
+        return textClipboardWriter(textOverlay.selectedText)
+    }
+    @discardableResult
+    func clearTextSelectionIfActive() -> Bool {
+        guard hasActiveTextSelection else { return false }
+        textOverlay.resetSelection()
+        return true
+    }
+    func analysisPoint(from point: CGPoint) -> CGPoint {
+        let local = textOverlay.convert(point, from: self)
+        return textOverlay.isFlipped ? local : CGPoint(x: local.x, y: textOverlay.bounds.height - local.y)
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local), !isHidden else { return nil }
+        if !closeButton.isHidden, closeButton.frame.contains(local) { return closeButton }
+        guard allowsTextSelection, !isEditing, textOverlay.analysis != nil else { return self }
+        if let event = NSApp.currentEvent {
+            switch event.type {
+            case .scrollWheel, .magnify, .rightMouseDown, .rightMouseUp, .mouseMoved:
+                return self
+            case .leftMouseDown where event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control),
+                 .leftMouseDragged where event.modifierFlags.contains(.command):
+                return self
+            default: break
+            }
+        }
+        guard imageRect.contains(local) else { return self }
+        if textOverlay.hasText(at: analysisPoint(from: local)) {
+            if NSApp.currentEvent?.type == .leftMouseDown, window?.isKeyWindow == false {
+                window?.makeKey()
+            }
+            return textOverlay.hitTest(textTrackingImageView.convert(local, from: self)) ?? self
+        }
+        return self
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
+           hasActiveTextSelection {
+            return copySelectedText()
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+    func textSelectionDidChange(_ overlayView: ImageAnalysisOverlayView) {
+        if overlayView.hasActiveTextSelection { window?.makeKey() }
+    }
+    func overlayView(_ overlayView: ImageAnalysisOverlayView, shouldHandleKeyDownEvent event: NSEvent) -> Bool {
+        false
+    }
+    func overlayView(_ overlayView: ImageAnalysisOverlayView, shouldBeginAt point: CGPoint,
+                     forAnalysisType analysisType: ImageAnalysisOverlayView.InteractionTypes) -> Bool {
+        allowsTextSelection && !isEditing && (overlayView.hasText(at: point) || overlayView.hasActiveTextSelection)
+    }
+    func overlayView(_ overlayView: ImageAnalysisOverlayView, shouldShowMenuForEvent event: NSEvent, atPoint point: CGPoint) -> Bool {
+        false
+    }
     override func setFrameSize(_ newSize:NSSize) {
         super.setFrameSize(newSize)
         imageRect=CGRect(origin:.zero,size:newSize).insetBy(dx:Design.ScreenshotPin.drawingInset,dy:Design.ScreenshotPin.drawingInset)
     }
-    override var mouseDownCanMoveWindow: Bool { true }
+    private var didStartWindowDrag = false
+    private var lastMouseDownEvent: NSEvent?
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
         ThemePalette.clear.setFill();dirtyRect.fill(using:.copy)
         guard !isEditing else{return}
@@ -307,11 +522,50 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self)
+        let area = NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.mouseMoved,.cursorUpdate,.activeAlways,.inVisibleRect],owner:self)
         addTrackingArea(area); tracking = area
     }
-    override func mouseEntered(with event:NSEvent) { closeButton.isHidden = false }
-    override func mouseExited(with event:NSEvent) { closeButton.isHidden = true }
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .arrow)
+    }
+    override func mouseEntered(with event:NSEvent) {
+        closeButton.isHidden = false
+        hasHoveredForAnalysis = true
+        beginTextAnalysisIfNeeded()
+        updatePointerCursor(at: event.locationInWindow, modifiers: event.modifierFlags)
+    }
+    override func mouseMoved(with event: NSEvent) {
+        updatePointerCursor(at: event.locationInWindow, modifiers: event.modifierFlags)
+    }
+    override func mouseExited(with event:NSEvent) {
+        closeButton.isHidden = true
+        NSCursor.arrow.set()
+    }
+    override func cursorUpdate(with event: NSEvent) {
+        updatePointerCursor(at: event.locationInWindow, modifiers: event.modifierFlags)
+    }
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        if let window {
+            let point = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            if bounds.contains(convert(point, from: nil)) {
+                updatePointerCursor(at: point, modifiers: event.modifierFlags)
+            }
+        }
+    }
+    private func updatePointerCursor(at windowPoint: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        guard allowsTextSelection, !isEditing, textOverlay.analysis != nil,
+              !modifiers.contains(.command) else {
+            NSCursor.arrow.set()
+            return
+        }
+        let local = convert(windowPoint, from: nil)
+        if (!closeButton.isHidden && closeButton.frame.contains(local)) || !imageRect.contains(local) {
+            NSCursor.arrow.set()
+            return
+        }
+        (textOverlay.hasText(at: analysisPoint(from: local)) ? NSCursor.iBeam : NSCursor.arrow).set()
+    }
     override func scrollWheel(with event: NSEvent) {
         let delta = Float(event.deltaY)
         guard delta != 0, let window else { return }
@@ -330,8 +584,24 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
     }
     override func accessibilityChildren() -> [Any]? { closeButton.isHidden ? [] : [closeButton] }
     override func mouseDown(with event:NSEvent) {
+        let hadSelection = clearTextSelectionIfActive()
         window?.makeKey();closeButton.isHidden = false
-        if event.clickCount == 2 { onClose?() } else { super.mouseDown(with:event) }
+        didStartWindowDrag = false
+        lastMouseDownEvent = event
+        if !hadSelection, event.clickCount == 2, !event.modifierFlags.contains(.command) {
+            lastMouseDownEvent = nil
+            onClose?()
+        }
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard !didStartWindowDrag, let startEvent = lastMouseDownEvent else { return }
+        didStartWindowDrag = true
+        lastMouseDownEvent = nil
+        window?.performDrag(with: startEvent)
+    }
+    override func mouseUp(with event: NSEvent) {
+        didStartWindowDrag = false
+        lastMouseDownEvent = nil
     }
     override func menu(for event:NSEvent)->NSMenu? {
         let menu=NSMenu();menu.autoenablesItems=false;menu.delegate=self
@@ -342,7 +612,12 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
             value.addAttributes([.font:Design.Text.note.nsFont,.foregroundColor:theme.inkSecondary],range:NSRange(location:(title as NSString).length+1,length:(hint as NSString).length))
             item.attributedTitle=value
         }
-        for (title,kind,action,fallback) in [(L10n.text("edit"),ScreenshotToolbarAction.edit,#selector(annotateImage),"Space"),(L10n.text("copy"),.copy,#selector(copyImage),"⌘C"),(L10n.text("save"),.save,#selector(saveImage),"⌘S"),("OCR",.ocr,#selector(ocrImage),""),(L10n.text("share"),.share,#selector(shareImage),"")] {
+        let hasSelection = hasActiveTextSelection
+        if hasSelection {
+            add(L10n.text("copyText"), "⌘C", #selector(copySelectedTextAction))
+            menu.addItem(.separator())
+        }
+        for (title,kind,action,fallback) in [(L10n.text("edit"),ScreenshotToolbarAction.edit,#selector(annotateImage),"Space"),(L10n.text("copy"),.copy,#selector(copyImage),hasSelection ? "" : "⌘C"),(L10n.text("save"),.save,#selector(saveImage),"⌘S"),("OCR",.ocr,#selector(ocrImage),""),(L10n.text("share"),.share,#selector(shareImage),"")] {
             let key=kind == .copy ? fallback:toolbarPreferences.hint(kind);add(title,key.isEmpty ? fallback:key,action)
         }
         menu.addItem(.separator())
@@ -366,6 +641,7 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
         }
     }
     @objc private func dismissHint() {}
+    @objc private func copySelectedTextAction(){_ = copySelectedText()}
     @objc private func copyImage(){onCopy?()}
     @objc private func annotateImage(){onAnnotate?()}
     @objc private func saveImage(){onSave?()}
@@ -373,4 +649,10 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate {
     @objc private func shareImage(){onShare?()}
     @objc private func closePin(){onClose?()}
     @objc private func closeAllPins(){onCloseAll?()}
+}
+
+private final class PinTextTrackingImageView: NSImageView {
+    // Geometry-only anchor for VisionKit text selection; ScreenshotPinnedImageView owns drawing to preserve opacity and banded rendering.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func draw(_ dirtyRect: NSRect) {}
 }

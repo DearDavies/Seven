@@ -394,6 +394,8 @@
 "permissions" = "アクセス権";
 "persian" = "ペルシャ語";
 "pinFromClipboard" = "クリップボードの画像を固定";
+"pin.selectText" = "ピン留め画像の文字選択とコピー";
+"pin.selectText.detail" = "ポインタを乗せるとピン留め画像上の文字を直接選択してコピーできます。文字が多い画像は ⌘ を押しながらドラッグします。";
 "pinImage" = "画像を固定";
 "pinShadow" = "固定画像の影";
 "pinWindow" = "ウィンドウを固定";

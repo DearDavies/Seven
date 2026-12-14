@@ -229,6 +229,7 @@ struct SettingsView: View {
     @State var recordingClipboardPinShortcut = false
     @AppStorage(ScreenshotPinPreferences.zoomKey) var pinZoomWheel = ScreenshotPinWheel.command
     @AppStorage(ScreenshotPinPreferences.opacityWheelKey) var pinOpacityWheel = ScreenshotPinWheel.option
+    @AppStorage(ScreenshotPinPreferences.textSelectionKey) var pinTextSelection = ScreenshotPinPreferences.defaultTextSelectionEnabled
 #if DEBUG || SEVEN_DEVELOPMENT
     @State var diagnosticText = ""
     @State var confirmingLogClear = false
