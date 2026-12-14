@@ -171,8 +171,9 @@ enum ScreenshotPinGeometry {
         view.imageRect=frame.offsetBy(dx:-outer.minX,dy:-outer.minY)
         window.displayIfNeeded();updateShadow()
     }
-    func copyImage(to pasteboard: NSPasteboard = .general) {
-        _ = ScreenshotPasteboard.copy(currentImage, to: pasteboard)
+    var imagePasteboard: NSPasteboard = .general
+    func copyImage(to pasteboard: NSPasteboard? = nil) {
+        _ = ScreenshotPasteboard.copy(currentImage, to: pasteboard ?? imagePasteboard)
     }
     func pngData() -> Data? {ScreenshotSaving.data(currentImage,format:.png)}
     private func saveImage() { ScreenshotSaving.save(currentImage,parent:window,preferences:savePreferences,completed:{ _ in }) }
@@ -208,7 +209,8 @@ enum ScreenshotPinGeometry {
         if closeAllShortcut.matches(event) {if !event.isARepeat {onCloseAll?()};return true}
         if event.isARepeat {return true}
         if event.modifierFlags.contains(.command), event.keyCode == 8 {
-            if modifiers != .command || view?.copySelectedText() != true { copyImage() }
+            // A failed text write must not fall back to the whole image: it can expose content outside the selection.
+            if modifiers == .command, let view, view.hasActiveTextSelection { view.copySelectedText() } else { copyImage() }
             return true
         }
         if event.modifierFlags.contains(.command), event.keyCode == 1 {saveImage();return true}
@@ -480,7 +482,8 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c",
            hasActiveTextSelection {
-            return copySelectedText()
+            copySelectedText()
+            return true
         }
         return super.performKeyEquivalent(with: event)
     }

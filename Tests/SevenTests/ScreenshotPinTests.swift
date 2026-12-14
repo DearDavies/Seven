@@ -307,7 +307,7 @@ final class ScreenshotPinTests: XCTestCase {
         XCTAssertTrue(menu.items.contains { $0.action == NSSelectorFromString("copyImage") })
     }
 
-    @MainActor func testPinDoubleClickSelectsWordAndTripleClickSelectsLine() async throws {
+    @MainActor private func liveTextPin(textClipboardWriter: ((String) -> Bool)? = nil) async throws -> (ScreenshotPinWindowController, NSWindow, ScreenshotPinnedImageView, CGPoint) {
         guard ImageAnalyzer.isSupported else { throw XCTSkip("Live Text unavailable") }
         _ = NSApplication.shared
         let source = NSImage(size: NSSize(width: 400, height: 200), flipped: false) { rect in
@@ -325,9 +325,9 @@ final class ScreenshotPinTests: XCTestCase {
             image: source,
             placement: CGRect(x: 100, y: 100, width: 400, height: 200),
             preferences: ScreenshotPinPreferences(),
-            imageAnalyzer: ReadyAnalyzer(analysis: analysis)
+            imageAnalyzer: ReadyAnalyzer(analysis: analysis),
+            textClipboardWriter: textClipboardWriter
         )
-        defer { controller.close() }
         controller.showWindow(nil)
         let window = try XCTUnwrap(controller.window)
         let view = try XCTUnwrap(window.contentView as? ScreenshotPinnedImageView)
@@ -337,18 +337,46 @@ final class ScreenshotPinTests: XCTestCase {
 
         let localText = CGPoint(x: view.imageRect.minX + 80, y: view.imageRect.minY + 165)
         XCTAssertTrue(view.textOverlay.hasText(at: view.analysisPoint(from: localText)))
-        let windowPoint = view.convert(localText, to: nil)
+        return (controller, window, view, view.convert(localText, to: nil))
+    }
+    @MainActor private func click(_ window: NSWindow, at windowPoint: CGPoint, count click: Int) throws {
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: windowPoint, modifierFlags: [], timestamp: Double(click) * 0.05, windowNumber: window.windowNumber, context: nil, eventNumber: click * 2, clickCount: click, pressure: 1))
+        let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: windowPoint, modifierFlags: [], timestamp: Double(click) * 0.05 + 0.02, windowNumber: window.windowNumber, context: nil, eventNumber: click * 2 + 1, clickCount: click, pressure: 0))
+        window.sendEvent(down)
+        window.sendEvent(up)
+    }
+
+    @MainActor func testPinDoubleClickSelectsWordAndTripleClickSelectsLine() async throws {
+        let (controller, window, view, windowPoint) = try await liveTextPin()
+        defer { controller.close() }
 
         for click in 1...3 {
-            let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: windowPoint, modifierFlags: [], timestamp: Double(click) * 0.05, windowNumber: window.windowNumber, context: nil, eventNumber: click * 2, clickCount: click, pressure: 1))
-            let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: windowPoint, modifierFlags: [], timestamp: Double(click) * 0.05 + 0.02, windowNumber: window.windowNumber, context: nil, eventNumber: click * 2 + 1, clickCount: click, pressure: 0))
-            window.sendEvent(down)
-            window.sendEvent(up)
+            try self.click(window, at: windowPoint, count: click)
             if click == 2 {
                 XCTAssertEqual(view.textOverlay.selectedText, "Alpha", "Double-click on a word must select that word.")
             } else if click == 3 {
                 XCTAssertEqual(view.textOverlay.selectedText, "Alpha Beta Gamma", "Triple-click must select the line.")
             }
         }
+    }
+
+    @MainActor func testCommandCWithSelectedTextNeverFallsBackToImageWhenTextWriteFails() async throws {
+        var attempts: [String] = []
+        let (controller, window, view, windowPoint) = try await liveTextPin { text in attempts.append(text); return false }
+        defer { controller.close() }
+        let board = pasteboard()
+        defer { board.releaseGlobally() }
+        controller.imagePasteboard = board
+        for click in 1...2 { try self.click(window, at: windowPoint, count: click) }
+        XCTAssertTrue(view.hasActiveTextSelection)
+        let initialChange = board.changeCount
+
+        let copy = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 1, windowNumber: window.windowNumber, context: nil, characters: "c", charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8))
+        XCTAssertTrue(view.performKeyEquivalent(with: copy), "⌘C with a text selection must be consumed even when the text write fails.")
+        window.keyDown(with: copy)
+
+        XCTAssertEqual(attempts, ["Alpha", "Alpha"])
+        XCTAssertEqual(board.changeCount, initialChange, "A failed text copy must not put the whole image on the pasteboard.")
+        XCTAssertNil(board.data(forType: .png))
     }
 }
