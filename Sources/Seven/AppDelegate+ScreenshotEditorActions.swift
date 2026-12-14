@@ -8,7 +8,7 @@ extension AppDelegate {
     func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
                                    captureRect: CGRect? = nil, deliveryTargets: [ScreenshotDeliveryTarget] = []) {
         editor.allowsOneClickRedaction = source == .screenshot || source == .scrollingScreenshot || source == .pin
-        if source == .screenshot || source == .scrollingScreenshot {
+        if source != .imageTranslation {
             editor.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         }
         if source == .screenshot || source == .scrollingScreenshot || source == .shelf {
@@ -148,7 +148,8 @@ extension AppDelegate {
         let controller = ScreenshotPinWindowController(image:image,placement:placement,closeShortcut:closePinHotKeyManager,closeAllShortcut:closeAllPinsHotKeyManager)
         controller.onAnnotate = { [weak self, weak controller] image in
             guard let self, let editor = controller?.makeEditor() else { return }
-            self.configureScreenshotEditor(editor, source: .pin)
+            self.configureScreenshotEditor(editor, source: .pin,
+                                           deliveryTargets: self.screenshotRecentApplications.snapshot())
             editor.onOCR={ [weak self,weak controller] image in self?.showScreenshotOCR(image,level:controller?.window?.level) }
             self.presentScreenshotEditor(editor)
             editor.window?.makeKey() // Only let the non-activating editor panel receive input without raising normal windows like Settings.
