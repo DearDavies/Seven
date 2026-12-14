@@ -302,6 +302,8 @@ import XCTest
             .compactMap { $0 as? ScreenshotEditorCanvas }.first)
         canvas.document.commit(ScreenshotEditorStroke(id: UUID(), tool: .rectangle, start: CGPoint(x: 10, y: 10),
                                                       end: CGPoint(x: 60, y: 50), color: .red, width: 2, opacity: 1))
+        ScreenshotAuxiliaryWindows.show(editor, activateApplication: false)
+        XCTAssertTrue(editor.window?.isVisible ?? false)
         let request = coordinator.begin(target(10), from: NSView())
         editor.performScrollAction(.deliver(request))
         editor.performScrollAction(.deliver(request))
