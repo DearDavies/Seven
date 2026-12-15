@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import ImageIO
 import XCTest
+import zlib
 @testable import Seven
 
 @MainActor final class ScreenshotBandImageTests: XCTestCase {
@@ -59,6 +60,51 @@ import XCTest
         let output = try pixels(encode(renderedBands, bandHeight: 17))
         XCTAssertEqual(SHA256.hash(data: Data(output)), SHA256.hash(data: Data(reference)),
                        "First differing byte: \(zip(output, reference).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1)")
+    }
+
+    /// Segments are deflated separately and concatenated, so the IDAT stream must still be one strict zlib stream with a
+    /// correct Adler-32, and translucent edges must survive the round trip to straight alpha exactly as ImageIO writes them.
+    func testParallelSegmentsFormOneZlibStreamWithImageIOPixels() throws {
+        let width = 37, height = 53
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for y in 0..<height {
+            for x in 0..<width {
+                context.setFillColor(red: CGFloat((x * 7 + y) % 256) / 255, green: CGFloat(y * 5 % 256) / 255,
+                                     blue: CGFloat(x * y % 256) / 255, alpha: CGFloat((x + y) % 4 == 0 ? 255 : (x * 9 + y) % 256) / 255)
+                context.fill(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        let raster = try XCTUnwrap(context.makeImage())
+        let bands = ScreenshotBandImage(width: width, height: height, size: CGSize(width: width, height: height),
+                                        rendersOffMainActor: true) { $0.draw(raster, in: CGRect(x: 0, y: 0, width: width, height: height)) }
+        for bandHeight in [1, 5, 53] {
+            let png = try encode(bands, bandHeight: bandHeight)
+            var stream = Data(), offset = 8
+            while offset < png.count {
+                let length = png[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+                if String(decoding: png[offset + 4..<offset + 8], as: UTF8.self) == "IDAT" {
+                    stream.append(png[offset + 8..<offset + 8 + length])
+                }
+                offset += 12 + length
+            }
+            var inflated = Data(count: height * (width * 4 + 1))
+            var inflatedLength = uLongf(inflated.count)
+            let status = inflated.withUnsafeMutableBytes { output in
+                stream.withUnsafeBytes { input in
+                    uncompress(output.bindMemory(to: UInt8.self).baseAddress, &inflatedLength,
+                               input.bindMemory(to: UInt8.self).baseAddress, uLong(stream.count))
+                }
+            }
+            XCTAssertEqual(status, Z_OK, "band height \(bandHeight)")
+            XCTAssertEqual(Int(inflatedLength), height * (width * 4 + 1))
+            let reference = try XCTUnwrap(NSBitmapImageRep(cgImage: raster).representation(using: .png, properties: [:]))
+            func straight(_ data: Data) throws -> Data {
+                let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil)), 0, nil))
+                return try XCTUnwrap(image.dataProvider?.data) as Data
+            }
+            XCTAssertEqual(try straight(png), try straight(reference), "band height \(bandHeight)")
+        }
     }
 
     func testResamplingSkipsAnEmptyDestination() throws {

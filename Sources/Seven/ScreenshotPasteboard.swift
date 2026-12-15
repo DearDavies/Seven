@@ -36,7 +36,7 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
     private let condition = NSCondition()
     private var stage: Stage
     private var compactionTask: Task<Void, Never>?
-    /// Holds a banded PNG on disk, so the encoded bytes are file-backed instead of resident.
+    /// Holds the PNG on disk, so the encoded bytes are file-backed instead of resident.
     private let spillDirectory: URL?
     let size: CGSize
     let pixelWidth: Int
@@ -44,15 +44,18 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
 
     convenience init(raster: CGImage, size: CGSize, compactionDelay: Duration? = ScreenshotClipboardBacking.defaultCompactionDelay) {
         self.init(.raster(raster), size: size, pixelWidth: raster.width, pixelHeight: raster.height,
-                  spillDirectory: nil, compactionDelay: compactionDelay)
+                  spillDirectory: Self.makeSpillDirectory(), compactionDelay: compactionDelay)
+    }
+
+    private static func makeSpillDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "Seven-PNG-\(UUID())", directoryHint: .isDirectory)
     }
 
     /// Returns nil when the bands draw with main-actor state, which must keep using the main-actor export path.
     convenience init?(bands: ScreenshotBandImage, compactionDelay: Duration? = ScreenshotClipboardBacking.defaultCompactionDelay) {
         guard bands.rendersOffMainActor else { return nil }
         self.init(.bands(bands), size: bands.size, pixelWidth: bands.width, pixelHeight: bands.height,
-                  spillDirectory: FileManager.default.temporaryDirectory.appending(path: "Seven-PNG-\(UUID())", directoryHint: .isDirectory),
-                  compactionDelay: compactionDelay)
+                  spillDirectory: Self.makeSpillDirectory(), compactionDelay: compactionDelay)
     }
 
     private init(_ source: Source, size: CGSize, pixelWidth: Int, pixelHeight: Int, spillDirectory: URL?,
@@ -95,7 +98,7 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
         }
     }
 
-    /// The preview drawn while encoding a banded source; nil for rasters, whose PNG is small enough to decode.
+    /// The preview drawn while encoding, so the shelf does not decode the PNG again.
     var encodedThumbnail: CGImage? {
         condition.withLock {
             if case .encoded(_, let thumbnail) = stage { return thumbnail }
@@ -139,40 +142,33 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
         }
     }
 
+    /// Rasters and bands share the parallel adaptive-filter encoder, which writes smaller files faster than ImageIO
+    /// with the same pixels, color profile and density.
     private func encode(_ source: Source) -> (png: Data, thumbnail: CGImage?)? {
+        let bands: ScreenshotBandImage
         switch source {
         case .raster(let raster):
-            return Self.encodePNG(raster, size: size).map { ($0, nil) }
-        case .bands(let bands):
-            guard let spillDirectory else { return nil }
-            do {
-                try FileManager.default.createDirectory(at: spillDirectory, withIntermediateDirectories: true,
-                                                        attributes: [.posixPermissions: 0o700])
-                let url = spillDirectory.appending(path: "Image.png")
-                let writer = try ScreenshotStreamingPNG.Writer(bands, to: url, thumbnailSide: Self.thumbnailSide,
-                                                               checksCancellation: false)
-                while try writer.writeNextBand() {}
-                try writer.finish()
-                return (try Data(contentsOf: url, options: .alwaysMapped), writer.thumbnail?.makeImage())
-            } catch {
-                return nil
+            let colorSpace = raster.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
+            bands = ScreenshotBandImage(width: raster.width, height: raster.height, size: size, colorSpace: colorSpace,
+                                        rendersOffMainActor: true) { context in
+                context.draw(raster, in: CGRect(x: 0, y: 0, width: raster.width, height: raster.height))
             }
+        case .bands(let source):
+            bands = source
         }
-    }
-
-    static func encodePNG(_ raster: CGImage, size: CGSize) -> Data? {
-        let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, UTType.png.identifier as CFString, 1, nil) else {
+        guard let spillDirectory else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: spillDirectory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let url = spillDirectory.appending(path: "Image.png")
+            let writer = try ScreenshotStreamingPNG.Writer(bands, to: url, thumbnailSide: Self.thumbnailSide,
+                                                           checksCancellation: false)
+            while try writer.writeNextBand() {}
+            try writer.finish()
+            return (try Data(contentsOf: url, options: .alwaysMapped), writer.thumbnail?.makeImage())
+        } catch {
             return nil
         }
-        var properties: [CFString: Any] = [:]
-        if size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 {
-            properties[kCGImagePropertyDPIWidth] = Double(raster.width) / size.width * 72
-            properties[kCGImagePropertyDPIHeight] = Double(raster.height) / size.height * 72
-        }
-        CGImageDestinationAddImage(destination, raster, properties.isEmpty ? nil : properties as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        return output as Data
     }
 }
 
