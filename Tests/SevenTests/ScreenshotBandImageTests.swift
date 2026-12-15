@@ -368,6 +368,9 @@ import zlib
         XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 48)
         XCTAssertEqual(properties[kCGImagePropertyDPIWidth] as? Double ?? 0, 144, accuracy: 0.5)
         XCTAssertEqual(properties[kCGImagePropertyDPIHeight] as? Double ?? 0, 144, accuracy: 0.5)
+        // The editor renders device RGB from sRGB captures; the PNG keeps marking those pixels as sRGB.
+        let png = properties[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        XCTAssertNotNil(png?[kCGImagePropertyPNGsRGBIntent], "An untagged raster is written with an sRGB chunk")
         XCTAssertFalse(backing.hasRawRaster)
         XCTAssertTrue(backing.hasCompactedPNG)
     }

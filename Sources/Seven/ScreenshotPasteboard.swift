@@ -146,8 +146,10 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
     /// with the same pixels, color profile and density.
     private func encode(_ source: Source) -> (png: Data, thumbnail: CGImage?)? {
         let bands: ScreenshotBandImage
+        var marksUntaggedAsSRGB = false
         switch source {
         case .raster(let raster):
+            marksUntaggedAsSRGB = true
             let colorSpace = raster.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpaceCreateDeviceRGB()
             bands = ScreenshotBandImage(width: raster.width, height: raster.height, size: size, colorSpace: colorSpace,
                                         rendersOffMainActor: true) { context in
@@ -162,7 +164,7 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
                                                     attributes: [.posixPermissions: 0o700])
             let url = spillDirectory.appending(path: "Image.png")
             let writer = try ScreenshotStreamingPNG.Writer(bands, to: url, thumbnailSide: Self.thumbnailSide,
-                                                           checksCancellation: false)
+                                                           checksCancellation: false, marksUntaggedAsSRGB: marksUntaggedAsSRGB)
             while try writer.writeNextBand() {}
             try writer.finish()
             return (try Data(contentsOf: url, options: .alwaysMapped), writer.thumbnail?.makeImage())

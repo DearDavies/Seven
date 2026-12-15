@@ -31,8 +31,10 @@ enum ScreenshotStreamingPNG {
 
         /// `bandHeight` fixes the rows per segment; nil sizes segments to about 2 MB of pixels, at most 1,024 rows.
         /// `checksCancellation` is false for an encode shared by several readers, which one reader's cancellation must not abort.
+        /// `marksUntaggedAsSRGB` writes an sRGB chunk when the color space carries no profile, as ImageIO did for the
+        /// device-RGB rasters an editor renders from sRGB captures.
         init(_ image: ScreenshotBandImage, to url: URL, bandHeight: Int? = nil, thumbnailSide: Int? = nil,
-             checksCancellation: Bool = true) throws {
+             checksCancellation: Bool = true, marksUntaggedAsSRGB: Bool = false) throws {
             self.checksCancellation = checksCancellation
             guard image.width > 0, image.height > 0,
                   let width = UInt32(exactly: image.width), let height = UInt32(exactly: image.height),
@@ -80,6 +82,8 @@ enum ScreenshotStreamingPNG {
                         icc.append(compressed.prefix(Int(length)))
                         try chunk("iCCP", icc)
                     }
+                } else if marksUntaggedAsSRGB {
+                    try chunk("sRGB", Data([0]))
                 }
                 var density = Data()
                 density.appendNetwork(UInt32(clamping: Int((Double(width) / Double(image.size.width) * 72 / 0.0254).rounded())))
