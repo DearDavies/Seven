@@ -618,7 +618,8 @@
 "theOtherAppDidNotProvideIts" = "The target app did not provide the selected text in time.";
 "theRequestTimedOutCheckYourConnection" = "The request timed out. Check your connection or try again later.";
 "theResponseWasCutOffShortenThe" = "The response was cut off. Shorten the source text and try again.";
-"theScreenshotHasReachedItsSizeLimit" = "The screenshot has reached its size limit. Edit or save it.";
+"reachedMaximumScrollingScreenshotHeight" = "Reached maximum height %1$@ × %2$@";
+"reachedMaximumScrollingScreenshotPixels" = "Reached maximum pixel limit %1$@ × %2$@";
 "theSelectionChangedReplacementStopped" = "The selection changed. Replacement stopped.";
 "theServiceCouldNotProcessThisContent" = "The service could not process this content.";
 "theServiceDidNotReturnACompatible" = "The service did not return a compatible result. Check the API format.";

@@ -292,6 +292,18 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image)).pixels, first.pixels)
     }
 
+    func testHeightLimitStopsStitchingEvenWhenThePixelBudgetAllowsMore() throws {
+        let first = try frame(offset: 0)
+        var byHeight = ScreenshotScrollMatcher(initial: first, maximumHeight: 85)
+        XCTAssertEqual(byHeight.consume(try frame(offset: 8)), .limitReached)
+        XCTAssertEqual(byHeight.matchInfo.reason, .heightLimit)
+        XCTAssertEqual(byHeight.outputHeight, 80)
+        var byPixels = ScreenshotScrollMatcher(initial: first, maximumPixels: 8_500)
+        XCTAssertEqual(byPixels.consume(try frame(offset: 8)), .limitReached)
+        XCTAssertEqual(byPixels.matchInfo.reason, .pixelLimit)
+        XCTAssertLessThanOrEqual(ScreenshotScrollPolicy.maximumHeight, 65_535, "长截图必须能存成 JPEG")
+    }
+
     func testFixedHeaderAndFooterAppearOnlyOnce() throws {
         let initial = try frame(offset: 0, top: 6, bottom: 5)
         var matcher = readyMatcher(initial: initial)

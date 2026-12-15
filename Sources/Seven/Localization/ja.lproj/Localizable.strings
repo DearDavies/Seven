@@ -618,7 +618,8 @@
 "theOtherAppDidNotProvideIts" = "対象アプリが選択したテキストを時間内に提供しませんでした。";
 "theRequestTimedOutCheckYourConnection" = "リクエストがタイムアウトしました。接続を確認するか、しばらくしてから再試行してください。";
 "theResponseWasCutOffShortenThe" = "応答が途中で切れました。原文を短くして再試行してください。";
-"theScreenshotHasReachedItsSizeLimit" = "スクリーンショットがサイズの上限に達しました。編集するか保存してください。";
+"reachedMaximumScrollingScreenshotHeight" = "最大の高さに達しました %1$@ × %2$@";
+"reachedMaximumScrollingScreenshotPixels" = "最大ピクセル数に達しました %1$@ × %2$@";
 "theSelectionChangedReplacementStopped" = "選択範囲が変わったため、置換を中止しました。";
 "theServiceCouldNotProcessThisContent" = "サービスがこの内容を処理できませんでした。";
 "theServiceDidNotReturnACompatible" = "サービスから対応している形式の結果が返りませんでした。API 形式を確認してください。";

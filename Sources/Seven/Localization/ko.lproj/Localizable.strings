@@ -618,7 +618,8 @@
 "theOtherAppDidNotProvideIts" = "대상 앱이 선택한 텍스트를 제때 제공하지 않았습니다.";
 "theRequestTimedOutCheckYourConnection" = "요청 시간이 초과되었습니다. 연결을 확인하거나 잠시 후 다시 시도하세요.";
 "theResponseWasCutOffShortenThe" = "응답이 중간에 잘렸습니다. 원문을 줄이고 다시 시도하세요.";
-"theScreenshotHasReachedItsSizeLimit" = "스크린샷이 크기 제한에 도달했습니다. 편집하거나 저장하세요.";
+"reachedMaximumScrollingScreenshotHeight" = "최대 높이에 도달했습니다 %1$@ × %2$@";
+"reachedMaximumScrollingScreenshotPixels" = "최대 픽셀 수에 도달했습니다 %1$@ × %2$@";
 "theSelectionChangedReplacementStopped" = "선택 영역이 변경되어 텍스트 바꾸기를 중단했습니다.";
 "theServiceCouldNotProcessThisContent" = "서비스가 이 내용을 처리하지 못했습니다.";
 "theServiceDidNotReturnACompatible" = "호환되는 결과가 반환되지 않았습니다. API 형식을 확인하세요.";

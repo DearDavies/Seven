@@ -618,7 +618,8 @@
 "theOtherAppDidNotProvideIts" = "La aplicación de destino no proporcionó el texto seleccionado a tiempo.";
 "theRequestTimedOutCheckYourConnection" = "Se agotó el tiempo de espera. Comprueba la conexión o inténtalo más tarde.";
 "theResponseWasCutOffShortenThe" = "La respuesta se interrumpió. Acorta el texto original e inténtalo de nuevo.";
-"theScreenshotHasReachedItsSizeLimit" = "La captura alcanzó el límite de tamaño. Edítala o guárdala.";
+"reachedMaximumScrollingScreenshotHeight" = "Altura máxima alcanzada %1$@ × %2$@";
+"reachedMaximumScrollingScreenshotPixels" = "Límite máximo de píxeles alcanzado %1$@ × %2$@";
 "theSelectionChangedReplacementStopped" = "Cambió la selección. Se detuvo el reemplazo.";
 "theServiceCouldNotProcessThisContent" = "El servicio no pudo procesar este contenido.";
 "theServiceDidNotReturnACompatible" = "El servicio no devolvió un resultado compatible. Comprueba el formato de API.";

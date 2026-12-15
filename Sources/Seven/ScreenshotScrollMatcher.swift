@@ -43,7 +43,7 @@ enum ScreenshotScrollSample: Equatable, Sendable {
 
 /// Diagnostics pass only numbers, fixed categories, and relative coordinates; never screenshot pixels or page text.
 struct ScreenshotScrollMatchInfo: Codable, Sendable {
-    enum Reason: String, Codable { case initial, identical, sizeChanged, noFeatures, noCandidate, overlapRejected, withinRange, extendedTop, extendedBottom, pixelLimit, allocationFailed }
+    enum Reason: String, Codable { case initial, identical, sizeChanged, noFeatures, noCandidate, overlapRejected, withinRange, extendedTop, extendedBottom, pixelLimit, heightLimit, allocationFailed }
     enum Reference: String, Codable { case previousFrame, collectedImage, collectedViewport }
     struct Stage: Codable, Sendable {
         let width: Int
@@ -84,6 +84,7 @@ struct ScreenshotScrollMatcher {
     private var references: ScreenshotScrollReferences
     var referenceCount: Int { references.count }
     private let maximumPixels: Int
+    private let maximumHeight: Int
     private(set) var position = 0
     private(set) var lower = 0, upper = 0
     private(set) var acceptedFrames = 1
@@ -91,8 +92,9 @@ struct ScreenshotScrollMatcher {
     var addedHeight: Int { upper-lower }
     var outputHeight: Int { height+addedHeight }
 
-    init(initial:ScreenshotScrollFrame,maximumPixels:Int = ScreenshotScrollPolicy.maximumPixels) {
-        width=initial.width;height=initial.height;current=initial;self.maximumPixels=maximumPixels
+    init(initial:ScreenshotScrollFrame,maximumPixels:Int = ScreenshotScrollPolicy.maximumPixels,
+         maximumHeight:Int = ScreenshotScrollPolicy.maximumHeight) {
+        width=initial.width;height=initial.height;current=initial;self.maximumPixels=maximumPixels;self.maximumHeight=maximumHeight
         tiles=[Tile(origin:0,image:initial.image)]
         references = ScreenshotScrollReferences(width: initial.width, height: initial.height)
         references.remember(initial, position: 0, lower: 0, upper: 0)
@@ -142,7 +144,11 @@ struct ScreenshotScrollMatcher {
         }
         let newLower=min(lower,next),newUpper=max(upper,next)
         let added=newUpper-newLower-addedHeight
-        guard frame.height+newUpper-newLower<=maximumPixels/max(1,frame.width) else {matchInfo.reason = .pixelLimit;return .limitReached}
+        let pixelHeightLimit = maximumPixels/max(1,frame.width)
+        guard frame.height+newUpper-newLower<=min(maximumHeight,pixelHeightLimit) else {
+            matchInfo.reason = maximumHeight < pixelHeightLimit ? .heightLimit : .pixelLimit
+            return .limitReached
+        }
         if added>0 {
             let movingUp = next < lower
             let bodyTop = Int(found.roi_y)
@@ -248,4 +254,6 @@ enum ScreenshotScrollPolicy {
     static let activityTimeout:TimeInterval=3
     static let failureNoticeDelay:TimeInterval=3 // After continuous match failures reach this duration, show the inline recovery prompt.
     static let maximumPixels=80_000_000
+    /// Caps the stitched height on its own as well, which keeps every long screenshot within JPEG's 65,535-pixel side.
+    static let maximumHeight=60_000
 }

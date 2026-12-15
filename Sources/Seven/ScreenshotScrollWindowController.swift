@@ -81,6 +81,9 @@ private actor ScreenshotScrollProcessor {
     private var processor = ScreenshotScrollProcessor()
     private var sharing:ScreenshotSharingSession?
     private(set) var sharingServiceActive=false
+    /// Set once the stitched image reaches its height or pixel limit: capture stops and the preview stays as it is.
+    private(set) var captureLimitReached = false
+    private var collectionPaused: Bool { sharingServiceActive || captureLimitReached }
     private var sharingTask:Task<Void,Never>?
     private let playCompletionSound:()->Void
     /// Shown when an output that already hid the interface has nothing to deliver.
@@ -316,7 +319,7 @@ private actor ScreenshotScrollProcessor {
     }
     private(set) var scheduledSampleDelays: [TimeInterval] = []
     private func scheduleNextSample(after delay: TimeInterval) {
-        guard schedulesSamples,!sharingServiceActive,!stopped else { return }
+        guard schedulesSamples,!collectionPaused,!stopped else { return }
         if scheduledSampleDelays.count < 32 { scheduledSampleDelays.append(delay) }
         timer?.invalidate()
         let next = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
@@ -365,7 +368,7 @@ private actor ScreenshotScrollProcessor {
     }
     private var pointerIsOverPreview: Bool { previewPanel.isVisible && previewPanel.frame.contains(NSEvent.mouseLocation) }
     func wheel(_ event: NSEvent) {
-        guard !stopped,!sharingServiceActive, event.window !== previewPanel, rect.contains(NSEvent.mouseLocation), !pointerIsOverPreview else { return }
+        guard !stopped,!collectionPaused, event.window !== previewPanel, rect.contains(NSEvent.mouseLocation), !pointerIsOverPreview else { return }
         if event.deltaY != 0 { directionHint = event.deltaY < 0 ? 1 : -1 }
         trace?.record(.wheel,generation:generation,wheelDeltaY:event.deltaY)
         let wasIdle = Date().timeIntervalSince(lastActivity) >= ScreenshotScrollPolicy.activityTimeout
@@ -397,7 +400,7 @@ private actor ScreenshotScrollProcessor {
     }
 
     private func consumeStreamFrame(_ frame: ScreenshotScrollCapturedFrame) async {
-        guard !cleanedUp, !sharingServiceActive else { return }
+        guard !cleanedUp, !collectionPaused else { return }
         sequence += 1
         let frameID = sequence, token = generation, image = frame.image
         let processor = self.processor, trace = self.trace
@@ -409,19 +412,19 @@ private actor ScreenshotScrollProcessor {
                 return
             }
             didProcessFrame(frame, id: frameID, token: token, update: update)
-            if !stopped, !sharingServiceActive {
+            if !stopped, !collectionPaused {
                 present(update, frameHeight: image.height, received: frame.time, id: frameID)
             }
         } catch {
             trace?.record(.discarded, sequence: frameID, generation: token)
-            if !Task.isCancelled, generation == token, !stopped, !sharingServiceActive {
+            if !Task.isCancelled, generation == token, !stopped, !collectionPaused {
                 setStatus(.key("couldNotProcessTheCurrentFrameThe"), error: true)
             }
         }
     }
 
     func tick() {
-        guard !stopped, !sharingServiceActive, streamBuffer == nil else { return }
+        guard !stopped, !collectionPaused, streamBuffer == nil else { return }
         if sequence == 0 || Date().timeIntervalSince(lastActivity) < ScreenshotScrollPolicy.activityTimeout {
             sample()
         }
@@ -433,7 +436,7 @@ private actor ScreenshotScrollProcessor {
         return capture(quartz, CGWindowID(window.windowNumber))
     }
     func sample() {
-        guard !stopped,!sharingServiceActive, streamBuffer == nil, sampling == nil else { return }
+        guard !stopped,!collectionPaused, streamBuffer == nil, sampling == nil else { return }
         timer?.invalidate(); timer = nil
         sequence += 1
         let frameID = sequence, started = ProcessInfo.processInfo.systemUptime
@@ -452,13 +455,13 @@ private actor ScreenshotScrollProcessor {
                     trace?.record(.discarded, sequence: frameID, generation: token); return
                 }
                 self.didProcessFrame(.init(image: image, time: started), id: frameID, token: token, update: update)
-                if !self.sharingServiceActive, !self.stopped {
+                if !self.collectionPaused, !self.stopped {
                     self.present(update, frameHeight: image.height, received: started, id: frameID)
                 }
             } catch {
                 trace?.record(.discarded, sequence: frameID, generation: token)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                if !self.sharingServiceActive, !self.stopped {
+                if !self.collectionPaused, !self.stopped {
                     self.setStatus(.key("couldNotProcessTheCurrentFrameThe"), error: true)
                 }
             }
@@ -513,7 +516,8 @@ private actor ScreenshotScrollProcessor {
             }
         case .limitReached:
             clearRecovery()
-            setStatus(.key("theScreenshotHasReachedItsSizeLimit"))
+            reachCaptureLimit(info.reason == .heightLimit ? "reachedMaximumScrollingScreenshotHeight" : "reachedMaximumScrollingScreenshotPixels",
+                              width: Int(preview.content?.size.width ?? 0), height: total)
         case .unchanged:
             // Scroll events reach the target app asynchronously; an unchanged frame does not imply reaching the document end.
             if needsRecovery {
@@ -521,6 +525,13 @@ private actor ScreenshotScrollProcessor {
                 setStatus(.key("foundTheSeamYouCanContinueScrolling"))
             }
         }
+    }
+
+    private func reachCaptureLimit(_ key: String, width: Int, height: Int) {
+        captureLimitReached = true
+        streamBuffer?.setPaused(true)
+        timer?.invalidate(); timer = nil
+        setStatus(.key(key, .text(String(width)), .text(String(height))))
     }
 
     private func clearRecovery() {
@@ -585,6 +596,7 @@ private actor ScreenshotScrollProcessor {
         generation = UUID(); sharingTask?.cancel();sharingTask=nil;directionHint = 0; sampling?.cancel(); sampling = nil
         trace?.record(.reset,generation:generation)
         processor = ScreenshotScrollProcessor(); clearRecovery()
+        captureLimitReached = false; streamBuffer?.setPaused(sharingServiceActive)
         preview.content = nil; preview.viewport = nil; lastActivity = .distantPast; setStatus(.key("captureResetStitchingWillStartFromThe"))
         if let streamBuffer { streamBuffer.restartFromLatest() } else { sample() }
     }
@@ -607,7 +619,7 @@ private actor ScreenshotScrollProcessor {
     func setSharingServiceActive(_ active:Bool) {
         guard !stopped else{return}
         sharingServiceActive=active
-        streamBuffer?.setPaused(active)
+        streamBuffer?.setPaused(active || captureLimitReached)
         if active { timer?.invalidate(); timer = nil }
         else { lastActivity = .distantPast; directionHint = 0 }
     }

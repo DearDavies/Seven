@@ -618,7 +618,8 @@
 "theOtherAppDidNotProvideIts" = "目标应用没有及时提供选中文字。";
 "theRequestTimedOutCheckYourConnection" = "请求超时，请检查网络或稍后重试。";
 "theResponseWasCutOffShortenThe" = "输出被截断，未显示不完整译文。请缩短原文后重试。";
-"theScreenshotHasReachedItsSizeLimit" = "已达到长截图尺寸上限，请编辑或保存。";
+"reachedMaximumScrollingScreenshotHeight" = "已到达最高限制高度 %1$@ × %2$@";
+"reachedMaximumScrollingScreenshotPixels" = "已到达最高像素限制 %1$@ × %2$@";
 "theSelectionChangedReplacementStopped" = "输入框选区已变化，已停止替换。";
 "theServiceCouldNotProcessThisContent" = "服务未能处理这段内容。";
 "theServiceDidNotReturnACompatible" = "服务没有返回兼容的翻译结果，请检查接口格式。";

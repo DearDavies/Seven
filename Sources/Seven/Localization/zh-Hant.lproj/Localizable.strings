@@ -618,7 +618,8 @@
 "theOtherAppDidNotProvideIts" = "目標應用程式未及時提供所選文字。";
 "theRequestTimedOutCheckYourConnection" = "請求超時，請檢查網路或稍後重試。";
 "theResponseWasCutOffShortenThe" = "輸出被截斷，未顯示不完整譯文。請縮短原文後重試。";
-"theScreenshotHasReachedItsSizeLimit" = "已達到長截圖尺寸上限，請編輯或儲存。";
+"reachedMaximumScrollingScreenshotHeight" = "已到達最高限制高度 %1$@ × %2$@";
+"reachedMaximumScrollingScreenshotPixels" = "已到達最高像素限制 %1$@ × %2$@";
 "theSelectionChangedReplacementStopped" = "輸入欄選區已變化，已停止替換。";
 "theServiceCouldNotProcessThisContent" = "服務未能處理這段內容。";
 "theServiceDidNotReturnACompatible" = "服務沒有傳回相容的翻譯結果，請檢查API 格式。";
