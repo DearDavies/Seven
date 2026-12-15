@@ -227,7 +227,7 @@ final class ScreenshotSavePreferences {
                 pixels = .bands(bands)
             } else {
                 guard let flat = rasterForEncoding(image, format: format) else { completed(.failure(CocoaError(.fileWriteUnknown))); return }
-                pixels = .raster(flat)
+                pixels = .flattened(flat)
             }
         } else {
             guard let raster = bitmap(image)?.cgImage else { completed(.failure(CocoaError(.fileWriteUnknown))); return }
@@ -239,6 +239,7 @@ final class ScreenshotSavePreferences {
             switch pixels {
             case .bands(let bands): raster = ScreenshotImageEncoding.flatten(bands, onto: fill)
             case .raster(let image): raster = fill.map { ScreenshotImageEncoding.flatten(image, onto: $0) } ?? image
+            case .flattened(let image): raster = image
             }
             guard let raster, let bytes = ScreenshotImageEncoding.encode(raster, format: format, size: size)
             else { throw CocoaError(.fileWriteUnknown) }
@@ -251,6 +252,8 @@ final class ScreenshotSavePreferences {
 private enum ScreenshotSavePixels: @unchecked Sendable {
     case raster(CGImage)
     case bands(ScreenshotBandImage)
+    /// Already drawn onto the format's background on the main actor.
+    case flattened(CGImage)
 }
 
 /// Runs saves one at a time off the main actor, in the order they were requested, and lets quitting wait for them.
@@ -302,12 +305,28 @@ enum ScreenshotSaveFile {
         let stem = target.deletingPathExtension().lastPathComponent, ext = target.pathExtension
         var candidate = target
         var suffix = 0
-        while link(staging.path, candidate.path) != 0 {
-            guard errno == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        var linking = true
+        while true {
+            if linking, link(staging.path, candidate.path) == 0 { return candidate }
+            if linking, errno != EEXIST {
+                // Volumes without hard links (exFAT, FAT32, some SMB shares) get an exclusive copy instead.
+                guard [ENOTSUP, EOPNOTSUPP, EPERM, EMLINK, EXDEV].contains(errno) else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                linking = false
+                continue
+            }
+            if !linking {
+                if copyfile(staging.path, candidate.path, nil, copyfile_flags_t(COPYFILE_DATA | COPYFILE_EXCL)) == 0 { return candidate }
+                let failure = errno
+                guard failure == EEXIST else {
+                    unlink(candidate.path)
+                    throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO)
+                }
+            }
             suffix += 1
             candidate = folder.appending(path: "\(stem)_\(suffix).\(ext)", directoryHint: .notDirectory)
         }
-        return candidate
     }
 }
 

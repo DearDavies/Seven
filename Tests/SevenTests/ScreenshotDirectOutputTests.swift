@@ -108,6 +108,21 @@ import XCTest
         XCTAssertFalse(editor.editingFinished)
     }
 
+    func testBackgroundJPEGOfMainActorBandsMatchesTheMainActorEncode() async throws {
+        let raster = try raster()
+        let image = ScreenshotBandImage(width: raster.width, height: raster.height,
+                                        size: CGSize(width: raster.width / 2, height: raster.height / 2),
+                                        rendersOffMainActor: false) { context in
+            context.draw(raster, in: CGRect(x: 0, y: 0, width: raster.width, height: raster.height))
+        }.makeImage()
+        var saved: URL?
+        ScreenshotSaving.write(image, format: .jpeg, to: .folder(try folder())) { result in
+            if case .success(let outcome) = result { saved = outcome.url }
+        }
+        await ScreenshotSaveQueue.drain()
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(saved)), try XCTUnwrap(ScreenshotSaving.data(image, format: .jpeg)))
+    }
+
     func testBackgroundJPEGOfBandsMatchesTheMainActorEncodeAndFixedFolderNamesNeverCollide() async throws {
         let image = try bands()
         let folder = try folder()
