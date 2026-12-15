@@ -456,4 +456,18 @@ import XCTest
         XCTAssertFalse(backing.hasRawRaster)
         XCTAssertEqual(try pixels(first).count, 640 * 480 * 4)
     }
+
+    func testCancelledReaderStillCompletesTheSharedBandedEncode() async throws {
+        let (bands, _) = try makeFixture()
+        let backing = try XCTUnwrap(ScreenshotClipboardBacking(bands: bands, compactionDelay: nil))
+        let reader = Task.detached { () -> Data? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return backing.obtainPNGData()
+        }
+        let cancelledResult = await reader.value
+        XCTAssertNotNil(cancelledResult, "A cancelled shelf write must not abort the encode the pasteboard also waits for")
+        XCTAssertEqual(backing.obtainPNGData(), cancelledResult)
+        XCTAssertEqual(SHA256.hash(data: Data(try pixels(try XCTUnwrap(cancelledResult)))),
+                       SHA256.hash(data: Data(try pixels(encode(bands, bandHeight: 17)))))
+    }
 }

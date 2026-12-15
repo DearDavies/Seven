@@ -120,6 +120,13 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
 
     func obtainPNGData() -> Data? {
         compactIfNeeded()
+        let failedElsewhere: Bool = condition.withLock {
+            while case .encoding = stage { condition.wait() }
+            if case .pending = stage { return true }
+            return false
+        }
+        // Another reader's encode failed and released the source; try once on this reader's behalf.
+        if failedElsewhere { compactIfNeeded() }
         let task: Task<Void, Never>? = condition.withLock {
             while case .encoding = stage { condition.wait() }
             defer { compactionTask = nil }
@@ -142,7 +149,8 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
                 try FileManager.default.createDirectory(at: spillDirectory, withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
                 let url = spillDirectory.appending(path: "Image.png")
-                let writer = try ScreenshotStreamingPNG.Writer(bands, to: url, thumbnailSide: Self.thumbnailSide)
+                let writer = try ScreenshotStreamingPNG.Writer(bands, to: url, thumbnailSide: Self.thumbnailSide,
+                                                               checksCancellation: false)
                 while try writer.writeNextBand() {}
                 try writer.finish()
                 return (try Data(contentsOf: url, options: .alwaysMapped), writer.thumbnail?.makeImage())

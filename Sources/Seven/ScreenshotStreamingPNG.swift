@@ -22,10 +22,14 @@ enum ScreenshotStreamingPNG {
         private var input: [UInt8]
         private var top = 0
         private(set) var bytesWritten = 0
+        private let checksCancellation: Bool
         let thumbnail: CGContext?
         private let thumbnailScale: CGFloat
 
-        init(_ image: ScreenshotBandImage, to url: URL, bandHeight: Int = 128, thumbnailSide: Int? = nil) throws {
+        /// `checksCancellation` is false for an encode shared by several readers, which one reader's cancellation must not abort.
+        init(_ image: ScreenshotBandImage, to url: URL, bandHeight: Int = 128, thumbnailSide: Int? = nil,
+             checksCancellation: Bool = true) throws {
+            self.checksCancellation = checksCancellation
             guard image.width > 0, image.height > 0,
                   let width = UInt32(exactly: image.width), let height = UInt32(exactly: image.height),
                   FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
@@ -94,7 +98,7 @@ enum ScreenshotStreamingPNG {
         /// Encodes the next band; returns whether rows remain.
         func writeNextBand() throws -> Bool {
             guard top < image.height else { return false }
-            try Task.checkCancellation()
+            if checksCancellation { try Task.checkCancellation() }
             let end = min(top + heightLimit, image.height)
             let start = top
             try autoreleasepool {

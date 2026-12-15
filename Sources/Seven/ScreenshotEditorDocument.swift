@@ -570,20 +570,29 @@ enum ScreenshotEditorGeometry {
     static func bandImage(base: NSImage, strokes: [ScreenshotEditorStroke], effects: ScreenshotEditorEffects,
                           effectOrigin: CGPoint, cornerRadiusPixels: CGFloat, forceBands: Bool = false) -> NSImage? {
         guard let source = ScreenshotBandImage.rasterSource(base, minimumPixels: forceBands ? 0 : 12_000_000) else { return nil }
-        // Without strokes the closure only clips and draws the source, so it inherits the source's thread safety.
-        return ScreenshotBandImage(width: source.width, height: source.height, size: source.size,
-                                   drawMargin: strokes.isEmpty ? 0 : 128,
-                                   rendersOffMainActor: strokes.isEmpty && source.rendersOffMainActor) { context in
+        let scale = CGSize(width: CGFloat(source.width) / source.size.width, height: CGFloat(source.height) / source.size.height)
+        let bounds = CGRect(origin: .zero, size: source.size)
+        let radius = min(max(0, cornerRadiusPixels), (CGFloat(min(source.width, source.height)) / 2).rounded(.down))
+        // Built once from the same curves the flat renderer clips with, then applied as Core Graphics state.
+        let clip = radius > 0 ? NSBezierPath(roundedRect: bounds, xRadius: radius / scale.width, yRadius: radius / scale.height).cgPath : nil
+        let drawSource = { (context: CGContext) in
+            context.scaleBy(x: scale.width, y: scale.height)
+            if let clip { context.addPath(clip); context.clip() }
+            source.draw(in: context, rect: bounds)
+        }
+        guard !strokes.isEmpty else {
+            // Touches only the source and Core Graphics, so it inherits the source's thread safety.
+            return ScreenshotBandImage(width: source.width, height: source.height, size: source.size,
+                                       rendersOffMainActor: source.rendersOffMainActor) { context in
+                context.saveGState()
+                defer { context.restoreGState() }
+                drawSource(context)
+            }.makeImage()
+        }
+        return ScreenshotBandImage(width: source.width, height: source.height, size: source.size, drawMargin: 128) { context in
             context.saveGState()
             defer { context.restoreGState() }
-            context.scaleBy(x: CGFloat(source.width) / source.size.width, y: CGFloat(source.height) / source.size.height)
-            let bounds = CGRect(origin: .zero, size: source.size)
-            let radius = min(max(0, cornerRadiusPixels), (CGFloat(min(source.width, source.height)) / 2).rounded(.down))
-            if radius > 0 {
-                NSBezierPath(roundedRect: bounds, xRadius: radius * bounds.width / CGFloat(source.width),
-                             yRadius: radius * bounds.height / CGFloat(source.height)).addClip()
-            }
-            source.draw(in: context, rect: bounds)
+            drawSource(context)
             draw(strokes, base: base, effects: effects, effectOrigin: effectOrigin)
         }.makeImage()
     }
