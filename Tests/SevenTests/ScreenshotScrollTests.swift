@@ -304,6 +304,57 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertLessThanOrEqual(ScreenshotScrollPolicy.maximumHeight, 65_535, "长截图必须能存成 JPEG")
     }
 
+    @MainActor func testSavingWithoutAFixedFolderAsksWhileCapturePausesAndCancelKeepsCapturing() async throws {
+        _ = NSApplication.shared
+        let image = try frame(offset: 0).image
+        let delivered = expectation(description: "取消保存不能结束长截图")
+        delivered.isInverted = true
+        let controller = ScreenshotScrollWindowController(rect: CGRect(x: 100, y: 100, width: 420, height: 300),
+                                                          capture: { _, _ in image }) { _ in delivered.fulfill() }
+        defer { controller.close() }
+        controller.saveDestination = { (nil, .jpeg) }
+        var answer: ((URL?) -> Void)?
+        controller.chooseSaveFile = { format, chosen in
+            XCTAssertEqual(format, .jpeg)
+            answer = chosen
+            return {}
+        }
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("saveImage"), to: controller, from: nil))
+        XCTAssertTrue(controller.isCapturing)
+        XCTAssertTrue(controller.sharingServiceActive, "选位置期间暂停采集")
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("copyImage"), to: controller, from: nil))
+        XCTAssertTrue(controller.isCapturing, "选位置期间不接受其他输出")
+        try XCTUnwrap(answer)(nil)
+        await fulfillment(of: [delivered], timeout: 0.2)
+        XCTAssertTrue(controller.isCapturing)
+        XCTAssertFalse(controller.sharingServiceActive)
+    }
+
+    @MainActor func testSavingToAChosenFileFinishesWithThatFileAndAFixedFolderNeverAsks() async throws {
+        _ = NSApplication.shared
+        let image = try frame(offset: 0).image
+        let chosen = FileManager.default.temporaryDirectory.appending(path: "Seven-chosen.png")
+        for folder in [nil, FileManager.default.temporaryDirectory] as [URL?] {
+            let completed = expectation(description: "保存输出长截图")
+            let controller = ScreenshotScrollWindowController(rect: CGRect(x: 100, y: 100, width: 420, height: 300),
+                                                              capture: { _, _ in image }) { output in
+                XCTAssertNotNil(output.screenshotBands)
+                completed.fulfill()
+            }
+            controller.saveDestination = { (folder, .png) }
+            controller.chooseSaveFile = { _, answer in
+                XCTAssertNil(folder, "有固定文件夹时不弹选位置窗口")
+                answer(chosen)
+                return {}
+            }
+            XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("saveImage"), to: controller, from: nil))
+            await fulfillment(of: [completed], timeout: 1)
+            XCTAssertEqual(controller.outputAction, folder == nil ? .saveTo(chosen) : .save)
+            XCTAssertTrue(controller.outputAction.outputsWithoutEditor)
+            controller.close()
+        }
+    }
+
     func testFixedHeaderAndFooterAppearOnlyOnce() throws {
         let initial = try frame(offset: 0, top: 6, bottom: 5)
         var matcher = readyMatcher(initial: initial)

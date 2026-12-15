@@ -2,14 +2,15 @@ import AppKit
 import CoreGraphics
 
 enum ScreenshotScrollAction: Equatable {
-    case edit, copy, save, ocr, pin, deliver(ScreenshotDeliveryRequest)
+    /// `save` writes to the fixed save folder; `saveTo` writes to the file chosen in the capture's own save panel.
+    case edit, copy, save, saveTo(URL), ocr, pin, deliver(ScreenshotDeliveryRequest)
 
-    /// Copy and delivery hand the stitched image straight to the pasteboard, so the capture interface can leave at once
-    /// and the editor never has to appear.
+    /// Copy, delivery and saving output the stitched image directly, so the capture interface can leave at once and the
+    /// editor appears only if the output fails.
     var outputsWithoutEditor: Bool {
         switch self {
-        case .copy, .deliver: true
-        case .edit, .save, .ocr, .pin: false
+        case .copy, .deliver, .save, .saveTo: true
+        case .edit, .ocr, .pin: false
         }
     }
 }
@@ -633,11 +634,47 @@ private actor ScreenshotScrollProcessor {
 
     @objc private func editImage() { finish(.edit) }
     @objc private func copyImage() { finish(.copy) }
-    @objc private func saveImage() { finish(.save) }
+    /// With a fixed save folder the capture saves at once; otherwise its own save panel asks first while capture pauses,
+    /// so cancelling returns to the running capture, as sharing does.
+    @objc private func saveImage() {
+        guard !stopped, !sharingServiceActive else { return }
+        if saveDestination().folder != nil { finish(.save); return }
+        let previous = NSWorkspace.shared.frontmostApplication
+        let lowered = [window, toolbarPanel, statusPanel, previewPanel].compactMap { $0 }.map { ($0, $0.level) }
+        setSharingServiceActive(true)
+        choosingSaveFile = true
+        lowered.forEach { $0.0.level = .normal }
+        dismissSavePanel = chooseSaveFile(saveDestination().format) { [weak self] url in
+            guard let self, self.choosingSaveFile else { return }
+            self.choosingSaveFile = false
+            self.dismissSavePanel = nil
+            lowered.forEach { $0.0.level = $0.1 }
+            if let url {
+                self.finish(.saveTo(url))
+            } else {
+                self.setSharingServiceActive(false)
+                if let previous, previous != NSRunningApplication.current { previous.activate() }
+            }
+        }
+    }
+    /// The fixed save folder (nil asks every time) and format, read when the capture saves.
+    var saveDestination: () -> (folder: URL?, format: ScreenshotSaveFormat) = {
+        let preferences = ScreenshotSavePreferences(defaults: .standard)
+        return (preferences.directory, preferences.format)
+    }
+    /// Shows the save panel and reports the chosen file, or nil when cancelled; returns a way to dismiss the panel.
+    var chooseSaveFile: (ScreenshotSaveFormat, @escaping (URL?) -> Void) -> () -> Void = { format, chosen in
+        let panel = ScreenshotSaving.makePanel(parent: nil, format: format)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { chosen($0 == .OK ? panel.url : nil) }
+        return { panel.cancel(nil) }
+    }
+    private var choosingSaveFile = false
+    private var dismissSavePanel: (() -> Void)?
     @objc private func ocrImage() { finish(.ocr) }
     @objc private func pinImage() { finish(.pin) }
     private func finish(_ action: ScreenshotScrollAction) {
-        guard !stopped else { return }
+        guard !stopped, !choosingSaveFile else { return }
         stopped = true; outputAction = action; removeInputs()
         if action.outputsWithoutEditor { concealInterface() }
         toolbar.deliveryButtons.setBusy(true)
@@ -728,6 +765,8 @@ private actor ScreenshotScrollProcessor {
         streamTask?.cancel(); streamTask = nil
         if let toolbarObserver {NotificationCenter.default.removeObserver(toolbarObserver);self.toolbarObserver=nil}
         sharingTask?.cancel();sharingTask=nil;sampling?.cancel(); finishing?.cancel(); sampling = nil; finishing = nil
+        choosingSaveFile = false
+        if let dismissSavePanel { self.dismissSavePanel = nil; dismissSavePanel() }
         for panel in [toolbarPanel, statusPanel, previewPanel] { window?.removeChildWindow(panel); panel.close() }
     }
     private func removeInputs() {

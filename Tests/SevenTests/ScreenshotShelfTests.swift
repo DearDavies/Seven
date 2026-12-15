@@ -74,7 +74,11 @@ final class ScreenshotShelfTests: XCTestCase {
                 let editor = try editor(with: fixture)
                 app.configureScreenshotEditor(editor, source: source)
                 var didOutput = false
-                editor.saveOutput = { _, _, _, completed in didOutput = true; completed(URL(filePath: "/tmp/Seven.png")) }
+                editor.saveOutput = { _, _, _, _, willWrite, completed in
+                    didOutput = true
+                    willWrite()
+                    completed(.success(ScreenshotSaveOutcome(url: URL(filePath: "/tmp/Seven.png"), backing: nil)))
+                }
                 editor.onPin = { _, _ in didOutput = true }
                 editor.onOCR = { _ in didOutput = true }
                 let before = store.entries.count
@@ -103,24 +107,24 @@ final class ScreenshotShelfTests: XCTestCase {
         defer { editor.close() }
         app.configureScreenshotEditor(editor, source: .screenshot)
         editor.performScrollAction(.copy)
+        editor.presentSaveFailure = { _ in }
         for response in [NSApplication.ModalResponse.cancel, .OK] {
-            editor.saveOutput = { _, _, _, completed in
+            editor.saveOutput = { _, _, _, _, willWrite, completed in
                 // A cancelled panel never writes. The accepted destination fails to write in the other case.
                 if response == .OK {
-                    let missingParent = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-                    let target = missingParent.appending(path: "Image.png")
-                    if (try? Data([1]).write(to: target)) != nil { completed(target) }
+                    willWrite()
+                    completed(.failure(CocoaError(.fileWriteUnknown)))
                 }
             }
             editor.performScrollAction(.save)
         }
         await store.waitForWrites()
         XCTAssertTrue(store.entries.isEmpty)
-        var successfulSave: ((URL) -> Void)?
-        editor.saveOutput = { _, _, _, completed in successfulSave = completed }
+        var successfulSave: ((Result<ScreenshotSaveOutcome, Error>) -> Void)?
+        editor.saveOutput = { _, _, _, _, willWrite, completed in willWrite(); successfulSave = completed }
         editor.performScrollAction(.save)
         XCTAssertTrue(store.entries.isEmpty)
-        try XCTUnwrap(successfulSave)(URL(filePath: "/tmp/Seven.png"))
+        try XCTUnwrap(successfulSave)(.success(ScreenshotSaveOutcome(url: URL(filePath: "/tmp/Seven.png"), backing: nil)))
         await store.waitForWrites()
         XCTAssertEqual(store.entries.count, 1)
         XCTAssertEqual(store.entries.first?.savedFile?.path, "/tmp/Seven.png", "The shelf remembers where the save went.")

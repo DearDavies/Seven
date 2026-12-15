@@ -149,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         screenshotTermination.requestTermination(drainWrites: {
+            await ScreenshotSaveQueue.drain()
             if self.openRequestsReady { await self.screenshotShelfPreferences.store.drain() }
         }) {
             cancelScreenshotWork()

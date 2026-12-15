@@ -29,7 +29,11 @@ enum ScreenshotShelfExportAction {
     var onScreenshotShelfExport: ((ScreenshotShelfExportAction, NSImage, URL?) -> Void)?
     var onScreenshotShelfBackingExport: ((ScreenshotShelfExportAction, ScreenshotClipboardBacking, URL?) -> Void)?
     var canOfferScreenshotShelfExport: () -> Bool = { true }
-    var saveOutput: (NSImage, NSWindow?, ScreenshotSavePreferences, @escaping (URL) -> Void) -> Void = ScreenshotSaving.save
+    /// Set while a save writes in the background, so a repeated save shortcut does not start a second write.
+    private var saveInProgress = false
+    var presentSaveFailure: (NSWindow?) -> Void = ScreenshotSaving.presentFailure
+    var saveOutput: (NSImage, NSWindow?, ScreenshotSavePreferences, URL?, @escaping () -> Void,
+                     @escaping (Result<ScreenshotSaveOutcome, Error>) -> Void) -> Void = ScreenshotSaving.save
     var onPinUpdate: ((NSImage,ScreenshotEditorDocument)->Void)?
     var onEditingEnded: (()->Void)?
     weak var sharingCompanionWindow:NSWindow?
@@ -950,14 +954,21 @@ enum ScreenshotShelfExportAction {
         return ScreenshotShadowRendering.image(image, style: shadowStyle)
     }
     /// Shares export semantics with the capture bar: finalize stitching first, then invoke the standard screenshot export path.
-    func performScrollAction(_ action: ScreenshotScrollAction) {
+    /// `failed` runs when an action that outputs without showing the editor fails, so the caller can show the editor and
+    /// keep the image; a save reports that once its background write has finished.
+    func performScrollAction(_ action: ScreenshotScrollAction, failed: @escaping () -> Void = {}) {
         switch action {
         case .edit: break
         case .copy: copyImage()
-        case .save: saveImage()
+        case .save: save(chosen: nil, failed: failed)
+        case .saveTo(let url): save(chosen: url, failed: failed)
         case .ocr: ocrImage()
         case .pin: pinImage()
         case .deliver(let request): deliverScreenshot(request)
+        }
+        switch action {
+        case .copy, .deliver: if !editingFinished { failed() }
+        case .edit, .save, .saveTo, .ocr, .pin: break
         }
     }
     private func exportOutput(archiveValidation: ((Bool) -> Void)? = nil) -> NSImage? {
@@ -1046,10 +1057,30 @@ enum ScreenshotShelfExportAction {
             self?.didExport(image);self?.close()
         })
     }
-    @objc private func saveImage() {
-        guard let output = outputForShelfAction(.save) else { return }
-        saveOutput(output.image, window, savePreferences) { [weak self] url in
-            self?.completeShelfAction(.save, output: output, savedFile: url)
+    @objc private func saveImage() { save(chosen: nil, failed: nil) }
+
+    /// Hides the editor once the destination is known and writes in the background; the editor closes when the file
+    /// exists, or comes back with the failure alert so the image can be saved again or copied.
+    private func save(chosen: URL?, failed: (() -> Void)?) {
+        guard !editingFinished, !saveInProgress else { return }
+        guard let output = outputForShelfAction(.save) else { failed?(); return }
+        var concealed: [NSWindow] = []
+        saveOutput(output.image, window?.isVisible == true ? window : nil, savePreferences, chosen, { [weak self] in
+            guard let self else { return }
+            self.saveInProgress = true
+            concealed = self.concealForExport()
+        }) { [weak self] result in
+            guard let self else { return }
+            self.saveInProgress = false
+            switch result {
+            case .success(let outcome):
+                self.completeShelfAction(.save, output: output, backing: outcome.backing, savedFile: outcome.url)
+            case .failure:
+                guard !self.editingFinished else { return }
+                self.revealAfterFailedExport(concealed)
+                failed?()
+                self.presentSaveFailure(self.window)
+            }
         }
     }
     @objc private func pinImage() {

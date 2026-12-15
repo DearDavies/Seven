@@ -21,7 +21,7 @@ extension SettingsView {
                 if screenshotSaveLocation == .folder {
                     SettingsFolderRow(path:screenshotSaveFolder) {_ = chooseScreenshotSaveFolder()}
                 }
-                SettingsPickerRow(L10n.text("saveFormat"),selection:$screenshotSaveFormat,explanation:L10n.text("pngPreservesTransparencyJPGUsesAWhite")) {ForEach(ScreenshotSaveFormat.allCases){Text($0.title).tag($0)}}
+                SettingsPickerRow(L10n.text("saveFormat"),selection:$screenshotSaveFormat,explanation:L10n.text("pngPreservesTransparencyJPGUsesAWhite")) {ForEach(ScreenshotSaveFormat.available){Text($0.title).tag($0)}}
             }
             SettingsGroup(L10n.text("shadow"),description:L10n.text("copiesAndSavedImagesIncludeTheShadow")) {
                 SettingsToggleRow(L10n.text("showShadow"),isOn:$screenshotShadowEnabled)

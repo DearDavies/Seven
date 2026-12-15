@@ -81,9 +81,10 @@ extension AppDelegate {
             result.onDeliveryCopy = { [weak self] in self?.frozenScreenshotCapture.rememberArea(rect, on: screen) }
             let action = capture.outputAction
             if !action.outputsWithoutEditor { self.presentScreenshotEditor(result) }
-            result.performScrollAction(action)
-            // A failed direct copy keeps the stitched image reachable in the editor instead of dropping it.
-            if action.outputsWithoutEditor, !result.editingFinished { self.presentScreenshotEditor(result) }
+            // A failed direct output keeps the stitched image reachable in the editor instead of dropping it.
+            result.performScrollAction(action) { [weak self, weak result] in
+                if let self, let result { self.presentScreenshotEditor(result) }
+            }
         }
         controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         scrollCapture = controller
