@@ -49,7 +49,7 @@ enum ScreenshotShelfExportAction {
         NSPasteboard.general.setString(text, forType: .string)
     }
     private let savePreferences:ScreenshotSavePreferences
-    private var editingFinished=false
+    private(set) var editingFinished=false
     private var keyboardMonitor:Any?
     private var actionButtons:[ScreenshotToolbarAction:NSButton]=[:]
 

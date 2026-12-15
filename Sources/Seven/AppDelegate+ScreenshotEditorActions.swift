@@ -82,6 +82,8 @@ extension AppDelegate {
             let action = capture.outputAction
             if !action.outputsWithoutEditor { self.presentScreenshotEditor(result) }
             result.performScrollAction(action)
+            // A failed direct copy keeps the stitched image reachable in the editor instead of dropping it.
+            if action.outputsWithoutEditor, !result.editingFinished { self.presentScreenshotEditor(result) }
         }
         controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         scrollCapture = controller
