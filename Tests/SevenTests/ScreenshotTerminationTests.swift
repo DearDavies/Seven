@@ -171,4 +171,17 @@ final class ScreenshotTerminationTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(60))
         XCTAssertEqual(replies, [true], "成功路径应取消超时回复")
     }
+    @MainActor
+    func testApplicationQuitRepliesOnlyAfterAnInFlightSaveReportsBack() async throws {
+        let replied = expectation(description: "保存写完后放行退出")
+        var events: [String] = []
+        let appDelegate = AppDelegate()
+        appDelegate.screenshotTermination = ScreenshotTerminationCoordinator(
+            restorations: FrozenSmartAccessibilityRestorations(), gracePeriod: .milliseconds(30), savingGracePeriod: .seconds(5)
+        ) { _ in events.append("quit"); replied.fulfill() }
+        ScreenshotSaveQueue.run({ Thread.sleep(forTimeInterval: 0.3) }) { _ in events.append("saved") }
+        XCTAssertEqual(appDelegate.applicationShouldTerminate(NSApplication.shared), .terminateLater)
+        await fulfillment(of: [replied], timeout: 3)
+        XCTAssertEqual(events, ["saved", "quit"])
+    }
 }
