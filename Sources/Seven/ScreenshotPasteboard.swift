@@ -112,20 +112,10 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
         }
         guard let source else { return }
         let result = encode(source)
-        let releasesBands: Bool = condition.withLock {
+        condition.withLock {
             stage = result.map { .encoded($0.png, thumbnail: $0.thumbnail) } ?? .pending(source)
             condition.broadcast()
-            if case .bands = source, result != nil { return true }
-            return false
         }
-        if releasesBands { Self.returnFreedMemory(after: source) }
-    }
-
-    /// Takes the last reference to a banded source so its stitched pixels are freed here, then asks malloc to return
-    /// cached free pages to the system; otherwise the freed long screenshot stays in the process footprint.
-    private static func returnFreedMemory(after source: consuming Source) {
-        _ = consume source
-        malloc_zone_pressure_relief(nil, 0)
     }
 
     func obtainPNGData() -> Data? {
