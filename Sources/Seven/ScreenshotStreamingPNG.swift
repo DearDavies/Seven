@@ -76,7 +76,8 @@ import zlib
                 density.appendNetwork(UInt32(clamping: Int((Double(height) / Double(image.size.height) * 72 / 0.0254).rounded())))
                 density.append(1)
                 try chunk("pHYs", density)
-                guard deflateInit_(&stream, Z_DEFAULT_COMPRESSION, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK
+                // PNG stays lossless at any level; the fastest level keeps long-screenshot encoding near ImageIO speed.
+                guard deflateInit_(&stream, Z_BEST_SPEED, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK
                 else { throw CocoaError(.fileWriteUnknown) }
                 streamOpen = true
             } catch {
