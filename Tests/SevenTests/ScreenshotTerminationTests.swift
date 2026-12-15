@@ -65,6 +65,24 @@ final class ScreenshotTerminationTests: XCTestCase {
     }
 
     @MainActor
+    func testQuittingWaitsPastTheGracePeriodForSavesButNotForever() async throws {
+        for (saveTime, cap) in [(Duration.milliseconds(300), Duration.seconds(2)), (.seconds(5), .milliseconds(200))] {
+            let replied = expectation(description: "保存写完或到保存宽限上限后放行退出")
+            var replies: [Bool] = []
+            let coordinator = ScreenshotTerminationCoordinator(
+                restorations: FrozenSmartAccessibilityRestorations(), gracePeriod: .milliseconds(50), savingGracePeriod: cap
+            ) { replies.append($0); replied.fulfill() }
+            let started = ContinuousClock.now
+            XCTAssertEqual(coordinator.requestTermination(finishSaves: { try? await Task.sleep(for: saveTime) }) {}, .terminateLater)
+            await fulfillment(of: [replied], timeout: 3)
+            let elapsed = started.duration(to: .now)
+            XCTAssertGreaterThanOrEqual(elapsed, min(saveTime, .milliseconds(50) + cap), "未写完的保存不按 AX 的宽限截断")
+            XCTAssertLessThan(elapsed, .milliseconds(50) + cap + .milliseconds(500), "保存卡住时也不会无限等待")
+            XCTAssertEqual(replies, [true])
+        }
+    }
+
+    @MainActor
     func testApplicationAllowsTerminationAtGraceDeadlineWhileRestorationIsBlocked() async throws {
         let restorations = FrozenSmartAccessibilityRestorations()
         let backend = TerminationAccessibilityMock()
