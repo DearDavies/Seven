@@ -324,6 +324,8 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertTrue(controller.sharingServiceActive, "选位置期间暂停采集")
         XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("copyImage"), to: controller, from: nil))
         XCTAssertTrue(controller.isCapturing, "选位置期间不接受其他输出")
+        XCTAssertTrue(NSApp.sendAction(#selector(ScreenshotScrollWindowController.resetCapture), to: controller, from: nil))
+        XCTAssertNotEqual(controller.statusTextForTesting, L10n.text("captureResetStitchingWillStartFromThe"), "选位置期间不能重置采集")
         try XCTUnwrap(answer)(nil)
         await fulfillment(of: [delivered], timeout: 0.2)
         XCTAssertTrue(controller.isCapturing)

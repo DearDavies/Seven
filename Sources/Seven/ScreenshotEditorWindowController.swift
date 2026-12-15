@@ -1062,7 +1062,7 @@ enum ScreenshotShelfExportAction {
     /// Hides the editor once the destination is known and writes in the background; the editor closes when the file
     /// exists, or comes back with the failure alert so the image can be saved again or copied.
     private func save(chosen: URL?, failed: (() -> Void)?) {
-        guard !editingFinished, !saveInProgress else { return }
+        guard !editingFinished, !saveInProgress, window?.attachedSheet == nil else { return }
         guard let output = outputForShelfAction(.save) else { failed?(); return }
         var concealed: [NSWindow] = []
         saveOutput(output.image, window?.isVisible == true ? window : nil, savePreferences, chosen, { [weak self] in

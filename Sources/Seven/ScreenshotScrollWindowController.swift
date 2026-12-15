@@ -122,6 +122,7 @@ private actor ScreenshotScrollProcessor {
     private(set) var outputAction: ScreenshotScrollAction = .edit
     private(set) var backgroundFrame: FrozenScreenshotFrame?
     var isCapturing: Bool { !stopped }
+    var statusTextForTesting: String { statusLabel.stringValue }
 
     init(rect: CGRect, sessionID: UUID = UUID(),
          capture: ((CGRect, CGWindowID) -> CGImage?)? = nil,
@@ -593,7 +594,7 @@ private actor ScreenshotScrollProcessor {
         resizeToolbarAndPositionPanels()
     }
     @objc func resetCapture() {
-        guard !stopped else { return }
+        guard !stopped, !choosingSaveFile else { return }
         generation = UUID(); sharingTask?.cancel();sharingTask=nil;directionHint = 0; sampling?.cancel(); sampling = nil
         trace?.record(.reset,generation:generation)
         processor = ScreenshotScrollProcessor(); clearRecovery()
@@ -602,7 +603,7 @@ private actor ScreenshotScrollProcessor {
         if let streamBuffer { streamBuffer.restartFromLatest() } else { sample() }
     }
     @objc private func shareImage(_ sender:NSButton) {
-        guard !stopped,sharingTask == nil else{return}
+        guard !stopped, sharingTask == nil, !sharingServiceActive, !choosingSaveFile else { return }
         let token=generation,processor=processor
         sharingTask=Task { [weak self,weak sender] in
             let content=await processor.snapshot()
