@@ -121,18 +121,23 @@ enum ScreenshotStreamingPNG {
             } else {
                 for index in ranges.indices { rendered[index] = autoreleasepool { Rendered(image, rows: ranges[index]) } }
             }
-            let segments = try rendered.map { try $0 ?? { throw CocoaError(.fileWriteUnknown) }() }
-            if let thumbnail {
-                for segment in segments { segment.drawThumbnail(into: thumbnail, scale: thumbnailScale, imageHeight: image.height) }
-            }
-            let finishing = next == image.height
-            var encoded = [Encoded?](repeating: nil, count: segments.count)
-            encoded.withUnsafeMutableBufferPointer { slots in
-                let slots = UnsafeSendable(slots)
-                DispatchQueue.concurrentPerform(iterations: segments.count) { index in
-                    slots.value[index] = segments[index].encode(last: finishing && index == segments.count - 1)
+            var encoded = try autoreleasepool { () throws -> [Encoded?] in
+                let segments = try rendered.map { try $0 ?? { throw CocoaError(.fileWriteUnknown) }() }
+                rendered.removeAll()
+                if let thumbnail {
+                    for segment in segments { segment.drawThumbnail(into: thumbnail, scale: thumbnailScale, imageHeight: image.height) }
                 }
+                let finishing = next == image.height
+                var encoded = [Encoded?](repeating: nil, count: segments.count)
+                encoded.withUnsafeMutableBufferPointer { slots in
+                    let slots = UnsafeSendable(slots)
+                    DispatchQueue.concurrentPerform(iterations: segments.count) { index in
+                        slots.value[index] = autoreleasepool { segments[index].encode(last: finishing && index == segments.count - 1) }
+                    }
+                }
+                return encoded
             }
+            defer { encoded.removeAll() }
             for (index, result) in encoded.enumerated() {
                 guard let result else { throw CocoaError(.fileWriteUnknown) }
                 if top == 0, index == 0 { try chunk("IDAT", Data([0x78, 0x5E])) }
@@ -290,8 +295,8 @@ enum ScreenshotStreamingPNG {
             return capacity - Int(stream.avail_out)
         }
         guard let produced else { return nil }
-        output.count = produced
-        return output
+        // A fresh copy, so eight segments in flight do not each keep a worst-case-sized buffer.
+        return output.prefix(produced).withUnsafeBytes { Data($0) }
     }
 
     fileprivate static func straight(_ color: UInt8, alpha: UInt8) -> UInt8 {
