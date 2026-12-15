@@ -73,6 +73,26 @@ import XCTest
         XCTAssertEqual(try pixels(url), try pixels(expected))
     }
 
+    func testADirectSaveFinishesEvenWhenNothingElseKeepsTheEditor() async throws {
+        _ = NSApplication.shared
+        let url = try folder().appending(path: "Long.png")
+        var sounds = 0, archived = 0
+        weak var released: ScreenshotEditorWindowController?
+        try autoreleasepool {
+            let editor = makeScreenshotEditorForTesting(image: try bands(), preferences: ScreenshotToolPreferences(),
+                                                        clipboardWriter: { _ in true }, soundPlayer: { sounds += 1 })
+            editor.onScreenshotShelfBackingExport = { _, _, _ in archived += 1 }
+            editor.presentSaveFailure = { _ in XCTFail("The save must succeed") }
+            editor.performScrollAction(.saveTo(url)) { XCTFail("The save must succeed") }
+            released = editor
+        }
+        await ScreenshotSaveQueue.drain()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertEqual(sounds, 1, "The completion sound plays once the hidden editor's save lands")
+        XCTAssertEqual(archived, 1, "The saved screenshot still reaches the shelf")
+        XCTAssertNil(released, "The editor is released once its save has finished")
+    }
+
     func testFailedSaveKeepsTheEditorAndReportsTheFailure() async throws {
         _ = NSApplication.shared
         let url = try folder().appending(path: "Missing/Long.png")

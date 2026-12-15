@@ -1069,8 +1069,9 @@ enum ScreenshotShelfExportAction {
             guard let self else { return }
             self.saveInProgress = true
             concealed = self.concealForExport()
-        }) { [weak self] result in
-            guard let self else { return }
+        }) { result in
+            // Held strongly until the write lands: a direct long-capture save has no window keeping the editor alive,
+            // and its shelf entry, sound and failure fallback all run from here.
             self.saveInProgress = false
             switch result {
             case .success(let outcome):
