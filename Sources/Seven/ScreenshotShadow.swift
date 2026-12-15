@@ -77,15 +77,16 @@ final class ScreenshotShadowPreferences {
         let offset = CGSize(width: Design.ScreenshotShadow.offset.width * sx, height: Design.ScreenshotShadow.offset.height * sy)
         let blur = Design.ScreenshotShadow.blur * max(sx, sy)
         let bleed = Int(ceil(blur * 4 + abs(offset.height)))
+        let shadowColor = style.color.cgColor
         return ScreenshotBandImage(width: width, height: height, size: CGSize(width: CGFloat(width) / sx, height: CGFloat(height) / sy),
-                                   drawMargin: original.drawMargin) { context in
+                                   drawMargin: original.drawMargin, rendersOffMainActor: original.rendersOffMainActor) { context in
             let visible = context.boundingBoxOfClipPath
             let top = max(0, original.height + py - Int(ceil(visible.maxY)) - bleed)
             let end = min(original.height, original.height + py - Int(floor(visible.minY)) + bleed)
             guard top < end, let bitmap = original.bitmap(rows: top..<end)?.makeImage() else { return }
             let rect = CGRect(x: px, y: py + original.height - end, width: original.width, height: end - top)
             context.saveGState()
-            context.setShadow(offset: offset, blur: blur, color: style.color.cgColor)
+            context.setShadow(offset: offset, blur: blur, color: shadowColor)
             context.draw(bitmap, in: rect)
             context.restoreGState()
             context.saveGState()

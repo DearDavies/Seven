@@ -2,7 +2,7 @@ import AppKit
 import zlib
 
 /// Writes a single continuous zlib stream in bounded IDAT chunks.
-@MainActor enum ScreenshotStreamingPNG {
+enum ScreenshotStreamingPNG {
     static func write(_ image: ScreenshotBandImage, to url: URL, bandHeight: Int = 128) throws {
         let writer = try Writer(image, to: url, bandHeight: bandHeight)
         while try writer.writeNextBand() {}
@@ -11,7 +11,7 @@ import zlib
 
     /// Writes one band of rows per call, so a caller can pause between bands; `thumbnail` also receives each band
     /// scaled down, which avoids decoding the finished file again to make a preview.
-    @MainActor final class Writer {
+    final class Writer {
         private let image: ScreenshotBandImage
         private let file: FileHandle
         private let rowBytes: Int

@@ -1002,10 +1002,28 @@ enum ScreenshotShelfExportAction {
     }
 
     private func copyOutput() -> (output: (image: NSImage, archive: Bool), backing: ScreenshotClipboardBacking?)? {
-        guard !editingFinished, let output = outputForShelfAction(.copy) else { return nil }
+        guard !editingFinished else { return nil }
+        let concealed = concealForExport()
+        guard let output = outputForShelfAction(.copy) else { revealAfterFailedExport(concealed); return nil }
         let result = clipboardWriter(output.image)
-        guard result.copied else { return nil }
+        guard result.copied else { revealAfterFailedExport(concealed); return nil }
         return (output, result.backing)
+    }
+
+    /// Hides the editor and its visible panels before rendering the output, so confirming dismisses the interface at once.
+    /// Rendering reads the document, not the windows, and the windows close right after a successful export.
+    private func concealForExport() -> [NSWindow] {
+        guard !isPinEditing, let window, window.isVisible else { return [] }
+        let visible = [window, toolbarPanel, sizePanel].compactMap { $0 }.filter(\.isVisible)
+        visible.reversed().forEach { $0.orderOut(nil) }
+        CATransaction.flush()
+        return visible
+    }
+
+    private func revealAfterFailedExport(_ concealed: [NSWindow]) {
+        guard !editingFinished, let window, concealed.contains(window) else { return }
+        window.makeKeyAndOrderFront(nil)
+        concealed.filter { $0 !== window }.forEach { $0.orderFront(nil) }
     }
 
     @objc private func copyImage() {

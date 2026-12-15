@@ -570,8 +570,10 @@ enum ScreenshotEditorGeometry {
     static func bandImage(base: NSImage, strokes: [ScreenshotEditorStroke], effects: ScreenshotEditorEffects,
                           effectOrigin: CGPoint, cornerRadiusPixels: CGFloat, forceBands: Bool = false) -> NSImage? {
         guard let source = ScreenshotBandImage.rasterSource(base, minimumPixels: forceBands ? 0 : 12_000_000) else { return nil }
+        // Without strokes the closure only clips and draws the source, so it inherits the source's thread safety.
         return ScreenshotBandImage(width: source.width, height: source.height, size: source.size,
-                                   drawMargin: strokes.isEmpty ? 0 : 128) { context in
+                                   drawMargin: strokes.isEmpty ? 0 : 128,
+                                   rendersOffMainActor: strokes.isEmpty && source.rendersOffMainActor) { context in
             context.saveGState()
             defer { context.restoreGState() }
             context.scaleBy(x: CGFloat(source.width) / source.size.width, y: CGFloat(source.height) / source.size.height)

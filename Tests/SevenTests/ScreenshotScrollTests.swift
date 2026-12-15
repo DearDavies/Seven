@@ -754,6 +754,21 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(request.target.identity, target.identity)
     }
 
+    @MainActor func testCopyingWithoutAnyCapturedFrameClosesAndReportsTheFailure() async throws {
+        _ = NSApplication.shared
+        let delivered = expectation(description: "没有帧时不能交付空图")
+        delivered.isInverted = true
+        let reported = expectation(description: "界面已收起时用提示框报告失败")
+        let controller = ScreenshotScrollWindowController(rect: CGRect(x: 0, y: 0, width: 100, height: 80), capture: { _, _ in nil }) { _ in
+            delivered.fulfill()
+        }
+        controller.presentUnavailableScreenshot = { reported.fulfill() }
+        defer { controller.close() }
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("copyImage"), to: controller, from: nil))
+        await fulfillment(of: [reported, delivered], timeout: 1)
+        XCTAssertFalse(controller.isCapturing)
+    }
+
     @MainActor func testFinishingWithoutAnyCapturedFrameShowsFailureAndKeepsCancelAvailable() async throws {
         _ = NSApplication.shared
         let delivered = expectation(description: "没有帧时不能交付空图")

@@ -390,4 +390,70 @@ import XCTest
         let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
         XCTAssertEqual(pastedBytes, archivedBytes)
     }
+
+    func testBandedCopySharesOneEncodeWithShelfAndKeepsExactPixels() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let directory = FileManager.default.temporaryDirectory.appending(path: "Seven-ShelfBands-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ScreenshotShelfStore(directory: directory, freeBytes: { _ in 10 * 1_024 * 1_024 * 1_024 })
+        let (bands, _) = try makeFixture()
+        XCTAssertTrue(bands.rendersOffMainActor)
+
+        let result = ScreenshotPasteboard.copyWithBacking(bands.makeImage(), to: pasteboard)
+        XCTAssertTrue(result.copied)
+        let backing = try XCTUnwrap(result.backing, "Captured bands must share one encode between the pasteboard and the shelf")
+        store.enqueue(backing)
+        await store.waitForWrites()
+
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertNotNil(backing.encodedThumbnail)
+        let entryID = try XCTUnwrap(store.entries.first?.id)
+        let record = directory.appending(path: entryID.uuidString)
+        let archivedBytes = try Data(contentsOf: record.appending(path: "Image.png"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: record.appending(path: "Thumbnail.png").path))
+        let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(pastedBytes, archivedBytes)
+        XCTAssertEqual(SHA256.hash(data: Data(try pixels(pastedBytes))),
+                       SHA256.hash(data: Data(try pixels(encode(bands, bandHeight: 17)))))
+    }
+
+    func testAnnotatedBandsStayOnTheMainActorExportPath() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let (bands, _) = try makeFixture()
+        let tiled = bands.makeImage()
+        let line = ScreenshotEditorStroke(id: UUID(), tool: .line, start: CGPoint(x: 5, y: 9), end: CGPoint(x: 42, y: 65),
+                                         color: .orange, width: 3, opacity: 1)
+        let annotated = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(base: tiled, strokes: [line],
+            effects: ScreenshotEditorEffects(base: tiled), effectOrigin: .zero, cornerRadiusPixels: 0))
+        let annotatedBands = try XCTUnwrap(annotated.screenshotBands)
+        XCTAssertFalse(annotatedBands.rendersOffMainActor)
+        let plain = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(base: tiled, strokes: [],
+            effects: ScreenshotEditorEffects(base: tiled), effectOrigin: .zero, cornerRadiusPixels: 9)?.screenshotBands)
+        XCTAssertTrue(plain.rendersOffMainActor)
+
+        let result = ScreenshotPasteboard.copyWithBacking(annotated, to: pasteboard)
+        XCTAssertTrue(result.copied)
+        XCTAssertNil(result.backing)
+        let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(SHA256.hash(data: Data(try pixels(pastedBytes))),
+                       SHA256.hash(data: Data(try pixels(encode(annotatedBands, bandHeight: 17)))))
+    }
+
+    func testConcurrentReadersReceiveTheSamePNG() async throws {
+        let backing = ScreenshotClipboardBacking(raster: try makeRaster(width: 640, height: 480),
+                                                 size: CGSize(width: 320, height: 240), compactionDelay: .zero)
+        let results = await withTaskGroup(of: Data?.self) { group in
+            for _ in 0..<8 { group.addTask { backing.obtainPNGData() } }
+            var collected: [Data?] = []
+            for await data in group { collected.append(data) }
+            return collected
+        }
+        let first = try XCTUnwrap(results.first ?? nil)
+        XCTAssertEqual(results.count, 8)
+        XCTAssertTrue(results.allSatisfy { $0 == first })
+        XCTAssertFalse(backing.hasRawRaster)
+        XCTAssertEqual(try pixels(first).count, 640 * 480 * 4)
+    }
 }

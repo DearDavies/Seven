@@ -1,7 +1,18 @@
 import AppKit
 import CoreGraphics
 
-enum ScreenshotScrollAction: Equatable { case edit, copy, save, ocr, pin, deliver(ScreenshotDeliveryRequest) }
+enum ScreenshotScrollAction: Equatable {
+    case edit, copy, save, ocr, pin, deliver(ScreenshotDeliveryRequest)
+
+    /// Copy and delivery hand the stitched image straight to the pasteboard, so the capture interface can leave at once
+    /// and the editor never has to appear.
+    var outputsWithoutEditor: Bool {
+        switch self {
+        case .copy, .deliver: true
+        case .edit, .save, .ocr, .pin: false
+        }
+    }
+}
 
 @MainActor protocol ScreenshotScrollEventMonitoring {
     func addGlobal(matching mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> Void) -> Any?
@@ -72,6 +83,9 @@ private actor ScreenshotScrollProcessor {
     private(set) var sharingServiceActive=false
     private var sharingTask:Task<Void,Never>?
     private let playCompletionSound:()->Void
+    /// Shown when an output that already hid the interface has nothing to deliver.
+    var presentUnavailableScreenshot: () -> Void
+    private var interfaceConcealed = false
     private let toolbarPreferences:ScreenshotToolbarPreferences
     private var toolbarObserver:NSObjectProtocol?
     private var actionButtons:[ScreenshotToolbarAction:NSButton]=[:]
@@ -115,6 +129,7 @@ private actor ScreenshotScrollProcessor {
          completed: @escaping (NSImage) -> Void) {
         self.events = events ?? ScreenshotScrollSystemEvents()
         playCompletionSound=capture == nil ? {if ScreenshotCapturePreferences(defaults:.standard).completionSound {ScreenshotCompletionSound.play()}}:{}
+        presentUnavailableScreenshot = capture == nil ? { Self.presentUnavailableScreenshotAlert() } : {}
         self.toolbarPreferences=toolbarPreferences ?? (capture == nil ? .shared:ScreenshotToolbarPreferences())
         self.rect = rect; self.sessionID = sessionID; self.completed = completed
         trace = diagnostics ?? (capture == nil ? ScreenshotScrollTrace.start(defaults: .standard) : nil)
@@ -612,6 +627,7 @@ private actor ScreenshotScrollProcessor {
     private func finish(_ action: ScreenshotScrollAction) {
         guard !stopped else { return }
         stopped = true; outputAction = action; removeInputs()
+        if action.outputsWithoutEditor { concealInterface() }
         toolbar.deliveryButtons.setBusy(true)
         toolbar.options.insertArrangedSubview(progress, at: 0)
         progress.startAnimation(nil); setStatus(.key("finishingScrollingScreenshot")); outputButtons.forEach { $0.isEnabled = false }
@@ -647,7 +663,7 @@ private actor ScreenshotScrollProcessor {
             self.progress.stopAnimation(nil)
             self.toolbar.options.removeArrangedSubview(self.progress); self.progress.removeFromSuperview()
             if let content {
-                if let window = self.window {
+                if !action.outputsWithoutEditor, let window = self.window {
                     let quartz = CGRect(x: self.screenFrame.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0)-self.screenFrame.maxY, width: self.screenFrame.width, height: self.screenFrame.height)
                     if let background = self.captureBackground(quartz, CGWindowID(window.windowNumber)) { self.backgroundFrame = .init(screenFrame: self.screenFrame, image: background) }
                 }
@@ -660,11 +676,30 @@ private actor ScreenshotScrollProcessor {
                 self.close()
             } else {
                 if case .deliver(let request) = action { request.cancel() }
-                self.setStatus(.key("noScreenshotIsAvailableExitAndSelect"), error: true)
+                if self.interfaceConcealed {
+                    let present = self.presentUnavailableScreenshot
+                    self.close()
+                    present()
+                } else {
+                    self.setStatus(.key("noScreenshotIsAvailableExitAndSelect"), error: true)
+                }
             }
         }
     }
     @objc private func cancelCapture() { close() }
+    private func concealInterface() {
+        interfaceConcealed = true
+        for panel in [toolbarPanel, statusPanel, previewPanel] { panel.orderOut(nil) }
+        window?.orderOut(nil)
+        CATransaction.flush()
+    }
+    private static func presentUnavailableScreenshotAlert() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.text("noScreenshotIsAvailableExitAndSelect")
+        alert.addButton(withTitle: L10n.text("ok"))
+        AppAlert.runModal(alert)
+    }
     override func close() { cleanUp(); super.close() }
     func windowWillClose(_ notification: Notification) { cleanUp() }
     private func cleanUp() {

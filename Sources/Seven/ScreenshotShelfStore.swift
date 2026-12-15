@@ -432,7 +432,7 @@ final class ScreenshotShelfStore: ObservableObject {
         return bytes + (try fileSize(thumbnailURL))
     }
 
-    nonisolated private static let thumbnailSide = 384
+    nonisolated private static let thumbnailSide = ScreenshotClipboardBacking.thumbnailSide
 
     nonisolated static func prepare(_ backing: ScreenshotClipboardBacking, stage: URL, limit: Int) async throws -> Int {
         try Task.checkCancellation()
@@ -442,6 +442,11 @@ final class ScreenshotShelfStore: ObservableObject {
         try pngData.write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.fileSystemPath)
         try Task.checkCancellation()
+        if let thumbnail = backing.encodedThumbnail {
+            let thumbnailURL = stage.appending(path: "Thumbnail.png")
+            try writePNG(thumbnail, to: thumbnailURL)
+            return pngData.count + (try fileSize(thumbnailURL))
+        }
         let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
         let source = CGImageSourceCreateWithData(pngData as CFData, noCache as CFDictionary)
         return try writeThumbnail(from: source, stage: stage, imageBytes: pngData.count)

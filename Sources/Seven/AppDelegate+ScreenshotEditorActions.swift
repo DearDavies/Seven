@@ -80,7 +80,8 @@ extension AppDelegate {
             self.configureScreenshotEditor(result, source: .scrollingScreenshot, deliveryTargets: deliveryTargets)
             result.onDeliveryCopy = { [weak self] in self?.frozenScreenshotCapture.rememberArea(rect, on: screen) }
             let action = capture.outputAction
-            self.presentScreenshotEditor(result); result.performScrollAction(action)
+            if !action.outputsWithoutEditor { self.presentScreenshotEditor(result) }
+            result.performScrollAction(action)
         }
         controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         scrollCapture = controller
