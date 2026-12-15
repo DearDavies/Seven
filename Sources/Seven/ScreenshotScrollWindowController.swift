@@ -663,11 +663,30 @@ private actor ScreenshotScrollProcessor {
         return (preferences.directory, preferences.format)
     }
     /// Shows the save panel and reports the chosen file, or nil when cancelled; returns a way to dismiss the panel.
+    /// A cancel is reported only once the panel has left the screen: the capture stream does not exclude it, so
+    /// resuming during its closing animation would stitch the panel into the image.
     var chooseSaveFile: (ScreenshotSaveFormat, @escaping (URL?) -> Void) -> () -> Void = { format, chosen in
         let panel = ScreenshotSaving.makePanel(parent: nil, format: format)
         NSApp.activate(ignoringOtherApps: true)
-        panel.begin { chosen($0 == .OK ? panel.url : nil) }
+        panel.begin { response in
+            let window = CGWindowID(clamping: max(0, panel.windowNumber))
+            if response == .OK { chosen(panel.url) } else { ScreenshotScrollWindowController.afterLeavingScreen(window) { chosen(nil) } }
+        }
         return { panel.cancel(nil) }
+    }
+    /// Runs `body` once the window is no longer composited on screen, plus one display refresh, waiting at most a second.
+    static func afterLeavingScreen(_ window: CGWindowID, _ body: @escaping @MainActor () -> Void) {
+        let deadline = Date().addingTimeInterval(1)
+        func check() {
+            let info = window == 0 ? [] : (CGWindowListCopyWindowInfo([.optionIncludingWindow], window) as? [[String: Any]] ?? [])
+            let visible = info.contains { ($0[kCGWindowIsOnscreen as String] as? Bool) == true }
+            if visible, Date() < deadline {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { MainActor.assumeIsolated { check() } }
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 30) { MainActor.assumeIsolated { body() } }
+            }
+        }
+        check()
     }
     private var choosingSaveFile = false
     private var dismissSavePanel: (() -> Void)?
