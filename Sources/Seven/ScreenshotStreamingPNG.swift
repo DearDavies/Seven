@@ -212,11 +212,13 @@ enum ScreenshotStreamingPNG {
             guard let data = context.data else { return nil }
             let source = data.assumingMemoryBound(to: UInt8.self)
             let stride = width * 4, rowBytes = stride + 1
-            let filtered = UnsafeMutablePointer<UInt8>.allocate(capacity: rowBytes * rows.count)
-            defer { filtered.deallocate() }
+            // Working memory comes straight from the kernel: segments encode on up to eight cores, and malloc would keep
+            // each core's freed buffers dirty long after the copy.
+            guard let filtered = ScreenshotStreamingPNG.mapPages(rowBytes * rows.count) else { return nil }
+            defer { ScreenshotStreamingPNG.unmapPages(filtered, rowBytes * rows.count) }
             // Straight-alpha rows: the previous row, the current row, then five candidate filtered rows.
-            let scratch = UnsafeMutablePointer<UInt8>.allocate(capacity: stride * 7)
-            defer { scratch.deallocate() }
+            guard let scratch = ScreenshotStreamingPNG.mapPages(stride * 7) else { return nil }
+            defer { ScreenshotStreamingPNG.unmapPages(scratch, stride * 7) }
             var previous = scratch, current = scratch + stride
             let candidates = scratch + 2 * stride
             if rows.lowerBound > 0 {
@@ -280,23 +282,42 @@ enum ScreenshotStreamingPNG {
     /// Raw deflate of one segment; every segment but the last ends with a full flush so the next can start fresh.
     private static func deflateSegment(_ input: UnsafeMutablePointer<UInt8>, count: Int, last: Bool) -> Data? {
         var stream = z_stream()
+        stream.zalloc = { _, items, size in
+            let bytes = Int(items) * Int(size) + 16
+            guard let block = ScreenshotStreamingPNG.mapPages(bytes) else { return nil }
+            UnsafeMutableRawPointer(block).storeBytes(of: bytes, as: Int.self)
+            return UnsafeMutableRawPointer(block + 16)
+        }
+        stream.zfree = { _, address in
+            guard let address else { return }
+            let block = address.assumingMemoryBound(to: UInt8.self) - 16
+            ScreenshotStreamingPNG.unmapPages(block, UnsafeRawPointer(block).load(as: Int.self))
+        }
         guard deflateInit2_(&stream, compressionLevel, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY, ZLIB_VERSION,
                             Int32(MemoryLayout<z_stream>.size)) == Z_OK else { return nil }
         defer { deflateEnd(&stream) }
         let capacity = Int(deflateBound(&stream, uLong(count))) + 64
-        var output = Data(count: capacity)
-        let produced: Int? = output.withUnsafeMutableBytes { buffer in
-            stream.next_in = input
-            stream.avail_in = uInt(count)
-            stream.next_out = buffer.bindMemory(to: UInt8.self).baseAddress
-            stream.avail_out = uInt(capacity)
-            let status = deflate(&stream, last ? Z_FINISH : Z_FULL_FLUSH)
-            guard last ? status == Z_STREAM_END : (status == Z_OK && stream.avail_in == 0 && stream.avail_out > 0) else { return nil }
-            return capacity - Int(stream.avail_out)
-        }
-        guard let produced else { return nil }
-        // A fresh copy, so eight segments in flight do not each keep a worst-case-sized buffer.
-        return output.prefix(produced).withUnsafeBytes { Data($0) }
+        guard let output = mapPages(capacity) else { return nil }
+        defer { unmapPages(output, capacity) }
+        stream.next_in = input
+        stream.avail_in = uInt(count)
+        stream.next_out = output
+        stream.avail_out = uInt(capacity)
+        let status = deflate(&stream, last ? Z_FINISH : Z_FULL_FLUSH)
+        guard last ? status == Z_STREAM_END : (status == Z_OK && stream.avail_in == 0 && stream.avail_out > 0) else { return nil }
+        // Only the produced bytes are kept, so segments in flight do not each hold a worst-case-sized buffer.
+        return Data(bytes: output, count: capacity - Int(stream.avail_out))
+    }
+
+    /// Anonymous pages that `unmapPages` returns to the system at once, unlike malloc's per-core caches.
+    fileprivate static func mapPages(_ count: Int) -> UnsafeMutablePointer<UInt8>? {
+        let address = mmap(nil, max(1, count), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)
+        guard let address, address != MAP_FAILED else { return nil }
+        return address.assumingMemoryBound(to: UInt8.self)
+    }
+
+    fileprivate static func unmapPages(_ address: UnsafeMutablePointer<UInt8>, _ count: Int) {
+        munmap(address, max(1, count))
     }
 
     fileprivate static func straight(_ color: UInt8, alpha: UInt8) -> UInt8 {
