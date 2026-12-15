@@ -42,7 +42,9 @@ enum ScreenshotStreamingPNG {
             file = try FileHandle(forWritingTo: url)
             rowBytes = image.width * 4 + 1
             segmentRows = max(1, min(image.height, bandHeight ?? min(1_024, max(16, 2 * 1024 * 1024 / rowBytes))))
-            parallelism = max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))
+            // Bands that draw on the main actor render each batch there, so their batches stay short for callers that
+            // yield between them.
+            parallelism = max(1, min(image.rendersOffMainActor ? 8 : 2, ProcessInfo.processInfo.activeProcessorCount))
             if let side = thumbnailSide {
                 let scale = min(1, CGFloat(side) / CGFloat(max(image.width, image.height)))
                 thumbnailScale = scale
