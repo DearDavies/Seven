@@ -103,7 +103,7 @@ enum ScreenshotScrollSample: Equatable, Sendable {
 
 /// Diagnostics pass only numbers, fixed categories, and relative coordinates; never screenshot pixels or page text.
 struct ScreenshotScrollMatchInfo: Codable, Sendable {
-    enum Reason: String, Codable { case initial, identical, sizeChanged, noFeatures, noCandidate, overlapRejected, withinRange, extendedTop, extendedBottom, pixelLimit, heightLimit, allocationFailed }
+    enum Reason: String, Codable { case initial, identical, sizeChanged, noFeatures, noCandidate, overlapRejected, withinRange, inPlaceChange, extendedTop, extendedBottom, pixelLimit, heightLimit, allocationFailed }
     enum Reference: String, Codable { case previousFrame, collectedImage, collectedViewport }
     struct Stage: Codable, Sendable {
         let width: Int
@@ -117,6 +117,19 @@ struct ScreenshotScrollMatchInfo: Codable, Sendable {
     var stages: Int?
     var validPixels: Int?
     var badPixels: Int?
+    /// Unchanged textured rows of the scrolling area beside an in-place change, and all of its textured rows.
+    var stillRows: Int?
+    var scrollingRows: Int?
+    /// The collected viewport tried after a failed previous-frame match, whether verified or turned down.
+    var relocation: Relocation?
+    struct Relocation: Codable, Sendable {
+        let position: Int
+        let accepted: Bool
+        let mismatch: Double?
+        let agreedRows: Int?
+        let informativeRows: Int?
+        let largestDisagreement: Int?
+    }
     var roiWidth: Int?
     var roiHeight: Int?
     var reason: Reason = .initial
@@ -151,6 +164,8 @@ struct ScreenshotScrollMatcher {
     private(set) var lower = 0, upper = 0
     private(set) var acceptedFrames = 1
     private(set) var matchInfo = ScreenshotScrollMatchInfo()
+    /// Grayscale rows and columns that have changed while the page scrolled, which excludes fixed bars and sidebars.
+    private var scrollingRows: Range<Int>?, scrollingColumns: Range<Int>?
     var addedHeight: Int { upper-lower }
     var outputHeight: Int { height+addedHeight }
 
@@ -170,15 +185,32 @@ struct ScreenshotScrollMatcher {
             frame.gray.withUnsafeBufferPointer { next in seven_scroll_match_viewport(old.baseAddress,next.baseAddress,Int32(frame.grayWidth),Int32(frame.height)) }
         }
         var referencePosition = position
+        // A video or animation playing on a page that has not moved changes too much of the viewport to count as a small change,
+        // yet the rest of the scrolling area is still exactly where it was; that is not scrolling, so do not look elsewhere for it.
+        if found.status == 2, let still = stillRows(beside: found, in: frame) {
+            matchInfo.stillRows = still.still; matchInfo.scrollingRows = still.total
+            if still.still >= 24, still.still * 4 >= still.total {
+                current = frame; matchInfo.reason = .inPlaceChange; matchInfo.displacement = 0
+                return .unchanged
+            }
+        }
         // Repeating rows can give the previous frame a plausible but wrong offset; also compare against historical viewports,
         // preferring exact revisits or lower-error captured positions rather than recovering only after the previous frame fails outright.
-        if found.status != 0, found.feature_rows == 0, found.score > 0,
-           let relocated = references.locate(frame),
-           found.status != 1 || relocated.match.status == 0 || relocated.match.score < found.score {
-            found = relocated.match
-            referencePosition = relocated.position + Int(found.offset)
-            matchInfo.reference = .collectedViewport
-            matchInfo.referencePosition = referencePosition
+        if found.status != 0, found.feature_rows == 0, found.score > 0 {
+            let located = references.locate(frame, current: current)
+            if let tried = located.found ?? located.rejected {
+                let agreement = tried.agreement
+                matchInfo.relocation = .init(position: tried.position, accepted: located.found != nil,
+                                             mismatch: tried.match.score.isFinite && tried.match.score < .greatestFiniteMagnitude ? Double(tried.match.score) : nil,
+                                             agreedRows: agreement?.agreedRows, informativeRows: agreement?.informativeRows,
+                                             largestDisagreement: agreement?.largestDisagreement)
+            }
+            if let relocated = located.found, found.status != 1 || relocated.match.status == 0 || relocated.match.score < found.score {
+                found = relocated.match
+                referencePosition = relocated.position + Int(found.offset)
+                matchInfo.reference = .collectedViewport
+                matchInfo.referencePosition = referencePosition
+            }
         }
         var history=found.history
         matchInfo.stageHistory=withUnsafeBytes(of:&history) { storage in
@@ -231,12 +263,38 @@ struct ScreenshotScrollMatcher {
                   let updated=contact(Tile(origin:origin,image:image)) else {matchInfo.reason = .allocationFailed;return .noMatch}
             tiles=updated
         }
+        if movement != 0, matchInfo.reference == .previousFrame, found.roi_width > 0, found.roi_height > 0 {
+            let rows = Int(found.roi_y)..<Int(found.roi_y + found.roi_height), columns = Int(found.roi_x)..<Int(found.roi_x + found.roi_width)
+            scrollingRows = scrollingRows.map { min($0.lowerBound, rows.lowerBound)..<max($0.upperBound, rows.upperBound) } ?? rows
+            scrollingColumns = scrollingColumns.map { min($0.lowerBound, columns.lowerBound)..<max($0.upperBound, columns.upperBound) } ?? columns
+        }
         current=frame;position=next;lower=newLower;upper=newUpper
         references.remember(frame, position: position, lower: lower, upper: upper)
         matchInfo.position=position;matchInfo.lower=lower;matchInfo.upper=upper
         matchInfo.reason=added>0 ? (movement<0 ? .extendedTop:.extendedBottom):.withinRange
         if movement != 0 {acceptedFrames+=1}
         return added>0 ? .addedPixels(added):.movedWithinRange
+    }
+    /// Counts textured rows of the learned scrolling area outside the rows that changed since the previous frame; those rows are unchanged.
+    private func stillRows(beside found: SevenScrollMatch, in frame: ScreenshotScrollFrame) -> (still: Int, total: Int)? {
+        guard let rows = scrollingRows, let columns = scrollingColumns, found.roi_height > 0 else { return nil }
+        let changed = Int(found.roi_y)..<Int(found.roi_y + found.roi_height)
+        let width = frame.grayWidth
+        guard columns.upperBound <= width, rows.upperBound <= frame.height else { return nil }
+        var still = 0, total = 0
+        frame.gray.withUnsafeBufferPointer { gray in
+            for y in rows {
+                var low = UInt8.max, high = UInt8.min
+                for x in columns {
+                    let value = gray[y * width + x]
+                    low = min(low, value); high = max(high, value)
+                }
+                guard high - low >= 20 else { continue }
+                total += 1
+                if !changed.contains(y) { still += 1 }
+            }
+        }
+        return (still, total)
     }
     /// Overwrites matching logical row ranges segment by segment while preserving uncovered flanks; never fabricates gaps.
     private func contact(_ incoming:Tile)->[Tile]? {

@@ -67,13 +67,19 @@ struct ScreenshotScrollReferences {
             if let index { snapshots.remove(at: index) }
         }
     }
-    func locate(_ frame: ScreenshotScrollFrame) -> (position: Int, match: SevenScrollMatch)? {
-        guard !snapshots.isEmpty else { return nil }
+    struct Located {
+        let position: Int
+        let match: SevenScrollMatch
+        let agreement: ScreenshotScrollAgreement?
+    }
+    /// Finds a collected viewport for the frame. `current` is the latest live viewport, used to set aside fixed bars that never scroll.
+    /// `rejected` reports the strongest candidate that whole-row verification turned down when none is returned.
+    func locate(_ frame: ScreenshotScrollFrame, current: ScreenshotScrollFrame) -> (found: Located?, rejected: Located?) {
+        guard !snapshots.isEmpty else { return (nil, nil) }
         let gray = frame.gray
         // Match exact revisits first so sticky headers or coarse pruning cannot pick a false offset.
         if let exact = snapshots.first(where: { $0.gray == gray }) {
-            let match = SevenScrollMatch()
-            return (exact.position, match)
+            return (Located(position: exact.position, match: SevenScrollMatch(), agreement: nil), nil)
         }
         let query = sketch(gray)
         let ranked = snapshots.map { snapshot -> (Snapshot, Float) in
@@ -84,8 +90,9 @@ struct ScreenshotScrollReferences {
             }
             return (snapshot, score)
         }.sorted { $0.1 < $1.1 }
+        let margins = ScreenshotScrollAgreement.fixedMargins(current.gray, gray, width: width, height: height)
         // Thumbnails do not decide the final offset; they pick only three candidates to avoid serially scanning dozens of full-height frames on a miss.
-        var best: (position: Int, match: SevenScrollMatch)?
+        var best: Located?, rejected: Located?
         for (snapshot, _) in ranked.prefix(3) {
             let match = snapshot.gray.withUnsafeBufferPointer { old in
                 gray.withUnsafeBufferPointer { next in
@@ -95,10 +102,91 @@ struct ScreenshotScrollReferences {
             // Cursor or scrollbar flicker in the same viewport can create a tiny ROI; reuse the kernel's zero-offset check,
             // so an already-captured position is not discarded merely because pixels are not byte-identical.
             guard match.status == 0 || match.status == 1 else { continue }
-            if match.score < (best?.match.score ?? .greatestFiniteMagnitude) {
-                best = (snapshot.position - Int(match.offset), match)
+            // The kernel can settle on a few shared rows, such as the avatar and action bar every feed card repeats.
+            // Accept a collected viewport only when its rows agree across the whole overlap, apart from regions that are playing.
+            let agreement = ScreenshotScrollAgreement(old: snapshot.gray, new: gray, width: width, height: height,
+                                                      offset: Int(match.offset), margins: margins)
+            let candidate = Located(position: snapshot.position - Int(match.offset), match: match, agreement: agreement)
+            guard agreement.accepted else {
+                if agreement.agreedRows > (rejected?.agreement?.agreedRows ?? -1) { rejected = candidate }
+                continue
+            }
+            if match.score < (best?.match.score ?? .greatestFiniteMagnitude) { best = candidate }
+        }
+        return (best, best == nil ? rejected : nil)
+    }
+}
+
+/// Row-level evidence that a frame shows a collected viewport at a given offset.
+struct ScreenshotScrollAgreement: Sendable {
+    let agreedRows: Int
+    let informativeRows: Int
+    /// The longest run of disagreeing rows, with untextured rows not breaking it.
+    let largestDisagreement: Int
+
+    /// Rows count only when nearly every column agrees, so a row that shares an avatar but not its text does not count.
+    /// A real revisit disagrees only where something plays, which is one block; set that aside and the rest must agree.
+    /// A shared card bar agrees on a few rows and leaves disagreement on both sides of it, or covers too little of the overlap.
+    var accepted: Bool {
+        let remaining = informativeRows - largestDisagreement
+        return agreedRows >= min(24, informativeRows) && agreedRows * 100 >= remaining * 85 && agreedRows * 5 >= informativeRows
+    }
+
+    /// Leading and trailing rows identical in two live viewports at the same place: fixed bars that never scroll.
+    static func fixedMargins(_ a: [UInt8], _ b: [UInt8], width: Int, height: Int) -> (top: Int, bottom: Int) {
+        guard a.count == width * height, b.count == a.count else { return (0, 0) }
+        return a.withUnsafeBufferPointer { a in
+            b.withUnsafeBufferPointer { b in
+                let limit = height / 3
+                var top = 0, bottom = 0
+                while top < limit, rowAgrees(a, top, b, top, width) { top += 1 }
+                while bottom < limit, rowAgrees(a, height - 1 - bottom, b, height - 1 - bottom, width) { bottom += 1 }
+                return (top, bottom)
             }
         }
-        return best
+    }
+
+    init(old: [UInt8], new: [UInt8], width: Int, height: Int, offset: Int, margins: (top: Int, bottom: Int)) {
+        var agreed = 0, informative = 0, run = 0, largest = 0
+        if old.count == width * height, new.count == old.count {
+            // Old row y shows the same content as new row y + offset.
+            let first = max(margins.top, margins.top - offset, 0)
+            let end = min(height - margins.bottom, height - margins.bottom - offset, height)
+            old.withUnsafeBufferPointer { a in
+                new.withUnsafeBufferPointer { b in
+                    for y in first..<max(first, end) {
+                        guard Self.textured(a, y, width) || Self.textured(b, y + offset, width) else { continue }
+                        informative += 1
+                        if Self.rowAgrees(a, y, b, y + offset, width) {
+                            agreed += 1; run = 0
+                        } else {
+                            run += 1; largest = max(largest, run)
+                        }
+                    }
+                }
+            }
+        }
+        agreedRows = agreed
+        informativeRows = informative
+        largestDisagreement = largest
+    }
+
+    private static func textured(_ pixels: UnsafeBufferPointer<UInt8>, _ y: Int, _ width: Int) -> Bool {
+        var low = UInt8.max, high = UInt8.min
+        for x in y * width..<(y + 1) * width {
+            low = min(low, pixels[x]); high = max(high, pixels[x])
+            if high - low >= 20 { return true }
+        }
+        return false
+    }
+
+    private static func rowAgrees(_ a: UnsafeBufferPointer<UInt8>, _ ay: Int, _ b: UnsafeBufferPointer<UInt8>, _ by: Int, _ width: Int) -> Bool {
+        let allowed = width / 16
+        var bad = 0
+        for x in 0..<width where abs(Int(a[ay * width + x]) - Int(b[by * width + x])) > 10 {
+            bad += 1
+            if bad > allowed { return false }
+        }
+        return true
     }
 }
