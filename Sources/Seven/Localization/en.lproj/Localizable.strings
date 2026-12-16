@@ -835,3 +835,7 @@
 "screenRecording.error.emptyRecording" = "No video frames were captured.";
 "screenRecording.error.writerFailed" = "Could not create the recording file. Check available disk space and try again.";
 "screenRecording.error.exportFailed" = "Could not export the recording. Please try again.";
+"settings.group.captureAndRecording" = "Capture & Recording";
+"screenRecording.settingsTitle" = "Screen Recording Settings";
+"screenRecording.recordingGroup" = "Recording";
+"screenRecording.exportGroup" = "Export";

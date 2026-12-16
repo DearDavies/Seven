@@ -21,33 +21,43 @@ enum ScreenRecordingDelivery {
         return (pasteboard.changeCount, staged)
     }
 
-    /// Saves the exported recording following Seven's screenshot save location preference (fixed folder or save panel).
+    /// Resolves the save destination non-blockingly and writes off the main actor so the save panel never deadlocks the UI.
     static func save(
         artifact: ScreenRecordingExportArtifact,
         preferences: ScreenshotSavePreferences = ScreenshotSavePreferences(defaults: .standard),
-        presentingWindow: NSWindow? = nil
-    ) throws -> URL? {
+        presentingWindow: NSWindow? = nil,
+        completed: @escaping @MainActor (Result<URL?, Error>) -> Void
+    ) {
         let filename = ScreenRecordingFormatting.defaultFilename(format: artifact.format)
+        let sourceURL = artifact.url
+
         if let directory = preferences.directory {
-            let destination = uniqueFileURL(in: directory, filename: filename)
-            try copyArtifact(from: artifact.url, to: destination)
-            return destination
+            ScreenshotSaveQueue.run({
+                let destination = uniqueFileURL(in: directory, filename: filename)
+                try copyArtifact(from: sourceURL, to: destination, overwrite: false)
+                return destination as URL?
+            }, completion: completed)
+            return
         }
 
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = filename
         panel.allowedContentTypes = [artifact.format == .gif ? .gif : .mpeg4Movie]
-        if let presentingWindow {
-            panel.level = NSWindow.Level(rawValue: presentingWindow.level.rawValue + 1)
-        }
+        panel.level = NSWindow.Level(rawValue: (presentingWindow?.level.rawValue ?? 0) + 2)
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let destination = panel.url else { return nil }
-        if FileManager.default.fileExists(atPath: destination.fileSystemPath) {
-            try FileManager.default.removeItem(at: destination)
+        panel.begin { response in
+            MainActor.assumeIsolated {
+                guard response == .OK, let destination = panel.url else {
+                    completed(.success(nil))
+                    return
+                }
+                ScreenshotSaveQueue.run({
+                    try copyArtifact(from: sourceURL, to: destination, overwrite: true)
+                    return destination as URL?
+                }, completion: completed)
+            }
         }
-        try copyArtifact(from: artifact.url, to: destination)
-        return destination
     }
 
     nonisolated static func uniqueFileURL(in directory: URL, filename: String) -> URL {
@@ -63,9 +73,12 @@ enum ScreenRecordingDelivery {
         return directory.appending(path: "\(stem)-\(UUID().uuidString.prefix(6)).\(ext)")
     }
 
-    private static func copyArtifact(from source: URL, to destination: URL) throws {
+    nonisolated private static func copyArtifact(from source: URL, to destination: URL, overwrite: Bool) throws {
         let files = FileManager.default
         try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if overwrite, files.fileExists(atPath: destination.fileSystemPath) {
+            try files.removeItem(at: destination)
+        }
         try files.copyItem(at: source, to: destination)
     }
 

@@ -142,11 +142,6 @@ extension AppDelegate {
     func presentScreenRecordingPreview(_ clip: ScreenRecordingClip, deliveryTargets: [ScreenshotDeliveryTarget]) {
         let controller = ScreenRecordingPreviewWindowController(
             clip: clip,
-            onRestart: { [weak self] rect in
-                guard let self else { return }
-                self.screenRecordingPreview = nil
-                self.startScreenRecording(in: rect, deliveryTargets: deliveryTargets)
-            },
             onFinished: { [weak self] in
                 self?.screenRecordingPreview = nil
             }

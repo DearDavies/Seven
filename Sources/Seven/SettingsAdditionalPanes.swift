@@ -9,7 +9,6 @@ extension SettingsView {
                 SettingsShortcutRow(title:L10n.text("captureFullScreen"),manager:fullCaptureHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingFullCaptureShortcut)
                 SettingsShortcutRow(title:L10n.text("capture.previousArea"),manager:previousCaptureHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingPreviousCaptureShortcut)
                 SettingsShortcutRow(title:L10n.text("scrollingScreenshot"),manager:imageEntryShortcuts.scroll,allManagers:allHotKeyManagers,isRecording:$recordingLongCaptureShortcut)
-                SettingsShortcutRow(title:L10n.text("screenRecording.title"),manager:imageEntryShortcuts.record,allManagers:allHotKeyManagers,isRecording:$recordingScreenRecordingShortcut)
                 SettingsShortcutRow(title:L10n.text("openLocalImage2"),manager:imageEntryShortcuts.file,allManagers:allHotKeyManagers,isRecording:$recordingLocalImageShortcut)
                 SettingsShortcutRow(title:L10n.text("openClipboardImage"),manager:imageEntryShortcuts.clipboard,allManagers:allHotKeyManagers,isRecording:$recordingClipboardImageShortcut)
                 if let screenshotShelfPreferences, let screenshotShelfHotKey {
@@ -40,7 +39,6 @@ extension SettingsView {
                 SettingsToggleRow(L10n.text("showCrosshair"),isOn:$showScreenshotCrosshair)
                 SettingsToggleRow(L10n.text("showMagnifier"),isOn:$showScreenshotMagnifier)
                 SettingsToggleRow(L10n.text("showScreenshotShortcuts"),isOn:$showScreenshotHints,explanation:L10n.text("showsAShortcutCardInTheLower"))
-                SettingsToggleRow(L10n.text("screenRecording.countdown"),isOn:$screenRecordingCountdownEnabled)
             }
             SettingsGroup(L10n.text("actions")) {
                 smartSelectionToggle($smartSelectionEnabled)
@@ -48,6 +46,29 @@ extension SettingsView {
             }
         }.onChange(of:screenshotSaveLocation) {oldValue,newValue in
             if newValue == .folder,!chooseScreenshotSaveFolder() {screenshotSaveLocation=oldValue}
+        }
+    }
+
+    var screenRecordingPane: some View {
+        SettingsForm {
+            SettingsGroup(L10n.text("keyboardShortcuts")) {
+                SettingsShortcutRow(
+                    title: L10n.text("screenRecording.title"),
+                    manager: imageEntryShortcuts.record,
+                    allManagers: allHotKeyManagers,
+                    isRecording: $recordingScreenRecordingShortcut
+                )
+            }
+            SettingsGroup(L10n.text("screenRecording.recordingGroup")) {
+                SettingsToggleRow(L10n.text("screenRecording.countdown"), isOn: $screenRecordingCountdownEnabled)
+            }
+            SettingsGroup(L10n.text("screenRecording.exportGroup")) {
+                SettingsPickerRow(L10n.text("screenRecording.gifQuality"), selection: $screenRecordingGIFQuality) {
+                    ForEach(ScreenRecordingGIFQuality.allCases) { tier in
+                        Text(tier.title).tag(tier)
+                    }
+                }
+            }
         }
     }
 

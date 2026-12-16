@@ -835,3 +835,7 @@
 "screenRecording.error.emptyRecording" = "本次錄影沒有可儲存的畫面。";
 "screenRecording.error.writerFailed" = "無法建立錄影檔案，請檢查磁碟空間後重試。";
 "screenRecording.error.exportFailed" = "匯出錄影失敗，請重試。";
+"settings.group.captureAndRecording" = "截圖與錄影";
+"screenRecording.settingsTitle" = "錄影設定";
+"screenRecording.recordingGroup" = "錄製";
+"screenRecording.exportGroup" = "匯出";

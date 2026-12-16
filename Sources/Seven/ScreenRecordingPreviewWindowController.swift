@@ -8,7 +8,6 @@ import QuartzCore
 final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindowDelegate, ThemeApplying {
     let clip: ScreenRecordingClip
     private let preferences: ScreenRecordingPreferences
-    private let onRestart: (CGRect) -> Void
     private let onFinished: () -> Void
 
     private var format: ScreenRecordingExportFormat
@@ -32,13 +31,13 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let surface = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
     private let videoContainer: ScreenRecordingVideoStageView
     private let trimBar = ScreenRecordingTrimBar()
+    private let trimMetadataContainer = NSView()
     private let trimInfoLabel = NSTextField(labelWithString: "")
     private let sizeSpinner = NSProgressIndicator()
     private let audioNoticeLabel = NSTextField(labelWithString: "")
 
-    private let formatControl = NSSegmentedControl(labels: ["MP4", "GIF"], trackingMode: .selectOne, target: nil, action: nil)
+    private let formatControl = SlidingSegmentedControl(size: .regular)
     private let gifQualityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let restartButton: ScreenshotToolbarButton
     private let deliveryButtons = ScreenshotDeliveryButtons()
     private let deliveryDivider = ScreenshotToolbarDivider()
     private let saveButton: ScreenshotToolbarButton
@@ -50,12 +49,10 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     init(
         clip: ScreenRecordingClip,
         preferences: ScreenRecordingPreferences = ScreenRecordingPreferences(),
-        onRestart: @escaping (CGRect) -> Void,
         onFinished: @escaping () -> Void = {}
     ) {
         self.clip = clip
         self.preferences = preferences
-        self.onRestart = onRestart
         self.onFinished = onFinished
 
         self.format = preferences.defaultExportFormat(hasAudio: clip.hasAudio)
@@ -66,12 +63,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         self.player = AVPlayer(playerItem: item)
         self.videoContainer = ScreenRecordingVideoStageView(player: player)
 
-        self.restartButton = ScreenshotToolbarButton(
-            symbol: "arrow.counterclockwise",
-            title: L10n.text("screenRecording.restart"),
-            target: nil,
-            action: nil
-        )
         self.saveButton = ScreenshotToolbarButton(
             symbol: "square.and.arrow.down",
             title: L10n.text("save"),
@@ -153,7 +144,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     func refreshInterfaceLanguage() {
         window?.title = L10n.text("screenRecording.previewTitle")
-        restartButton.updateLocalizedLabel(L10n.text("screenRecording.restart"))
         saveButton.updateLocalizedLabel(L10n.text("save"))
         copyButton.updateLocalizedLabel(L10n.text("copy"))
         closeButton.updateLocalizedLabel(L10n.text("close"))
@@ -221,7 +211,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         videoContainer.setContentHuggingPriority(.defaultLow, for: .vertical)
         videoContainer.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
-        // Trim row: timeline bar + duration & size readout.
+        // Trim row: flexible timeline bar + fixed-width metadata slot so changing size text never shifts the timeline.
         let trimRow = NSStackView()
         trimRow.orientation = .horizontal
         trimRow.alignment = .centerY
@@ -229,6 +219,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         trimRow.translatesAutoresizingMaskIntoConstraints = false
 
         trimBar.translatesAutoresizingMaskIntoConstraints = false
+        trimBar.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        trimBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         trimBar.trim = trim
         trimBar.onTrimChanged = { [weak self] updated, dragging, seekTarget in
             self?.handleTrimChange(updated, dragging: dragging, seekTarget: seekTarget)
@@ -236,6 +228,13 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         trimBar.onScrub = { [weak self] seconds in
             self?.seek(to: seconds)
         }
+
+        trimMetadataContainer.translatesAutoresizingMaskIntoConstraints = false
+        let metadataStack = NSStackView()
+        metadataStack.orientation = .horizontal
+        metadataStack.alignment = .centerY
+        metadataStack.spacing = Design.Space.xs
+        metadataStack.translatesAutoresizingMaskIntoConstraints = false
 
         sizeSpinner.style = .spinning
         sizeSpinner.controlSize = .small
@@ -245,36 +244,47 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
         trimInfoLabel.font = Design.ScreenRecording.metadataFont
         trimInfoLabel.alignment = .right
-        trimInfoLabel.setContentHuggingPriority(.required, for: .horizontal)
-        trimInfoLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        trimInfoLabel.lineBreakMode = .byTruncatingTail
+
+        metadataStack.addArrangedSubview(sizeSpinner)
+        metadataStack.addArrangedSubview(trimInfoLabel)
+        trimMetadataContainer.addSubview(metadataStack)
+        NSLayoutConstraint.activate([
+            trimMetadataContainer.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.trimMetadataWidth),
+            metadataStack.trailingAnchor.constraint(equalTo: trimMetadataContainer.trailingAnchor),
+            metadataStack.leadingAnchor.constraint(greaterThanOrEqualTo: trimMetadataContainer.leadingAnchor),
+            metadataStack.centerYAnchor.constraint(equalTo: trimMetadataContainer.centerYAnchor),
+            trimMetadataContainer.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight)
+        ])
 
         trimRow.addArrangedSubview(trimBar)
-        trimRow.addArrangedSubview(sizeSpinner)
-        trimRow.addArrangedSubview(trimInfoLabel)
+        trimRow.addArrangedSubview(trimMetadataContainer)
 
         // Audio notice (shown only when switching a microphone recording to GIF).
         audioNoticeLabel.font = Design.Text.note.nsFont
         audioNoticeLabel.isHidden = true
 
-        // Bottom controls row.
+        // Bottom controls row using Seven's custom SlidingSegmentedControl.
         let controlsRow = NSStackView()
         controlsRow.orientation = .horizontal
         controlsRow.alignment = .centerY
         controlsRow.spacing = Design.ScreenRecording.controlSpacing
         controlsRow.translatesAutoresizingMaskIntoConstraints = false
 
-        formatControl.segmentStyle = .rounded
-        formatControl.controlSize = .small
-        formatControl.selectedSegment = format == .mp4 ? 0 : 1
-        formatControl.target = self
-        formatControl.action = #selector(formatChanged)
+        formatControl.segmentCount = 2
+        formatControl.trackingMode = .selectOne
+        formatControl.widthMode = .equal
+        formatControl.setLabel("MP4", forSegment: 0)
+        formatControl.setLabel("GIF", forSegment: 1)
+        formatControl.setSelectedSegment(format == .mp4 ? 0 : 1, animated: false)
+        formatControl.onSelectionChange = { [weak self] index in
+            self?.selectFormat(index: index)
+        }
 
         gifQualityPopup.controlSize = .small
         gifQualityPopup.target = self
         gifQualityPopup.action = #selector(gifQualityChanged)
 
-        restartButton.target = self
-        restartButton.action = #selector(restartClicked)
         saveButton.target = self
         saveButton.action = #selector(saveClicked)
         copyButton.target = self
@@ -292,7 +302,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         for view in [
-            formatControl, gifQualityPopup, restartButton,
+            formatControl, gifQualityPopup,
             spacer,
             deliveryButtons, deliveryDivider,
             saveButton, copyButton, closeButton
@@ -333,7 +343,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     private func updateFormatUI() {
-        formatControl.selectedSegment = format == .mp4 ? 0 : 1
+        formatControl.setSelectedSegment(format == .mp4 ? 0 : 1, animated: false)
         gifQualityPopup.isHidden = format != .gif
         audioNoticeLabel.isHidden = !(clip.hasAudio && format == .gif)
         player.isMuted = format == .gif
@@ -510,12 +520,14 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     // MARK: - Actions
 
-    @objc private func formatChanged() {
-        let next: ScreenRecordingExportFormat = formatControl.selectedSegment == 1 ? .gif : .mp4
+    private func selectFormat(index: Int) {
+        let next: ScreenRecordingExportFormat = index == 1 ? .gif : .mp4
         guard next != format else { return }
         format = next
         preferences.rememberFormatIfSilent(next, hasAudio: clip.hasAudio)
-        updateFormatUI()
+        gifQualityPopup.isHidden = format != .gif
+        audioNoticeLabel.isHidden = !(clip.hasAudio && format == .gif)
+        player.isMuted = format == .gif
         scheduleExport()
     }
 
@@ -548,21 +560,37 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     @objc private func saveClicked() {
+        let wasPlaying = isPlaying
+        player.pause()
         setControlsEnabled(false)
         Task { @MainActor [weak self] in
             guard let self, !self.cleanedUp else { return }
             do {
                 let artifact = try await self.resolveCurrentArtifact()
-                if let _ = try ScreenRecordingDelivery.save(artifact: artifact, presentingWindow: self.window) {
-                    ScreenRecordingDelivery.playCompletionSoundIfEnabled()
-                    self.close()
-                } else {
-                    self.setControlsEnabled(true)
+                guard !self.cleanedUp else { return }
+                ScreenRecordingDelivery.save(artifact: artifact, presentingWindow: self.window) { [weak self] result in
+                    guard let self, !self.cleanedUp else { return }
+                    switch result {
+                    case .success(let savedURL):
+                        if savedURL != nil {
+                            ScreenRecordingDelivery.playCompletionSoundIfEnabled()
+                            self.close()
+                        } else {
+                            self.setControlsEnabled(true)
+                            if wasPlaying { self.player.play() }
+                        }
+                    case .failure(let error):
+                        self.setControlsEnabled(true)
+                        if wasPlaying { self.player.play() }
+                        self.showError(error)
+                    }
                 }
             } catch is CancellationError {
                 self.setControlsEnabled(true)
+                if wasPlaying { self.player.play() }
             } catch {
                 self.setControlsEnabled(true)
+                if wasPlaying { self.player.play() }
                 self.showError(error)
             }
         }
@@ -595,12 +623,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
     }
 
-    @objc private func restartClicked() {
-        let rect = clip.captureRect
-        close()
-        onRestart(rect)
-    }
-
     @objc private func closeClicked() {
         close()
     }
@@ -608,7 +630,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private func setControlsEnabled(_ enabled: Bool) {
         formatControl.isEnabled = enabled
         gifQualityPopup.isEnabled = enabled
-        restartButton.isEnabled = enabled
         saveButton.isEnabled = enabled
         copyButton.isEnabled = enabled
         closeButton.isEnabled = enabled
@@ -618,7 +639,11 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let alert = NSAlert()
         alert.messageText = L10n.text("screenRecording.title")
         alert.informativeText = error.localizedDescription
-        AppAlert.runModal(alert)
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            AppAlert.runModal(alert)
+        }
     }
 
     // MARK: - Keyboard & Cleanup
@@ -777,7 +802,7 @@ private final class ScreenRecordingVideoStageView: NSView, NSDraggingSource {
     }
 }
 
-/// Filmstrip timeline with left/right head-tail trim handles and a live playhead indicator.
+/// Filmstrip timeline with left/right head-tail trim handles and a high-contrast playhead.
 @MainActor
 private final class ScreenRecordingTrimBar: NSView {
     private enum DragTarget { case startHandle, endHandle, scrub }
@@ -879,20 +904,39 @@ private final class ScreenRecordingTrimBar: NSView {
         // Grip lines inside handles.
         Design.ScreenRecording.trimHandleGrip.setFill()
         for handle in [leftHandle, rightHandle] {
-            let grip = CGRect(x: handle.midX - 1, y: handle.midY - 5, width: 2, height: 10)
+            let grip = CGRect(x: handle.midX - 1, y: handle.midY - 8, width: 2, height: 16)
             NSBezierPath(roundedRect: grip, xRadius: 1, yRadius: 1).fill()
         }
 
-        // Playhead indicator.
+        // High-contrast playhead: dark halo + bright core + top cap so it stays legible over both white and dark footage.
         let playX = min(max(xPosition(for: playheadSeconds), startX), endX)
-        let playhead = CGRect(
-            x: playX - Design.ScreenRecording.trimPlayheadWidth / 2,
-            y: track.minY + 1,
-            width: Design.ScreenRecording.trimPlayheadWidth,
-            height: track.height - 2
+        let coreW = Design.ScreenRecording.trimPlayheadWidth
+        let strokeW = Design.ScreenRecording.trimPlayheadStrokeWidth
+        let capSize = Design.ScreenRecording.trimPlayheadCapSize
+        let stemRect = CGRect(
+            x: playX - coreW / 2,
+            y: track.minY - 2,
+            width: coreW,
+            height: track.height + 4
         )
+        let capRect = CGRect(
+            x: playX - capSize / 2,
+            y: track.maxY - capSize / 2 + 1,
+            width: capSize,
+            height: capSize
+        )
+
+        let haloStem = NSBezierPath(roundedRect: stemRect.insetBy(dx: -strokeW, dy: -strokeW), xRadius: (coreW + strokeW * 2) / 2, yRadius: (coreW + strokeW * 2) / 2)
+        let haloCap = NSBezierPath(ovalIn: capRect.insetBy(dx: -strokeW, dy: -strokeW))
+        Design.ScreenRecording.trimPlayheadStroke.setFill()
+        haloStem.fill()
+        haloCap.fill()
+
+        let coreStem = NSBezierPath(roundedRect: stemRect, xRadius: coreW / 2, yRadius: coreW / 2)
+        let coreCap = NSBezierPath(ovalIn: capRect)
         Design.ScreenRecording.trimPlayheadFill.setFill()
-        NSBezierPath(roundedRect: playhead, xRadius: 1, yRadius: 1).fill()
+        coreStem.fill()
+        coreCap.fill()
     }
 
     override var mouseDownCanMoveWindow: Bool { false }

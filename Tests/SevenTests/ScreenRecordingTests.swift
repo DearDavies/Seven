@@ -174,6 +174,36 @@ final class ScreenRecordingTests: XCTestCase {
 
         XCTAssertTrue(ScreenshotToolbarAction.record.contexts.contains(.screenshotEdit))
         XCTAssertEqual(ScreenshotToolbarAction.record.defaultKey, "v")
+        XCTAssertTrue(SettingsNavigationGroup.screenshot.sections.contains(.screenRecording))
+    }
+
+    @MainActor
+    func testAsyncSaveToFixedDirectoryWritesArtifactOffMainActor() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "SevenTests-AsyncSave-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let destinationDir = root.appending(path: "dest", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appending(path: "clip.mp4")
+        try Data("sample-mp4".utf8).write(to: source)
+        let request = ScreenRecordingExportRequest(format: .mp4, trim: .full(seconds: 1), gifQuality: .standard)
+        let artifact = ScreenRecordingExportArtifact(url: source, byteSize: 10, format: .mp4, request: request)
+
+        let suite = "SevenTests.SavePrefs.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(ScreenshotSaveLocation.folder.rawValue, forKey: ScreenshotSavePreferences.locationKey)
+        defaults.set(destinationDir.fileSystemPath, forKey: ScreenshotSavePreferences.folderKey)
+        let prefs = ScreenshotSavePreferences(defaults: defaults)
+
+        let saved: URL? = try await withCheckedThrowingContinuation { continuation in
+            ScreenRecordingDelivery.save(artifact: artifact, preferences: prefs) { result in
+                continuation.resume(with: result)
+            }
+        }
+        let savedURL = try XCTUnwrap(saved)
+        XCTAssertEqual(savedURL.deletingLastPathComponent().standardizedFileURL, destinationDir.standardizedFileURL)
+        XCTAssertEqual(try Data(contentsOf: savedURL), Data("sample-mp4".utf8))
     }
 
     private static func writeSyntheticMP4(to url: URL, width: Int, height: Int, frameCount: Int, fps: Int32) async throws {

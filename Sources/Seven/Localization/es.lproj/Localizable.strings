@@ -835,3 +835,7 @@
 "screenRecording.error.emptyRecording" = "No se capturaron fotogramas de video.";
 "screenRecording.error.writerFailed" = "No se pudo crear el archivo de grabación. Comprueba el espacio en disco e inténtalo de nuevo.";
 "screenRecording.error.exportFailed" = "No se pudo exportar la grabación. Inténtalo de nuevo.";
+"settings.group.captureAndRecording" = "Captura y grabación";
+"screenRecording.settingsTitle" = "Ajustes de grabación";
+"screenRecording.recordingGroup" = "Grabación";
+"screenRecording.exportGroup" = "Exportación";

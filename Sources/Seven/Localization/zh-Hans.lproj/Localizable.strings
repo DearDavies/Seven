@@ -835,3 +835,7 @@
 "screenRecording.error.emptyRecording" = "本次录屏没有可保存的画面。";
 "screenRecording.error.writerFailed" = "无法创建录屏文件，请检查磁盘空间后重试。";
 "screenRecording.error.exportFailed" = "导出录屏失败，请重试。";
+"settings.group.captureAndRecording" = "截图与录屏";
+"screenRecording.settingsTitle" = "录屏设置";
+"screenRecording.recordingGroup" = "录制";
+"screenRecording.exportGroup" = "导出";
