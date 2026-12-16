@@ -331,7 +331,7 @@ extension ScreenshotEditorTests {
             let image = try XCTUnwrap(context.croppedImage(in: selection))
             let editor = ScreenshotEditorWindowController(image: image, context: .selection(context), preferences: .init())
             defer { editor.close() }
-            editor.onScroll = { _ in }
+            editor.onScroll = {}
             let main = try XCTUnwrap(screenshotEditorToolbarContent(editor).window)
             let dimensions = try XCTUnwrap(editor.window?.childWindows?.first { $0.contentView is ScreenshotSelectionSizeToolbar })
             let top = screen.minY + selection.maxY

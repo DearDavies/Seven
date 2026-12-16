@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import ImageIO
 import XCTest
+import zlib
 @testable import Seven
 
 @MainActor final class ScreenshotBandImageTests: XCTestCase {
@@ -59,6 +60,51 @@ import XCTest
         let output = try pixels(encode(renderedBands, bandHeight: 17))
         XCTAssertEqual(SHA256.hash(data: Data(output)), SHA256.hash(data: Data(reference)),
                        "First differing byte: \(zip(output, reference).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1)")
+    }
+
+    /// Segments are deflated separately and concatenated, so the IDAT stream must still be one strict zlib stream with a
+    /// correct Adler-32, and translucent edges must survive the round trip to straight alpha exactly as ImageIO writes them.
+    func testParallelSegmentsFormOneZlibStreamWithImageIOPixels() throws {
+        let width = 37, height = 53
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for y in 0..<height {
+            for x in 0..<width {
+                context.setFillColor(red: CGFloat((x * 7 + y) % 256) / 255, green: CGFloat(y * 5 % 256) / 255,
+                                     blue: CGFloat(x * y % 256) / 255, alpha: CGFloat((x + y) % 4 == 0 ? 255 : (x * 9 + y) % 256) / 255)
+                context.fill(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        let raster = try XCTUnwrap(context.makeImage())
+        let bands = ScreenshotBandImage(width: width, height: height, size: CGSize(width: width, height: height),
+                                        rendersOffMainActor: true) { $0.draw(raster, in: CGRect(x: 0, y: 0, width: width, height: height)) }
+        for bandHeight in [1, 5, 53] {
+            let png = try encode(bands, bandHeight: bandHeight)
+            var stream = Data(), offset = 8
+            while offset < png.count {
+                let length = png[offset..<offset + 4].reduce(0) { $0 << 8 | Int($1) }
+                if String(decoding: png[offset + 4..<offset + 8], as: UTF8.self) == "IDAT" {
+                    stream.append(png[offset + 8..<offset + 8 + length])
+                }
+                offset += 12 + length
+            }
+            var inflated = Data(count: height * (width * 4 + 1))
+            var inflatedLength = uLongf(inflated.count)
+            let status = inflated.withUnsafeMutableBytes { output in
+                stream.withUnsafeBytes { input in
+                    uncompress(output.bindMemory(to: UInt8.self).baseAddress, &inflatedLength,
+                               input.bindMemory(to: UInt8.self).baseAddress, uLong(stream.count))
+                }
+            }
+            XCTAssertEqual(status, Z_OK, "band height \(bandHeight)")
+            XCTAssertEqual(Int(inflatedLength), height * (width * 4 + 1))
+            let reference = try XCTUnwrap(NSBitmapImageRep(cgImage: raster).representation(using: .png, properties: [:]))
+            func straight(_ data: Data) throws -> Data {
+                let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil)), 0, nil))
+                return try XCTUnwrap(image.dataProvider?.data) as Data
+            }
+            XCTAssertEqual(try straight(png), try straight(reference), "band height \(bandHeight)")
+        }
     }
 
     func testResamplingSkipsAnEmptyDestination() throws {
@@ -322,6 +368,9 @@ import XCTest
         XCTAssertEqual(properties[kCGImagePropertyPixelHeight] as? Int, 48)
         XCTAssertEqual(properties[kCGImagePropertyDPIWidth] as? Double ?? 0, 144, accuracy: 0.5)
         XCTAssertEqual(properties[kCGImagePropertyDPIHeight] as? Double ?? 0, 144, accuracy: 0.5)
+        // The editor renders device RGB from sRGB captures; the PNG keeps marking those pixels as sRGB.
+        let png = properties[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        XCTAssertNotNil(png?[kCGImagePropertyPNGsRGBIntent], "An untagged raster is written with an sRGB chunk")
         XCTAssertFalse(backing.hasRawRaster)
         XCTAssertTrue(backing.hasCompactedPNG)
     }
@@ -389,5 +438,85 @@ import XCTest
         let archivedBytes = try Data(contentsOf: directory.appending(path: entryID.uuidString).appending(path: "Image.png"))
         let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
         XCTAssertEqual(pastedBytes, archivedBytes)
+    }
+
+    func testBandedCopySharesOneEncodeWithShelfAndKeepsExactPixels() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let directory = FileManager.default.temporaryDirectory.appending(path: "Seven-ShelfBands-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ScreenshotShelfStore(directory: directory, freeBytes: { _ in 10 * 1_024 * 1_024 * 1_024 })
+        let (bands, _) = try makeFixture()
+        XCTAssertTrue(bands.rendersOffMainActor)
+
+        let result = ScreenshotPasteboard.copyWithBacking(bands.makeImage(), to: pasteboard)
+        XCTAssertTrue(result.copied)
+        let backing = try XCTUnwrap(result.backing, "Captured bands must share one encode between the pasteboard and the shelf")
+        store.enqueue(backing)
+        await store.waitForWrites()
+
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertNotNil(backing.encodedThumbnail)
+        let entryID = try XCTUnwrap(store.entries.first?.id)
+        let record = directory.appending(path: entryID.uuidString)
+        let archivedBytes = try Data(contentsOf: record.appending(path: "Image.png"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: record.appending(path: "Thumbnail.png").path))
+        let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(pastedBytes, archivedBytes)
+        XCTAssertEqual(SHA256.hash(data: Data(try pixels(pastedBytes))),
+                       SHA256.hash(data: Data(try pixels(encode(bands, bandHeight: 17)))))
+    }
+
+    func testAnnotatedBandsStayOnTheMainActorExportPath() throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let (bands, _) = try makeFixture()
+        let tiled = bands.makeImage()
+        let line = ScreenshotEditorStroke(id: UUID(), tool: .line, start: CGPoint(x: 5, y: 9), end: CGPoint(x: 42, y: 65),
+                                         color: .orange, width: 3, opacity: 1)
+        let annotated = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(base: tiled, strokes: [line],
+            effects: ScreenshotEditorEffects(base: tiled), effectOrigin: .zero, cornerRadiusPixels: 0))
+        let annotatedBands = try XCTUnwrap(annotated.screenshotBands)
+        XCTAssertFalse(annotatedBands.rendersOffMainActor)
+        let plain = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(base: tiled, strokes: [],
+            effects: ScreenshotEditorEffects(base: tiled), effectOrigin: .zero, cornerRadiusPixels: 9)?.screenshotBands)
+        XCTAssertTrue(plain.rendersOffMainActor)
+
+        let result = ScreenshotPasteboard.copyWithBacking(annotated, to: pasteboard)
+        XCTAssertTrue(result.copied)
+        XCTAssertNil(result.backing)
+        let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
+        XCTAssertEqual(SHA256.hash(data: Data(try pixels(pastedBytes))),
+                       SHA256.hash(data: Data(try pixels(encode(annotatedBands, bandHeight: 17)))))
+    }
+
+    func testConcurrentReadersReceiveTheSamePNG() async throws {
+        let backing = ScreenshotClipboardBacking(raster: try makeRaster(width: 640, height: 480),
+                                                 size: CGSize(width: 320, height: 240), compactionDelay: .zero)
+        let results = await withTaskGroup(of: Data?.self) { group in
+            for _ in 0..<8 { group.addTask { backing.obtainPNGData() } }
+            var collected: [Data?] = []
+            for await data in group { collected.append(data) }
+            return collected
+        }
+        let first = try XCTUnwrap(results.first ?? nil)
+        XCTAssertEqual(results.count, 8)
+        XCTAssertTrue(results.allSatisfy { $0 == first })
+        XCTAssertFalse(backing.hasRawRaster)
+        XCTAssertEqual(try pixels(first).count, 640 * 480 * 4)
+    }
+
+    func testCancelledReaderStillCompletesTheSharedBandedEncode() async throws {
+        let (bands, _) = try makeFixture()
+        let backing = try XCTUnwrap(ScreenshotClipboardBacking(bands: bands, compactionDelay: nil))
+        let reader = Task.detached { () -> Data? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return backing.obtainPNGData()
+        }
+        let cancelledResult = await reader.value
+        XCTAssertNotNil(cancelledResult, "A cancelled shelf write must not abort the encode the pasteboard also waits for")
+        XCTAssertEqual(backing.obtainPNGData(), cancelledResult)
+        XCTAssertEqual(SHA256.hash(data: Data(try pixels(try XCTUnwrap(cancelledResult)))),
+                       SHA256.hash(data: Data(try pixels(encode(bands, bandHeight: 17)))))
     }
 }

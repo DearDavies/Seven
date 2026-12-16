@@ -618,7 +618,8 @@
 "theOtherAppDidNotProvideIts" = "対象アプリが選択したテキストを時間内に提供しませんでした。";
 "theRequestTimedOutCheckYourConnection" = "リクエストがタイムアウトしました。接続を確認するか、しばらくしてから再試行してください。";
 "theResponseWasCutOffShortenThe" = "応答が途中で切れました。原文を短くして再試行してください。";
-"theScreenshotHasReachedItsSizeLimit" = "スクリーンショットがサイズの上限に達しました。編集するか保存してください。";
+"reachedMaximumScrollingScreenshotHeight" = "最大の高さに達しました %1$@ × %2$@";
+"reachedMaximumScrollingScreenshotPixels" = "最大ピクセル数に達しました %1$@ × %2$@";
 "theSelectionChangedReplacementStopped" = "選択範囲が変わったため、置換を中止しました。";
 "theServiceCouldNotProcessThisContent" = "サービスがこの内容を処理できませんでした。";
 "theServiceDidNotReturnACompatible" = "サービスから対応している形式の結果が返りませんでした。API 形式を確認してください。";
@@ -631,7 +632,7 @@
 "theTextInTheFieldChangedReplacement" = "入力欄のテキストが変わったため、置換を中止しました。";
 "theTimeoutMustBeBetween15And" = "タイムアウトは 15～300 秒の範囲で指定してください。";
 "thickFilledArrow" = "太い塗りつぶし矢印";
-"thisAreaIsAlreadyCapturedKeepScrolling" = "撮影済みの範囲です。そのまま上下にスクロールできます。";
+"thisAreaIsAlreadyCapturedKeepScrolling" = "撮影済みの範囲です。そのまま上下にスクロールできます · %1$@ × %2$@ px";
 "thisFieldDoesNotSupportReplacement" = "この入力欄では置換できません";
 "thisImageIsTooLargeResizeIt" = "画像が大きすぎます。サイズを小さくしてやり直してください。";
 "thisKeyCopiesTheScreenshot" = "このキーはスクリーンショットのコピーに使われます。";

@@ -49,7 +49,7 @@ extension AppDelegate {
         }
         editor.onOpenImageTranslationSettings = { [weak self] in self?.showImageTranslationServiceSettings() }
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
-            editor.onScroll = { [weak editor, weak self] _ in
+            editor.onScroll = { [weak editor, weak self] in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
                 self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
                 self.completeScrollCaptureHandoff(from: editor)
@@ -80,7 +80,11 @@ extension AppDelegate {
             self.configureScreenshotEditor(result, source: .scrollingScreenshot, deliveryTargets: deliveryTargets)
             result.onDeliveryCopy = { [weak self] in self?.frozenScreenshotCapture.rememberArea(rect, on: screen) }
             let action = capture.outputAction
-            self.presentScreenshotEditor(result); result.performScrollAction(action)
+            if !action.outputsWithoutEditor { self.presentScreenshotEditor(result) }
+            // A failed direct output keeps the stitched image reachable in the editor instead of dropping it.
+            result.performScrollAction(action) { [weak self, weak result] in
+                if let self, let result { self.presentScreenshotEditor(result) }
+            }
         }
         controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         scrollCapture = controller

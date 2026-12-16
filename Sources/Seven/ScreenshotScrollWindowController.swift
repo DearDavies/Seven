@@ -1,7 +1,19 @@
 import AppKit
 import CoreGraphics
 
-enum ScreenshotScrollAction: Equatable { case edit, copy, save, ocr, pin, deliver(ScreenshotDeliveryRequest) }
+enum ScreenshotScrollAction: Equatable {
+    /// `save` writes to the fixed save folder; `saveTo` writes to the file chosen in the capture's own save panel.
+    case edit, copy, save, saveTo(URL), ocr, pin, deliver(ScreenshotDeliveryRequest)
+
+    /// Copy, delivery and saving output the stitched image directly, so the capture interface can leave at once and the
+    /// editor appears only if the output fails.
+    var outputsWithoutEditor: Bool {
+        switch self {
+        case .copy, .deliver, .save, .saveTo: true
+        case .edit, .ocr, .pin: false
+        }
+    }
+}
 
 @MainActor protocol ScreenshotScrollEventMonitoring {
     func addGlobal(matching mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> Void) -> Any?
@@ -70,8 +82,14 @@ private actor ScreenshotScrollProcessor {
     private var processor = ScreenshotScrollProcessor()
     private var sharing:ScreenshotSharingSession?
     private(set) var sharingServiceActive=false
+    /// Set once the stitched image reaches its height or pixel limit: capture stops and the preview stays as it is.
+    private(set) var captureLimitReached = false
+    private var collectionPaused: Bool { sharingServiceActive || captureLimitReached }
     private var sharingTask:Task<Void,Never>?
     private let playCompletionSound:()->Void
+    /// Shown when an output that already hid the interface has nothing to deliver.
+    var presentUnavailableScreenshot: () -> Void
+    private var interfaceConcealed = false
     private let toolbarPreferences:ScreenshotToolbarPreferences
     private var toolbarObserver:NSObjectProtocol?
     private var actionButtons:[ScreenshotToolbarAction:NSButton]=[:]
@@ -104,6 +122,7 @@ private actor ScreenshotScrollProcessor {
     private(set) var outputAction: ScreenshotScrollAction = .edit
     private(set) var backgroundFrame: FrozenScreenshotFrame?
     var isCapturing: Bool { !stopped }
+    var statusTextForTesting: String { statusLabel.stringValue }
 
     init(rect: CGRect, sessionID: UUID = UUID(),
          capture: ((CGRect, CGWindowID) -> CGImage?)? = nil,
@@ -115,6 +134,7 @@ private actor ScreenshotScrollProcessor {
          completed: @escaping (NSImage) -> Void) {
         self.events = events ?? ScreenshotScrollSystemEvents()
         playCompletionSound=capture == nil ? {if ScreenshotCapturePreferences(defaults:.standard).completionSound {ScreenshotCompletionSound.play()}}:{}
+        presentUnavailableScreenshot = capture == nil ? { Self.presentUnavailableScreenshotAlert() } : {}
         self.toolbarPreferences=toolbarPreferences ?? (capture == nil ? .shared:ScreenshotToolbarPreferences())
         self.rect = rect; self.sessionID = sessionID; self.completed = completed
         trace = diagnostics ?? (capture == nil ? ScreenshotScrollTrace.start(defaults: .standard) : nil)
@@ -301,7 +321,7 @@ private actor ScreenshotScrollProcessor {
     }
     private(set) var scheduledSampleDelays: [TimeInterval] = []
     private func scheduleNextSample(after delay: TimeInterval) {
-        guard schedulesSamples,!sharingServiceActive,!stopped else { return }
+        guard schedulesSamples,!collectionPaused,!stopped else { return }
         if scheduledSampleDelays.count < 32 { scheduledSampleDelays.append(delay) }
         timer?.invalidate()
         let next = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
@@ -350,7 +370,7 @@ private actor ScreenshotScrollProcessor {
     }
     private var pointerIsOverPreview: Bool { previewPanel.isVisible && previewPanel.frame.contains(NSEvent.mouseLocation) }
     func wheel(_ event: NSEvent) {
-        guard !stopped,!sharingServiceActive, event.window !== previewPanel, rect.contains(NSEvent.mouseLocation), !pointerIsOverPreview else { return }
+        guard !stopped,!collectionPaused, event.window !== previewPanel, rect.contains(NSEvent.mouseLocation), !pointerIsOverPreview else { return }
         if event.deltaY != 0 { directionHint = event.deltaY < 0 ? 1 : -1 }
         trace?.record(.wheel,generation:generation,wheelDeltaY:event.deltaY)
         let wasIdle = Date().timeIntervalSince(lastActivity) >= ScreenshotScrollPolicy.activityTimeout
@@ -382,7 +402,7 @@ private actor ScreenshotScrollProcessor {
     }
 
     private func consumeStreamFrame(_ frame: ScreenshotScrollCapturedFrame) async {
-        guard !cleanedUp, !sharingServiceActive else { return }
+        guard !cleanedUp, !collectionPaused else { return }
         sequence += 1
         let frameID = sequence, token = generation, image = frame.image
         let processor = self.processor, trace = self.trace
@@ -394,19 +414,19 @@ private actor ScreenshotScrollProcessor {
                 return
             }
             didProcessFrame(frame, id: frameID, token: token, update: update)
-            if !stopped, !sharingServiceActive {
+            if !stopped, !collectionPaused {
                 present(update, frameHeight: image.height, received: frame.time, id: frameID)
             }
         } catch {
             trace?.record(.discarded, sequence: frameID, generation: token)
-            if !Task.isCancelled, generation == token, !stopped, !sharingServiceActive {
+            if !Task.isCancelled, generation == token, !stopped, !collectionPaused {
                 setStatus(.key("couldNotProcessTheCurrentFrameThe"), error: true)
             }
         }
     }
 
     func tick() {
-        guard !stopped, !sharingServiceActive, streamBuffer == nil else { return }
+        guard !stopped, !collectionPaused, streamBuffer == nil else { return }
         if sequence == 0 || Date().timeIntervalSince(lastActivity) < ScreenshotScrollPolicy.activityTimeout {
             sample()
         }
@@ -418,7 +438,7 @@ private actor ScreenshotScrollProcessor {
         return capture(quartz, CGWindowID(window.windowNumber))
     }
     func sample() {
-        guard !stopped,!sharingServiceActive, streamBuffer == nil, sampling == nil else { return }
+        guard !stopped,!collectionPaused, streamBuffer == nil, sampling == nil else { return }
         timer?.invalidate(); timer = nil
         sequence += 1
         let frameID = sequence, started = ProcessInfo.processInfo.systemUptime
@@ -437,13 +457,13 @@ private actor ScreenshotScrollProcessor {
                     trace?.record(.discarded, sequence: frameID, generation: token); return
                 }
                 self.didProcessFrame(.init(image: image, time: started), id: frameID, token: token, update: update)
-                if !self.sharingServiceActive, !self.stopped {
+                if !self.collectionPaused, !self.stopped {
                     self.present(update, frameHeight: image.height, received: started, id: frameID)
                 }
             } catch {
                 trace?.record(.discarded, sequence: frameID, generation: token)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
-                if !self.sharingServiceActive, !self.stopped {
+                if !self.collectionPaused, !self.stopped {
                     self.setStatus(.key("couldNotProcessTheCurrentFrameThe"), error: true)
                 }
             }
@@ -484,7 +504,7 @@ private actor ScreenshotScrollProcessor {
             setStatus(.key("stitchedPixelDimensions", .text(String(Int(size.width))), .text(String(total))))
         case .movedWithinRange:
             clearRecovery()
-            setStatus(.key("thisAreaIsAlreadyCapturedKeepScrolling"))
+            setStatus(.key("thisAreaIsAlreadyCapturedKeepScrolling", .text(String(Int(preview.content?.size.width ?? 0))), .text(String(total))))
         case .noMatch:
             if !needsRecovery {
                 needsRecovery = true
@@ -498,7 +518,8 @@ private actor ScreenshotScrollProcessor {
             }
         case .limitReached:
             clearRecovery()
-            setStatus(.key("theScreenshotHasReachedItsSizeLimit"))
+            reachCaptureLimit(info.reason == .heightLimit ? "reachedMaximumScrollingScreenshotHeight" : "reachedMaximumScrollingScreenshotPixels",
+                              width: Int(preview.content?.size.width ?? 0), height: total)
         case .unchanged:
             // Scroll events reach the target app asynchronously; an unchanged frame does not imply reaching the document end.
             if needsRecovery {
@@ -506,6 +527,13 @@ private actor ScreenshotScrollProcessor {
                 setStatus(.key("foundTheSeamYouCanContinueScrolling"))
             }
         }
+    }
+
+    private func reachCaptureLimit(_ key: String, width: Int, height: Int) {
+        captureLimitReached = true
+        streamBuffer?.setPaused(true)
+        timer?.invalidate(); timer = nil
+        setStatus(.key(key, .text(String(width)), .text(String(height))))
     }
 
     private func clearRecovery() {
@@ -566,15 +594,16 @@ private actor ScreenshotScrollProcessor {
         resizeToolbarAndPositionPanels()
     }
     @objc func resetCapture() {
-        guard !stopped else { return }
+        guard !stopped, !choosingSaveFile else { return }
         generation = UUID(); sharingTask?.cancel();sharingTask=nil;directionHint = 0; sampling?.cancel(); sampling = nil
         trace?.record(.reset,generation:generation)
         processor = ScreenshotScrollProcessor(); clearRecovery()
+        captureLimitReached = false; streamBuffer?.setPaused(sharingServiceActive)
         preview.content = nil; preview.viewport = nil; lastActivity = .distantPast; setStatus(.key("captureResetStitchingWillStartFromThe"))
         if let streamBuffer { streamBuffer.restartFromLatest() } else { sample() }
     }
     @objc private func shareImage(_ sender:NSButton) {
-        guard !stopped,sharingTask == nil else{return}
+        guard !stopped, sharingTask == nil, !sharingServiceActive, !choosingSaveFile else { return }
         let token=generation,processor=processor
         sharingTask=Task { [weak self,weak sender] in
             let content=await processor.snapshot()
@@ -592,7 +621,7 @@ private actor ScreenshotScrollProcessor {
     func setSharingServiceActive(_ active:Bool) {
         guard !stopped else{return}
         sharingServiceActive=active
-        streamBuffer?.setPaused(active)
+        streamBuffer?.setPaused(active || captureLimitReached)
         if active { timer?.invalidate(); timer = nil }
         else { lastActivity = .distantPast; directionHint = 0 }
     }
@@ -606,12 +635,68 @@ private actor ScreenshotScrollProcessor {
 
     @objc private func editImage() { finish(.edit) }
     @objc private func copyImage() { finish(.copy) }
-    @objc private func saveImage() { finish(.save) }
+    /// With a fixed save folder the capture saves at once; otherwise its own save panel asks first while capture pauses,
+    /// so cancelling returns to the running capture, as sharing does.
+    @objc private func saveImage() {
+        guard !stopped, !sharingServiceActive else { return }
+        if saveDestination().folder != nil { finish(.save); return }
+        let previous = NSWorkspace.shared.frontmostApplication
+        let lowered = [window, toolbarPanel, statusPanel, previewPanel].compactMap { $0 }.map { ($0, $0.level) }
+        setSharingServiceActive(true)
+        choosingSaveFile = true
+        lowered.forEach { $0.0.level = .normal }
+        dismissSavePanel = chooseSaveFile(saveDestination().format) { [weak self] url in
+            guard let self, self.choosingSaveFile else { return }
+            self.choosingSaveFile = false
+            self.dismissSavePanel = nil
+            lowered.forEach { $0.0.level = $0.1 }
+            if let url {
+                self.finish(.saveTo(url))
+            } else {
+                self.setSharingServiceActive(false)
+                if let previous, previous != NSRunningApplication.current { previous.activate() }
+            }
+        }
+    }
+    /// The fixed save folder (nil asks every time) and format, read when the capture saves.
+    var saveDestination: () -> (folder: URL?, format: ScreenshotSaveFormat) = {
+        let preferences = ScreenshotSavePreferences(defaults: .standard)
+        return (preferences.directory, preferences.format)
+    }
+    /// Shows the save panel and reports the chosen file, or nil when cancelled; returns a way to dismiss the panel.
+    /// A cancel is reported only once the panel has left the screen: the capture stream does not exclude it, so
+    /// resuming during its closing animation would stitch the panel into the image.
+    var chooseSaveFile: (ScreenshotSaveFormat, @escaping (URL?) -> Void) -> () -> Void = { format, chosen in
+        let panel = ScreenshotSaving.makePanel(parent: nil, format: format)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            let window = CGWindowID(clamping: max(0, panel.windowNumber))
+            if response == .OK { chosen(panel.url) } else { ScreenshotScrollWindowController.afterLeavingScreen(window) { chosen(nil) } }
+        }
+        return { panel.cancel(nil) }
+    }
+    /// Runs `body` once the window is no longer composited on screen, plus one display refresh, waiting at most a second.
+    static func afterLeavingScreen(_ window: CGWindowID, _ body: @escaping @MainActor () -> Void) {
+        let deadline = Date().addingTimeInterval(1)
+        func check() {
+            let info = window == 0 ? [] : (CGWindowListCopyWindowInfo([.optionIncludingWindow], window) as? [[String: Any]] ?? [])
+            let visible = info.contains { ($0[kCGWindowIsOnscreen as String] as? Bool) == true }
+            if visible, Date() < deadline {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { MainActor.assumeIsolated { check() } }
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 30) { MainActor.assumeIsolated { body() } }
+            }
+        }
+        check()
+    }
+    private var choosingSaveFile = false
+    private var dismissSavePanel: (() -> Void)?
     @objc private func ocrImage() { finish(.ocr) }
     @objc private func pinImage() { finish(.pin) }
     private func finish(_ action: ScreenshotScrollAction) {
-        guard !stopped else { return }
+        guard !stopped, !choosingSaveFile else { return }
         stopped = true; outputAction = action; removeInputs()
+        if action.outputsWithoutEditor { concealInterface() }
         toolbar.deliveryButtons.setBusy(true)
         toolbar.options.insertArrangedSubview(progress, at: 0)
         progress.startAnimation(nil); setStatus(.key("finishingScrollingScreenshot")); outputButtons.forEach { $0.isEnabled = false }
@@ -647,7 +732,7 @@ private actor ScreenshotScrollProcessor {
             self.progress.stopAnimation(nil)
             self.toolbar.options.removeArrangedSubview(self.progress); self.progress.removeFromSuperview()
             if let content {
-                if let window = self.window {
+                if !action.outputsWithoutEditor, let window = self.window {
                     let quartz = CGRect(x: self.screenFrame.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0)-self.screenFrame.maxY, width: self.screenFrame.width, height: self.screenFrame.height)
                     if let background = self.captureBackground(quartz, CGWindowID(window.windowNumber)) { self.backgroundFrame = .init(screenFrame: self.screenFrame, image: background) }
                 }
@@ -658,13 +743,45 @@ private actor ScreenshotScrollProcessor {
                 self.preview.content = nil
                 self.completed(ScreenshotBandImage(content, scale: self.scale).makeImage())
                 self.close()
+                if action.outputsWithoutEditor { Self.advanceEventLoop() }
             } else {
                 if case .deliver(let request) = action { request.cancel() }
-                self.setStatus(.key("noScreenshotIsAvailableExitAndSelect"), error: true)
+                if self.interfaceConcealed {
+                    let present = self.presentUnavailableScreenshot
+                    self.close()
+                    present()
+                } else {
+                    self.setStatus(.key("noScreenshotIsAvailableExitAndSelect"), error: true)
+                }
             }
         }
     }
     @objc private func cancelCapture() { close() }
+    private func concealInterface() {
+        interfaceConcealed = true
+        for panel in [toolbarPanel, statusPanel, previewPanel] { panel.orderOut(nil) }
+        window?.orderOut(nil)
+        CATransaction.flush()
+    }
+    /// Direct output can leave the app idle with the closed capture panels still in the event loop's autorelease pool.
+    /// Schedule the post after ScreenshotAuxiliaryWindows queues its willClose cleanup, so the controller is released
+    /// first; a windowless event at the back of the queue then lets AppKit advance the loop without overtaking pending input.
+    private static func advanceEventLoop() {
+        DispatchQueue.main.async { MainActor.assumeIsolated { postWindowlessEvent() } }
+    }
+    private static func postWindowlessEvent() {
+        guard let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+                                             context: nil, subtype: 0, data1: 0, data2: 0) else { return }
+        NSApp.postEvent(event, atStart: false)
+    }
+    private static func presentUnavailableScreenshotAlert() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.text("noScreenshotIsAvailableExitAndSelect")
+        alert.addButton(withTitle: L10n.text("ok"))
+        AppAlert.runModal(alert)
+    }
     override func close() { cleanUp(); super.close() }
     func windowWillClose(_ notification: Notification) { cleanUp() }
     private func cleanUp() {
@@ -681,6 +798,8 @@ private actor ScreenshotScrollProcessor {
         streamTask?.cancel(); streamTask = nil
         if let toolbarObserver {NotificationCenter.default.removeObserver(toolbarObserver);self.toolbarObserver=nil}
         sharingTask?.cancel();sharingTask=nil;sampling?.cancel(); finishing?.cancel(); sampling = nil; finishing = nil
+        choosingSaveFile = false
+        if let dismissSavePanel { self.dismissSavePanel = nil; dismissSavePanel() }
         for panel in [toolbarPanel, statusPanel, previewPanel] { window?.removeChildWindow(panel); panel.close() }
     }
     private func removeInputs() {

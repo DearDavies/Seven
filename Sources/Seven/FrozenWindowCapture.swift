@@ -106,7 +106,8 @@ enum FrozenMultiWindowComposition {
         let scale = zip(rasters, images).map { CGFloat($0.width) / $1.size.width }.max() ?? 1
         let width = Int(ceil(bounds.width * scale)), height = Int(ceil(bounds.height * scale))
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: .init(alpha: .premultipliedLast)) else { return nil }
+                                      space: ScreenshotColorSpace.output(for: rasters.first),
+                                      bitmapInfo: .init(alpha: .premultipliedLast)) else { return nil }
         context.scaleBy(x: scale, y: scale)
         // candidates are ordered front-to-back; draw in reverse so rear windows do not paint over front windows.
         for index in candidates.indices.reversed() {

@@ -22,14 +22,18 @@ enum ScreenshotShelfExportAction {
     )
     var onOpenImageTranslationSettings: (() -> NSWindow?)?
     var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> NSWindow?)?
-    var onScroll: ((NSImage)->Void)? { didSet { updateControls() } }
+    var onScroll: (() -> Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
     var onDeliveryCopy: (() -> Void)?
     /// The URL is the file a save wrote, so the shelf can reveal it later.
     var onScreenshotShelfExport: ((ScreenshotShelfExportAction, NSImage, URL?) -> Void)?
     var onScreenshotShelfBackingExport: ((ScreenshotShelfExportAction, ScreenshotClipboardBacking, URL?) -> Void)?
     var canOfferScreenshotShelfExport: () -> Bool = { true }
-    var saveOutput: (NSImage, NSWindow?, ScreenshotSavePreferences, @escaping (URL) -> Void) -> Void = ScreenshotSaving.save
+    /// Set while a save writes in the background, so a repeated save shortcut does not start a second write.
+    private var saveInProgress = false
+    var presentSaveFailure: (NSWindow?) -> Void = ScreenshotSaving.presentFailure
+    var saveOutput: (NSImage, NSWindow?, ScreenshotSavePreferences, URL?, @escaping () -> Void,
+                     @escaping (Result<ScreenshotSaveOutcome, Error>) -> Void) -> Void = ScreenshotSaving.save
     var onPinUpdate: ((NSImage,ScreenshotEditorDocument)->Void)?
     var onEditingEnded: (()->Void)?
     weak var sharingCompanionWindow:NSWindow?
@@ -49,7 +53,7 @@ enum ScreenshotShelfExportAction {
         NSPasteboard.general.setString(text, forType: .string)
     }
     private let savePreferences:ScreenshotSavePreferences
-    private var editingFinished=false
+    private(set) var editingFinished=false
     private var keyboardMonitor:Any?
     private var actionButtons:[ScreenshotToolbarAction:NSButton]=[:]
 
@@ -950,14 +954,21 @@ enum ScreenshotShelfExportAction {
         return ScreenshotShadowRendering.image(image, style: shadowStyle)
     }
     /// Shares export semantics with the capture bar: finalize stitching first, then invoke the standard screenshot export path.
-    func performScrollAction(_ action: ScreenshotScrollAction) {
+    /// `failed` runs when an action that outputs without showing the editor fails, so the caller can show the editor and
+    /// keep the image; a save reports that once its background write has finished.
+    func performScrollAction(_ action: ScreenshotScrollAction, failed: @escaping () -> Void = {}) {
         switch action {
         case .edit: break
         case .copy: copyImage()
-        case .save: saveImage()
+        case .save: save(chosen: nil, failed: failed)
+        case .saveTo(let url): save(chosen: url, failed: failed)
         case .ocr: ocrImage()
         case .pin: pinImage()
         case .deliver(let request): deliverScreenshot(request)
+        }
+        switch action {
+        case .copy, .deliver: if !editingFinished { failed() }
+        case .edit, .save, .saveTo, .ocr, .pin: break
         }
     }
     private func exportOutput(archiveValidation: ((Bool) -> Void)? = nil) -> NSImage? {
@@ -1002,10 +1013,28 @@ enum ScreenshotShelfExportAction {
     }
 
     private func copyOutput() -> (output: (image: NSImage, archive: Bool), backing: ScreenshotClipboardBacking?)? {
-        guard !editingFinished, let output = outputForShelfAction(.copy) else { return nil }
+        guard !editingFinished else { return nil }
+        let concealed = concealForExport()
+        guard let output = outputForShelfAction(.copy) else { revealAfterFailedExport(concealed); return nil }
         let result = clipboardWriter(output.image)
-        guard result.copied else { return nil }
+        guard result.copied else { revealAfterFailedExport(concealed); return nil }
         return (output, result.backing)
+    }
+
+    /// Hides the editor and its visible panels before rendering the output, so confirming dismisses the interface at once.
+    /// Rendering reads the document, not the windows, and the windows close right after a successful export.
+    private func concealForExport() -> [NSWindow] {
+        guard !isPinEditing, let window, window.isVisible else { return [] }
+        let visible = [window, toolbarPanel, sizePanel].compactMap { $0 }.filter(\.isVisible)
+        visible.reversed().forEach { $0.orderOut(nil) }
+        CATransaction.flush()
+        return visible
+    }
+
+    private func revealAfterFailedExport(_ concealed: [NSWindow]) {
+        guard !editingFinished, let window, concealed.contains(window) else { return }
+        window.makeKeyAndOrderFront(nil)
+        concealed.filter { $0 !== window }.forEach { $0.orderFront(nil) }
     }
 
     @objc private func copyImage() {
@@ -1028,10 +1057,31 @@ enum ScreenshotShelfExportAction {
             self?.didExport(image);self?.close()
         })
     }
-    @objc private func saveImage() {
-        guard let output = outputForShelfAction(.save) else { return }
-        saveOutput(output.image, window, savePreferences) { [weak self] url in
-            self?.completeShelfAction(.save, output: output, savedFile: url)
+    @objc private func saveImage() { save(chosen: nil, failed: nil) }
+
+    /// Hides the editor once the destination is known and writes in the background; the editor closes when the file
+    /// exists, or comes back with the failure alert so the image can be saved again or copied.
+    private func save(chosen: URL?, failed: (() -> Void)?) {
+        guard !editingFinished, !saveInProgress, window?.attachedSheet == nil else { return }
+        guard let output = outputForShelfAction(.save) else { failed?(); return }
+        var concealed: [NSWindow] = []
+        saveOutput(output.image, window?.isVisible == true ? window : nil, savePreferences, chosen, { [weak self] in
+            guard let self else { return }
+            self.saveInProgress = true
+            concealed = self.concealForExport()
+        }) { result in
+            // Held strongly until the write lands: a direct long-capture save has no window keeping the editor alive,
+            // and its shelf entry, sound and failure fallback all run from here.
+            self.saveInProgress = false
+            switch result {
+            case .success(let outcome):
+                self.completeShelfAction(.save, output: output, backing: outcome.backing, savedFile: outcome.url)
+            case .failure:
+                guard !self.editingFinished else { return }
+                self.revealAfterFailedExport(concealed)
+                failed?()
+                self.presentSaveFailure(self.window)
+            }
         }
     }
     @objc private func pinImage() {
@@ -1043,7 +1093,8 @@ enum ScreenshotShelfExportAction {
         completeShelfAction(.pin, output: output, playsCompletionSound: false)
     }
     @objc private func ocrImage(){if let onOCR {let image=flatOutput();onOCR(image);didExport(image)}}
-    @objc private func scrollImage(){onScroll?(output())}
+    /// Long capture reads the screen again, so the editor only settles its pending input instead of rendering an export.
+    @objc private func scrollImage(){dismissColorPanel();canvas.commitText();onScroll?()}
 
     private func configureImageTranslationControls() {
         translationToolbarUI.hasOptions = false

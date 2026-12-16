@@ -148,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         commands.forEach(dispatchExternalCommand)
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        screenshotTermination.requestTermination(drainWrites: {
+        screenshotTermination.requestTermination(finishSaves: { await ScreenshotSaveQueue.drain() }, drainWrites: {
             if self.openRequestsReady { await self.screenshotShelfPreferences.store.drain() }
         }) {
             cancelScreenshotWork()

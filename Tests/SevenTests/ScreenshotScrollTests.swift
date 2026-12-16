@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ImageIO
 import ScreenCaptureKit
 import XCTest
 @testable import Seven
@@ -55,7 +56,8 @@ import XCTest
 }
 
 final class ScreenshotScrollTests: XCTestCase {
-    private func frame(offset: Int, height: Int = 80, width: Int = 100, top: Int = 0, bottom: Int = 0, bright: Bool = false, rowPeriod: Int? = nil, scrollbar: Bool = false) throws -> ScreenshotScrollFrame {
+    private func frame(offset: Int, height: Int = 80, width: Int = 100, top: Int = 0, bottom: Int = 0, bright: Bool = false, rowPeriod: Int? = nil, scrollbar: Bool = false,
+                       space: CGColorSpace = CGColorSpaceCreateDeviceRGB(), colored: Bool = false) throws -> ScreenshotScrollFrame {
         var bytes = [UInt8]()
         for y in 0..<height {
             let original = y < top ? y : y >= height - bottom ? 900 + y : y + offset
@@ -65,12 +67,12 @@ final class ScreenshotScrollTests: XCTestCase {
                 let mixed = (absolute &* 31 &+ x &* 67) ^ (absolute &* x &* 13)
                 let value = bright ? 230 + abs(mixed % 20) : 20 + abs(mixed % 210)
                 let byte = scrollbar && x >= width-3 && y >= 2 && y < height-2 ? UInt8(110) : UInt8(value)
-                bytes += [byte, byte, byte, 255]
+                bytes += colored ? [byte, 255 - byte, byte / 3, 255] : [byte, byte, byte, 255]
             }
         }
         let provider = try XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData))
         let image = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                                         space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
                                          provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
         return try ScreenshotScrollFrame(image: image)
     }
@@ -128,6 +130,22 @@ final class ScreenshotScrollTests: XCTestCase {
             XCTAssertEqual(rendered.height, 80 + offset)
             XCTAssertEqual(rendered.pixels, try frame(offset: 0, height: 80 + offset).pixels)
         }
+    }
+
+    func testWideGamutCaptureStitchesAndExportsInTheDisplaySpace() throws {
+        let p3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        var matcher = ScreenshotScrollMatcher(initial: try frame(offset: 0, space: p3, colored: true))
+        XCTAssertEqual(matcher.consume(try frame(offset: 24, space: p3, colored: true)), .addedPixels(24))
+        let stitched = try XCTUnwrap(matcher.image)
+        XCTAssertEqual(stitched.colorSpace?.copyICCData() as Data?, p3.copyICCData() as Data?)
+        XCTAssertEqual(try ScreenshotScrollFrame(image: stitched).pixels,
+                       try frame(offset: 0, height: 104, space: p3, colored: true).pixels, "Stitched rows keep the captured values")
+        let png = try ScreenshotPNGFile.withTemporaryFile { url -> Data in
+            try ScreenshotStreamingPNG.write(ScreenshotBandImage(matcher.preview, scale: 2), to: url)
+            return try Data(contentsOf: url)
+        }
+        let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil)), 0, nil))
+        XCTAssertEqual(decoded.colorSpace?.copyICCData() as Data?, p3.copyICCData() as Data?, "The long screenshot PNG embeds the display profile")
     }
 
     func testUpwardCapturePrependsAndRevisitingDoesNotDuplicateRows() throws {
@@ -290,6 +308,71 @@ final class ScreenshotScrollTests: XCTestCase {
         XCTAssertEqual(matcher.consume(try frame(offset: 8)), .limitReached)
         XCTAssertEqual(matcher.outputHeight, 80)
         XCTAssertEqual(try ScreenshotScrollFrame(image: XCTUnwrap(matcher.image)).pixels, first.pixels)
+    }
+
+    func testHeightLimitStopsStitchingEvenWhenThePixelBudgetAllowsMore() throws {
+        let first = try frame(offset: 0)
+        var byHeight = ScreenshotScrollMatcher(initial: first, maximumHeight: 85)
+        XCTAssertEqual(byHeight.consume(try frame(offset: 8)), .limitReached)
+        XCTAssertEqual(byHeight.matchInfo.reason, .heightLimit)
+        XCTAssertEqual(byHeight.outputHeight, 80)
+        var byPixels = ScreenshotScrollMatcher(initial: first, maximumPixels: 8_500)
+        XCTAssertEqual(byPixels.consume(try frame(offset: 8)), .limitReached)
+        XCTAssertEqual(byPixels.matchInfo.reason, .pixelLimit)
+        XCTAssertLessThanOrEqual(ScreenshotScrollPolicy.maximumHeight, 65_535, "长截图必须能存成 JPEG")
+    }
+
+    @MainActor func testSavingWithoutAFixedFolderAsksWhileCapturePausesAndCancelKeepsCapturing() async throws {
+        _ = NSApplication.shared
+        let image = try frame(offset: 0).image
+        let delivered = expectation(description: "取消保存不能结束长截图")
+        delivered.isInverted = true
+        let controller = ScreenshotScrollWindowController(rect: CGRect(x: 100, y: 100, width: 420, height: 300),
+                                                          capture: { _, _ in image }) { _ in delivered.fulfill() }
+        defer { controller.close() }
+        controller.saveDestination = { (nil, .jpeg) }
+        var answer: ((URL?) -> Void)?
+        controller.chooseSaveFile = { format, chosen in
+            XCTAssertEqual(format, .jpeg)
+            answer = chosen
+            return {}
+        }
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("saveImage"), to: controller, from: nil))
+        XCTAssertTrue(controller.isCapturing)
+        XCTAssertTrue(controller.sharingServiceActive, "选位置期间暂停采集")
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("copyImage"), to: controller, from: nil))
+        XCTAssertTrue(controller.isCapturing, "选位置期间不接受其他输出")
+        XCTAssertTrue(NSApp.sendAction(#selector(ScreenshotScrollWindowController.resetCapture), to: controller, from: nil))
+        XCTAssertNotEqual(controller.statusTextForTesting, L10n.text("captureResetStitchingWillStartFromThe"), "选位置期间不能重置采集")
+        try XCTUnwrap(answer)(nil)
+        await fulfillment(of: [delivered], timeout: 0.2)
+        XCTAssertTrue(controller.isCapturing)
+        XCTAssertFalse(controller.sharingServiceActive)
+    }
+
+    @MainActor func testSavingToAChosenFileFinishesWithThatFileAndAFixedFolderNeverAsks() async throws {
+        _ = NSApplication.shared
+        let image = try frame(offset: 0).image
+        let chosen = FileManager.default.temporaryDirectory.appending(path: "Seven-chosen.png")
+        for folder in [nil, FileManager.default.temporaryDirectory] as [URL?] {
+            let completed = expectation(description: "保存输出长截图")
+            let controller = ScreenshotScrollWindowController(rect: CGRect(x: 100, y: 100, width: 420, height: 300),
+                                                              capture: { _, _ in image }) { output in
+                XCTAssertNotNil(output.screenshotBands)
+                completed.fulfill()
+            }
+            controller.saveDestination = { (folder, .png) }
+            controller.chooseSaveFile = { _, answer in
+                XCTAssertNil(folder, "有固定文件夹时不弹选位置窗口")
+                answer(chosen)
+                return {}
+            }
+            XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("saveImage"), to: controller, from: nil))
+            await fulfillment(of: [completed], timeout: 1)
+            XCTAssertEqual(controller.outputAction, folder == nil ? .saveTo(chosen) : .save)
+            XCTAssertTrue(controller.outputAction.outputsWithoutEditor)
+            controller.close()
+        }
     }
 
     func testFixedHeaderAndFooterAppearOnlyOnce() throws {
@@ -752,6 +835,21 @@ final class ScreenshotScrollTests: XCTestCase {
             return XCTFail("Expected delivery after finishing the captured content")
         }
         XCTAssertEqual(request.target.identity, target.identity)
+    }
+
+    @MainActor func testCopyingWithoutAnyCapturedFrameClosesAndReportsTheFailure() async throws {
+        _ = NSApplication.shared
+        let delivered = expectation(description: "没有帧时不能交付空图")
+        delivered.isInverted = true
+        let reported = expectation(description: "界面已收起时用提示框报告失败")
+        let controller = ScreenshotScrollWindowController(rect: CGRect(x: 0, y: 0, width: 100, height: 80), capture: { _, _ in nil }) { _ in
+            delivered.fulfill()
+        }
+        controller.presentUnavailableScreenshot = { reported.fulfill() }
+        defer { controller.close() }
+        XCTAssertTrue(NSApp.sendAction(NSSelectorFromString("copyImage"), to: controller, from: nil))
+        await fulfillment(of: [reported, delivered], timeout: 1)
+        XCTAssertFalse(controller.isCapturing)
     }
 
     @MainActor func testFinishingWithoutAnyCapturedFrameShowsFailureAndKeepsCancelAvailable() async throws {

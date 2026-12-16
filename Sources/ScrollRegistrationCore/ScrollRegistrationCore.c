@@ -325,14 +325,39 @@ static int match_fractional_rows(const uint8_t *a, const uint8_t *b, const uint8
     return 1;
 }
 
-void seven_scroll_grayscale(const uint8_t *rgba, uint8_t *gray, int width, int target_width, int height) {
-    if (!rgba || !gray || width <= 0 || target_width <= 0 || target_width > width || height <= 0) return;
+void seven_scroll_grayscale_strided(const uint8_t *pixels, size_t bytes_per_row, int width, int target_width, int height,
+                                    int red, int green, int blue, uint8_t *gray) {
+    if (!pixels || !gray || width <= 0 || target_width <= 0 || target_width > width || height <= 0) return;
+    if (bytes_per_row < (size_t)width * 4 || red < 0 || red > 3 || green < 0 || green > 3 || blue < 0 || blue > 3) return;
     for (int y = 0; y < height; y++) {
+        const uint8_t *pixel = pixels + (size_t)y * bytes_per_row;
         uint8_t row[width];
-        for (int x = 0; x < width; x++, rgba += 4)
-            row[x] = (uint8_t)((299 * rgba[0] + 587 * rgba[1] + 114 * rgba[2] + 500) / 1000);
+        for (int x = 0; x < width; x++, pixel += 4)
+            row[x] = (uint8_t)((299 * pixel[red] + 587 * pixel[green] + 114 * pixel[blue] + 500) / 1000);
         area(row, gray + (size_t)y * target_width, width, target_width, 1);
     }
+}
+
+void seven_scroll_grayscale(const uint8_t *rgba, uint8_t *gray, int width, int target_width, int height) {
+    if (width <= 0) return;
+    seven_scroll_grayscale_strided(rgba, (size_t)width * 4, width, target_width, height, 0, 1, 2, gray);
+}
+
+int seven_scroll_pixels_equal(const uint8_t *a, size_t a_bytes_per_row, const uint8_t *b, size_t b_bytes_per_row,
+                              int width, int height, int compare_fourth) {
+    if (!a || !b || width <= 0 || height <= 0) return 0;
+    size_t row_bytes = (size_t)width * 4;
+    if (a_bytes_per_row < row_bytes || b_bytes_per_row < row_bytes) return 0;
+    for (int y = 0; y < height; y++) {
+        const uint8_t *left = a + (size_t)y * a_bytes_per_row, *right = b + (size_t)y * b_bytes_per_row;
+        if (compare_fourth) {
+            if (memcmp(left, right, row_bytes) != 0) return 0;
+            continue;
+        }
+        for (int x = 0; x < width; x++, left += 4, right += 4)
+            if (left[0] != right[0] || left[1] != right[1] || left[2] != right[2]) return 0;
+    }
+    return 1;
 }
 
 static SevenScrollMatch match(const uint8_t *old,const uint8_t *next,int width,int height,int allow_short_overlap){

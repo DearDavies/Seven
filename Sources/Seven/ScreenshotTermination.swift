@@ -34,22 +34,30 @@ final class FrozenSmartAccessibilityRestorations: Sendable {
 @MainActor
 final class ScreenshotTerminationCoordinator {
     nonisolated static let gracePeriod: Duration = .seconds(2)
+    /// How long quitting keeps waiting, past the grace period, for files still being saved.
+    nonisolated static let savingGracePeriod: Duration = .seconds(15)
     private enum Phase { case idle, waiting, ready }
     private var phase = Phase.idle
     private var timeout: Task<Void, Never>?
+    private var savesFinished = false
     private let restorations: FrozenSmartAccessibilityRestorations
     private let gracePeriod: Duration
+    private let savingGracePeriod: Duration
     private let reply: @MainActor (Bool) -> Void
 
     init(restorations: FrozenSmartAccessibilityRestorations = .shared,
          gracePeriod: Duration = ScreenshotTerminationCoordinator.gracePeriod,
+         savingGracePeriod: Duration = ScreenshotTerminationCoordinator.savingGracePeriod,
          reply: @escaping @MainActor (Bool) -> Void) {
         self.restorations = restorations
         self.gracePeriod = gracePeriod
+        self.savingGracePeriod = savingGracePeriod
         self.reply = reply
     }
 
-    func requestTermination(drainWrites: (() async -> Void)? = nil, cancelCapture: () -> Void) -> NSApplication.TerminateReply {
+    /// `finishSaves` gets `savingGracePeriod` rather than `gracePeriod`, so a large save to a slow volume is not cut off.
+    func requestTermination(finishSaves: (() async -> Void)? = nil, drainWrites: (() async -> Void)? = nil,
+                            cancelCapture: () -> Void) -> NSApplication.TerminateReply {
         switch phase {
         case .waiting: return .terminateLater
         case .ready: return .terminateNow
@@ -59,7 +67,11 @@ final class ScreenshotTerminationCoordinator {
         let deadline = ContinuousClock.now.advanced(by: gracePeriod)
         cancelCapture()
         let barrier = restorations.beginTermination()
+        let saves = Task { await finishSaves?() }
+        let savingDeadline = deadline.advanced(by: savingGracePeriod)
         Task { [weak self] in
+            await saves.value
+            self?.savesFinished = true
             await drainWrites?()
             await barrier.value
             self?.complete()
@@ -68,6 +80,9 @@ final class ScreenshotTerminationCoordinator {
         timeout = Task { [weak self] in
             do { try await Task.sleep(until: deadline, clock: .continuous) }
             catch { return }
+            while self?.savesFinished == false, ContinuousClock.now < savingDeadline {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            }
             self?.complete()
         }
         return .terminateLater
