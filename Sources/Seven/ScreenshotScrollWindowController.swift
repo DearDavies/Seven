@@ -765,8 +765,13 @@ private actor ScreenshotScrollProcessor {
     }
     /// After a direct output Seven shows no window, so no further event arrives to end the event loop iteration that
     /// still references the closed capture panels and their full-screen backing stores. Queue one windowless event
-    /// behind any pending input so that iteration finishes and releases them.
+    /// behind any pending input so that iteration finishes and releases them. The event is posted from the main queue
+    /// so it follows the deferred release of this controller that closing scheduled; an event handled while the
+    /// controller still lives would autorelease its panels into the next iteration's pool instead.
     private static func advanceEventLoop() {
+        DispatchQueue.main.async { MainActor.assumeIsolated { postWindowlessEvent() } }
+    }
+    private static func postWindowlessEvent() {
         guard let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
                                              context: nil, subtype: 0, data1: 0, data2: 0) else { return }
