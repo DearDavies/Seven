@@ -79,7 +79,8 @@ final class ScreenshotShadowPreferences {
         let bleed = Int(ceil(blur * 4 + abs(offset.height)))
         let shadowColor = style.color.cgColor
         return ScreenshotBandImage(width: width, height: height, size: CGSize(width: CGFloat(width) / sx, height: CGFloat(height) / sy),
-                                   drawMargin: original.drawMargin, rendersOffMainActor: original.rendersOffMainActor) { context in
+                                   colorSpace: original.colorSpace, drawMargin: original.drawMargin,
+                                   rendersOffMainActor: original.rendersOffMainActor) { context in
             let visible = context.boundingBoxOfClipPath
             let top = max(0, original.height + py - Int(ceil(visible.maxY)) - bleed)
             let end = min(original.height, original.height + py - Int(floor(visible.minY)) + bleed)

@@ -31,10 +31,9 @@ enum ScreenshotStreamingPNG {
 
         /// `bandHeight` fixes the rows per segment; nil sizes segments to about 2 MB of pixels, at most 1,024 rows.
         /// `checksCancellation` is false for an encode shared by several readers, which one reader's cancellation must not abort.
-        /// `marksUntaggedAsSRGB` writes an sRGB chunk when the color space carries no profile, as ImageIO did for the
-        /// device-RGB rasters an editor renders from sRGB captures.
+        /// sRGB and untagged color spaces get the one-byte sRGB chunk; any other RGB space is embedded as its profile.
         init(_ image: ScreenshotBandImage, to url: URL, bandHeight: Int? = nil, thumbnailSide: Int? = nil,
-             checksCancellation: Bool = true, marksUntaggedAsSRGB: Bool = false) throws {
+             checksCancellation: Bool = true) throws {
             self.checksCancellation = checksCancellation
             guard image.width > 0, image.height > 0,
                   let width = UInt32(exactly: image.width), let height = UInt32(exactly: image.height),
@@ -66,7 +65,7 @@ enum ScreenshotStreamingPNG {
                 header.appendNetwork(height)
                 header.append(contentsOf: [8, 6, 0, 0, 0])
                 try chunk("IHDR", header)
-                if let profile = image.colorSpace.copyICCData() as Data? {
+                if !ScreenshotColorSpace.isSRGB(image.colorSpace), let profile = image.colorSpace.copyICCData() as Data? {
                     let limit = Int(compressBound(uLong(profile.count)))
                     var compressed = Data(count: limit)
                     var length = uLongf(limit)
@@ -82,7 +81,7 @@ enum ScreenshotStreamingPNG {
                         icc.append(compressed.prefix(Int(length)))
                         try chunk("iCCP", icc)
                     }
-                } else if marksUntaggedAsSRGB {
+                } else {
                     try chunk("sRGB", Data([0]))
                 }
                 var density = Data()

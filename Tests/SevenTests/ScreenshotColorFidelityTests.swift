@@ -1,0 +1,70 @@
+import AppKit
+import ImageIO
+import XCTest
+@testable import Seven
+
+/// Screenshots keep the display's own pixel values and profile instead of being clipped to device RGB.
+@MainActor final class ScreenshotColorFidelityTests: XCTestCase {
+    private let displayP3 = CGColorSpace(name: CGColorSpace.displayP3)!
+
+    /// A Display P3 image whose left half is P3 pure green, a color sRGB cannot hold.
+    private func makeP3Image(width: Int = 64, height: Int = 48) throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                              bytesPerRow: width * 4, space: displayP3,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(colorSpace: displayP3, components: [0, 1, 0, 1])!)
+        context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height))
+        context.setFillColor(CGColor(colorSpace: displayP3, components: [0.8, 0.3, 0.1, 1])!)
+        context.fill(CGRect(x: width / 2, y: 0, width: width - width / 2, height: height))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func encode(_ image: ScreenshotBandImage) throws -> Data {
+        try ScreenshotPNGFile.withTemporaryFile {
+            try ScreenshotStreamingPNG.write(image, to: $0)
+            return try Data(contentsOf: $0)
+        }
+    }
+
+    /// Decodes `data` and returns its first pixel converted into Display P3, plus whether the file says sRGB.
+    private func firstPixelInP3(_ data: Data) throws -> (pixel: [UInt8], profile: Data?, sRGBIntent: Bool) {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let png = properties?[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: displayP3, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.interpolationQuality = .none
+        // Draw the image so that its top-left pixel lands on the single destination pixel.
+        context.draw(image, in: CGRect(x: 0, y: 1 - image.height, width: image.width, height: image.height))
+        return (pixel, image.colorSpace?.copyICCData() as Data?, png?[kCGImagePropertyPNGsRGBIntent] != nil)
+    }
+
+    func testBandedExportKeepsTheDisplayP3PixelsAndProfile() throws {
+        let raster = try makeP3Image()
+        let base = NSImage(cgImage: raster, size: NSSize(width: raster.width / 2, height: raster.height / 2))
+        let output = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(base: base, strokes: [], effects: ScreenshotEditorEffects(base: base),
+                                                                      effectOrigin: .zero, cornerRadiusPixels: 0, forceBands: true))
+        let bands = try XCTUnwrap(output.screenshotBands)
+        let decoded = try firstPixelInP3(try encode(bands))
+        XCTAssertEqual(decoded.pixel, [0, 255, 0, 255], "P3 pure green survives export instead of being clipped to sRGB")
+        XCTAssertEqual(decoded.profile, displayP3.copyICCData() as Data?, "The PNG embeds the capture's profile")
+    }
+
+    func testSRGBBandsWriteTheSRGBChunkRatherThanAProfile() throws {
+        let bands = ScreenshotBandImage(width: 8, height: 8, size: CGSize(width: 8, height: 8), colorSpace: ScreenshotColorSpace.sRGB,
+                                        rendersOffMainActor: true) { $0.setFillColor(gray: 0.5, alpha: 1); $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8)) }
+        let data = try encode(bands)
+        XCTAssertTrue(try firstPixelInP3(data).sRGBIntent)
+        XCTAssertNil(data.range(of: Data("iCCP".utf8)), "sRGB needs only the one-byte chunk")
+    }
+
+    func testOutputSpaceKeepsDisplaySpacesAndReplacesOnesAnEightBitContextCannotHold() {
+        XCTAssertTrue(ScreenshotColorSpace.output(for: displayP3) === displayP3)
+        XCTAssertEqual(ScreenshotColorSpace.output(for: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)).name, CGColorSpace.displayP3)
+        XCTAssertEqual(ScreenshotColorSpace.output(for: CGColorSpace(name: CGColorSpace.linearSRGB)).name, CGColorSpace.sRGB)
+        XCTAssertEqual(ScreenshotColorSpace.output(for: CGColorSpaceCreateDeviceGray()).name, CGColorSpace.sRGB)
+        XCTAssertEqual(ScreenshotColorSpace.output(for: nil as CGColorSpace?).name, CGColorSpace.sRGB)
+    }
+}
