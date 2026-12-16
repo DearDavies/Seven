@@ -8,13 +8,11 @@ final class PermissionGuide {
     enum Permission {
         case accessibility
         case screenRecording
-        case microphone
 
         var title: String {
             switch self {
             case .accessibility: L10n.text("accessibility")
             case .screenRecording: L10n.text("screenRecording")
-            case .microphone: L10n.text("screenRecording.microphone")
             }
         }
 
@@ -22,14 +20,13 @@ final class PermissionGuide {
             let anchor = switch self {
             case .accessibility: "Privacy_Accessibility"
             case .screenRecording: "Privacy_ScreenCapture"
-            case .microphone: "Privacy_Microphone"
             }
             return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")
         }
 
         var restartHint: String? {
             switch self {
-            case .accessibility, .microphone: nil
+            case .accessibility: nil
             case .screenRecording: L10n.text("reopenSevenAfterEnablingThisPermission")
             }
         }
@@ -41,7 +38,6 @@ final class PermissionGuide {
         switch $0 {
         case .accessibility: SelectionReader.isAccessibilityTrusted
         case .screenRecording: CGPreflightScreenCaptureAccess()
-        case .microphone: ScreenRecordingMicrophonePermission.isAuthorized
         }
     })
 

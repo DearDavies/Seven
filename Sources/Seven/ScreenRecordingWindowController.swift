@@ -380,17 +380,38 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             applyPhaseUI()
             return
         }
-        Task { @MainActor [weak self] in
-            guard let self, !self.cleanedUp, self.phase == .ready else { return }
-            let granted = await ScreenRecordingMicrophonePermission.requestAccess()
-            guard !self.cleanedUp, self.phase == .ready else { return }
-            if granted {
-                self.microphoneEnabled = true
-            } else {
-                self.microphoneEnabled = false
-                AppAlert.confirmPermission(.microphone, present: { AppAlert.runModal($0) }, authorize: nil)
+        let status = ScreenRecordingMicrophonePermission.status
+        switch status {
+        case .authorized:
+            microphoneEnabled = true
+            applyPhaseUI()
+        case .notDetermined:
+            Task { @MainActor [weak self] in
+                NSApp.activate(ignoringOtherApps: true)
+                let granted = await ScreenRecordingMicrophonePermission.requestAccess()
+                guard let self, !self.cleanedUp, self.phase == .ready else { return }
+                self.microphoneEnabled = granted
+                self.applyPhaseUI()
             }
-            self.applyPhaseUI()
+        case .denied, .restricted:
+            microphoneEnabled = false
+            applyPhaseUI()
+            promptOpenMicrophoneSettings()
+        @unknown default:
+            microphoneEnabled = false
+            applyPhaseUI()
+        }
+    }
+
+    private func promptOpenMicrophoneSettings() {
+        let alert = NSAlert()
+        alert.messageText = L10n.text("screenRecording.microphonePermissionRequired")
+        alert.addButton(withTitle: L10n.text("screenRecording.openMicrophoneSettings"))
+        alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
+        guard AppAlert.runModal(alert) == .alertFirstButtonReturn,
+              let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else { return }
+        Task { @MainActor in
+            _ = await PermissionSettingsNavigator(workspace: SystemPermissionSettings()).open(url)
         }
     }
 

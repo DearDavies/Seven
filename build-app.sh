@@ -236,7 +236,7 @@ codesign "${signing_arguments[@]}" --preserve-metadata=entitlements "$sparkle_ve
 codesign "${signing_arguments[@]}" "$sparkle_version/Autoupdate"
 codesign "${signing_arguments[@]}" "$sparkle_version/Updater.app"
 codesign "${signing_arguments[@]}" "$framework"
-codesign "${signing_arguments[@]}" --identifier "$bundle_identifier" "$app"
+codesign "${signing_arguments[@]}" --entitlements "$project_dir/Seven.entitlements" --identifier "$bundle_identifier" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
 if [[ -e "$output_app" || -L "$output_app" ]]; then

@@ -31,7 +31,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let surface = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
     private let videoContainer: ScreenRecordingVideoStageView
     private let trimBar = ScreenRecordingTrimBar()
-    private let trimMetadataContainer = NSView()
+    private let trimRangeLabel = NSTextField(labelWithString: "")
     private let trimInfoLabel = NSTextField(labelWithString: "")
     private let sizeSpinner = NSProgressIndicator()
     private let audioNoticeLabel = NSTextField(labelWithString: "")
@@ -137,6 +137,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
+        trimRangeLabel.textColor = palette.inkSecondary
         trimInfoLabel.textColor = palette.inkSecondary
         audioNoticeLabel.textColor = palette.inkSecondary
         trimBar.applyTheme(palette)
@@ -166,7 +167,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     static func initialWindowFrame(for clip: ScreenRecordingClip) -> CGRect {
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(clip.captureRect) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? clip.screenFrame
-        let chromeHeight = Design.Space.s * 4
+        let chromeHeight = Design.Space.s * 5
+            + Design.ScreenRecording.trimMetaRowHeight
             + Design.ScreenRecording.trimBarHeight
             + Design.ScreenRecording.previewControlsHeight
             + Design.Space.l
@@ -211,30 +213,19 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         videoContainer.setContentHuggingPriority(.defaultLow, for: .vertical)
         videoContainer.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
-        // Trim row: flexible timeline bar + fixed-width metadata slot so changing size text never shifts the timeline.
-        let trimRow = NSStackView()
-        trimRow.orientation = .horizontal
-        trimRow.alignment = .centerY
-        trimRow.spacing = Design.Space.s
-        trimRow.translatesAutoresizingMaskIntoConstraints = false
+        // Independent metadata row above the full-width QuickTime-style trim filmstrip so changing text never shifts layout.
+        let trimMetaRow = NSStackView()
+        trimMetaRow.orientation = .horizontal
+        trimMetaRow.alignment = .centerY
+        trimMetaRow.spacing = Design.Space.xs
+        trimMetaRow.translatesAutoresizingMaskIntoConstraints = false
 
-        trimBar.translatesAutoresizingMaskIntoConstraints = false
-        trimBar.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        trimBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        trimBar.trim = trim
-        trimBar.onTrimChanged = { [weak self] updated, dragging, seekTarget in
-            self?.handleTrimChange(updated, dragging: dragging, seekTarget: seekTarget)
-        }
-        trimBar.onScrub = { [weak self] seconds in
-            self?.seek(to: seconds)
-        }
+        trimRangeLabel.font = Design.ScreenRecording.metadataFont
+        trimRangeLabel.alignment = .left
+        trimRangeLabel.lineBreakMode = .byTruncatingTail
 
-        trimMetadataContainer.translatesAutoresizingMaskIntoConstraints = false
-        let metadataStack = NSStackView()
-        metadataStack.orientation = .horizontal
-        metadataStack.alignment = .centerY
-        metadataStack.spacing = Design.Space.xs
-        metadataStack.translatesAutoresizingMaskIntoConstraints = false
+        let metaSpacer = NSView()
+        metaSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         sizeSpinner.style = .spinning
         sizeSpinner.controlSize = .small
@@ -246,19 +237,21 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         trimInfoLabel.alignment = .right
         trimInfoLabel.lineBreakMode = .byTruncatingTail
 
-        metadataStack.addArrangedSubview(sizeSpinner)
-        metadataStack.addArrangedSubview(trimInfoLabel)
-        trimMetadataContainer.addSubview(metadataStack)
-        NSLayoutConstraint.activate([
-            trimMetadataContainer.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.trimMetadataWidth),
-            metadataStack.trailingAnchor.constraint(equalTo: trimMetadataContainer.trailingAnchor),
-            metadataStack.leadingAnchor.constraint(greaterThanOrEqualTo: trimMetadataContainer.leadingAnchor),
-            metadataStack.centerYAnchor.constraint(equalTo: trimMetadataContainer.centerYAnchor),
-            trimMetadataContainer.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight)
-        ])
+        trimMetaRow.addArrangedSubview(trimRangeLabel)
+        trimMetaRow.addArrangedSubview(metaSpacer)
+        trimMetaRow.addArrangedSubview(sizeSpinner)
+        trimMetaRow.addArrangedSubview(trimInfoLabel)
 
-        trimRow.addArrangedSubview(trimBar)
-        trimRow.addArrangedSubview(trimMetadataContainer)
+        trimBar.translatesAutoresizingMaskIntoConstraints = false
+        trimBar.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        trimBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        trimBar.trim = trim
+        trimBar.onTrimChanged = { [weak self] updated, dragging, seekTarget in
+            self?.handleTrimChange(updated, dragging: dragging, seekTarget: seekTarget)
+        }
+        trimBar.onScrub = { [weak self] seconds in
+            self?.seek(to: seconds)
+        }
 
         // Audio notice (shown only when switching a microphone recording to GIF).
         audioNoticeLabel.font = Design.Text.note.nsFont
@@ -311,9 +304,11 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
 
         root.addArrangedSubview(videoContainer)
-        root.addArrangedSubview(trimRow)
+        root.addArrangedSubview(trimMetaRow)
+        root.addArrangedSubview(trimBar)
         root.addArrangedSubview(audioNoticeLabel)
         root.addArrangedSubview(controlsRow)
+        root.setCustomSpacing(Design.Space.xs, after: trimMetaRow)
 
         surface.addSubview(root)
         NSLayoutConstraint.activate([
@@ -322,7 +317,9 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             root.topAnchor.constraint(equalTo: surface.topAnchor, constant: Design.Space.s),
             root.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -Design.Space.s),
             videoContainer.widthAnchor.constraint(equalTo: root.widthAnchor),
-            trimRow.widthAnchor.constraint(equalTo: root.widthAnchor),
+            trimMetaRow.widthAnchor.constraint(equalTo: root.widthAnchor),
+            trimMetaRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimMetaRowHeight),
+            trimBar.widthAnchor.constraint(equalTo: root.widthAnchor),
             trimBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight),
             controlsRow.widthAnchor.constraint(equalTo: root.widthAnchor),
             controlsRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewControlsHeight)
@@ -423,8 +420,12 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         thumbnailTask?.cancel()
         let url = clip.fileURL
         let seconds = clip.seconds
+        let estimatedWidth = window?.frame.width ?? Design.ScreenRecording.previewMinimumWidth
+        let count = max(10, min(18, Int((estimatedWidth / 44).rounded())))
         thumbnailTask = Task { @MainActor [weak self] in
-            let images = await ScreenRecordingExporter.generateTimelineThumbnails(from: url, totalSeconds: seconds)
+            let images = await ScreenRecordingExporter.generateTimelineThumbnails(
+                from: url, totalSeconds: seconds, count: count, maxHeight: Design.ScreenRecording.trimTrackHeight * 2
+            )
             guard let self, !Task.isCancelled, !self.cleanedUp else { return }
             self.trimBar.thumbnails = images
         }
@@ -494,7 +495,10 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     private func updateMetadataDisplay(artifact: ScreenRecordingExportArtifact?, loading: Bool) {
-        let durationText = ScreenRecordingFormatting.clockText(seconds: trim.length)
+        let startText = ScreenRecordingFormatting.preciseClockText(seconds: trim.start)
+        let endText = ScreenRecordingFormatting.preciseClockText(seconds: trim.end)
+        trimRangeLabel.stringValue = "\(startText) – \(endText)"
+        let durationText = ScreenRecordingFormatting.preciseClockText(seconds: trim.length)
         if loading {
             sizeSpinner.isHidden = false
             sizeSpinner.startAnimation(nil)
@@ -802,12 +806,17 @@ private final class ScreenRecordingVideoStageView: NSView, NSDraggingSource {
     }
 }
 
-/// Filmstrip timeline with left/right head-tail trim handles and a high-contrast playhead.
+/// QuickTime Player-style filmstrip timeline with aspect-filled frames, yellow trim frame/handles, and crisp playhead.
 @MainActor
 private final class ScreenRecordingTrimBar: NSView {
     private enum DragTarget { case startHandle, endHandle, scrub }
 
-    var trim = ScreenRecordingTrimRange.full(seconds: 1) { didSet { needsDisplay = true } }
+    var trim = ScreenRecordingTrimRange.full(seconds: 1) {
+        didSet {
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+        }
+    }
     var playheadSeconds: Double = 0 { didSet { needsDisplay = true } }
     var thumbnails: [CGImage] = [] { didSet { needsDisplay = true } }
 
@@ -847,39 +856,55 @@ private final class ScreenRecordingTrimBar: NSView {
         return Double(ratio) * trim.totalSeconds
     }
 
+    private var leftHandleRect: CGRect {
+        let track = trackRect
+        let handleW = Design.ScreenRecording.trimHandleWidth
+        return CGRect(x: xPosition(for: trim.start) - handleW, y: track.minY, width: handleW, height: track.height)
+    }
+
+    private var rightHandleRect: CGRect {
+        let track = trackRect
+        let handleW = Design.ScreenRecording.trimHandleWidth
+        return CGRect(x: xPosition(for: trim.end), y: track.minY, width: handleW, height: track.height)
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(leftHandleRect.insetBy(dx: -4, dy: 0), cursor: .resizeLeftRight)
+        addCursorRect(rightHandleRect.insetBy(dx: -4, dy: 0), cursor: .resizeLeftRight)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let track = trackRect
-        guard track.width > Design.ScreenRecording.trimHandleWidth * 2 else { return }
+        let handleW = Design.ScreenRecording.trimHandleWidth
+        guard track.width > handleW * 2 else { return }
 
-        let clipPath = NSBezierPath(
-            roundedRect: track,
-            xRadius: Design.ScreenRecording.trimCornerRadius,
-            yRadius: Design.ScreenRecording.trimCornerRadius
-        )
+        let radius = Design.ScreenRecording.trimCornerRadius
+        let clipPath = NSBezierPath(roundedRect: track, xRadius: radius, yRadius: radius)
 
         NSGraphicsContext.saveGraphicsState()
         clipPath.addClip()
-        palette.surfaceInset.setFill()
+        Design.ScreenRecording.trimTrackBackground.setFill()
         track.fill()
 
+        // Draw aspect-filled filmstrip frames so thumbnails never stretch or squash.
         if !thumbnails.isEmpty, let ctx = NSGraphicsContext.current?.cgContext {
             let tileWidth = track.width / CGFloat(thumbnails.count)
             for (index, image) in thumbnails.enumerated() {
                 let tileRect = CGRect(
                     x: track.minX + CGFloat(index) * tileWidth,
                     y: track.minY,
-                    width: ceil(tileWidth) + 1,
+                    width: ceil(tileWidth) + 0.5,
                     height: track.height
                 )
-                ctx.draw(image, in: tileRect)
+                drawAspectFill(image, in: tileRect, context: ctx)
             }
         }
 
         let startX = xPosition(for: trim.start)
         let endX = xPosition(for: trim.end)
-        let handleW = Design.ScreenRecording.trimHandleWidth
 
-        // Dim excluded head and tail intervals.
+        // Dim excluded head and tail regions outside the yellow trim frame.
         Design.ScreenRecording.trimDimFill.setFill()
         if startX > track.minX {
             CGRect(x: track.minX, y: track.minY, width: startX - track.minX, height: track.height).fill()
@@ -889,68 +914,89 @@ private final class ScreenRecordingTrimBar: NSView {
         }
         NSGraphicsContext.restoreGraphicsState()
 
-        // Active selection border and handles.
-        let accent = Design.ScreenRecording.accent
-        accent.setFill()
-        let leftHandle = CGRect(x: startX - handleW, y: track.minY, width: handleW, height: track.height)
-        let rightHandle = CGRect(x: endX, y: track.minY, width: handleW, height: track.height)
-        NSBezierPath(roundedRect: leftHandle, xRadius: Design.ScreenRecording.trimCornerRadius / 2, yRadius: Design.ScreenRecording.trimCornerRadius / 2).fill()
-        NSBezierPath(roundedRect: rightHandle, xRadius: Design.ScreenRecording.trimCornerRadius / 2, yRadius: Design.ScreenRecording.trimCornerRadius / 2).fill()
+        // Classic QuickTime yellow frame: rounded outer handles + top/bottom horizontal rails.
+        let leftHandle = leftHandleRect
+        let rightHandle = rightHandleRect
+        let frameRect = CGRect(
+            x: leftHandle.minX,
+            y: track.minY,
+            width: rightHandle.maxX - leftHandle.minX,
+            height: track.height
+        )
+        let innerCutout = CGRect(
+            x: startX,
+            y: track.minY + Design.ScreenRecording.trimBorderWidth,
+            width: max(0, endX - startX),
+            height: max(0, track.height - Design.ScreenRecording.trimBorderWidth * 2)
+        )
+        let framePath = NSBezierPath(roundedRect: frameRect, xRadius: radius, yRadius: radius)
+        framePath.appendRect(innerCutout)
+        framePath.windingRule = .evenOdd
+        Design.ScreenRecording.trimFrame.setFill()
+        framePath.fill()
 
-        let borderWidth = Design.ScreenRecording.trimBorderWidth
-        CGRect(x: startX, y: track.maxY - borderWidth, width: max(0, endX - startX), height: borderWidth).fill()
-        CGRect(x: startX, y: track.minY, width: max(0, endX - startX), height: borderWidth).fill()
+        let outlinePath = NSBezierPath(roundedRect: frameRect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        outlinePath.lineWidth = 1
+        Design.ScreenRecording.trimFrameStroke.setStroke()
+        outlinePath.stroke()
 
-        // Grip lines inside handles.
+        // Centered dark grip bars inside the yellow handles.
         Design.ScreenRecording.trimHandleGrip.setFill()
         for handle in [leftHandle, rightHandle] {
-            let grip = CGRect(x: handle.midX - 1, y: handle.midY - 8, width: 2, height: 16)
+            let grip = CGRect(x: handle.midX - 1, y: handle.midY - 7, width: 2, height: 14)
             NSBezierPath(roundedRect: grip, xRadius: 1, yRadius: 1).fill()
         }
 
-        // High-contrast playhead: dark halo + bright core + top cap so it stays legible over both white and dark footage.
+        // Crisp high-contrast QuickTime playhead spanning slightly beyond the track vertically.
         let playX = min(max(xPosition(for: playheadSeconds), startX), endX)
         let coreW = Design.ScreenRecording.trimPlayheadWidth
         let strokeW = Design.ScreenRecording.trimPlayheadStrokeWidth
-        let capSize = Design.ScreenRecording.trimPlayheadCapSize
         let stemRect = CGRect(
             x: playX - coreW / 2,
-            y: track.minY - 2,
+            y: track.minY - 3,
             width: coreW,
-            height: track.height + 4
+            height: track.height + 6
         )
-        let capRect = CGRect(
-            x: playX - capSize / 2,
-            y: track.maxY - capSize / 2 + 1,
-            width: capSize,
-            height: capSize
-        )
-
-        let haloStem = NSBezierPath(roundedRect: stemRect.insetBy(dx: -strokeW, dy: -strokeW), xRadius: (coreW + strokeW * 2) / 2, yRadius: (coreW + strokeW * 2) / 2)
-        let haloCap = NSBezierPath(ovalIn: capRect.insetBy(dx: -strokeW, dy: -strokeW))
+        let haloRect = stemRect.insetBy(dx: -strokeW, dy: -strokeW)
         Design.ScreenRecording.trimPlayheadStroke.setFill()
-        haloStem.fill()
-        haloCap.fill()
+        NSBezierPath(roundedRect: haloRect, xRadius: haloRect.width / 2, yRadius: haloRect.width / 2).fill()
 
-        let coreStem = NSBezierPath(roundedRect: stemRect, xRadius: coreW / 2, yRadius: coreW / 2)
-        let coreCap = NSBezierPath(ovalIn: capRect)
         Design.ScreenRecording.trimPlayheadFill.setFill()
-        coreStem.fill()
-        coreCap.fill()
+        NSBezierPath(roundedRect: stemRect, xRadius: stemRect.width / 2, yRadius: stemRect.width / 2).fill()
+    }
+
+    private func drawAspectFill(_ image: CGImage, in targetRect: CGRect, context: CGContext) {
+        let imageW = CGFloat(image.width)
+        let imageH = CGFloat(image.height)
+        guard imageW > 0, imageH > 0, targetRect.width > 0, targetRect.height > 0 else { return }
+
+        let scale = max(targetRect.width / imageW, targetRect.height / imageH)
+        let drawW = imageW * scale
+        let drawH = imageH * scale
+        let drawRect = CGRect(
+            x: targetRect.midX - drawW / 2,
+            y: targetRect.midY - drawH / 2,
+            width: drawW,
+            height: drawH
+        )
+        context.saveGState()
+        context.clip(to: targetRect)
+        context.interpolationQuality = .medium
+        context.draw(image, in: drawRect)
+        context.restoreGState()
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let startX = xPosition(for: trim.start)
-        let endX = xPosition(for: trim.end)
-        let tolerance = Design.ScreenRecording.trimHandleWidth + 6
+        let leftZone = leftHandleRect.insetBy(dx: -5, dy: 0)
+        let rightZone = rightHandleRect.insetBy(dx: -5, dy: 0)
 
-        if abs(point.x - (startX - Design.ScreenRecording.trimHandleWidth / 2)) <= tolerance {
+        if leftZone.contains(point) {
             dragTarget = .startHandle
             updateDrag(at: point.x, dragging: true)
-        } else if abs(point.x - (endX + Design.ScreenRecording.trimHandleWidth / 2)) <= tolerance {
+        } else if rightZone.contains(point) {
             dragTarget = .endHandle
             updateDrag(at: point.x, dragging: true)
         } else {
