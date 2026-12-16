@@ -2,16 +2,83 @@ import CoreGraphics
 import Foundation
 import ScrollRegistrationCore
 
-/// Screenshot-specific RGBA/grayscale frame; pixels are used only for in-memory stitching and never written to diagnostics.
+/// Screenshot-specific grayscale frame; pixels are used only for in-memory stitching and never written to diagnostics.
+/// Frames whose bytes already equal their RGBA rendering are read in place instead of being copied into a second buffer.
 struct ScreenshotScrollFrame {
+    /// Layouts read in place. Each draws into an RGBA context of the same color space byte for byte (BGRX drops its
+    /// unused fourth byte as opaque), so the grayscale and the identity check equal those of the rendered copy.
+    private enum Layout { case bgrx, rgba }
+
     let image: CGImage
     let width: Int
     let height: Int
-    let pixels: [UInt8]
     let gray: [UInt8]
     let grayWidth: Int
+    private let layout: Layout?
 
     init(image: CGImage) throws {
+        let width = image.width, height = image.height
+        guard width > 0, height > 0 else { throw ScreenshotTranslationError.captureFailed }
+        let grayWidth = min(512, width)
+        var grayscale = [UInt8](repeating: 0, count: grayWidth * height)
+        let layout = Self.layout(of: image)
+        if let layout, let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data) {
+            let (red, green, blue): (Int32, Int32, Int32) = layout == .bgrx ? (2, 1, 0) : (0, 1, 2)
+            grayscale.withUnsafeMutableBufferPointer { destination in
+                withExtendedLifetime(data) {
+                    seven_scroll_grayscale_strided(bytes, image.bytesPerRow, Int32(width), Int32(grayWidth), Int32(height),
+                                                   red, green, blue, destination.baseAddress)
+                }
+            }
+            self.layout = layout
+        } else {
+            let pixels = try Self.rendered(image)
+            pixels.withUnsafeBufferPointer { source in
+                grayscale.withUnsafeMutableBufferPointer { destination in
+                    seven_scroll_grayscale(source.baseAddress, destination.baseAddress, Int32(width), Int32(grayWidth), Int32(height))
+                }
+            }
+            self.layout = nil
+        }
+        self.image = image; self.width = width; self.height = height
+        self.grayWidth = grayWidth
+        gray = grayscale
+    }
+
+    var readsInPlace: Bool { layout != nil }
+
+    /// The frame drawn into premultiplied RGBA of its own color space.
+    var pixels: [UInt8] { (try? Self.rendered(image)) ?? [] }
+
+    /// Whether both frames hold the same RGBA rendering. Equal pixels imply equal grayscale, so a grayscale mismatch
+    /// answers first without touching the full frames.
+    func isIdentical(to other: ScreenshotScrollFrame) -> Bool {
+        guard width == other.width, height == other.height, gray == other.gray else { return false }
+        if let layout, layout == other.layout, let left = image.dataProvider?.data, let right = other.image.dataProvider?.data,
+           let a = CFDataGetBytePtr(left), let b = CFDataGetBytePtr(right) {
+            return withExtendedLifetime((left, right)) {
+                seven_scroll_pixels_equal(a, image.bytesPerRow, b, other.image.bytesPerRow, Int32(width), Int32(height),
+                                          layout == .rgba ? 1 : 0) != 0
+            }
+        }
+        return pixels == other.pixels
+    }
+
+    private static func layout(of image: CGImage) -> Layout? {
+        let width = image.width, height = image.height, bytesPerRow = image.bytesPerRow
+        guard image.bitsPerComponent == 8, image.bitsPerPixel == 32, image.decode == nil,
+              !image.bitmapInfo.contains(.floatComponents), bytesPerRow >= width * 4,
+              let space = image.colorSpace, space == ScreenshotColorSpace.output(for: space),
+              let data = image.dataProvider?.data,
+              CFDataGetLength(data) >= (height - 1) * bytesPerRow + width * 4 else { return nil }
+        switch (image.alphaInfo, image.byteOrderInfo) {
+        case (.noneSkipFirst, .order32Little): return .bgrx
+        case (.premultipliedLast, .order32Big), (.premultipliedLast, .orderDefault): return .rgba
+        default: return nil
+        }
+    }
+
+    private static func rendered(_ image: CGImage) throws -> [UInt8] {
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         // Matching needs only consistent values, so keep the frame's own space and skip a per-frame color conversion.
@@ -25,16 +92,7 @@ struct ScreenshotScrollFrame {
             return true
         }
         guard rendered else { throw ScreenshotTranslationError.captureFailed }
-        self.image = image; self.width = width; self.height = height; self.pixels = pixels
-        let grayWidth = min(512, width)
-        self.grayWidth = grayWidth
-        var grayscale = [UInt8](repeating: 0, count: grayWidth * height)
-        pixels.withUnsafeBufferPointer { source in
-            grayscale.withUnsafeMutableBufferPointer { destination in
-                seven_scroll_grayscale(source.baseAddress, destination.baseAddress, Int32(width), Int32(grayWidth), Int32(height))
-            }
-        }
-        gray = grayscale
+        return pixels
     }
 }
 
@@ -107,7 +165,7 @@ struct ScreenshotScrollMatcher {
     mutating func consume(_ frame:ScreenshotScrollFrame,directionHint:Int = 0)->ScreenshotScrollSample {
         matchInfo = .init(directionHint:directionHint,position:position,lower:lower,upper:upper)
         guard frame.width==width,frame.height==height else {matchInfo.reason = .sizeChanged;return .noMatch}
-        if frame.pixels==current.pixels {matchInfo.reason = .identical;matchInfo.displacement=0;return .unchanged}
+        if frame.isIdentical(to: current) {matchInfo.reason = .identical;matchInfo.displacement=0;return .unchanged}
         var found=current.gray.withUnsafeBufferPointer { old in
             frame.gray.withUnsafeBufferPointer { next in seven_scroll_match_viewport(old.baseAddress,next.baseAddress,Int32(frame.grayWidth),Int32(frame.height)) }
         }

@@ -130,8 +130,9 @@ final class ScreenshotScrollReplayTests: XCTestCase {
             let output = try ScreenshotScrollFrame(image: XCTUnwrap(image, file: file, line: line))
             XCTAssertEqual(output.height, viewport + upper - lower, file: file, line: line)
             var wrongPixels = 0
+            let pixels = output.pixels
             for y in header..<(output.height - footer) {
-                for x in text where abs(Int(output.pixels[(y * width + x) * 4]) - Int(label(x, lower + y))) > tolerance { wrongPixels += 1 }
+                for x in text where abs(Int(pixels[(y * width + x) * 4]) - Int(label(x, lower + y))) > tolerance { wrongPixels += 1 }
             }
             XCTAssertEqual(wrongPixels, 0, "Stable feed pixels must retain their exact document rows", file: file, line: line)
         }
