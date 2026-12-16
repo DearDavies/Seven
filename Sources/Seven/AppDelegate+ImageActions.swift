@@ -3,6 +3,7 @@ import AppKit
 extension AppDelegate {
     var canOpenImageEntry: Bool {
         !frozenScreenshotCapture.isCapturing && scrollCapture == nil
+            && screenRecording == nil && screenRecordingPreview == nil
             && !screenshotEditors.contains { $0.window?.isVisible == true || $0.isAwaitingImageTranslationSettings }
     }
     @objc func openLocalImage() { chooseImage(forOCR: false) }

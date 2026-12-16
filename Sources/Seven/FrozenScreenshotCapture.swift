@@ -39,7 +39,7 @@ struct FrozenScreenshotFrame: Sendable {
 
 /// Translation and OCR reuse the same region selector without exposing screenshot-only actions or mutating global preferences.
 enum FrozenCapturePurpose: String {
-    case screenshot, translation, ocr, scroll
+    case screenshot, translation, ocr, scroll, record
     var isTextSelection: Bool { self == .translation || self == .ocr }
     var previousAreaKey: String { self == .screenshot ? "screenshotPreviousArea.v1" : "\(rawValue).previousArea.v1" }
     var smartSelectionKey: String { isTextSelection ? "\(rawValue).smartSelection.v1" : ScreenshotToolPreferences.smartSelectionKey }
@@ -47,7 +47,7 @@ enum FrozenCapturePurpose: String {
         accessibilityGranted && (defaults.object(forKey: smartSelectionKey) as? Bool ?? true)
     }
     func permits(_ command: FrozenSelectionCommand) -> Bool {
-        if self == .scroll { return command != .copyColor }
+        if self == .scroll || self == .record { return command != .copyColor }
         return !isTextSelection || command == .cancel || command == .previousArea
     }
 }
@@ -155,7 +155,7 @@ final class FrozenScreenshotCaptureCoordinator {
             let selectionView = FrozenSelectionView(
                 frame: CGRect(origin: .zero, size: frame.screenFrame.size), image: frame.image,
                 screenFrame: frame.screenFrame, candidates: candidates, smartSelectionEnabled: smartSelectionEnabled,
-                outputCornerRadius: purpose.isTextSelection ? 0 : ScreenshotToolPreferences(defaults: defaults).outputCornerRadius,
+                outputCornerRadius: (purpose.isTextSelection || purpose == .record) ? 0 : ScreenshotToolPreferences(defaults: defaults).outputCornerRadius,
                 capturePreferences: ScreenshotCapturePreferences(defaults: defaults), purpose: purpose,
                 usesTextSelectionGuides: usesTextSelectionGuides, fullScreen: { [weak self] in
                 self?.finishArea(CGRect(origin: .zero, size: frame.screenFrame.size), in: frame, token: token)
@@ -476,7 +476,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         self.fullScreen = fullScreen; self.previousArea = previousArea
         super.init(frame: frame)
         autoresizingMask = [.width, .height]
-        guides.showsCrosshair = !self.usesTextSelectionGuides && capturePreferences.crosshair
+        guides.showsCrosshair = !self.usesTextSelectionGuides && purpose != .record && capturePreferences.crosshair
         guides.showsHints = self.usesTextSelectionGuides || capturePreferences.hints
         refreshInterfaceLanguage()
         addSubview(guides)
@@ -489,6 +489,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         magnifier.setAccessibilityLabel(L10n.text("pixelMagnifier"))
         if usesTextSelectionGuides { guides.shortcuts = [("R", L10n.text("capture.previousArea"))]; guides.hintTitle = L10n.text("selectionShortcuts") }
         else if purpose == .scroll { guides.shortcuts = [("R", L10n.text("capture.previousArea")), ("F", L10n.text("selectFullScreen")), ("⇧", L10n.text("holdToCaptureASquareArea"))]; guides.hintTitle = L10n.text("scrollingScreenshotArea") }
+        else if purpose == .record { guides.shortcuts = [("R", L10n.text("capture.previousArea")), ("F", L10n.text("selectFullScreen")), ("⇧", L10n.text("holdToCaptureASquareArea"))]; guides.hintTitle = L10n.text("screenRecording.selectionTitle") }
     }
     required init?(coder: NSCoder) { nil }
     override var acceptsFirstResponder: Bool { true }
@@ -573,7 +574,7 @@ final class FrozenSelectionView: ThemedDrawingView {
     }
     private func updateMagnifier(at point:CGPoint) {
         magnifier.update(image:sourceImage,point:point,screenSize:bounds.size)
-        if usesTextSelectionGuides || !capturePreferences.magnifier { magnifier.isHidden = true }
+        if usesTextSelectionGuides || purpose == .record || !capturePreferences.magnifier { magnifier.isHidden = true }
     }
     override func scrollWheel(with event:NSEvent) {
         guard !awaitingWindowCapture,smartSelectionEnabled,!commandHeld,anchor==nil,let point=pointer,let window=hovered,event.deltaY != 0 else{return}
@@ -645,7 +646,10 @@ final class FrozenSelectionView: ThemedDrawingView {
                 [CGPoint(x: right - inside, y: bottom - outside), CGPoint(x: right + outside, y: bottom - outside), CGPoint(x: right + outside, y: bottom + inside)]
             ] { details.addLines(between: points) }
         }
-        backdrop.drawSelection(border: border, details: details, color: theme.captureAccent.cgColor)
+        let isRecord = purpose == .record
+        let strokeColor = isRecord ? Design.ScreenRecording.accent.cgColor : theme.captureAccent.cgColor
+        let dashPattern = isRecord ? Design.ScreenRecording.selectionDashPattern : nil
+        backdrop.drawSelection(border: border, details: details, color: strokeColor, dashPattern: dashPattern)
     }
     override func mouseDown(with event: NSEvent) {
         guard !awaitingWindowCapture else { return }

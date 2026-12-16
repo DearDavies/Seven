@@ -1,2 +1,3 @@
 "NSScreenCaptureUsageDescription" = "Seven は、スクリーンショット撮影、ローカル OCR、選択範囲の翻訳のために画面収録を使用します。";
 "图片文字识别" = "画像のテキスト認識";
+"NSMicrophoneUsageDescription" = "Seven は画面収録中に音声解説を録音するためマイクを使用します。";

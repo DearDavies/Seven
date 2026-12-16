@@ -386,6 +386,43 @@ enum Design {
         static let editorInset: CGFloat = 96
     }
 
+    /// Screen recording selection, live status badge, trim bar, and in-place preview metrics.
+    enum ScreenRecording {
+        /// Fixed semantic recording red; preserves camera/REC meaning across light, dark, and custom themes.
+        static let accent = NSColor.systemRed
+        static let selectionDashPattern: [NSNumber] = [6, 4]
+        static let selectionDashLengths: [CGFloat] = [6, 4]
+        static let recordingBorderWidth: CGFloat = 2
+        static let indicatorDotSize: CGFloat = 8
+        static let statusDotPulseInterval: TimeInterval = 0.75
+        static let countdownFont = NSFont.monospacedDigitSystemFont(ofSize: 64, weight: .bold)
+        static let countdownBadgeSize: CGFloat = 104
+        static let countdownBadgeRadius: CGFloat = 24
+        static let countdownBadgeFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.62)
+        static let countdownText = NSColor.white
+        static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        static let metadataFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        static let playBadgeSize: CGFloat = 48
+        static let playBadgeSymbolSize: CGFloat = 22
+        static let playBadgeFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.56)
+        static let playBadgeForeground = NSColor.white
+        static let previewMinimumWidth: CGFloat = 340
+        static let previewMinimumHeight: CGFloat = 200
+        static let previewEdgeInset: CGFloat = 16
+        static let trimBarHeight: CGFloat = 38
+        static let trimTrackHeight: CGFloat = 28
+        static let trimHandleWidth: CGFloat = 10
+        static let trimBorderWidth: CGFloat = 2
+        static let trimPlayheadWidth: CGFloat = 2
+        static let trimCornerRadius: CGFloat = 6
+        static let trimDimFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.52)
+        static let trimHandleGrip = NSColor.white
+        static let trimPlayheadFill = NSColor.white
+        static let statusSpacing: CGFloat = 6
+        static let controlSpacing: CGFloat = 6
+        static let previewControlsHeight: CGFloat = 40
+    }
+
     /// Local OCR result window: minimum usable dimensions for the language bar, source image comparison, and text editor.
     enum OCR {
         /// Time a failed task remains readable in the floating status overlay.

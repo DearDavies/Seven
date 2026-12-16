@@ -201,6 +201,7 @@ struct SettingsView: View {
     @AppStorage(ScreenshotShadowPreferences.pinOpacity) var pinShadowOpacity=Design.ScreenshotShadow.defaultOpacity
     @AppStorage(ScreenshotShadowPreferences.pinColor) var pinShadowColor="000000"
     @State var recordingLongCaptureShortcut=false
+    @State var recordingScreenRecordingShortcut=false
     @State var recordingLocalImageShortcut=false
     @State var recordingClipboardImageShortcut=false
     @State var recordingClipboardOCRShortcut=false
@@ -219,6 +220,7 @@ struct SettingsView: View {
     @AppStorage(ScreenshotCapturePreferences.crosshairKey) var showScreenshotCrosshair=true
     @AppStorage(ScreenshotCapturePreferences.magnifierKey) var showScreenshotMagnifier=true
     @AppStorage(ScreenshotCapturePreferences.hintsKey) var showScreenshotHints=true
+    @AppStorage(ScreenRecordingPreferences.countdownKey) var screenRecordingCountdownEnabled=false
     @AppStorage(ScreenshotCapturePreferences.doubleClickKey) var screenshotDoubleClick=ScreenshotDoubleClickAction.copy
     @AppStorage(ScreenshotSavePreferences.locationKey) var screenshotSaveLocation=ScreenshotSaveLocation.ask
     @AppStorage(ScreenshotSavePreferences.folderKey) var screenshotSaveFolder=""

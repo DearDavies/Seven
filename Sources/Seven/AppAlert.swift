@@ -17,6 +17,7 @@ enum AppAlert {
         let (title, settingsButton) = switch permission {
         case .screenRecording: ("sevenNeedsScreenRecordingPermissionToCapture", "openScreenRecordingSettings")
         case .accessibility: ("accessibilityPermissionRequired", "openAccessibilitySettings")
+        case .microphone: ("screenRecording.microphonePermissionRequired", "screenRecording.openMicrophoneSettings")
         }
         alert.messageText = L10n.text(title)
         alert.addButton(withTitle: L10n.text(settingsButton))

@@ -86,6 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let screenshotDelivery = ScreenshotDeliveryCoordinator()
     internal let frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator
     internal var scrollCapture: ScreenshotScrollWindowController?
+    internal var screenRecording: ScreenRecordingWindowController?
+    internal var screenRecordingPreview: ScreenRecordingPreviewWindowController?
     internal var screenshotEditors: [ScreenshotEditorWindowController] = []
     internal let textRecognizer: TextRecognizing = VisionTextRecognizer()
     private let launchAtLogin = LaunchAtLoginController()
@@ -115,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         setupHotKeys()
         startScreenshotShelf()
         screenshotRecentApplications.start()
+        Task.detached(priority: .utility) { ScreenRecordingTemporaryStore.removeStaleFiles() }
         NotificationCenter.default.addObserver(
             self, selector: #selector(interfaceLanguageDidChange(_:)),
             name: InterfaceLanguageState.didChange, object: InterfaceLanguageState.shared

@@ -9,7 +9,8 @@ final class AppDelegateStateLintTests: XCTestCase {
         "item", "panel", "selectionMenuItem", "screenshotMenuItem",
         "localKeyMonitor", "selectionTask", "selectionGate", "screenshotTask", "screenshotGate",
         "hasRememberedPanelPosition", "preferredPanelHeight", "preferredPanelWidth",
-        "replacementMenuItem", "inputMenuItem", "screenshotEditors", "scrollCapture", "ocrWindowController"
+        "replacementMenuItem", "inputMenuItem", "screenshotEditors", "scrollCapture",
+        "screenRecording", "screenRecordingPreview", "ocrWindowController"
     ]
 
     private static func isOwnerFile(_ name: String) -> Bool {

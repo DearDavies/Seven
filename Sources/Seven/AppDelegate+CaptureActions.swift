@@ -36,6 +36,30 @@ extension AppDelegate {
         }
     }
 
+    @objc func captureScreenRecording() {
+        if let activeRecording = screenRecording {
+            activeRecording.handleGlobalShortcut()
+            return
+        }
+        guard canOpenImageEntry else { return }
+        inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
+        let targets = screenshotRecentApplications.snapshot()
+        let token = screenshotGate.begin()
+        frozenScreenshotCapture.start(purpose: .record) { [weak self] result in
+            guard let self, self.screenshotGate.finish(token) else { return }
+            switch result {
+            case .success:
+                self.crashAnalytics.recordCoreFeatureUsage()
+                if let rect = self.frozenScreenshotCapture.lastCaptureRect {
+                    self.startScreenRecording(in: rect, deliveryTargets: targets)
+                }
+            case .failure(.cancelled): break
+            case .failure(let error):
+                ScreenshotCaptureErrorAlert.show(error)
+            }
+        }
+    }
+
     private enum ImageCaptureMode { case region, fullScreen, previousArea }
     private func startImageCapture(mode: ImageCaptureMode, translateImage: Bool = false) {
         // Skip capture when a capture or editor overlay is already active to avoid capturing the overlay in the base image.
@@ -225,6 +249,8 @@ extension AppDelegate {
         screenshotTask = nil
         frozenScreenshotCapture.cancel()
         scrollCapture?.close(); scrollCapture = nil
+        screenRecording?.cancelAndClose(); screenRecording = nil
+        screenRecordingPreview?.close(); screenRecordingPreview = nil
     }
 
     internal func cancelSelectionWork() {

@@ -27,8 +27,8 @@ import QuartzCore
         layers.reveal(rects, cornerRadii: cornerRadii)
     }
 
-    func drawSelection(border: CGPath?, details: CGPath?, color: CGColor) {
-        layers.drawSelection(border: border, details: details, color: color)
+    func drawSelection(border: CGPath?, details: CGPath?, color: CGColor, dashPattern: [NSNumber]? = nil) {
+        layers.drawSelection(border: border, details: details, color: color, dashPattern: dashPattern)
     }
 
     func releaseFrame() {
@@ -79,11 +79,12 @@ import QuartzCore
         CATransaction.commit()
     }
 
-    func drawSelection(border outline: CGPath?, details marks: CGPath?, color: CGColor) {
+    func drawSelection(border outline: CGPath?, details marks: CGPath?, color: CGColor, dashPattern: [NSNumber]? = nil) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         border.path = outline
         border.strokeColor = color
+        border.lineDashPattern = dashPattern
         details.path = marks
         details.strokeColor = color
         CATransaction.commit()

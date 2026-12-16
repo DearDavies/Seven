@@ -1,2 +1,3 @@
 "NSScreenCaptureUsageDescription" = "Seven usa la grabación de pantalla para capturar pantallas, ejecutar OCR local y traducir áreas seleccionadas.";
 "图片文字识别" = "Reconocimiento de texto en imágenes";
+"NSMicrophoneUsageDescription" = "Seven usa el micrófono para grabar narración de voz durante la grabación de pantalla.";
