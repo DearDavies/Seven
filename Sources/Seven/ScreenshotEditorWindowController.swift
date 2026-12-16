@@ -22,7 +22,7 @@ enum ScreenshotShelfExportAction {
     )
     var onOpenImageTranslationSettings: (() -> NSWindow?)?
     var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> NSWindow?)?
-    var onScroll: ((NSImage)->Void)? { didSet { updateControls() } }
+    var onScroll: (() -> Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
     var onDeliveryCopy: (() -> Void)?
     /// The URL is the file a save wrote, so the shelf can reveal it later.
@@ -1093,7 +1093,8 @@ enum ScreenshotShelfExportAction {
         completeShelfAction(.pin, output: output, playsCompletionSound: false)
     }
     @objc private func ocrImage(){if let onOCR {let image=flatOutput();onOCR(image);didExport(image)}}
-    @objc private func scrollImage(){onScroll?(output())}
+    /// Long capture reads the screen again, so the editor only settles its pending input instead of rendering an export.
+    @objc private func scrollImage(){dismissColorPanel();canvas.commitText();onScroll?()}
 
     private func configureImageTranslationControls() {
         translationToolbarUI.hasOptions = false

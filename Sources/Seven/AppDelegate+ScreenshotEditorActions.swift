@@ -49,7 +49,7 @@ extension AppDelegate {
         }
         editor.onOpenImageTranslationSettings = { [weak self] in self?.showImageTranslationServiceSettings() }
         if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
-            editor.onScroll = { [weak editor, weak self] _ in
+            editor.onScroll = { [weak editor, weak self] in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
                 self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
                 self.completeScrollCaptureHandoff(from: editor)
