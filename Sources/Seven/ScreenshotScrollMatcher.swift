@@ -164,7 +164,7 @@ struct ScreenshotScrollMatcher {
     private(set) var lower = 0, upper = 0
     private(set) var acceptedFrames = 1
     private(set) var matchInfo = ScreenshotScrollMatchInfo()
-    /// Grayscale rows and columns that have changed while the page scrolled, which excludes fixed bars and sidebars.
+    /// Grayscale rows and columns that changed in the latest scroll, which excludes bars and sidebars that stay put.
     private var scrollingRows: Range<Int>?, scrollingColumns: Range<Int>?
     var addedHeight: Int { upper-lower }
     var outputHeight: Int { height+addedHeight }
@@ -187,10 +187,12 @@ struct ScreenshotScrollMatcher {
         var referencePosition = position
         // A video or animation playing on a page that has not moved changes too much of the viewport to count as a small change,
         // yet the rest of the scrolling area is still exactly where it was; that is not scrolling, so do not look elsewhere for it.
-        if found.status == 2, let still = stillRows(beside: found, in: frame) {
+        if found.status == 2, let still = stillRows(in: frame) {
             matchInfo.stillRows = still.still; matchInfo.scrollingRows = still.total
-            if still.still >= 24, still.still * 4 >= still.total {
-                current = frame; matchInfo.reason = .inPlaceChange; matchInfo.displacement = 0
+            // Keep the previous frame as the reference: if this was a jump after all, the next frame still fails against it
+            // instead of being stitched on as if the page had not moved.
+            if still.still >= 24, still.still * 5 >= still.total * 2 {
+                matchInfo.reason = .inPlaceChange; matchInfo.displacement = 0
                 return .unchanged
             }
         }
@@ -198,14 +200,15 @@ struct ScreenshotScrollMatcher {
         // preferring exact revisits or lower-error captured positions rather than recovering only after the previous frame fails outright.
         if found.status != 0, found.feature_rows == 0, found.score > 0 {
             let located = references.locate(frame, current: current)
+            let adopted = located.found.map { found.status != 1 || $0.match.status == 0 || $0.match.score < found.score } ?? false
             if let tried = located.found ?? located.rejected {
                 let agreement = tried.agreement
-                matchInfo.relocation = .init(position: tried.position, accepted: located.found != nil,
+                matchInfo.relocation = .init(position: tried.position, accepted: adopted,
                                              mismatch: tried.match.score.isFinite && tried.match.score < .greatestFiniteMagnitude ? Double(tried.match.score) : nil,
                                              agreedRows: agreement?.agreedRows, informativeRows: agreement?.informativeRows,
                                              largestDisagreement: agreement?.largestDisagreement)
             }
-            if let relocated = located.found, found.status != 1 || relocated.match.status == 0 || relocated.match.score < found.score {
+            if adopted, let relocated = located.found {
                 found = relocated.match
                 referencePosition = relocated.position + Int(found.offset)
                 matchInfo.reference = .collectedViewport
@@ -265,8 +268,7 @@ struct ScreenshotScrollMatcher {
         }
         if movement != 0, matchInfo.reference == .previousFrame, found.roi_width > 0, found.roi_height > 0 {
             let rows = Int(found.roi_y)..<Int(found.roi_y + found.roi_height), columns = Int(found.roi_x)..<Int(found.roi_x + found.roi_width)
-            scrollingRows = scrollingRows.map { min($0.lowerBound, rows.lowerBound)..<max($0.upperBound, rows.upperBound) } ?? rows
-            scrollingColumns = scrollingColumns.map { min($0.lowerBound, columns.lowerBound)..<max($0.upperBound, columns.upperBound) } ?? columns
+            scrollingRows = rows; scrollingColumns = columns
         }
         current=frame;position=next;lower=newLower;upper=newUpper
         references.remember(frame, position: position, lower: lower, upper: upper)
@@ -275,23 +277,19 @@ struct ScreenshotScrollMatcher {
         if movement != 0 {acceptedFrames+=1}
         return added>0 ? .addedPixels(added):.movedWithinRange
     }
-    /// Counts textured rows of the learned scrolling area outside the rows that changed since the previous frame; those rows are unchanged.
-    private func stillRows(beside found: SevenScrollMatch, in frame: ScreenshotScrollFrame) -> (still: Int, total: Int)? {
-        guard let rows = scrollingRows, let columns = scrollingColumns, found.roi_height > 0 else { return nil }
-        let changed = Int(found.roi_y)..<Int(found.roi_y + found.roi_height)
+    /// Counts textured rows of the latest scrolling area that are unchanged since the previous frame, and all of its textured rows.
+    private func stillRows(in frame: ScreenshotScrollFrame) -> (still: Int, total: Int)? {
+        guard let rows = scrollingRows, let columns = scrollingColumns else { return nil }
         let width = frame.grayWidth
-        guard columns.upperBound <= width, rows.upperBound <= frame.height else { return nil }
+        guard columns.upperBound <= width, rows.upperBound <= frame.height, current.gray.count == frame.gray.count else { return nil }
+        let columnList = Array(columns)
         var still = 0, total = 0
-        frame.gray.withUnsafeBufferPointer { gray in
-            for y in rows {
-                var low = UInt8.max, high = UInt8.min
-                for x in columns {
-                    let value = gray[y * width + x]
-                    low = min(low, value); high = max(high, value)
+        frame.gray.withUnsafeBufferPointer { next in
+            current.gray.withUnsafeBufferPointer { old in
+                for y in rows where ScreenshotScrollAgreement.textured(next, y, width, columnList) {
+                    total += 1
+                    if ScreenshotScrollAgreement.rowAgrees(old, y, next, y, width, columnList) { still += 1 }
                 }
-                guard high - low >= 20 else { continue }
-                total += 1
-                if !changed.contains(y) { still += 1 }
             }
         }
         return (still, total)

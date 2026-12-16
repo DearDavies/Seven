@@ -47,8 +47,63 @@ final class ScreenshotScrollRelocationTests: XCTestCase {
         XCTAssertEqual(matcher.outputHeight, feed.viewport + 1_120)
     }
 
+    func testRowsWithoutTextureOrTooFewOfThemAreNoEvidenceOfACollectedViewport() {
+        let width = 64, height = 96
+        let blank = [UInt8](repeating: 250, count: width * height)
+        XCTAssertFalse(ScreenshotScrollAgreement(old: blank, new: blank, width: width, height: height, offset: 12, margins: (0, 0)).accepted)
+        var sparse = blank
+        for y in [30, 31, 32] { for x in 0..<width { sparse[y * width + x] = UInt8(40 + x * 3) } }
+        var shifted = blank
+        for y in [42, 43, 44] { for x in 0..<width { shifted[y * width + x] = UInt8(40 + x * 3) } }
+        XCTAssertFalse(ScreenshotScrollAgreement(old: sparse, new: shifted, width: width, height: height, offset: 12, margins: (0, 0)).accepted)
+    }
+
+    func testACardBarAtTheEdgeOfAShortOverlapIsNotEnoughEvidence() throws {
+        let feed = Feed()
+        let collected = try feed.frame(at: 200), live = try feed.frame(at: 900)
+        let row = 260
+        let unseen = try feed.frame { x, y in y >= row && y < row + feed.barHeight ? feed.bar(x, y - row) : feed.text(x, y + 40_000) }
+        let margins = ScreenshotScrollAgreement.fixedMargins(live.gray, unseen.gray, width: live.grayWidth, height: live.height)
+        // Viewport 200 shows the bar at rows 50..<90; the unseen frame shows it at 260..<300.
+        let agreement = ScreenshotScrollAgreement(old: collected.gray, new: unseen.gray, width: live.grayWidth, height: live.height,
+                                                  offset: 210, margins: margins)
+        XCTAssertFalse(agreement.accepted)
+    }
+
+    func testReturningToACollectedViewportBesideAFixedSidebarStillRelocates() throws {
+        let feed = Feed(sidebar: true)
+        for target in [130, 470] {
+            var matcher = try feed.capture(through: 900)
+            XCTAssertEqual(matcher.consume(try feed.frame(at: target)), .movedWithinRange, "target \(target)")
+            XCTAssertEqual(matcher.position, target)
+        }
+    }
+
+    func testAJumpPastUncollectedContentBelowABarThatOnceScrolledIsNotTakenForPlayingMedia() throws {
+        let feed = Feed(sparse: true, bar: 60)
+        // The bar changes while the page starts scrolling, then stays put, as a header that shrinks on scroll does.
+        var matcher = ScreenshotScrollMatcher(initial: try feed.frame(at: 0, barStyle: 0))
+        XCTAssertEqual(matcher.consume(try feed.frame(at: 100, barStyle: 1)), .addedPixels(100))
+        for offset in stride(from: 200, through: 900, by: 100) {
+            XCTAssertEqual(matcher.consume(try feed.frame(at: offset, barStyle: 1)), .addedPixels(100), "offset \(offset)")
+        }
+        XCTAssertNotEqual(matcher.consume(try feed.frame(at: 3_000, barStyle: 1)), .unchanged)
+        XCTAssertNotEqual(matcher.consume(try feed.frame(at: 3_080, barStyle: 1)), .addedPixels(80))
+        XCTAssertEqual(matcher.outputHeight, feed.viewport + 900)
+    }
+
     private struct Feed {
-        let width = 240, viewport = 300, header = 16, barHeight = 40
+        let width = 240, viewport = 300, barHeight = 40
+        var header = 16
+        /// A fixed sidebar beside the feed, at the left `sidebarWidth` columns.
+        var sidebar = false
+        let sidebarWidth = 60
+        /// Text only on every fifth line, as a sparse page shows.
+        var sparse = false
+
+        init(sidebar: Bool = false, sparse: Bool = false, bar: Int = 16) {
+            self.sidebar = sidebar; self.sparse = sparse; header = bar
+        }
         /// The card bar sits at these document rows; frames after 250 never show it.
         let barRows = 250
 
@@ -60,18 +115,18 @@ final class ScreenshotScrollRelocationTests: XCTestCase {
             return matcher
         }
 
-        func frame(at position: Int, media: Range<Int>? = nil, tick: Int = 0) throws -> ScreenshotScrollFrame {
-            try frame { x, y in
+        func frame(at position: Int, media: Range<Int>? = nil, tick: Int = 0, barStyle: Int = 0) throws -> ScreenshotScrollFrame {
+            try frame(barStyle: barStyle) { x, y in
                 if let media, media.contains(y), x >= 12, x < 228 { return UInt8(40 + (tick * 53) % 170) }
                 return document(x, y + position)
             }
         }
 
-        func frame(_ body: (Int, Int) -> UInt8) throws -> ScreenshotScrollFrame {
+        func frame(barStyle: Int = 0, _ body: (Int, Int) -> UInt8) throws -> ScreenshotScrollFrame {
             var pixels = [UInt8](repeating: 255, count: width * viewport * 4)
             for y in 0..<viewport {
                 for x in 0..<width {
-                    let value = y < header ? shade(x, y, 7) : body(x, y)
+                    let value = y < header ? shade(x, y, 7 + barStyle) : sidebar && x < sidebarWidth ? shade(x, y, 11) : body(x, y)
                     let index = (y * width + x) * 4
                     pixels[index] = value
                     pixels[index + 1] = value
@@ -95,7 +150,7 @@ final class ScreenshotScrollRelocationTests: XCTestCase {
         }
 
         func text(_ x: Int, _ y: Int) -> UInt8 {
-            y % 13 < 8 && x >= 12 && x < 228 - (y / 13 * 11) % 60 ? shade(x / 3, y, 3) : 250
+            y % 13 < (sparse ? 2 : 8) && x >= 12 && x < 228 - (y / 13 * 11) % 60 ? shade(x / 3, y, 3) : 250
         }
 
         func assertMatchesDocument(_ image: CGImage?, through end: Int, file: StaticString = #filePath, line: UInt = #line) throws {
@@ -103,7 +158,7 @@ final class ScreenshotScrollRelocationTests: XCTestCase {
             XCTAssertEqual(output.height, viewport + end, file: file, line: line)
             let pixels = output.pixels
             var wrong = 0
-            for y in header..<output.height { for x in 0..<width where pixels[(y * width + x) * 4] != document(x, y) { wrong += 1 } }
+            for y in header..<output.height { for x in (sidebar ? sidebarWidth : 0)..<width where pixels[(y * width + x) * 4] != document(x, y) { wrong += 1 } }
             XCTAssertEqual(wrong, 0, "Stitched rows must come from their own document rows", file: file, line: line)
         }
 
