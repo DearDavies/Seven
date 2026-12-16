@@ -1,10 +1,9 @@
 import AppKit
 import Combine
+import CoreGraphics
 
 @MainActor
 final class ScreenshotShelfEdgeWatcher {
-    private var global: Any?
-    private var local: Any?
     private var positionObservation: AnyCancellable?
     private var screenObservation: AnyCancellable?
     private var spaceObservation: AnyCancellable?
@@ -12,21 +11,49 @@ final class ScreenshotShelfEdgeWatcher {
     private var candidate: CGDirectDisplayID?
     private var reopenAfter: ContinuousClock.Instant?
     private var sensors: [(id: CGDirectDisplayID, screen: NSScreen, rect: CGRect)] = []
+    nonisolated(unsafe) private var sensorPanels: [NSPanel] = []
     private var position = ScreenshotShelfPosition.manual
     private var resumeTimer: Timer?
     var menuIsTracking = false {
-        didSet { if menuIsTracking { resetDwell() } }
+        didSet {
+            guard menuIsTracking != oldValue else { return }
+            if menuIsTracking {
+                removeSensors()
+                resetDwell()
+            } else if resumeTimer != nil {
+                resumeIfIdle()
+            } else if position != .manual {
+                if isBusy() {
+                    pauseWhileBusy()
+                } else {
+                    installSensors()
+                }
+            }
+        }
     }
     var canOpen: () -> Bool = { false }
     var open: (NSScreen) -> Void = { _ in }
     var screenContextChanged: () -> Void = {}
     /// True while Seven runs its own capture, editor or modal alert, which follow every pointer move themselves.
     var isBusy: () -> Bool = { false }
-    /// Whether pointer monitors are installed; they are left out while paused or when no edge opens the shelf.
-    var isMonitoring: Bool { global != nil || local != nil }
+    /// Whether the transparent edge sensor panels are installed; they stay out while paused or when no edge opens the shelf.
+    var isMonitoring: Bool { !sensorPanels.isEmpty }
+    internal var activeSensorPanels: [NSPanel] { sensorPanels }
+    internal var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
+    internal var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
+    internal var secondsSinceLastMouseDown: () -> Double = ScreenshotShelfEdgeWatcher.systemSecondsSinceLastMouseDown
+    internal var dwellDelayLimit: Duration = Design.ScreenshotShelf.edgeDwell
+    internal var systemUIPriority: (ScreenshotShelfPosition, CGDirectDisplayID) -> Bool = ScreenshotShelfEdgeWatcher.systemUIHasPriority(edge:display:)
+
+    deinit {
+        let panels = sensorPanels
+        if !panels.isEmpty {
+            DispatchQueue.main.async { panels.forEach { $0.orderOut(nil) } }
+        }
+    }
 
     func start(preferences: ScreenshotShelfPreferences) {
-        // With the feature off no edge opens the shelf, so no pointer monitor runs.
+        // With the feature off no edge opens the shelf, so no sensor strip is installed.
         positionObservation = preferences.$position.combineLatest(preferences.$isEnabled)
             .map { position, enabled in enabled ? position : .manual }
             .removeDuplicates()
@@ -45,17 +72,18 @@ final class ScreenshotShelfEdgeWatcher {
         positionObservation = nil
         screenObservation = nil
         spaceObservation = nil
-        removeMonitors()
+        position = .manual
+        sensors = []
+        removeSensors()
         resetDwell()
         resumeTimer?.invalidate()
         resumeTimer = nil
     }
 
-    /// Takes the pointer monitors away until Seven's own capture or editor ends. Even an idle monitor makes the
-    /// frozen capture's pointer tracking stutter, and the shelf cannot open during those sessions anyway.
+    /// Removes the edge sensor strips until Seven's own capture, editor or modal alert ends.
     func pauseWhileBusy() {
         guard resumeTimer == nil else { return }
-        removeMonitors()
+        removeSensors()
         resetDwell()
         let timer = Timer(timeInterval: Design.ScreenshotShelf.busyPollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.resumeIfIdle() }
@@ -64,12 +92,12 @@ final class ScreenshotShelfEdgeWatcher {
         resumeTimer = timer
     }
 
-    /// Restores the monitors once nothing keeps the shelf from opening.
+    /// Restores the edge sensor strips once nothing keeps the shelf from opening.
     func resumeIfIdle() {
         guard resumeTimer != nil, !isBusy() else { return }
         resumeTimer?.invalidate()
         resumeTimer = nil
-        installMonitors()
+        if !menuIsTracking { installSensors() }
     }
 
     func suppressReopen(at now: ContinuousClock.Instant = .now) {
@@ -84,33 +112,11 @@ final class ScreenshotShelfEdgeWatcher {
     private func configure(_ position: ScreenshotShelfPosition) {
         self.position = position
         screenContextChanged()
-        removeMonitors()
-        resetDwell()
         rebuildSensors(position)
-        if resumeTimer == nil { installMonitors() }
-    }
-
-    private func installMonitors() {
-        let position = position
-        guard position != .manual, !isMonitoring else { return }
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown]
-        global = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
-            self?.pointer(event, edge: position)
-        }
-        local = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-            self?.pointer(event, edge: position)
-            return event
-        }
-    }
-
-    private func removeMonitors() {
-        if let global { NSEvent.removeMonitor(global) }
-        if let local { NSEvent.removeMonitor(local) }
-        global = nil
-        local = nil
     }
 
     private func rebuildSensors(_ position: ScreenshotShelfPosition) {
+        removeSensors()
         resetDwell()
         let screens = NSScreen.screens
         let frames = screens.map(\.frame)
@@ -120,33 +126,102 @@ final class ScreenshotShelfEdgeWatcher {
             else { return nil }
             return (id, screen, rect)
         }
+        if resumeTimer == nil, !menuIsTracking { installSensors() }
     }
 
-    private func pointer(_ event: NSEvent, edge: ScreenshotShelfPosition) {
-        guard event.type == .mouseMoved else { resetDwell(); return }
+    private func installSensors() {
+        guard position != .manual, sensorPanels.isEmpty else { return }
+        for sensor in sensors {
+            let panelFrame = sensor.rect.intersection(sensor.screen.frame)
+            guard !panelFrame.isEmpty else { continue }
+            let panel = ScreenshotShelfEdgeSensorPanel(
+                contentRect: panelFrame,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            panel.isReleasedWhenClosed = false
+            panel.isFloatingPanel = true
+            panel.level = .screenSaver
+            panel.hidesOnDeactivate = false
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.hasShadow = false
+            panel.ignoresMouseEvents = true
+            panel.sharingType = .none
+
+            let view = ScreenshotShelfEdgeSensorView(frame: CGRect(origin: .zero, size: panelFrame.size))
+            view.autoresizingMask = [.width, .height]
+            let displayID = sensor.id
+            view.onEntered = { [weak self] in self?.pointerEntered(display: displayID) }
+            view.onExited = { [weak self] in self?.pointerExited(display: displayID) }
+            panel.contentView = view
+            panel.setFrame(panelFrame, display: false)
+            panel.orderFrontRegardless()
+            sensorPanels.append(panel)
+        }
+    }
+
+    private func removeSensors() {
+        for panel in sensorPanels { panel.orderOut(nil) }
+        sensorPanels.removeAll()
+    }
+
+    internal func pointerEntered(display id: CGDirectDisplayID, at now: ContinuousClock.Instant = .now) {
+        guard position != .manual else { return }
         if isBusy() {
-            // Removing a monitor from inside its own handler is deferred to the next turn of the run loop.
-            DispatchQueue.main.async { [weak self] in self?.pauseWhileBusy() }
+            pauseWhileBusy()
             return
         }
-        guard NSEvent.pressedMouseButtons == 0, !isHoverSuppressed(),
-              canOpen(), let id = hitDisplay(edge: edge) else { resetDwell(); return }
+        guard pressedMouseButtons() == 0, !menuIsTracking, canOpen() else { resetDwell(); return }
         guard id != candidate else { return }
         resetDwell()
         candidate = id
+        let edge = position
+        let deadline = dwellDeadline(at: now)
+        let wait = now.duration(to: deadline)
         dwell = Task { [weak self] in
-            do { try await Task.sleep(for: Design.ScreenshotShelf.edgeDwell) } catch { return }
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard let self else { return }
-            self.resetDwell()
-            guard self.hitDisplay(edge: edge) == id, NSEvent.pressedMouseButtons == 0, !self.isHoverSuppressed(), self.canOpen(),
-                  let screen = NSScreen.screens.first(where: { Self.displayID($0) == id }),
-                  !Self.systemUIHasPriority(edge: edge, display: id) else { return }
-            self.open(screen)
+            self.finishDwell(display: id, edge: edge, wait: wait)
         }
     }
 
+    internal func pointerExited(display id: CGDirectDisplayID) {
+        guard candidate == id else { return }
+        resetDwell()
+    }
+
+    internal func dwellDeadline(at now: ContinuousClock.Instant = .now) -> ContinuousClock.Instant {
+        let normal = now.advanced(by: dwellDelayLimit)
+        guard let reopenAfter, reopenAfter > normal else { return normal }
+        return reopenAfter
+    }
+
+    private func finishDwell(display id: CGDirectDisplayID, edge: ScreenshotShelfPosition, wait: Duration) {
+        resetDwell()
+        if isBusy() {
+            pauseWhileBusy()
+            return
+        }
+        guard hitDisplay(edge: edge) == id,
+              pressedMouseButtons() == 0,
+              !hadRecentMouseDown(within: wait),
+              !isHoverSuppressed(),
+              canOpen(),
+              let screen = NSScreen.screens.first(where: { Self.displayID($0) == id }),
+              !systemUIPriority(edge, id) else { return }
+        open(screen)
+    }
+
+    private func hadRecentMouseDown(within wait: Duration) -> Bool {
+        let elapsed = secondsSinceLastMouseDown()
+        return elapsed >= 0 && elapsed < Self.seconds(from: wait)
+    }
+
     private func hitDisplay(edge: ScreenshotShelfPosition) -> CGDirectDisplayID? {
-        let pointer = NSEvent.mouseLocation
+        let pointer = pointerLocation()
         return sensors.first { $0.rect.contains(pointer) }?.id
     }
 
@@ -154,6 +229,18 @@ final class ScreenshotShelfEdgeWatcher {
         dwell?.cancel()
         dwell = nil
         candidate = nil
+    }
+
+    private static func seconds(from duration: Duration) -> Double {
+        let (seconds, attoseconds) = duration.components
+        return Double(seconds) + Double(attoseconds) / 1e18
+    }
+
+    private static func systemSecondsSinceLastMouseDown() -> Double {
+        let types: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        return types.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
+            .filter { $0 >= 0 }
+            .min() ?? .greatestFiniteMagnitude
     }
 
     private static func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
@@ -221,4 +308,37 @@ final class ScreenshotShelfEdgeWatcher {
         guard let value = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
         return CGRect(dictionaryRepresentation: value as CFDictionary)
     }
+}
+
+/// Click-through edge strip that sits flush against the physical display border without being pushed under the menu bar.
+@MainActor
+private final class ScreenshotShelfEdgeSensorPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// Tracking view hosted inside each edge strip; wakes only on pointer enter and exit, with no mouse-moved monitor.
+@MainActor
+private final class ScreenshotShelfEdgeSensorView: NSView {
+    var onEntered: () -> Void = {}
+    var onExited: () -> Void = {}
+    private var tracking: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        tracking = area
+        addTrackingArea(area)
+    }
+
+    override func mouseEntered(with event: NSEvent) { onEntered() }
+    override func mouseExited(with event: NSEvent) { onExited() }
+    override func isAccessibilityElement() -> Bool { false }
 }

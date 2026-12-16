@@ -1238,6 +1238,141 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(watcher.isHoverSuppressed(at: cooldownEnd))
     }
 
+    func testEdgeWatcherDropsMonitorsDuringMenuTrackingAndRestoresWhenIdle() throws {
+        _ = NSApplication.shared
+        let preferences = ScreenshotShelfPreferences(
+            store: ScreenshotShelfStore(directory: try directory()),
+            defaults: try XCTUnwrap(isolatedDefaults())
+        )
+        let watcher = ScreenshotShelfEdgeWatcher()
+        var busy = false
+        watcher.isBusy = { busy }
+        watcher.start(preferences: preferences)
+        defer { watcher.stop() }
+        XCTAssertTrue(watcher.isMonitoring, "The top edge installs edge sensor strips by default.")
+        let panel = try XCTUnwrap(watcher.activeSensorPanels.first)
+        XCTAssertTrue(panel.ignoresMouseEvents, "Edge sensor strips must stay click-through.")
+        XCTAssertEqual(panel.level, .screenSaver)
+        XCTAssertEqual(panel.backgroundColor, .clear)
+        XCTAssertEqual(panel.sharingType, .none)
+        let screen = try XCTUnwrap(NSScreen.main)
+        if let expected = ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen.frame,
+                                                            otherScreens: NSScreen.screens.map(\.frame)) {
+            XCTAssertTrue(watcher.activeSensorPanels.contains { $0.frame == expected.intersection(screen.frame) },
+                          "Top sensor strip sits flush against the physical top border without being pushed under the menu bar.")
+        }
+
+        watcher.menuIsTracking = true
+        XCTAssertFalse(watcher.isMonitoring, "Edge sensor strips stay off while the status menu tracks.")
+
+        preferences.position = .left
+        XCTAssertFalse(watcher.isMonitoring, "Reconfiguring the edge while tracking does not reinstall monitors.")
+
+        watcher.menuIsTracking = false
+        XCTAssertTrue(watcher.isMonitoring, "Monitors return once the menu closes while idle.")
+
+        // Finishing a busy session while the menu is still open must wait until the menu closes.
+        busy = true
+        watcher.pauseWhileBusy()
+        watcher.menuIsTracking = true
+        XCTAssertFalse(watcher.isMonitoring)
+        busy = false
+        watcher.resumeIfIdle()
+        XCTAssertFalse(watcher.isMonitoring, "resumeIfIdle does not reinstall monitors while menu tracking is active.")
+        watcher.menuIsTracking = false
+        XCTAssertTrue(watcher.isMonitoring)
+
+        // Closing the menu while still busy must keep monitors off until the busy session ends.
+        busy = true
+        watcher.pauseWhileBusy()
+        watcher.menuIsTracking = true
+        watcher.menuIsTracking = false
+        XCTAssertFalse(watcher.isMonitoring)
+        busy = false
+        watcher.resumeIfIdle()
+        XCTAssertTrue(watcher.isMonitoring)
+
+        // Becoming busy during menu tracking without an existing busy pause still defers monitor restoration.
+        watcher.menuIsTracking = true
+        busy = true
+        watcher.menuIsTracking = false
+        XCTAssertFalse(watcher.isMonitoring)
+        busy = false
+        watcher.resumeIfIdle()
+        XCTAssertTrue(watcher.isMonitoring)
+
+        // Manual edge opening never installs monitors after menu tracking ends.
+        preferences.position = .manual
+        XCTAssertFalse(watcher.isMonitoring)
+        watcher.menuIsTracking = true
+        watcher.menuIsTracking = false
+        XCTAssertFalse(watcher.isMonitoring)
+
+        // Stopping the watcher while a menu is open prevents menu close from reinstalling monitors.
+        preferences.position = .top
+        XCTAssertTrue(watcher.isMonitoring)
+        watcher.menuIsTracking = true
+        watcher.stop()
+        watcher.menuIsTracking = false
+        XCTAssertFalse(watcher.isMonitoring)
+    }
+
+    func testEdgeWatcherOpensAfterDwellAndHonorsExitClickAndCooldown() async throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main)
+        let displayID = try XCTUnwrap((screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value)
+        let trigger = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(
+            for: .top, screen: screen.frame, otherScreens: NSScreen.screens.map(\.frame)
+        ))
+        let preferences = ScreenshotShelfPreferences(
+            store: ScreenshotShelfStore(directory: try directory()),
+            defaults: try XCTUnwrap(isolatedDefaults())
+        )
+        let watcher = ScreenshotShelfEdgeWatcher()
+        var opened = 0
+        var lastMouseDownAge: Double = 10
+        var pointer = CGPoint(x: trigger.midX, y: trigger.midY)
+        watcher.dwellDelayLimit = .milliseconds(30)
+        watcher.canOpen = { true }
+        watcher.pointerLocation = { pointer }
+        watcher.pressedMouseButtons = { 0 }
+        watcher.secondsSinceLastMouseDown = { lastMouseDownAge }
+        watcher.systemUIPriority = { _, _ in false }
+        watcher.open = { _ in opened += 1 }
+        watcher.start(preferences: preferences)
+        defer { watcher.stop() }
+
+        // Leaving before the dwell completes cancels opening.
+        watcher.pointerEntered(display: displayID)
+        watcher.pointerExited(display: displayID)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(opened, 0)
+
+        // A mouse click during the dwell suppresses opening.
+        lastMouseDownAge = 0.005
+        watcher.pointerEntered(display: displayID)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(opened, 0)
+
+        // Holding steady with no recent click opens the shelf.
+        lastMouseDownAge = 10
+        watcher.pointerEntered(display: displayID)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(opened, 1)
+
+        // Leaving the trigger area before dwell ends suppresses opening even without an explicit exit event.
+        pointer = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
+        watcher.pointerEntered(display: displayID)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(opened, 1)
+
+        // Entering during the reopen cooldown extends the deadline until the cooldown finishes.
+        let now = ContinuousClock.now
+        watcher.suppressReopen(at: now)
+        XCTAssertEqual(watcher.dwellDeadline(at: now.advanced(by: .milliseconds(200))), now.advanced(by: .seconds(1)))
+        XCTAssertEqual(watcher.dwellDeadline(at: now.advanced(by: .milliseconds(990))), now.advanced(by: .milliseconds(1020)))
+    }
+
     private func windowInfo(layer: CGWindowLevelKey, bounds: CGRect, pid: pid_t = 0) -> [String: Any] {
         [
             kCGWindowLayer as String: CGWindowLevelForKey(layer),
