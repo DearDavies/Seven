@@ -390,8 +390,11 @@ enum Design {
     enum ScreenRecording {
         /// Fixed semantic recording red; preserves camera/REC meaning across light, dark, and custom themes.
         static let accent = NSColor.systemRed
+        static let pausedIndicator = NSColor.systemOrange
         static let selectionDashPattern: [NSNumber] = [6, 4]
         static let selectionDashLengths: [CGFloat] = [6, 4]
+        static let selectionHandleSize: CGFloat = 10
+        static let selectionHandleFill = NSColor.white
         static let recordingBorderWidth: CGFloat = 2
         static let indicatorDotSize: CGFloat = 8
         static let statusDotPulseInterval: TimeInterval = 0.75
@@ -429,6 +432,28 @@ enum Design {
         static let statusSpacing: CGFloat = 6
         static let controlSpacing: CGFloat = 6
         static let previewControlsHeight: CGFloat = 40
+        /// Live recording annotations, laser pointer, click ripples, and keystroke HUD tokens.
+        static let annotationRed = NSColor(srgbRed: 0.96, green: 0.26, blue: 0.24, alpha: 1.0)
+        static let annotationYellow = NSColor(srgbRed: 0.99, green: 0.80, blue: 0.17, alpha: 1.0)
+        static let annotationBlue = NSColor(srgbRed: 0.19, green: 0.56, blue: 0.98, alpha: 1.0)
+        static let annotationGreen = NSColor(srgbRed: 0.20, green: 0.78, blue: 0.45, alpha: 1.0)
+        static let annotationLineWidth: CGFloat = 3.5
+        static let laserLineWidth: CGFloat = 5.0
+        static let laserHoldSeconds: TimeInterval = 2.0
+        static let laserFadeSeconds: TimeInterval = 0.6
+        static let clickRippleLeft = NSColor(srgbRed: 0.96, green: 0.26, blue: 0.24, alpha: 0.92)
+        static let clickRippleRight = NSColor(srgbRed: 0.99, green: 0.65, blue: 0.12, alpha: 0.92)
+        static let clickRippleLifetime: TimeInterval = 0.45
+        static let clickRippleMaxRadius: CGFloat = 24
+        static let keystrokeFill = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.12, alpha: 0.84)
+        static let keystrokeBorder = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
+        static let keystrokeText = NSColor.white
+        static let keystrokeFont = NSFont.systemFont(ofSize: 16, weight: .semibold)
+        static let keystrokeLifetime: TimeInterval = 1.25
+        static let keystrokeBottomMargin: CGFloat = 24
+        static let keystrokeHorizontalPadding: CGFloat = 14
+        static let keystrokeVerticalPadding: CGFloat = 7
+        static let keystrokeCornerRadius: CGFloat = 9
     }
 
     /// Local OCR result window: minimum usable dimensions for the language bar, source image comparison, and text editor.

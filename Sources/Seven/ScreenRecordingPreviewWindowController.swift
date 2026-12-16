@@ -12,6 +12,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     private let format: ScreenRecordingExportFormat
     private var gifQuality: ScreenRecordingGIFQuality
+    private var mp4Quality: ScreenRecordingMP4Quality
     private var trim: ScreenRecordingTrimRange
     private var currentTime: Double = 0
     private var isPlaying = false
@@ -37,9 +38,10 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let sizeSpinner = NSProgressIndicator()
 
     private let formatBadgeLabel = NSTextField(labelWithString: "")
-    private let gifQualityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let qualityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let deliveryButtons = ScreenshotDeliveryButtons()
     private let deliveryDivider = ScreenshotToolbarDivider()
+    private let shareButton: ScreenshotToolbarButton
     private let saveButton: ScreenshotToolbarButton
     private let copyButton: ScreenshotToolbarButton
     private let closeButton: ScreenshotToolbarButton
@@ -57,12 +59,19 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
         self.format = clip.targetFormat
         self.gifQuality = preferences.gifQuality
+        self.mp4Quality = preferences.mp4Quality
         self.trim = ScreenRecordingTrimRange.full(seconds: clip.seconds)
 
         let item = AVPlayerItem(url: clip.fileURL)
         self.player = AVPlayer(playerItem: item)
         self.videoContainer = ScreenRecordingVideoStageView(player: player)
 
+        self.shareButton = ScreenshotToolbarButton(
+            symbol: "square.and.arrow.up",
+            title: L10n.text("share"),
+            target: nil,
+            action: nil
+        )
         self.saveButton = ScreenshotToolbarButton(
             symbol: "square.and.arrow.down",
             title: L10n.text("save"),
@@ -148,15 +157,17 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     func refreshInterfaceLanguage() {
         window?.title = L10n.text("screenRecording.previewTitle")
+        shareButton.updateLocalizedLabel(L10n.text("share"))
         saveButton.updateLocalizedLabel(L10n.text("save"))
         copyButton.updateLocalizedLabel(L10n.text("copy"))
         closeButton.updateLocalizedLabel(L10n.text("close"))
         formatBadgeLabel.stringValue = format.title
-        gifQualityPopup.setAccessibilityLabel(L10n.text("screenRecording.gifQuality"))
+        qualityPopup.setAccessibilityLabel(
+            format == .gif ? L10n.text("screenRecording.gifQuality") : L10n.text("screenRecording.mp4Quality")
+        )
         playButton.refreshAccessibility(isPlaying: isPlaying)
         deliveryButtons.refresh()
-        rebuildGIFQualityMenu()
-        gifQualityPopup.isHidden = format != .gif
+        rebuildQualityMenu()
         updateMetadataDisplay(artifact: exportCache[currentRequest], loading: exportTask != nil)
     }
 
@@ -283,10 +294,12 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         formatBadgeLabel.font = Design.ScreenRecording.timerFont
         formatBadgeLabel.stringValue = format.title
 
-        gifQualityPopup.controlSize = .small
-        gifQualityPopup.target = self
-        gifQualityPopup.action = #selector(gifQualityChanged)
+        qualityPopup.controlSize = .small
+        qualityPopup.target = self
+        qualityPopup.action = #selector(qualityChanged)
 
+        shareButton.target = self
+        shareButton.action = #selector(shareClicked)
         saveButton.target = self
         saveButton.action = #selector(saveClicked)
         copyButton.target = self
@@ -304,10 +317,10 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         for view in [
-            formatBadgeLabel, gifQualityPopup,
+            formatBadgeLabel, qualityPopup,
             spacer,
             deliveryButtons, deliveryDivider,
-            saveButton, copyButton, closeButton
+            shareButton, saveButton, copyButton, closeButton
         ] {
             controlsRow.addArrangedSubview(view)
         }
@@ -336,14 +349,25 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         panel.contentView = surface
     }
 
-    private func rebuildGIFQualityMenu() {
-        gifQualityPopup.removeAllItems()
-        for tier in ScreenRecordingGIFQuality.allCases {
-            gifQualityPopup.addItem(withTitle: tier.title)
-            gifQualityPopup.lastItem?.representedObject = tier.rawValue
-        }
-        if let index = ScreenRecordingGIFQuality.allCases.firstIndex(of: gifQuality) {
-            gifQualityPopup.selectItem(at: index)
+    private func rebuildQualityMenu() {
+        qualityPopup.removeAllItems()
+        switch format {
+        case .gif:
+            for tier in ScreenRecordingGIFQuality.allCases {
+                qualityPopup.addItem(withTitle: tier.title)
+                qualityPopup.lastItem?.representedObject = tier.rawValue
+            }
+            if let index = ScreenRecordingGIFQuality.allCases.firstIndex(of: gifQuality) {
+                qualityPopup.selectItem(at: index)
+            }
+        case .mp4:
+            for tier in ScreenRecordingMP4Quality.allCases {
+                qualityPopup.addItem(withTitle: tier.title)
+                qualityPopup.lastItem?.representedObject = tier.rawValue
+            }
+            if let index = ScreenRecordingMP4Quality.allCases.firstIndex(of: mp4Quality) {
+                qualityPopup.selectItem(at: index)
+            }
         }
     }
 
@@ -442,7 +466,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     // MARK: - Export & Caching
 
     private var currentRequest: ScreenRecordingExportRequest {
-        ScreenRecordingExportRequest(format: format, trim: trim, gifQuality: gifQuality)
+        ScreenRecordingExportRequest(format: format, trim: trim, gifQuality: gifQuality, mp4Quality: mp4Quality)
     }
 
     private func scheduleExport() {
@@ -532,14 +556,58 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     // MARK: - Actions
 
-    @objc private func gifQualityChanged() {
-        let index = gifQualityPopup.indexOfSelectedItem
-        guard ScreenRecordingGIFQuality.allCases.indices.contains(index) else { return }
-        let next = ScreenRecordingGIFQuality.allCases[index]
-        guard next != gifQuality else { return }
-        gifQuality = next
-        preferences.gifQuality = next
-        scheduleExport()
+    @objc private func qualityChanged() {
+        let index = qualityPopup.indexOfSelectedItem
+        switch format {
+        case .gif:
+            guard ScreenRecordingGIFQuality.allCases.indices.contains(index) else { return }
+            let next = ScreenRecordingGIFQuality.allCases[index]
+            guard next != gifQuality else { return }
+            gifQuality = next
+            preferences.gifQuality = next
+            scheduleExport()
+        case .mp4:
+            guard ScreenRecordingMP4Quality.allCases.indices.contains(index) else { return }
+            let next = ScreenRecordingMP4Quality.allCases[index]
+            guard next != mp4Quality else { return }
+            mp4Quality = next
+            preferences.mp4Quality = next
+            scheduleExport()
+        }
+    }
+
+    @objc private func shareClicked() {
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+            playButton.setPlaying(false, animated: true)
+        }
+        setControlsEnabled(false)
+        Task { @MainActor [weak self] in
+            guard let self, !self.cleanedUp else { return }
+            do {
+                let artifact = try await self.resolveCurrentArtifact()
+                guard !self.cleanedUp else { return }
+                let session = try ScreenRecordingShareSession(
+                    artifact: artifact,
+                    onChosen: { [weak self] in
+                        guard let self, !self.cleanedUp else { return }
+                        ScreenRecordingDelivery.playCompletionSoundIfEnabled()
+                        self.close()
+                    },
+                    onDismissed: { [weak self] in
+                        guard let self, !self.cleanedUp else { return }
+                        self.setControlsEnabled(true)
+                    }
+                )
+                session.show(relativeTo: self.shareButton)
+            } catch is CancellationError {
+                self.setControlsEnabled(true)
+            } catch {
+                self.setControlsEnabled(true)
+                self.showError(error)
+            }
+        }
     }
 
     @objc private func copyClicked() {
@@ -629,7 +697,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     private func setControlsEnabled(_ enabled: Bool) {
         playButton.isEnabled = enabled
-        gifQualityPopup.isEnabled = enabled
+        qualityPopup.isEnabled = enabled
+        shareButton.isEnabled = enabled
         saveButton.isEnabled = enabled
         copyButton.isEnabled = enabled
         closeButton.isEnabled = enabled

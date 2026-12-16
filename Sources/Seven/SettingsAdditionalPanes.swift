@@ -50,7 +50,15 @@ extension SettingsView {
     }
 
     var screenRecordingPane: some View {
-        SettingsForm {
+        let microphones = ScreenRecordingMicrophoneDevice.availableDevices()
+        let effectiveMicID = microphones.contains(where: { $0.id == screenRecordingMicrophoneDeviceID })
+            ? screenRecordingMicrophoneDeviceID
+            : ScreenRecordingMicrophoneDevice.systemDefaultID
+        let micBinding = Binding<String>(
+            get: { effectiveMicID },
+            set: { screenRecordingMicrophoneDeviceID = $0 }
+        )
+        return SettingsForm {
             SettingsGroup(L10n.text("keyboardShortcuts")) {
                 SettingsShortcutRow(
                     title: L10n.text("screenRecording.title"),
@@ -61,8 +69,32 @@ extension SettingsView {
             }
             SettingsGroup(L10n.text("screenRecording.recordingGroup")) {
                 SettingsToggleRow(L10n.text("screenRecording.countdown"), isOn: $screenRecordingCountdownEnabled)
+                SettingsPickerRow(L10n.text("screenRecording.microphoneDevice"), selection: micBinding) {
+                    Text(L10n.text("screenRecording.microphoneDevice.default"))
+                        .tag(ScreenRecordingMicrophoneDevice.systemDefaultID)
+                    ForEach(microphones) { device in
+                        Text(device.name).tag(device.id)
+                    }
+                }
+                SettingsToggleRow(L10n.text("screenRecording.showsCursor"), isOn: $screenRecordingShowsCursor)
+                SettingsToggleRow(L10n.text("screenRecording.showsClickRipple"), isOn: $screenRecordingShowsClickRipple)
+                SettingsToggleRow(
+                    L10n.text("screenRecording.showsKeystrokes"),
+                    isOn: $screenRecordingShowsKeystrokes,
+                    explanation: L10n.text("screenRecording.showsKeystrokes.detail")
+                )
             }
             SettingsGroup(L10n.text("screenRecording.exportGroup")) {
+                SettingsPickerRow(L10n.text("screenRecording.frameRate"), selection: $screenRecordingFrameRate) {
+                    ForEach(ScreenRecordingFrameRate.allCases) { rate in
+                        Text(rate.title).tag(rate)
+                    }
+                }
+                SettingsPickerRow(L10n.text("screenRecording.mp4Quality"), selection: $screenRecordingMP4Quality) {
+                    ForEach(ScreenRecordingMP4Quality.allCases) { tier in
+                        Text(tier.title).tag(tier)
+                    }
+                }
                 SettingsPickerRow(L10n.text("screenRecording.gifQuality"), selection: $screenRecordingGIFQuality) {
                     ForEach(ScreenRecordingGIFQuality.allCases) { tier in
                         Text(tier.title).tag(tier)

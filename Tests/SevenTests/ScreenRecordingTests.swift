@@ -1,4 +1,6 @@
+import AppKit
 import AVFoundation
+import Carbon.HIToolbox
 import CoreGraphics
 import CoreVideo
 import Foundation
@@ -205,6 +207,228 @@ final class ScreenRecordingTests: XCTestCase {
         let savedURL = try XCTUnwrap(saved)
         XCTAssertEqual(savedURL.deletingLastPathComponent().standardizedFileURL, destinationDir.standardizedFileURL)
         XCTAssertEqual(try Data(contentsOf: savedURL), Data("sample-mp4".utf8))
+    }
+
+    func testPreferencesPersistNewRecordingSettingsAndAudioGating() throws {
+        let suite = "SevenTests.ScreenRecording.V2.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let prefs = ScreenRecordingPreferences(defaults: defaults)
+        XCTAssertEqual(prefs.mp4Quality, .standard)
+        XCTAssertEqual(prefs.frameRate, .fps30)
+        XCTAssertEqual(prefs.microphoneDeviceID, ScreenRecordingMicrophoneDevice.systemDefaultID)
+        XCTAssertTrue(prefs.showsCursor)
+        XCTAssertFalse(prefs.showsClickRipple)
+        XCTAssertFalse(prefs.showsKeystrokes)
+
+        prefs.mp4Quality = .light
+        prefs.frameRate = .fps60
+        prefs.microphoneDeviceID = "usb-mic-1"
+        prefs.showsCursor = false
+        prefs.showsClickRipple = true
+        prefs.showsKeystrokes = true
+
+        XCTAssertEqual(prefs.mp4Quality, .light)
+        XCTAssertEqual(prefs.frameRate, .fps60)
+        XCTAssertEqual(prefs.microphoneDeviceID, "usb-mic-1")
+        XCTAssertFalse(prefs.showsCursor)
+        XCTAssertTrue(prefs.showsClickRipple)
+        XCTAssertTrue(prefs.showsKeystrokes)
+
+        let region = ScreenshotScrollCaptureRegion(
+            displayID: 1,
+            viewport: CGRect(x: 0, y: 0, width: 200, height: 150),
+            displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
+        )
+        let gifConfig = ScreenRecordingConfiguration(
+            region: region,
+            excludedWindows: [],
+            microphoneEnabled: true,
+            systemAudioEnabled: true,
+            targetFormat: .gif
+        )
+        XCTAssertFalse(gifConfig.microphoneEnabled)
+        XCTAssertFalse(gifConfig.systemAudioEnabled)
+
+        let mp4Config = ScreenRecordingConfiguration(
+            region: region,
+            excludedWindows: [],
+            microphoneEnabled: true,
+            systemAudioEnabled: true,
+            targetFormat: .mp4,
+            framesPerSecond: 60
+        )
+        XCTAssertTrue(mp4Config.microphoneEnabled)
+        XCTAssertTrue(mp4Config.systemAudioEnabled)
+        XCTAssertEqual(mp4Config.framesPerSecond, 60)
+    }
+
+    func testKeystrokeFormatterRejectsPlainTextAndFormatsShortcuts() {
+        // Plain typing and Shift-only characters must never be exposed (password safety).
+        XCTAssertNil(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_ANSI_A), modifiers: [], charactersIgnoringModifiers: "a"))
+        XCTAssertNil(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_ANSI_1), modifiers: [], charactersIgnoringModifiers: "1"))
+        XCTAssertNil(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_ANSI_A), modifiers: [.shift], charactersIgnoringModifiers: "A"))
+        XCTAssertNil(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_ANSI_1), modifiers: [.shift], charactersIgnoringModifiers: "!"))
+        XCTAssertNil(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_Space), modifiers: [], charactersIgnoringModifiers: " "))
+
+        // Modifier combinations and special/function keys are formatted cleanly.
+        XCTAssertEqual(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_ANSI_C), modifiers: [.command], charactersIgnoringModifiers: "c"), "⌘C")
+        XCTAssertEqual(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_ANSI_4), modifiers: [.command, .shift], charactersIgnoringModifiers: "4"), "⇧⌘4")
+        XCTAssertEqual(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_Space), modifiers: [.option], charactersIgnoringModifiers: " "), "⌥Space")
+        XCTAssertEqual(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_Escape), modifiers: [], charactersIgnoringModifiers: nil), "Esc")
+        XCTAssertEqual(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_F5), modifiers: [], charactersIgnoringModifiers: nil), "F5")
+    }
+
+    func testOverlayCompositorLaserFadesAndClearPreservesLaser() {
+        let compositor = ScreenRecordingOverlayCompositor()
+        let t0: TimeInterval = 100.0
+
+        compositor.beginStroke(tool: .pen, color: .blue, at: CGPoint(x: 0.1, y: 0.1))
+        compositor.appendPoint(CGPoint(x: 0.5, y: 0.5))
+        compositor.endStroke(at: t0)
+
+        compositor.beginStroke(tool: .laser, color: .red, at: CGPoint(x: 0.2, y: 0.2))
+        compositor.appendPoint(CGPoint(x: 0.8, y: 0.8))
+        compositor.endStroke(at: t0)
+
+        XCTAssertTrue(compositor.hasVisibleContent(at: t0))
+        XCTAssertTrue(compositor.hasAnimatedContent(at: t0))
+
+        // Clearing persistent annotations removes pen strokes while keeping active laser fade.
+        compositor.clearPersistentAnnotations()
+        XCTAssertTrue(compositor.hasVisibleContent(at: t0 + 1.0))
+
+        // After laser hold + fade elapses, laser disappears automatically.
+        let afterFade = t0 + Design.ScreenRecording.laserHoldSeconds + Design.ScreenRecording.laserFadeSeconds + 0.1
+        XCTAssertFalse(compositor.hasVisibleContent(at: afterFade))
+        XCTAssertFalse(compositor.hasAnimatedContent(at: afterFade))
+
+        // Ripples and keystrokes appear and expire cleanly.
+        compositor.addClickRipple(at: CGPoint(x: 0.5, y: 0.5), isRightClick: false, now: t0)
+        compositor.showKeystroke("⌘K", now: t0)
+        XCTAssertTrue(compositor.hasAnimatedContent(at: t0 + 0.1))
+        XCTAssertFalse(compositor.hasVisibleContent(at: t0 + Design.ScreenRecording.keystrokeLifetime + 0.2))
+    }
+
+    func testSparseGIFDetectsDirtyRectCapsAt600FramesAndEncodesValidGIF() throws {
+        // Long recordings clamp FPS so total frame count stays within the 600-frame memory cap.
+        let cappedFPS = ScreenRecordingSparseGIF.effectiveFramesPerSecond(requestedFPS: 20, clipSeconds: 120)
+        XCTAssertLessThanOrEqual(Int((cappedFPS * 120).rounded()), ScreenRecordingSparseGIF.maximumFrameCount)
+
+        let base = try Self.makeRasterFrame(width: 64, height: 64, r: 20, g: 30, b: 40, delay: 0.2)
+        let same = try Self.makeRasterFrame(width: 64, height: 64, r: 20, g: 30, b: 40, delay: 0.2)
+        XCTAssertNil(ScreenRecordingSparseGIF.changedRect(current: same.rgba, previous: base.rgba, width: 64, height: 64))
+
+        let patched = try Self.makeRasterFrame(
+            width: 64, height: 64, r: 20, g: 30, b: 40,
+            patchRect: CGRect(x: 16, y: 20, width: 12, height: 10),
+            patchColor: (240, 40, 40),
+            delay: 0.2
+        )
+        let dirty = try XCTUnwrap(ScreenRecordingSparseGIF.changedRect(current: patched.rgba, previous: base.rgba, width: 64, height: 64))
+        XCTAssertLessThan(dirty.width, 64)
+        XCTAssertLessThan(dirty.height, 64)
+        XCTAssertGreaterThanOrEqual(dirty.width, 12)
+        XCTAssertGreaterThanOrEqual(dirty.height, 10)
+
+        let gifData = try XCTUnwrap(ScreenRecordingSparseGIF.encode([base, patched]))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(gifData as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetCount(source), 2)
+    }
+
+    func testMP4QualityCapsDimensionsAndTranscodesLightTier() async throws {
+        let lightSize = ScreenRecordingMP4Quality.light.outputPixelSize(for: CGSize(width: 2561, height: 1441))
+        XCTAssertEqual(lightSize.width % 2, 0)
+        XCTAssertEqual(lightSize.height % 2, 0)
+        XCTAssertLessThanOrEqual(max(lightSize.width, lightSize.height), 1280)
+
+        let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let rawURL = workspace.appending(path: "raw.mp4")
+        try await Self.writeSyntheticMP4(to: rawURL, width: 320, height: 180, frameCount: 20, fps: 30)
+        let clip = ScreenRecordingClip(
+            fileURL: rawURL,
+            workspaceDirectory: workspace,
+            pixelSize: CGSize(width: 320, height: 180),
+            seconds: 20.0 / 30.0,
+            hasAudio: false,
+            targetFormat: .mp4,
+            captureRect: CGRect(x: 0, y: 0, width: 320, height: 180),
+            screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
+        )
+
+        let lightRequest = ScreenRecordingExportRequest(
+            format: .mp4,
+            trim: .full(seconds: clip.seconds),
+            gifQuality: .standard,
+            mp4Quality: .light
+        )
+        let lightArtifact = try await ScreenRecordingExporter.export(clip: clip, request: lightRequest)
+        XCTAssertNotEqual(lightArtifact.url, rawURL)
+        XCTAssertGreaterThan(lightArtifact.byteSize, 0)
+    }
+
+    func testRecordingPhasePauseHelpers() {
+        let active = ScreenRecordingPhase.recording(microphoneEnabled: true, systemAudioEnabled: true, paused: false)
+        XCTAssertTrue(active.isRecordingActive)
+        XCTAssertFalse(active.isPaused)
+
+        let paused = ScreenRecordingPhase.recording(microphoneEnabled: true, systemAudioEnabled: false, paused: true)
+        XCTAssertTrue(paused.isRecordingActive)
+        XCTAssertTrue(paused.isPaused)
+
+        XCTAssertFalse(ScreenRecordingPhase.ready.isRecordingActive)
+        XCTAssertFalse(ScreenRecordingPhase.finishing.isPaused)
+    }
+
+    private static func makeRasterFrame(
+        width: Int,
+        height: Int,
+        r: UInt8,
+        g: UInt8,
+        b: UInt8,
+        patchRect: CGRect? = nil,
+        patchColor: (UInt8, UInt8, UInt8)? = nil,
+        delay: Double
+    ) throws -> ScreenRecordingSparseGIF.RasterFrame {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        let rowBytes = width * 4
+        var storage = Data(count: rowBytes * height)
+        let image: CGImage = try storage.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(
+                data: raw.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: rowBytes,
+                space: colorSpace,
+                bitmapInfo: bitmapInfo
+            ) else {
+                throw ScreenRecordingError.exportFailed
+            }
+            ctx.setFillColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            if let patchRect, let patchColor {
+                ctx.setFillColor(
+                    red: CGFloat(patchColor.0) / 255,
+                    green: CGFloat(patchColor.1) / 255,
+                    blue: CGFloat(patchColor.2) / 255,
+                    alpha: 1
+                )
+                ctx.fill(patchRect)
+            }
+            return try XCTUnwrap(ctx.makeImage())
+        }
+        return ScreenRecordingSparseGIF.RasterFrame(
+            image: image,
+            rgba: storage,
+            width: width,
+            height: height,
+            delaySeconds: delay
+        )
     }
 
     private static func writeSyntheticMP4(to url: URL, width: Int, height: Int, frameCount: Int, fps: Int32) async throws {

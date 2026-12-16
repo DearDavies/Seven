@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
-/// Writes exported recordings to the pasteboard, staged drag files, or user-chosen save destinations.
+/// Writes exported recordings to the pasteboard, staged drag/share files, or user-chosen save destinations.
 @MainActor
 enum ScreenRecordingDelivery {
     /// Copies the exported MP4/GIF via a 24-hour staged file URL so external apps can paste it after preview closes.
@@ -85,6 +85,44 @@ enum ScreenRecordingDelivery {
     static func playCompletionSoundIfEnabled(defaults: UserDefaults = .standard) {
         if ScreenshotCapturePreferences(defaults: defaults).completionSound {
             ScreenshotCompletionSound.play()
+        }
+    }
+}
+
+/// Presents the native macOS Share menu (AirDrop, Messages, Mail, etc.) for a staged MP4/GIF file.
+@MainActor
+final class ScreenRecordingShareSession: NSObject, NSSharingServicePickerDelegate {
+    private let staged: ScreenRecordingStagedFile
+    private let onChosen: () -> Void
+    private let onDismissed: () -> Void
+    private var keepAlive: ScreenRecordingShareSession?
+
+    init(artifact: ScreenRecordingExportArtifact, onChosen: @escaping () -> Void, onDismissed: @escaping () -> Void) throws {
+        let filename = ScreenRecordingFormatting.defaultFilename(format: artifact.format)
+        self.staged = try ScreenRecordingTemporaryStore.stageForDelivery(source: artifact.url, filename: filename)
+        self.onChosen = onChosen
+        self.onDismissed = onDismissed
+        super.init()
+    }
+
+    func show(relativeTo anchorView: NSView) {
+        keepAlive = self
+        let picker = NSSharingServicePicker(items: [staged.fileURL])
+        picker.delegate = self
+        picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
+    }
+
+    nonisolated func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        let choseService = service != nil
+        MainActor.assumeIsolated {
+            defer { keepAlive = nil }
+            if choseService {
+                staged.retainForReceiver()
+                onChosen()
+            } else {
+                staged.cancel()
+                onDismissed()
+            }
         }
     }
 }

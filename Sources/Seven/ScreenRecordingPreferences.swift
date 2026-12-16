@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 enum ScreenRecordingExportFormat: String, CaseIterable, Identifiable, Sendable {
@@ -60,6 +61,97 @@ enum ScreenRecordingGIFQuality: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum ScreenRecordingMP4Quality: String, CaseIterable, Identifiable, Sendable {
+    case light
+    case standard
+    case high
+
+    var id: Self { self }
+
+    /// Maximum long side in pixels; nil preserves the native recorded pixels.
+    var maxLongSidePixels: Int? {
+        switch self {
+        case .light: 1280
+        case .standard: 1920
+        case .high: nil
+        }
+    }
+
+    var bitsPerPixelFactor: Double {
+        switch self {
+        case .light: 0.06
+        case .standard: 0.11
+        case .high: 0.18
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .light: L10n.text("screenRecording.mp4Quality.light")
+        case .standard: L10n.text("screenRecording.mp4Quality.standard")
+        case .high: L10n.text("screenRecording.mp4Quality.high")
+        }
+    }
+
+    /// Fits the source pixel size within the tier's cap and rounds down to even dimensions for H.264.
+    func outputPixelSize(for source: CGSize) -> (width: Int, height: Int) {
+        let srcW = max(2, source.width)
+        let srcH = max(2, source.height)
+        let scale: CGFloat
+        if let cap = maxLongSidePixels, max(srcW, srcH) > CGFloat(cap) {
+            scale = CGFloat(cap) / max(srcW, srcH)
+        } else {
+            scale = 1
+        }
+        let rawW = Int((srcW * scale).rounded())
+        let rawH = Int((srcH * scale).rounded())
+        let evenW = max(2, rawW - (rawW % 2))
+        let evenH = max(2, rawH - (rawH % 2))
+        return (evenW, evenH)
+    }
+
+    func needsTranscode(for source: CGSize) -> Bool {
+        switch self {
+        case .high:
+            return false
+        case .standard, .light:
+            return true
+        }
+    }
+}
+
+enum ScreenRecordingFrameRate: Int, CaseIterable, Identifiable, Sendable {
+    case fps30 = 30
+    case fps60 = 60
+
+    var id: Int { rawValue }
+
+    var title: String { "\(rawValue) fps" }
+}
+
+struct ScreenRecordingMicrophoneDevice: Equatable, Identifiable, Sendable {
+    let id: String
+    let name: String
+
+    static let systemDefaultID = ""
+
+    static func availableDevices() -> [Self] {
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.microphone],
+            mediaType: .audio,
+            position: .unspecified
+        )
+        return discovery.devices.map { Self(id: $0.uniqueID, name: $0.localizedName) }
+    }
+
+    static func resolveDevice(preferredID: String) -> AVCaptureDevice? {
+        if !preferredID.isEmpty, let matched = AVCaptureDevice(uniqueID: preferredID), !matched.isSuspended {
+            return matched
+        }
+        return AVCaptureDevice.default(for: .audio)
+    }
+}
+
 /// Non-destructive head/tail trim bounds in seconds within a recorded clip.
 struct ScreenRecordingTrimRange: Equatable, Sendable {
     static let minimumClipSeconds: Double = 0.25
@@ -101,11 +193,17 @@ struct ScreenRecordingTrimRange: Equatable, Sendable {
     }
 }
 
-/// Persistent screen recording preferences. Microphone state is intentionally excluded and defaults off per session.
+/// Persistent screen recording preferences. Per-session audio toggles (mic/system) default off each time.
 struct ScreenRecordingPreferences {
     static let countdownKey = "screenRecording.countdown.v1"
     static let selectedFormatKey = "screenRecording.lastFormat.v1"
     static let gifQualityKey = "screenRecording.gifQuality.v1"
+    static let mp4QualityKey = "screenRecording.mp4Quality.v1"
+    static let frameRateKey = "screenRecording.frameRate.v1"
+    static let microphoneDeviceIDKey = "screenRecording.microphoneDeviceID.v1"
+    static let showsCursorKey = "screenRecording.showsCursor.v1"
+    static let showsClickRippleKey = "screenRecording.showsClickRipple.v1"
+    static let showsKeystrokesKey = "screenRecording.showsKeystrokes.v1"
 
     private let defaults: UserDefaults
 
@@ -135,14 +233,63 @@ struct ScreenRecordingPreferences {
             defaults.set(newValue.rawValue, forKey: Self.gifQualityKey)
         }
     }
+
+    var mp4Quality: ScreenRecordingMP4Quality {
+        get {
+            defaults.string(forKey: Self.mp4QualityKey).flatMap(ScreenRecordingMP4Quality.init(rawValue:)) ?? .standard
+        }
+        nonmutating set {
+            defaults.set(newValue.rawValue, forKey: Self.mp4QualityKey)
+        }
+    }
+
+    var frameRate: ScreenRecordingFrameRate {
+        get {
+            let stored = defaults.integer(forKey: Self.frameRateKey)
+            return ScreenRecordingFrameRate(rawValue: stored) ?? .fps30
+        }
+        nonmutating set {
+            defaults.set(newValue.rawValue, forKey: Self.frameRateKey)
+        }
+    }
+
+    var microphoneDeviceID: String {
+        get { defaults.string(forKey: Self.microphoneDeviceIDKey) ?? ScreenRecordingMicrophoneDevice.systemDefaultID }
+        nonmutating set { defaults.set(newValue, forKey: Self.microphoneDeviceIDKey) }
+    }
+
+    var showsCursor: Bool {
+        get { defaults.object(forKey: Self.showsCursorKey) as? Bool ?? true }
+        nonmutating set { defaults.set(newValue, forKey: Self.showsCursorKey) }
+    }
+
+    var showsClickRipple: Bool {
+        get { defaults.bool(forKey: Self.showsClickRippleKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.showsClickRippleKey) }
+    }
+
+    var showsKeystrokes: Bool {
+        get { defaults.bool(forKey: Self.showsKeystrokesKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.showsKeystrokesKey) }
+    }
 }
 
 /// Pure session state transitions used by the recording controller and unit tests.
 enum ScreenRecordingPhase: Equatable, Sendable {
     case ready
     case countdown(remaining: Int)
-    case recording(microphoneEnabled: Bool)
+    case recording(microphoneEnabled: Bool, systemAudioEnabled: Bool, paused: Bool)
     case finishing
+
+    var isRecordingActive: Bool {
+        if case .recording = self { return true }
+        return false
+    }
+
+    var isPaused: Bool {
+        if case .recording(_, _, let paused) = self { return paused }
+        return false
+    }
 }
 
 enum ScreenRecordingFormatting {
