@@ -104,7 +104,7 @@ struct ScreenRecordingTrimRange: Equatable, Sendable {
 /// Persistent screen recording preferences. Microphone state is intentionally excluded and defaults off per session.
 struct ScreenRecordingPreferences {
     static let countdownKey = "screenRecording.countdown.v1"
-    static let lastFormatKey = "screenRecording.lastFormat.v1"
+    static let selectedFormatKey = "screenRecording.lastFormat.v1"
     static let gifQualityKey = "screenRecording.gifQuality.v1"
 
     private let defaults: UserDefaults
@@ -118,12 +118,12 @@ struct ScreenRecordingPreferences {
         nonmutating set { defaults.set(newValue, forKey: Self.countdownKey) }
     }
 
-    var lastNonAudioFormat: ScreenRecordingExportFormat {
+    var selectedFormat: ScreenRecordingExportFormat {
         get {
-            defaults.string(forKey: Self.lastFormatKey).flatMap(ScreenRecordingExportFormat.init(rawValue:)) ?? .mp4
+            defaults.string(forKey: Self.selectedFormatKey).flatMap(ScreenRecordingExportFormat.init(rawValue:)) ?? .mp4
         }
         nonmutating set {
-            defaults.set(newValue.rawValue, forKey: Self.lastFormatKey)
+            defaults.set(newValue.rawValue, forKey: Self.selectedFormatKey)
         }
     }
 
@@ -134,16 +134,6 @@ struct ScreenRecordingPreferences {
         nonmutating set {
             defaults.set(newValue.rawValue, forKey: Self.gifQualityKey)
         }
-    }
-
-    /// Recorded clips with microphone audio always default to MP4 so narration is preserved; silent clips reuse the last choice.
-    func defaultExportFormat(hasAudio: Bool) -> ScreenRecordingExportFormat {
-        hasAudio ? .mp4 : lastNonAudioFormat
-    }
-
-    func rememberFormatIfSilent(_ format: ScreenRecordingExportFormat, hasAudio: Bool) {
-        guard !hasAudio else { return }
-        lastNonAudioFormat = format
     }
 }
 

@@ -839,3 +839,4 @@
 "screenRecording.settingsTitle" = "화면 녹화 설정";
 "screenRecording.recordingGroup" = "녹화";
 "screenRecording.exportGroup" = "내보내기";
+"screenRecording.pause" = "일시 정지";

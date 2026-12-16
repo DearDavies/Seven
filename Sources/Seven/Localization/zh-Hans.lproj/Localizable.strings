@@ -839,3 +839,4 @@
 "screenRecording.settingsTitle" = "录屏设置";
 "screenRecording.recordingGroup" = "录制";
 "screenRecording.exportGroup" = "导出";
+"screenRecording.pause" = "暂停";

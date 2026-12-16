@@ -24,6 +24,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private var engine: (any ScreenRecordingEngineProtocol)?
     private(set) var phase: ScreenRecordingPhase = .ready
+    private var selectedFormat: ScreenRecordingExportFormat
     private var microphoneEnabled = false
     private var startedUptime: TimeInterval = 0
     private var elapsedTimer: Timer?
@@ -52,6 +53,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let statusMicBadge = NSImageView()
     private let statusSpinner = NSProgressIndicator()
 
+    private let formatControl = SlidingSegmentedControl(size: .regular)
+    private let formatDivider = ScreenshotToolbarDivider()
     private let micButton: ScreenshotToolbarButton
     private let startButton: ScreenshotToolbarButton
     private let restartButton: ScreenshotToolbarButton
@@ -76,6 +79,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         self.sessionID = sessionID
         self.captureRect = rect
         self.preferences = preferences
+        self.selectedFormat = preferences.selectedFormat
         self.events = events ?? ScreenshotScrollSystemEvents()
         self.makeEngine = makeEngine ?? { ScreenRecordingEngine() }
         self.onFinished = onFinished
@@ -255,6 +259,21 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func setupToolbar() {
+        formatControl.segmentCount = 2
+        formatControl.trackingMode = .selectOne
+        formatControl.widthMode = .equal
+        formatControl.setLabel("MP4", forSegment: 0)
+        formatControl.setLabel("GIF", forSegment: 1)
+        formatControl.setSelectedSegment(selectedFormat == .mp4 ? 0 : 1, animated: false)
+        formatControl.setAccessibilityLabel(L10n.text("screenRecording.exportFormat"))
+        formatControl.onSelectionChange = { [weak self] index in
+            self?.selectFormat(index: index)
+        }
+
+        formatDivider.boxType = .separator
+        formatDivider.widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerWidth).isActive = true
+        formatDivider.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerHeight).isActive = true
+
         micButton.setButtonType(.pushOnPushOff)
         micButton.target = self
         micButton.action = #selector(toggleMicrophone)
@@ -271,6 +290,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         cancelButton.target = self
         cancelButton.action = #selector(cancelSession)
 
+        toolbar.primary.addArrangedSubview(formatControl)
+        toolbar.primary.addArrangedSubview(formatDivider)
         for button in [micButton, startButton, restartButton, finishButton, cancelButton] {
             toolbar.primary.addArrangedSubview(button)
         }
@@ -373,8 +394,20 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     // MARK: - Actions
 
-    @objc private func toggleMicrophone() {
+    private func selectFormat(index: Int) {
         guard phase == .ready else { return }
+        let next: ScreenRecordingExportFormat = index == 1 ? .gif : .mp4
+        guard next != selectedFormat else { return }
+        selectedFormat = next
+        preferences.selectedFormat = next
+        if next == .gif {
+            microphoneEnabled = false
+        }
+        applyPhaseUI()
+    }
+
+    @objc private func toggleMicrophone() {
+        guard phase == .ready, selectedFormat == .mp4 else { return }
         if microphoneEnabled {
             microphoneEnabled = false
             applyPhaseUI()
@@ -459,17 +492,19 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             return
         }
         let excludedWindows = collectExcludedWindows(primary: window)
+        let micActive = selectedFormat == .mp4 && microphoneEnabled
         let config = ScreenRecordingConfiguration(
             region: captureRegion,
             excludedWindows: excludedWindows,
-            microphoneEnabled: microphoneEnabled
+            microphoneEnabled: micActive,
+            targetFormat: selectedFormat
         )
         let newEngine = makeEngine()
         newEngine.onUnexpectedFailure = { [weak self] error in
             self?.handleUnexpectedStreamFailure(error)
         }
         engine = newEngine
-        phase = .recording(microphoneEnabled: microphoneEnabled)
+        phase = .recording(microphoneEnabled: micActive)
         startedUptime = ProcessInfo.processInfo.systemUptime
         applyPhaseUI()
         startElapsedTimer()
@@ -532,7 +567,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                 self.engine = nil
 
                 if let directDelivery {
-                    let format = self.preferences.defaultExportFormat(hasAudio: clip.hasAudio)
+                    let format = clip.targetFormat
                     let trim = ScreenRecordingTrimRange.full(seconds: clip.seconds)
                     let exportRequest = ScreenRecordingExportRequest(
                         format: format, trim: trim, gifQuality: self.preferences.gifQuality
@@ -603,7 +638,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         if case .countdown(let remaining) = phase { countdownValue = remaining } else { countdownValue = nil }
 
         borderView.update(phase: phase)
-        micButton.isHidden = !isReady
+        formatControl.isHidden = !isReady
+        formatDivider.isHidden = !isReady
+        micButton.isHidden = !(isReady && selectedFormat == .mp4)
         micButton.state = microphoneEnabled ? .on : .off
         startButton.isHidden = !(isReady || countdownValue != nil)
         restartButton.isHidden = !isRecording
@@ -629,7 +666,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             statusSpinner.stopAnimation(nil)
             statusSpinner.isHidden = true
         }
-        statusMicBadge.isHidden = !(isRecording && microphoneEnabled)
+        statusMicBadge.isHidden = !(isRecording && selectedFormat == .mp4 && microphoneEnabled)
 
         updateButtonLabels()
         updateButtonStyling()
@@ -638,6 +675,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func updateButtonLabels() {
+        formatControl.setAccessibilityLabel(L10n.text("screenRecording.exportFormat"))
         let micTitle = microphoneEnabled
             ? L10n.text("screenRecording.microphoneOn")
             : L10n.text("screenRecording.microphoneOff")

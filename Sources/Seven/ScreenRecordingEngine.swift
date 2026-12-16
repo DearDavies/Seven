@@ -31,6 +31,7 @@ struct ScreenRecordingClip: Equatable, Sendable {
     let pixelSize: CGSize
     let seconds: Double
     let hasAudio: Bool
+    let targetFormat: ScreenRecordingExportFormat
     let captureRect: CGRect
     let screenFrame: CGRect
 }
@@ -39,17 +40,20 @@ struct ScreenRecordingConfiguration: Sendable {
     let region: ScreenshotScrollCaptureRegion
     let excludedWindows: Set<CGWindowID>
     let microphoneEnabled: Bool
+    let targetFormat: ScreenRecordingExportFormat
     let framesPerSecond: Int32
 
     init(
         region: ScreenshotScrollCaptureRegion,
         excludedWindows: Set<CGWindowID>,
         microphoneEnabled: Bool,
+        targetFormat: ScreenRecordingExportFormat = .mp4,
         framesPerSecond: Int32 = 30
     ) {
         self.region = region
         self.excludedWindows = excludedWindows
-        self.microphoneEnabled = microphoneEnabled
+        self.microphoneEnabled = targetFormat == .mp4 && microphoneEnabled
+        self.targetFormat = targetFormat
         self.framesPerSecond = framesPerSecond
     }
 
@@ -257,6 +261,7 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
             pixelSize: encodedSize,
             seconds: seconds,
             hasAudio: audioActive && !audioTracks.isEmpty && result.audioSamples > 0,
+            targetFormat: configuration.targetFormat,
             captureRect: configuration.region.viewport,
             screenFrame: configuration.region.displayFrame
         )

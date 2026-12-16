@@ -839,3 +839,4 @@
 "screenRecording.settingsTitle" = "画面収録設定";
 "screenRecording.recordingGroup" = "収録";
 "screenRecording.exportGroup" = "書き出し";
+"screenRecording.pause" = "一時停止";

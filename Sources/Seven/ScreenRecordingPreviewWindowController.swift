@@ -3,18 +3,18 @@ import AVFoundation
 import CoreGraphics
 import QuartzCore
 
-/// In-place looping preview with head/tail trimming, MP4/GIF switching, drag-out, and quick delivery.
+/// In-place preview with QuickTime-style head/tail trimming, SF Symbol play/pause animation, drag-out, and quick delivery.
 @MainActor
 final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindowDelegate, ThemeApplying {
     let clip: ScreenRecordingClip
     private let preferences: ScreenRecordingPreferences
     private let onFinished: () -> Void
 
-    private var format: ScreenRecordingExportFormat
+    private let format: ScreenRecordingExportFormat
     private var gifQuality: ScreenRecordingGIFQuality
     private var trim: ScreenRecordingTrimRange
     private var currentTime: Double = 0
-    private var isPlaying = true
+    private var isPlaying = false
     private var cleanedUp = false
 
     private let player: AVPlayer
@@ -30,13 +30,13 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     private let surface = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
     private let videoContainer: ScreenRecordingVideoStageView
+    private let playButton = ScreenRecordingPlayPauseButton()
     private let trimBar = ScreenRecordingTrimBar()
     private let trimRangeLabel = NSTextField(labelWithString: "")
     private let trimInfoLabel = NSTextField(labelWithString: "")
     private let sizeSpinner = NSProgressIndicator()
-    private let audioNoticeLabel = NSTextField(labelWithString: "")
 
-    private let formatControl = SlidingSegmentedControl(size: .regular)
+    private let formatBadgeLabel = NSTextField(labelWithString: "")
     private let gifQualityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let deliveryButtons = ScreenshotDeliveryButtons()
     private let deliveryDivider = ScreenshotToolbarDivider()
@@ -55,7 +55,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         self.preferences = preferences
         self.onFinished = onFinished
 
-        self.format = preferences.defaultExportFormat(hasAudio: clip.hasAudio)
+        self.format = clip.targetFormat
         self.gifQuality = preferences.gifQuality
         self.trim = ScreenRecordingTrimRange.full(seconds: clip.seconds)
 
@@ -130,16 +130,19 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         window?.makeKeyAndOrderFront(nil)
         installKeyMonitor()
         player.isMuted = format == .gif
-        player.play()
-        isPlaying = true
-        videoContainer.setPausedOverlayVisible(false)
+        // Start paused on the first frame; the user plays explicitly via the left button, video click, or Space.
+        isPlaying = false
+        player.pause()
+        seek(to: trim.start)
+        playButton.setPlaying(false, animated: false)
     }
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
         trimRangeLabel.textColor = palette.inkSecondary
         trimInfoLabel.textColor = palette.inkSecondary
-        audioNoticeLabel.textColor = palette.inkSecondary
+        formatBadgeLabel.textColor = palette.inkSecondary
+        playButton.applyTheme(palette)
         trimBar.applyTheme(palette)
     }
 
@@ -148,12 +151,12 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         saveButton.updateLocalizedLabel(L10n.text("save"))
         copyButton.updateLocalizedLabel(L10n.text("copy"))
         closeButton.updateLocalizedLabel(L10n.text("close"))
-        audioNoticeLabel.stringValue = L10n.text("screenRecording.gifMutedNotice")
-        formatControl.setAccessibilityLabel(L10n.text("screenRecording.exportFormat"))
+        formatBadgeLabel.stringValue = format.title
         gifQualityPopup.setAccessibilityLabel(L10n.text("screenRecording.gifQuality"))
+        playButton.refreshAccessibility(isPlaying: isPlaying)
         deliveryButtons.refresh()
         rebuildGIFQualityMenu()
-        updateFormatUI()
+        gifQualityPopup.isHidden = format != .gif
         updateMetadataDisplay(artifact: exportCache[currentRequest], loading: exportTask != nil)
     }
 
@@ -213,7 +216,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         videoContainer.setContentHuggingPriority(.defaultLow, for: .vertical)
         videoContainer.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
-        // Independent metadata row above the full-width QuickTime-style trim filmstrip so changing text never shifts layout.
+        // Independent metadata row above the trim bar so changing size text never shifts the timeline.
         let trimMetaRow = NSStackView()
         trimMetaRow.orientation = .horizontal
         trimMetaRow.alignment = .centerY
@@ -242,6 +245,20 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         trimMetaRow.addArrangedSubview(sizeSpinner)
         trimMetaRow.addArrangedSubview(trimInfoLabel)
 
+        // QuickTime-style trim bar row: left play/pause button + full-width filmstrip timeline.
+        let trimRow = NSStackView()
+        trimRow.orientation = .horizontal
+        trimRow.alignment = .centerY
+        trimRow.spacing = Design.Space.s
+        trimRow.translatesAutoresizingMaskIntoConstraints = false
+
+        playButton.translatesAutoresizingMaskIntoConstraints = false
+        playButton.onToggle = { [weak self] in self?.togglePlayPause() }
+        NSLayoutConstraint.activate([
+            playButton.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.trimPlayButtonSize),
+            playButton.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimPlayButtonSize)
+        ])
+
         trimBar.translatesAutoresizingMaskIntoConstraints = false
         trimBar.setContentHuggingPriority(.defaultLow, for: .horizontal)
         trimBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -253,26 +270,18 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             self?.seek(to: seconds)
         }
 
-        // Audio notice (shown only when switching a microphone recording to GIF).
-        audioNoticeLabel.font = Design.Text.note.nsFont
-        audioNoticeLabel.isHidden = true
+        trimRow.addArrangedSubview(playButton)
+        trimRow.addArrangedSubview(trimBar)
 
-        // Bottom controls row using Seven's custom SlidingSegmentedControl.
+        // Bottom controls row (format is locked to what was chosen before recording).
         let controlsRow = NSStackView()
         controlsRow.orientation = .horizontal
         controlsRow.alignment = .centerY
         controlsRow.spacing = Design.ScreenRecording.controlSpacing
         controlsRow.translatesAutoresizingMaskIntoConstraints = false
 
-        formatControl.segmentCount = 2
-        formatControl.trackingMode = .selectOne
-        formatControl.widthMode = .equal
-        formatControl.setLabel("MP4", forSegment: 0)
-        formatControl.setLabel("GIF", forSegment: 1)
-        formatControl.setSelectedSegment(format == .mp4 ? 0 : 1, animated: false)
-        formatControl.onSelectionChange = { [weak self] index in
-            self?.selectFormat(index: index)
-        }
+        formatBadgeLabel.font = Design.ScreenRecording.timerFont
+        formatBadgeLabel.stringValue = format.title
 
         gifQualityPopup.controlSize = .small
         gifQualityPopup.target = self
@@ -295,7 +304,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         for view in [
-            formatControl, gifQualityPopup,
+            formatBadgeLabel, gifQualityPopup,
             spacer,
             deliveryButtons, deliveryDivider,
             saveButton, copyButton, closeButton
@@ -305,8 +314,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
         root.addArrangedSubview(videoContainer)
         root.addArrangedSubview(trimMetaRow)
-        root.addArrangedSubview(trimBar)
-        root.addArrangedSubview(audioNoticeLabel)
+        root.addArrangedSubview(trimRow)
         root.addArrangedSubview(controlsRow)
         root.setCustomSpacing(Design.Space.xs, after: trimMetaRow)
 
@@ -319,7 +327,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             videoContainer.widthAnchor.constraint(equalTo: root.widthAnchor),
             trimMetaRow.widthAnchor.constraint(equalTo: root.widthAnchor),
             trimMetaRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimMetaRowHeight),
-            trimBar.widthAnchor.constraint(equalTo: root.widthAnchor),
+            trimRow.widthAnchor.constraint(equalTo: root.widthAnchor),
             trimBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight),
             controlsRow.widthAnchor.constraint(equalTo: root.widthAnchor),
             controlsRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewControlsHeight)
@@ -339,13 +347,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
     }
 
-    private func updateFormatUI() {
-        formatControl.setSelectedSegment(format == .mp4 ? 0 : 1, animated: false)
-        gifQualityPopup.isHidden = format != .gif
-        audioNoticeLabel.isHidden = !(clip.hasAudio && format == .gif)
-        player.isMuted = format == .gif
-    }
-
     // MARK: - Playback & Trimming
 
     private func setupPlayback() {
@@ -358,7 +359,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
                 self.currentTime = seconds
                 self.trimBar.playheadSeconds = seconds
                 if self.isPlaying && seconds >= self.trim.end - 0.02 {
-                    self.seek(to: self.trim.start)
+                    self.stopAtTrimEnd()
                 }
             }
         }
@@ -369,24 +370,30 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isPlaying else { return }
-                self.seek(to: self.trim.start)
-                self.player.play()
+                self.stopAtTrimEnd()
             }
         }
+    }
+
+    private func stopAtTrimEnd() {
+        player.pause()
+        isPlaying = false
+        playButton.setPlaying(false, animated: true)
+        seek(to: trim.start)
     }
 
     private func togglePlayPause() {
         if isPlaying {
             player.pause()
             isPlaying = false
-            videoContainer.setPausedOverlayVisible(true)
+            playButton.setPlaying(false, animated: true)
         } else {
             if currentTime < trim.start || currentTime >= trim.end - 0.03 {
                 seek(to: trim.start)
             }
             player.play()
             isPlaying = true
-            videoContainer.setPausedOverlayVisible(false)
+            playButton.setPlaying(true, animated: true)
         }
     }
 
@@ -404,13 +411,14 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         if dragging {
             if isPlaying {
                 player.pause()
+                isPlaying = false
+                playButton.setPlaying(false, animated: true)
             }
             seek(to: seekTarget)
             updateMetadataDisplay(artifact: exportCache[currentRequest], loading: false)
         } else {
-            seek(to: trim.start)
-            if isPlaying {
-                player.play()
+            if currentTime < trim.start || currentTime > trim.end {
+                seek(to: trim.start)
             }
             scheduleExport()
         }
@@ -524,17 +532,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     // MARK: - Actions
 
-    private func selectFormat(index: Int) {
-        let next: ScreenRecordingExportFormat = index == 1 ? .gif : .mp4
-        guard next != format else { return }
-        format = next
-        preferences.rememberFormatIfSilent(next, hasAudio: clip.hasAudio)
-        gifQualityPopup.isHidden = format != .gif
-        audioNoticeLabel.isHidden = !(clip.hasAudio && format == .gif)
-        player.isMuted = format == .gif
-        scheduleExport()
-    }
-
     @objc private func gifQualityChanged() {
         let index = gifQualityPopup.indexOfSelectedItem
         guard ScreenRecordingGIFQuality.allCases.indices.contains(index) else { return }
@@ -564,8 +561,11 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     @objc private func saveClicked() {
-        let wasPlaying = isPlaying
-        player.pause()
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+            playButton.setPlaying(false, animated: true)
+        }
         setControlsEnabled(false)
         Task { @MainActor [weak self] in
             guard let self, !self.cleanedUp else { return }
@@ -581,20 +581,16 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
                             self.close()
                         } else {
                             self.setControlsEnabled(true)
-                            if wasPlaying { self.player.play() }
                         }
                     case .failure(let error):
                         self.setControlsEnabled(true)
-                        if wasPlaying { self.player.play() }
                         self.showError(error)
                     }
                 }
             } catch is CancellationError {
                 self.setControlsEnabled(true)
-                if wasPlaying { self.player.play() }
             } catch {
                 self.setControlsEnabled(true)
-                if wasPlaying { self.player.play() }
                 self.showError(error)
             }
         }
@@ -632,7 +628,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     private func setControlsEnabled(_ enabled: Bool) {
-        formatControl.isEnabled = enabled
+        playButton.isEnabled = enabled
         gifQualityPopup.isEnabled = enabled
         saveButton.isEnabled = enabled
         copyButton.isEnabled = enabled
@@ -706,12 +702,112 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 }
 
-/// Hosts the AVPlayerLayer, click-to-pause/resume overlay, and drag-out file export.
+/// Play/pause control using macOS 14+ SF Symbol `.replace` content transitions for smooth morphing.
+@MainActor
+private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
+    var onToggle: (() -> Void)?
+
+    private let iconView = NSImageView()
+    private var palette = ThemePalette.system
+    private var hoverTrackingArea: NSTrackingArea?
+    private var isHovering = false { didSet { if isHovering != oldValue { needsDisplay = true } } }
+    private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
+    private var currentPlaying = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.imageScaling = .scaleNone
+        addSubview(iconView)
+        NSLayoutConstraint.activate([
+            iconView.centerXAnchor.constraint(equalTo: centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+        setAccessibilityRole(.button)
+        setPlaying(false, animated: false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    func applyTheme(_ palette: ThemePalette) {
+        self.palette = palette
+        iconView.contentTintColor = palette.ink
+        needsDisplay = true
+    }
+
+    func setPlaying(_ playing: Bool, animated: Bool) {
+        let changed = playing != currentPlaying
+        currentPlaying = playing
+        let symbolName = playing ? "pause.fill" : "play.fill"
+        let label = playing ? L10n.text("screenRecording.pause") : L10n.text("screenRecording.play")
+        let config = NSImage.SymbolConfiguration(pointSize: Design.ScreenRecording.trimPlaySymbolSize, weight: .semibold)
+        let image = Design.Icon.symbol(symbolName, description: label)?.withSymbolConfiguration(config)
+        if let image {
+            if animated && changed && !Design.Motion.reduced {
+                iconView.setSymbolImage(image, contentTransition: .replace)
+            } else {
+                iconView.image = image
+            }
+        }
+        iconView.contentTintColor = palette.ink
+        refreshAccessibility(isPlaying: playing)
+    }
+
+    func refreshAccessibility(isPlaying: Bool) {
+        let label = isPlaying ? L10n.text("screenRecording.pause") : L10n.text("screenRecording.play")
+        toolTip = label
+        setAccessibilityLabel(label)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect, .enabledDuringMouseDrag],
+            owner: self
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovering = true }
+    override func mouseExited(with event: NSEvent) { isHovering = false; isPressed = false }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        isPressed = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        if isEnabled && inside {
+            onToggle?()
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard isEnabled else { return }
+        let fill: NSColor? = isPressed ? palette.toolbarPressedFill : (isHovering ? palette.toolbarHoverFill : nil)
+        if let fill {
+            fill.setFill()
+            NSBezierPath(
+                roundedRect: bounds,
+                xRadius: Design.ScreenshotEditor.toolbarButtonRadius,
+                yRadius: Design.ScreenshotEditor.toolbarButtonRadius
+            ).fill()
+        }
+    }
+}
+
+/// Hosts the AVPlayerLayer, click-to-pause/resume, and drag-out file export.
 @MainActor
 private final class ScreenRecordingVideoStageView: NSView, NSDraggingSource {
     private let playerLayer: AVPlayerLayer
-    private let pauseBadge = NSView()
-    private let pauseIcon = NSImageView()
     private var mouseDownPoint: CGPoint?
     private var activeDragFile: ScreenRecordingStagedFile?
 
@@ -726,28 +822,6 @@ private final class ScreenRecordingVideoStageView: NSView, NSDraggingSource {
         layer?.masksToBounds = true
         playerLayer.videoGravity = .resizeAspect
         layer?.addSublayer(playerLayer)
-
-        pauseBadge.wantsLayer = true
-        pauseBadge.layer?.backgroundColor = Design.ScreenRecording.playBadgeFill.cgColor
-        pauseBadge.layer?.cornerRadius = Design.ScreenRecording.playBadgeSize / 2
-        pauseBadge.translatesAutoresizingMaskIntoConstraints = false
-        pauseBadge.isHidden = true
-
-        pauseIcon.image = Design.Icon.symbol("play.fill", description: L10n.text("screenRecording.play"))?
-            .withSymbolConfiguration(.init(pointSize: Design.ScreenRecording.playBadgeSymbolSize, weight: .semibold))
-        pauseIcon.contentTintColor = Design.ScreenRecording.playBadgeForeground
-        pauseIcon.translatesAutoresizingMaskIntoConstraints = false
-        pauseBadge.addSubview(pauseIcon)
-        addSubview(pauseBadge)
-
-        NSLayoutConstraint.activate([
-            pauseBadge.centerXAnchor.constraint(equalTo: centerXAnchor),
-            pauseBadge.centerYAnchor.constraint(equalTo: centerYAnchor),
-            pauseBadge.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.playBadgeSize),
-            pauseBadge.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.playBadgeSize),
-            pauseIcon.centerXAnchor.constraint(equalTo: pauseBadge.centerXAnchor),
-            pauseIcon.centerYAnchor.constraint(equalTo: pauseBadge.centerYAnchor)
-        ])
     }
 
     required init?(coder: NSCoder) { nil }
@@ -758,10 +832,6 @@ private final class ScreenRecordingVideoStageView: NSView, NSDraggingSource {
         CATransaction.setDisableActions(true)
         playerLayer.frame = bounds
         CATransaction.commit()
-    }
-
-    func setPausedOverlayVisible(_ visible: Bool) {
-        pauseBadge.isHidden = !visible
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
@@ -806,7 +876,7 @@ private final class ScreenRecordingVideoStageView: NSView, NSDraggingSource {
     }
 }
 
-/// QuickTime Player-style filmstrip timeline with aspect-filled frames, yellow trim frame/handles, and crisp playhead.
+/// QuickTime Player-style filmstrip timeline with aspect-filled frames, yellow trim handles, and a thin red playhead.
 @MainActor
 private final class ScreenRecordingTrimBar: NSView {
     private enum DragTarget { case startHandle, endHandle, scrub }
@@ -887,7 +957,7 @@ private final class ScreenRecordingTrimBar: NSView {
         Design.ScreenRecording.trimTrackBackground.setFill()
         track.fill()
 
-        // Draw aspect-filled filmstrip frames so thumbnails never stretch or squash.
+        // Draw aspect-filled filmstrip frames so thumbnails stay crisp and undistorted.
         if !thumbnails.isEmpty, let ctx = NSGraphicsContext.current?.cgContext {
             let tileWidth = track.width / CGFloat(thumbnails.count)
             for (index, image) in thumbnails.enumerated() {
@@ -940,29 +1010,26 @@ private final class ScreenRecordingTrimBar: NSView {
         Design.ScreenRecording.trimFrameStroke.setStroke()
         outlinePath.stroke()
 
-        // Centered dark grip bars inside the yellow handles.
+        // QuickTime-style twin thin vertical grip lines inside each yellow handle.
         Design.ScreenRecording.trimHandleGrip.setFill()
         for handle in [leftHandle, rightHandle] {
-            let grip = CGRect(x: handle.midX - 1, y: handle.midY - 7, width: 2, height: 14)
-            NSBezierPath(roundedRect: grip, xRadius: 1, yRadius: 1).fill()
+            let lineHeight: CGFloat = 14
+            let y = handle.midY - lineHeight / 2
+            CGRect(x: handle.midX - 2, y: y, width: 1, height: lineHeight).fill()
+            CGRect(x: handle.midX + 1, y: y, width: 1, height: lineHeight).fill()
         }
 
-        // Crisp high-contrast QuickTime playhead spanning slightly beyond the track vertically.
+        // Thin vertical red playhead inside the filmstrip rails, matching QuickTime Player.
         let playX = min(max(xPosition(for: playheadSeconds), startX), endX)
-        let coreW = Design.ScreenRecording.trimPlayheadWidth
-        let strokeW = Design.ScreenRecording.trimPlayheadStrokeWidth
-        let stemRect = CGRect(
-            x: playX - coreW / 2,
-            y: track.minY - 3,
-            width: coreW,
-            height: track.height + 6
+        let lineW = Design.ScreenRecording.trimPlayheadWidth
+        let playhead = CGRect(
+            x: playX - lineW / 2,
+            y: innerCutout.minY,
+            width: lineW,
+            height: innerCutout.height
         )
-        let haloRect = stemRect.insetBy(dx: -strokeW, dy: -strokeW)
-        Design.ScreenRecording.trimPlayheadStroke.setFill()
-        NSBezierPath(roundedRect: haloRect, xRadius: haloRect.width / 2, yRadius: haloRect.width / 2).fill()
-
         Design.ScreenRecording.trimPlayheadFill.setFill()
-        NSBezierPath(roundedRect: stemRect, xRadius: stemRect.width / 2, yRadius: stemRect.width / 2).fill()
+        playhead.fill()
     }
 
     private func drawAspectFill(_ image: CGImage, in targetRect: CGRect, context: CGContext) {

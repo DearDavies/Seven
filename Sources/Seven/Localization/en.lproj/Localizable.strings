@@ -839,3 +839,4 @@
 "screenRecording.settingsTitle" = "Screen Recording Settings";
 "screenRecording.recordingGroup" = "Recording";
 "screenRecording.exportGroup" = "Export";
+"screenRecording.pause" = "Pause";

@@ -28,24 +28,24 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(shortClip.end, 0.1, accuracy: 0.001)
     }
 
-    func testPreferencesDefaultFormatAndSilentMemory() throws {
+    func testPreferencesPersistSelectedFormatAndCountdown() throws {
         let suite = "SevenTests.ScreenRecording.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let prefs = ScreenRecordingPreferences(defaults: defaults)
         XCTAssertFalse(prefs.countdownEnabled)
-        XCTAssertEqual(prefs.defaultExportFormat(hasAudio: false), .mp4)
-        XCTAssertEqual(prefs.defaultExportFormat(hasAudio: true), .mp4)
+        XCTAssertEqual(prefs.selectedFormat, .mp4)
 
-        // Switching to GIF on an audio clip must not overwrite the silent clip preference.
-        prefs.rememberFormatIfSilent(.gif, hasAudio: true)
-        XCTAssertEqual(prefs.defaultExportFormat(hasAudio: false), .mp4)
+        prefs.selectedFormat = .gif
+        XCTAssertEqual(prefs.selectedFormat, .gif)
 
-        // Switching to GIF on a silent clip remembers GIF for future silent clips only.
-        prefs.rememberFormatIfSilent(.gif, hasAudio: false)
-        XCTAssertEqual(prefs.defaultExportFormat(hasAudio: false), .gif)
-        XCTAssertEqual(prefs.defaultExportFormat(hasAudio: true), .mp4)
+        // Selecting GIF disables microphone in recording configuration even if requested.
+        let region = ScreenshotScrollCaptureRegion(displayID: 1, viewport: CGRect(x: 0, y: 0, width: 100, height: 100), displayFrame: CGRect(x: 0, y: 0, width: 1440, height: 900))
+        let gifConfig = ScreenRecordingConfiguration(region: region, excludedWindows: [], microphoneEnabled: true, targetFormat: .gif)
+        XCTAssertFalse(gifConfig.microphoneEnabled)
+        let mp4Config = ScreenRecordingConfiguration(region: region, excludedWindows: [], microphoneEnabled: true, targetFormat: .mp4)
+        XCTAssertTrue(mp4Config.microphoneEnabled)
 
         prefs.countdownEnabled = true
         XCTAssertTrue(prefs.countdownEnabled)
@@ -112,6 +112,7 @@ final class ScreenRecordingTests: XCTestCase {
             pixelSize: CGSize(width: 320, height: 180),
             seconds: 1.0,
             hasAudio: false,
+            targetFormat: .mp4,
             captureRect: CGRect(x: 100, y: 100, width: 320, height: 180),
             screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
         )
