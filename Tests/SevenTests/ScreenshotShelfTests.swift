@@ -1255,12 +1255,23 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(panel.level, .screenSaver)
         XCTAssertEqual(panel.backgroundColor, .clear)
         XCTAssertEqual(panel.sharingType, .none)
-        let screen = try XCTUnwrap(NSScreen.main)
-        if let expected = ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen.frame,
-                                                            otherScreens: NSScreen.screens.map(\.frame)) {
-            XCTAssertTrue(watcher.activeSensorPanels.contains { $0.frame == expected.intersection(screen.frame) },
+        let frames = NSScreen.screens.map(\.frame)
+        if let match = NSScreen.screens.compactMap({ screen -> (NSScreen, CGRect)? in
+            guard let rect = ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen.frame, otherScreens: frames) else { return nil }
+            return (screen, rect)
+        }).first {
+            XCTAssertTrue(watcher.activeSensorPanels.contains { $0.frame == match.1.intersection(match.0.frame) },
                           "Top sensor strip sits flush against the physical top border without being pushed under the menu bar.")
         }
+
+        // Reconfiguring while busy without an existing pause must enter busy pause rather than installing strips.
+        busy = true
+        preferences.position = .right
+        XCTAssertFalse(watcher.isMonitoring)
+        busy = false
+        watcher.resumeIfIdle()
+        XCTAssertTrue(watcher.isMonitoring)
+        preferences.position = .top
 
         watcher.menuIsTracking = true
         XCTAssertFalse(watcher.isMonitoring, "Edge sensor strips stay off while the status menu tracks.")
@@ -1319,11 +1330,13 @@ final class ScreenshotShelfTests: XCTestCase {
 
     func testEdgeWatcherOpensAfterDwellAndHonorsExitClickAndCooldown() async throws {
         _ = NSApplication.shared
-        let screen = try XCTUnwrap(NSScreen.main)
+        let allFrames = NSScreen.screens.map(\.frame)
+        let match = try XCTUnwrap(NSScreen.screens.compactMap { screen -> (NSScreen, CGRect)? in
+            guard let rect = ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen.frame, otherScreens: allFrames) else { return nil }
+            return (screen, rect)
+        }.first)
+        let (screen, trigger) = match
         let displayID = try XCTUnwrap((screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value)
-        let trigger = try XCTUnwrap(ScreenshotShelfGeometry.triggerRect(
-            for: .top, screen: screen.frame, otherScreens: NSScreen.screens.map(\.frame)
-        ))
         let preferences = ScreenshotShelfPreferences(
             store: ScreenshotShelfStore(directory: try directory()),
             defaults: try XCTUnwrap(isolatedDefaults())
@@ -1332,12 +1345,15 @@ final class ScreenshotShelfTests: XCTestCase {
         var opened = 0
         var lastMouseDownAge: Double = 10
         var pointer = CGPoint(x: trigger.midX, y: trigger.midY)
+        var blockedBySystemUI = false
+        var clockOffset: Duration = .zero
         watcher.dwellDelayLimit = .milliseconds(30)
         watcher.canOpen = { true }
+        watcher.now = { ContinuousClock.now.advanced(by: clockOffset) }
         watcher.pointerLocation = { pointer }
         watcher.pressedMouseButtons = { 0 }
         watcher.secondsSinceLastMouseDown = { lastMouseDownAge }
-        watcher.systemUIPriority = { _, _ in false }
+        watcher.systemUIPriority = { _, _ in blockedBySystemUI }
         watcher.open = { _ in opened += 1 }
         watcher.start(preferences: preferences)
         defer { watcher.stop() }
@@ -1348,11 +1364,14 @@ final class ScreenshotShelfTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(60))
         XCTAssertEqual(opened, 0)
 
-        // A mouse click during the dwell suppresses opening.
-        lastMouseDownAge = 0.005
-        watcher.pointerEntered(display: displayID)
+        // A mouse click shortly after entering still cancels opening even if dwell wakes up late.
+        let enteredAt = ContinuousClock.now
+        clockOffset = .milliseconds(400)
+        lastMouseDownAge = 0.35
+        watcher.pointerEntered(display: displayID, at: enteredAt)
         try await Task.sleep(for: .milliseconds(60))
-        XCTAssertEqual(opened, 0)
+        XCTAssertEqual(opened, 0, "Click 50ms after entering must still suppress a delayed wake-up at 400ms.")
+        clockOffset = .zero
 
         // Holding steady with no recent click opens the shelf.
         lastMouseDownAge = 10
@@ -1360,11 +1379,21 @@ final class ScreenshotShelfTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(60))
         XCTAssertEqual(opened, 1)
 
+        // Sliding along the same strip from a Dock-priority region into an open region retries and opens.
+        blockedBySystemUI = true
+        watcher.pointerEntered(display: displayID)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(opened, 1)
+        blockedBySystemUI = false
+        watcher.pointerMoved(display: displayID)
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(opened, 2)
+
         // Leaving the trigger area before dwell ends suppresses opening even without an explicit exit event.
         pointer = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
         watcher.pointerEntered(display: displayID)
         try await Task.sleep(for: .milliseconds(60))
-        XCTAssertEqual(opened, 1)
+        XCTAssertEqual(opened, 2)
 
         // Entering during the reopen cooldown extends the deadline until the cooldown finishes.
         let now = ContinuousClock.now
