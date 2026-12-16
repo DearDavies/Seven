@@ -447,8 +447,8 @@ enum ScreenshotEditorGeometry {
         if let bands {
             image = bands.width * bands.height <= 1_048_576 ? bands.bitmap(rows: 0..<bands.height)?.makeImage() : nil
         } else { image = base.cgImage(forProposedRect: &rect, context: nil, hints: nil) }
-        guard let pixelWidth = bands?.width ?? image?.width,
-              let space=NSColorSpace.genericRGB.cgColorSpace else{return nil}
+        guard let pixelWidth = bands?.width ?? image?.width else { return nil }
+        let space = ScreenshotColorSpace.output(for: bands?.colorSpace ?? image?.colorSpace)
         let backingScale=CGFloat(pixelWidth)/base.size.width
         let factor=CGFloat(Float(1/backingScale)*0.5)
         let width=max(1,Int(base.size.width*factor)),height=max(1,Int(base.size.height*factor))
@@ -484,7 +484,9 @@ enum ScreenshotEditorGeometry {
             pixelate.setValue(input,forKey:kCIInputImageKey);pixelate.setValue(level,forKey:kCIInputScaleKey)
             guard let image=pixelate.outputImage else{return nil};output=image
         }
-        guard let cg=CIContext(options:nil).createCGImage(output,from:input.extent) else{return nil}
+        // Without an explicit space Core Image renders sRGB, which would shift a wide-gamut mosaic against its surroundings.
+        let space = reduced.colorSpace ?? ScreenshotColorSpace.sRGB
+        guard let cg=CIContext(options:nil).createCGImage(output,from:input.extent,format:.RGBA8,colorSpace:space) else{return nil}
         let image=NSImage(cgImage:cg,size:base.size);cached[key]=image;return image
     }
 }
@@ -603,11 +605,13 @@ enum ScreenshotEditorGeometry {
         var proposed=NSRect(origin:.zero,size:base.size)
         let source=base.cgImage(forProposedRect:&proposed,context:nil,hints:nil)
         let pixelWidth=source?.width ?? Int(base.size.width),pixelHeight=source?.height ?? Int(base.size.height)
-        guard let bitmap=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixelWidth,pixelsHigh:pixelHeight,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),let context=NSGraphicsContext(bitmapImageRep:bitmap) else {
+        // Render in the capture's own color space so exported pixels keep the display's values and profile.
+        guard let canvas=CGContext(data:nil,width:pixelWidth,height:pixelHeight,bitsPerComponent:8,bytesPerRow:0,
+                                   space:ScreenshotColorSpace.output(for:source),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {
             archiveValidation?(false)
             return base
         }
-        bitmap.size=base.size
+        let context=NSGraphicsContext(cgContext:canvas,flipped:false)
         NSGraphicsContext.saveGraphicsState();NSGraphicsContext.current=context
         context.cgContext.clear(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
         context.cgContext.scaleBy(x:CGFloat(pixelWidth)/base.size.width,y:CGFloat(pixelHeight)/base.size.height)
@@ -620,6 +624,8 @@ enum ScreenshotEditorGeometry {
         archiveValidation?(effects.canRenderMosaics(strokes))
         draw(strokes, base: base, effects: effects, effectOrigin: effectOrigin)
         NSGraphicsContext.restoreGraphicsState()
+        guard let rendered=canvas.makeImage() else { return base }
+        let bitmap=NSBitmapImageRep(cgImage:rendered);bitmap.size=base.size
         let output=NSImage(size:base.size);output.addRepresentation(bitmap);return output
     }
 }

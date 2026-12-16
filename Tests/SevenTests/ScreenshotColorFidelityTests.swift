@@ -67,4 +67,47 @@ import XCTest
         XCTAssertEqual(ScreenshotColorSpace.output(for: CGColorSpaceCreateDeviceGray()).name, CGColorSpace.sRGB)
         XCTAssertEqual(ScreenshotColorSpace.output(for: nil as CGColorSpace?).name, CGColorSpace.sRGB)
     }
+
+    /// The top-left pixel of `image` converted into Display P3.
+    private func topLeftInP3(_ image: CGImage) throws -> [UInt8] {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: displayP3, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 1 - image.height, width: image.width, height: image.height))
+        return pixel
+    }
+
+    private func raster(_ image: NSImage) throws -> CGImage {
+        try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+    }
+
+    func testEditorExportKeepsDisplayP3UnderAnnotationsAndMosaic() throws {
+        let source = try makeP3Image()
+        let base = NSImage(cgImage: source, size: NSSize(width: 32, height: 24))
+        let rectangle = ScreenshotEditorStroke(id: UUID(), tool: .rectangle, start: CGPoint(x: 20, y: 4), end: CGPoint(x: 30, y: 20),
+                                               color: .systemRed, width: 2, opacity: 1)
+        let mosaic = ScreenshotEditorStroke(id: UUID(), tool: .mosaic, start: .zero, end: CGPoint(x: 12, y: 24),
+                                            color: .black, width: 4, opacity: 1)
+        for strokes in [[], [rectangle], [rectangle, mosaic]] {
+            let output = try raster(ScreenshotEditorRenderer.image(base: base, strokes: strokes))
+            XCTAssertEqual(try topLeftInP3(output), [0, 255, 0, 255], "\(strokes.count) strokes keep P3 pure green")
+            XCTAssertEqual(output.colorSpace?.copyICCData() as Data?, displayP3.copyICCData() as Data?)
+        }
+    }
+
+    func testShadowWindowCompositionAndJPEGFlatteningKeepDisplayP3() throws {
+        let source = try makeP3Image()
+        let image = NSImage(cgImage: source, size: NSSize(width: 32, height: 24))
+        let shadowed = try raster(ScreenshotShadowRendering.image(image, style: ScreenshotShadowStyle(enabled: true, opacity: 0.4, rgb: 0)))
+        let window = try raster(XCTUnwrap(FrozenMultiWindowComposition.image(
+            candidates: [FrozenWindowCandidate(id: 1, frame: CGRect(x: 0, y: 0, width: 32, height: 24))], images: [image],
+            screenFrame: CGRect(x: 0, y: 0, width: 100, height: 100))))
+        let flattened = try XCTUnwrap(ScreenshotImageEncoding.flatten(source, onto: CGColor(gray: 1, alpha: 1)))
+        for (name, output) in [("shadow", shadowed), ("window", window), ("JPEG", flattened)] {
+            XCTAssertEqual(output.colorSpace?.copyICCData() as Data?, displayP3.copyICCData() as Data?, name)
+        }
+        XCTAssertEqual(try topLeftInP3(window), [0, 255, 0, 255])
+        XCTAssertEqual(try topLeftInP3(flattened), [0, 255, 0, 255])
+    }
 }

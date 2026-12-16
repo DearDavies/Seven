@@ -350,7 +350,7 @@ enum ScreenshotImageEncoding {
     static func flatten(_ image: CGImage, onto background: CGColor) -> CGImage? {
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
-                                      bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bytesPerRow: image.width * 4, space: ScreenshotColorSpace.output(for: image),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         else { return nil }
         context.setFillColor(background)

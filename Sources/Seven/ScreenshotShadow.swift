@@ -59,7 +59,7 @@ final class ScreenshotShadowPreferences {
         guard let original = ScreenshotSaving.cgImage(source) else { return source }
         let sx=CGFloat(original.width)/source.size.width,sy=CGFloat(original.height)/source.size.height
         let px=Int(ceil(style.inset*sx)),py=Int(ceil(style.inset*sy)),width=original.width+px*2,height=original.height+py*2
-        guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo: .init(alpha: .premultipliedLast)) else{return source}
+        guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:ScreenshotColorSpace.output(for:original),bitmapInfo: .init(alpha: .premultipliedLast)) else{return source}
         let rect=CGRect(x:px,y:py,width:original.width,height:original.height)
         context.saveGState();context.setShadow(offset:CGSize(width:Design.ScreenshotShadow.offset.width*sx,height:Design.ScreenshotShadow.offset.height*sy),blur:Design.ScreenshotShadow.blur*max(sx,sy),color:style.color.cgColor)
         context.draw(original,in:rect);context.restoreGState()
