@@ -504,7 +504,7 @@ private actor ScreenshotScrollProcessor {
             setStatus(.key("stitchedPixelDimensions", .text(String(Int(size.width))), .text(String(total))))
         case .movedWithinRange:
             clearRecovery()
-            setStatus(.key("thisAreaIsAlreadyCapturedKeepScrolling"))
+            setStatus(.key("thisAreaIsAlreadyCapturedKeepScrolling", .text(String(Int(preview.content?.size.width ?? 0))), .text(String(total))))
         case .noMatch:
             if !needsRecovery {
                 needsRecovery = true

@@ -632,7 +632,7 @@
 "theTextInTheFieldChangedReplacement" = "The text in the field changed. Replacement stopped.";
 "theTimeoutMustBeBetween15And" = "The timeout must be between 15 and 300 seconds.";
 "thickFilledArrow" = "Thick Filled Arrow";
-"thisAreaIsAlreadyCapturedKeepScrolling" = "This area is already captured. Keep scrolling up or down.";
+"thisAreaIsAlreadyCapturedKeepScrolling" = "This area is already captured. Keep scrolling up or down · %1$@ × %2$@ px";
 "thisFieldDoesNotSupportReplacement" = "This Field Does Not Support Replacement";
 "thisImageIsTooLargeResizeIt" = "This image is too large. Resize it and try again.";
 "thisKeyCopiesTheScreenshot" = "This key copies the screenshot.";

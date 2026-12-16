@@ -632,7 +632,7 @@
 "theTextInTheFieldChangedReplacement" = "輸入欄內容已變化，已停止替換。";
 "theTimeoutMustBeBetween15And" = "服務超時必須在 15 到 300 秒之間。";
 "thickFilledArrow" = "粗實心箭頭";
-"thisAreaIsAlreadyCapturedKeepScrolling" = "此處已擷取，可繼續上下滾動。";
+"thisAreaIsAlreadyCapturedKeepScrolling" = "此處已擷取，可繼續上下滾動 · %1$@ × %2$@ px";
 "thisFieldDoesNotSupportReplacement" = "此輸入欄不支援替換";
 "thisImageIsTooLargeResizeIt" = "圖片太大，請縮小後重試。";
 "thisKeyCopiesTheScreenshot" = "該按鍵用於複製截圖。";

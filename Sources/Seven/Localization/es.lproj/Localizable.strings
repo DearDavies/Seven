@@ -632,7 +632,7 @@
 "theTextInTheFieldChangedReplacement" = "Cambió el texto del campo. Se detuvo el reemplazo.";
 "theTimeoutMustBeBetween15And" = "El tiempo de espera debe estar entre 15 y 300 segundos.";
 "thickFilledArrow" = "Flecha gruesa rellena";
-"thisAreaIsAlreadyCapturedKeepScrolling" = "Esta área ya está capturada. Sigue desplazándote hacia arriba o abajo.";
+"thisAreaIsAlreadyCapturedKeepScrolling" = "Esta área ya está capturada. Sigue desplazándote hacia arriba o abajo · %1$@ × %2$@ px";
 "thisFieldDoesNotSupportReplacement" = "Este campo no permite el reemplazo";
 "thisImageIsTooLargeResizeIt" = "La imagen es demasiado grande. Reduce su tamaño e inténtalo de nuevo.";
 "thisKeyCopiesTheScreenshot" = "Esta tecla copia la captura.";

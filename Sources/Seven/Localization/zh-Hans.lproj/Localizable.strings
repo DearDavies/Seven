@@ -632,7 +632,7 @@
 "theTextInTheFieldChangedReplacement" = "输入框内容已变化，已停止替换。";
 "theTimeoutMustBeBetween15And" = "服务超时必须在 15 到 300 秒之间。";
 "thickFilledArrow" = "粗实心箭头";
-"thisAreaIsAlreadyCapturedKeepScrolling" = "此处已采集，可继续上下滚动。";
+"thisAreaIsAlreadyCapturedKeepScrolling" = "此处已采集，可继续上下滚动 · %1$@ × %2$@ px";
 "thisFieldDoesNotSupportReplacement" = "此输入框不支持替换";
 "thisImageIsTooLargeResizeIt" = "图片过大，请缩小后重试。";
 "thisKeyCopiesTheScreenshot" = "该按键用于复制截图。";
