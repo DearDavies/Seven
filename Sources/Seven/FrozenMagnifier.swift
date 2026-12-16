@@ -16,19 +16,48 @@ enum FrozenMagnifierGeometry {
                       height: Design.ScreenshotMagnifier.sampleSide * ratio)
     }
 
-    /// Anchors the magnifier to the top-left of the cursor and clamps it within screen bounds.
-    static func origin(mouse: CGPoint, screenSize: CGSize) -> CGPoint {
-        let size = Design.ScreenshotMagnifier.size
-        let x = CGFloat(Int(mouse.x)) - Design.ScreenshotMagnifier.sizeAndDistance
-        let y = CGFloat(Int(mouse.y)) + Design.ScreenshotMagnifier.distance
-        return CGPoint(x: min(max(0, x), max(0, screenSize.width - size)),
-                       y: min(max(0, y), max(0, screenSize.height - size)))
+    struct Placement {
+        private var right = false
+        private var above = true
+
+        private func origins(at point: CGFloat, length: CGFloat, preferPositive: Bool) -> [CGFloat] {
+            let limit = max(0, length - Design.ScreenshotMagnifier.size)
+            let negative = floor(point) - Design.ScreenshotMagnifier.sizeAndDistance
+            let positive = ceil(point) + Design.ScreenshotMagnifier.distance
+            let ordered = preferPositive ? [positive, negative] : [negative, positive]
+            let fitting = ordered.filter { (0...limit).contains($0) }
+            return fitting.isEmpty ? ordered.map { min(limit, max(0, $0)) } : fitting
+        }
+
+        mutating func origin(mouse: CGPoint, screenSize: CGSize, avoiding selection: CGRect) -> CGPoint {
+            let xs = origins(at: mouse.x, length: screenSize.width, preferPositive: right)
+            let ys = origins(at: mouse.y, length: screenSize.height, preferPositive: above)
+            let size = Design.ScreenshotMagnifier.size
+            // Visit the current quadrant first, then single-axis flips. Keep the first tie.
+            var best = CGRect.zero
+            var bestScore = (2, CGFloat.infinity)
+            for x in xs {
+                for y in ys {
+                    let frame = CGRect(x: x, y: y, width: size, height: size)
+                    let overlap = frame.intersection(selection)
+                    let score = (frame.contains(mouse) ? 1 : 0, overlap.width * overlap.height)
+                    if score < bestScore {
+                        best = frame
+                        bestScore = score
+                    }
+                }
+            }
+            right = best.midX > mouse.x
+            above = best.midY > mouse.y
+            return best.origin
+        }
     }
 
 }
 
 /// Samples the 120pt pixel grid from the unmasked frozen screen image.
 final class FrozenMagnifierView: ThemedDrawingView {
+    private var placement = FrozenMagnifierGeometry.Placement()
     private var sample: CGImage?
     private(set) var sampledColor: NSColor?
     private(set) var hexColor: String?
@@ -43,7 +72,12 @@ final class FrozenMagnifierView: ThemedDrawingView {
     required init?(coder: NSCoder) { nil }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func update(image: CGImage, point: CGPoint, screenSize: CGSize) {
+    func pointerExited() {
+        placement = FrozenMagnifierGeometry.Placement()
+        isHidden = true
+    }
+
+    func update(image: CGImage, point: CGPoint, screenSize: CGSize, avoiding selection: CGRect = .zero) {
         let scale = CGFloat(image.width) / screenSize.width
         let rect = FrozenMagnifierGeometry.sampleRect(point: point, screenSize: screenSize, scale: scale)
         sample = image.cropping(to: rect)
@@ -60,7 +94,7 @@ final class FrozenMagnifierView: ThemedDrawingView {
             let bitmap = NSBitmapImageRep(cgImage: sample)
             valuesAreDark = Self.isBright(bitmap, rows: max(0, sample.height - 6)..<sample.height)
         }
-        frame.origin = FrozenMagnifierGeometry.origin(mouse: point, screenSize: screenSize)
+        frame.origin = placement.origin(mouse: point, screenSize: screenSize, avoiding: selection)
         isHidden = sample == nil
         needsDisplay = true
     }

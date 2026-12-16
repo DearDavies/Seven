@@ -405,6 +405,104 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertEqual(FrozenMagnifierLabels.hex(red: 0.5, green: 0.5, blue: 0.5), "808080")
     }
 
+    private func magnifierFixture() throws -> (FrozenSelectionView, FrozenMagnifierView) {
+        _ = NSApplication.shared
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        defaults.set(true, forKey: ScreenshotCapturePreferences.magnifierKey)
+        let screen = CGRect(x: -600, y: 100, width: 600, height: 500)
+        let view = FrozenSelectionView(frame: CGRect(origin: .zero, size: screen.size),
+            image: try image(width: 600, height: 500), screenFrame: screen, candidates: [],
+            capturePreferences: ScreenshotCapturePreferences(defaults: defaults),
+            fullScreen: {}, previousArea: {}) { _, _ in }
+        return (view, try XCTUnwrap(view.subviews.compactMap { $0 as? FrozenMagnifierView }.first))
+    }
+
+    private func magnifierMouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+
+    func testMagnifierClearsPointerAtEdgesAndCornersWithoutFlippingBackUntilExit() throws {
+        let (view, lens) = try magnifierFixture()
+        let gap = Design.ScreenshotMagnifier.distance
+        for x: CGFloat in [1, 300, 599] {
+            for y: CGFloat in [1, 250, 499] {
+                let point = CGPoint(x: x, y: y)
+                view.refreshHover(at: point)
+                XCTAssertTrue(view.bounds.contains(lens.frame))
+                XCTAssertTrue(lens.frame.maxX <= x - gap || lens.frame.minX >= x + gap, "\(point)")
+                XCTAssertTrue(lens.frame.maxY <= y - gap || lens.frame.minY >= y + gap, "\(point)")
+            }
+        }
+        for x: CGFloat in [129.5, 130, 130.5] {
+            view.refreshHover(at: CGPoint(x: x, y: 250))
+            XCTAssertGreaterThanOrEqual(lens.frame.minX, x + gap)
+        }
+        view.mouseExited(with: try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseExited, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)))
+        view.refreshHover(at: CGPoint(x: 300, y: 250))
+        XCTAssertLessThan(lens.frame.maxX, 300)
+        XCTAssertGreaterThan(lens.frame.minY, 250)
+    }
+
+    func testMagnifierClampsOnlyTheUndersizedAxis() throws {
+        let lens = FrozenMagnifierView()
+        let screen = CGRect(x: 0, y: 0, width: 180, height: 500)
+        lens.update(image: try image(width: 180, height: 500), point: CGPoint(x: 90, y: 499), screenSize: screen.size)
+        XCTAssertTrue(screen.contains(lens.frame))
+        XCTAssertLessThanOrEqual(lens.frame.maxY, 499 - Design.ScreenshotMagnifier.distance)
+    }
+
+    func testMagnifierFollowsDragFromScreenCornerAndRemainsVisibleAtOppositeCorner() throws {
+        let (view, lens) = try magnifierFixture()
+        view.mouseDown(with: try magnifierMouse(.leftMouseDown, 1, 499))
+        view.mouseDragged(with: try magnifierMouse(.leftMouseDragged, 300, 250))
+        XCTAssertFalse(lens.frame.intersects(view.selection))
+        XCTAssertGreaterThan(lens.frame.minX, 300)
+        XCTAssertLessThan(lens.frame.maxY, 250)
+        view.mouseDragged(with: try magnifierMouse(.leftMouseDragged, 599, 1))
+        XCTAssertFalse(lens.isHidden)
+        XCTAssertTrue(view.bounds.contains(lens.frame))
+        XCTAssertLessThan(lens.frame.maxX, 599)
+        XCTAssertGreaterThan(lens.frame.minY, 1)
+    }
+
+    func testMagnifierStaysOutsideDragAfterReversing() throws {
+        let (view, lens) = try magnifierFixture()
+        view.refreshHover(at: CGPoint(x: 1, y: 499))
+        view.mouseDown(with: try magnifierMouse(.leftMouseDown, 180, 320))
+        for (x, y): (CGFloat, CGFloat) in [(360, 220), (180, 220), (179, 220)] {
+            view.mouseDragged(with: try magnifierMouse(.leftMouseDragged, x, y))
+            XCTAssertFalse(lens.frame.intersects(view.selection))
+            XCTAssertGreaterThan(lens.frame.minX, x)
+            XCTAssertLessThan(lens.frame.maxY, y)
+        }
+        view.mouseDragged(with: try magnifierMouse(.leftMouseDragged, 140, 460))
+        XCTAssertFalse(lens.frame.intersects(view.selection))
+        XCTAssertLessThan(lens.frame.maxX, 140)
+    }
+
+    func testMagnifierRepositionsForStationaryShiftAndMinimizesUnavoidableOverlap() throws {
+        let (view, lens) = try magnifierFixture()
+        func changeFlags(_ flags: NSEvent.ModifierFlags) throws {
+            view.flagsChanged(with: try XCTUnwrap(NSEvent.keyEvent(with: .flagsChanged, location: .zero,
+                modifierFlags: flags, timestamp: 1, windowNumber: 0, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: 56)))
+        }
+        view.mouseDown(with: try magnifierMouse(.leftMouseDown, 200, 100))
+        view.mouseDragged(with: try magnifierMouse(.leftMouseDragged, 550, 150))
+        XCTAssertFalse(lens.frame.intersects(view.selection))
+        XCTAssertGreaterThan(lens.frame.minY, 150)
+        try changeFlags(.shift)
+        // Only the two left positions fit. The lower one covers 40pt of the square instead of 120pt.
+        XCTAssertEqual(lens.frame.intersection(view.selection).height, 40)
+        XCTAssertFalse(lens.isHidden)
+        XCTAssertTrue(view.bounds.contains(lens.frame))
+        XCTAssertLessThan(lens.frame.maxX, 550)
+        try changeFlags([])
+        XCTAssertFalse(lens.frame.intersects(view.selection))
+    }
+
     func testMagnifierReadoutUsesFrozenSourceAndTopOriginCoordinates() throws {
         let magnifier = FrozenMagnifierView()
         magnifier.update(image: try image(width: 200, height: 160), point: CGPoint(x: 20, y: 30), screenSize: CGSize(width: 100, height: 80))
