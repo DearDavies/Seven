@@ -763,11 +763,9 @@ private actor ScreenshotScrollProcessor {
         window?.orderOut(nil)
         CATransaction.flush()
     }
-    /// After a direct output Seven shows no window, so no further event arrives to end the event loop iteration that
-    /// still references the closed capture panels and their full-screen backing stores. Queue one windowless event
-    /// behind any pending input so that iteration finishes and releases them. The event is posted from the main queue
-    /// so it follows the deferred release of this controller that closing scheduled; an event handled while the
-    /// controller still lives would autorelease its panels into the next iteration's pool instead.
+    /// Direct output can leave the app idle with the closed capture panels still in the event loop's autorelease pool.
+    /// Schedule the post after ScreenshotAuxiliaryWindows queues its willClose cleanup, so the controller is released
+    /// first; a windowless event at the back of the queue then lets AppKit advance the loop without overtaking pending input.
     private static func advanceEventLoop() {
         DispatchQueue.main.async { MainActor.assumeIsolated { postWindowlessEvent() } }
     }
