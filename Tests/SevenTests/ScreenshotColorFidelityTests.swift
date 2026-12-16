@@ -65,6 +65,10 @@ import XCTest
         XCTAssertEqual(ScreenshotColorSpace.output(for: CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)).name, CGColorSpace.displayP3)
         XCTAssertEqual(ScreenshotColorSpace.output(for: CGColorSpace(name: CGColorSpace.linearSRGB)).name, CGColorSpace.sRGB)
         XCTAssertEqual(ScreenshotColorSpace.output(for: CGColorSpaceCreateDeviceGray()).name, CGColorSpace.sRGB)
+        // HDR transfer functions would band and look washed out in 8-bit output; they keep their gamut in Display P3.
+        for name in [CGColorSpace.displayP3_PQ, CGColorSpace.displayP3_HLG, CGColorSpace.itur_2100_PQ, CGColorSpace.itur_2100_HLG] {
+            XCTAssertEqual(ScreenshotColorSpace.output(for: CGColorSpace(name: name)).name, CGColorSpace.displayP3, "\(name)")
+        }
         XCTAssertEqual(ScreenshotColorSpace.output(for: nil as CGColorSpace?).name, CGColorSpace.sRGB)
     }
 
@@ -157,5 +161,30 @@ import XCTest
         let claimed = try encode(image, declaredOpaque: true), honest = try encode(image, declaredOpaque: false)
         XCTAssertEqual(claimed.colorType, 6, "Transparency found mid-file rewrites it as RGBA")
         XCTAssertEqual(claimed.pixels, honest.pixels)
+    }
+
+    func testTransparencyFoundAfterSeveralWrittenBatchesRewritesTheFileAndThumbnail() throws {
+        let image = try raster(width: 40, height: 400, transparentRow: 380)
+        func encode(declaredOpaque: Bool) throws -> (pixels: [UInt8], thumbnail: [UInt8], batches: Int) {
+            let bands = ScreenshotBandImage(width: image.width, height: image.height, size: CGSize(width: image.width, height: image.height),
+                                            colorSpace: ScreenshotColorSpace.sRGB, isOpaque: declaredOpaque, rendersOffMainActor: true) {
+                $0.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            return try ScreenshotPNGFile.withTemporaryFile { url in
+                let writer = try ScreenshotStreamingPNG.Writer(bands, to: url, bandHeight: 7, thumbnailSide: 64)
+                var batches = 1
+                while try writer.writeNextBand() { batches += 1 }
+                try writer.finish()
+                let data = try Data(contentsOf: url)
+                let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil)), 0, nil))
+                XCTAssertEqual(data[25], 6)
+                let thumbnail = try ScreenshotScrollFrame(image: XCTUnwrap(writer.thumbnail?.makeImage())).pixels
+                return (try ScreenshotScrollFrame(image: decoded).pixels, thumbnail, batches)
+            }
+        }
+        let claimed = try encode(declaredOpaque: true), honest = try encode(declaredOpaque: false)
+        XCTAssertGreaterThan(honest.batches, 2, "The transparent row must arrive after earlier batches were written")
+        XCTAssertEqual(claimed.pixels, honest.pixels)
+        XCTAssertEqual(claimed.thumbnail, honest.thumbnail)
     }
 }
