@@ -8,6 +8,25 @@ enum ScreenshotStreamingPNG {
     /// zlib level 4 with the adaptive filter beats ImageIO's file size while the parallel segments keep it faster.
     static let compressionLevel: Int32 = 4
 
+    /// Whether every pixel of an 8-bit raster is opaque; formats it cannot read count as possibly transparent.
+    static func isOpaque(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return true
+        case .first, .last, .premultipliedFirst, .premultipliedLast: break
+        default: return false
+        }
+        guard image.bitsPerComponent == 8, image.bitsPerPixel == 32, let data = image.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(data), CFDataGetLength(data) >= image.bytesPerRow * (image.height - 1) + image.width * 4
+        else { return false }
+        let alphaFirst = image.alphaInfo == .first || image.alphaInfo == .premultipliedFirst
+        let offset = alphaFirst != (image.byteOrderInfo == .order32Little) ? 0 : 3
+        for y in 0..<image.height {
+            let row = bytes + y * image.bytesPerRow + offset
+            for x in 0..<image.width where row[x * 4] != 255 { return false }
+        }
+        return true
+    }
+
     static func write(_ image: ScreenshotBandImage, to url: URL, bandHeight: Int? = nil) throws {
         let writer = try Writer(image, to: url, bandHeight: bandHeight)
         while try writer.writeNextBand() {}
@@ -24,6 +43,10 @@ enum ScreenshotStreamingPNG {
         private let parallelism: Int
         private var top = 0
         private var adler: uLong = 1
+        /// 3 writes RGB for an image declared opaque; a segment that turns out to hold transparency restarts the file as RGBA.
+        private var channels: Int
+        private let pngWidth: UInt32
+        private let pngHeight: UInt32
         private(set) var bytesWritten = 0
         private let checksCancellation: Bool
         let thumbnail: CGContext?
@@ -40,6 +63,9 @@ enum ScreenshotStreamingPNG {
                   FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
             else { throw CocoaError(.fileWriteUnknown) }
             self.image = image
+            pngWidth = width
+            pngHeight = height
+            channels = image.isOpaque ? 3 : 4
             file = try FileHandle(forWritingTo: url)
             rowBytes = image.width * 4 + 1
             segmentRows = max(1, min(image.height, bandHeight ?? min(1_024, max(16, 2 * 1024 * 1024 / rowBytes))))
@@ -59,40 +85,44 @@ enum ScreenshotStreamingPNG {
                 thumbnail = nil
             }
             do {
-                try write(Data([137, 80, 78, 71, 13, 10, 26, 10]))
-                var header = Data()
-                header.appendNetwork(width)
-                header.appendNetwork(height)
-                header.append(contentsOf: [8, 6, 0, 0, 0])
-                try chunk("IHDR", header)
-                if !ScreenshotColorSpace.isSRGB(image.colorSpace), let profile = image.colorSpace.copyICCData() as Data? {
-                    let limit = Int(compressBound(uLong(profile.count)))
-                    var compressed = Data(count: limit)
-                    var length = uLongf(limit)
-                    let status = compressed.withUnsafeMutableBytes { out in
-                        profile.withUnsafeBytes { input in
-                            compress2(out.bindMemory(to: UInt8.self).baseAddress, &length,
-                                      input.bindMemory(to: UInt8.self).baseAddress, uLong(profile.count), Z_DEFAULT_COMPRESSION)
-                        }
-                    }
-                    if status == Z_OK {
-                        var icc = Data("Screenshot".utf8)
-                        icc.append(contentsOf: [0, 0])
-                        icc.append(compressed.prefix(Int(length)))
-                        try chunk("iCCP", icc)
-                    }
-                } else {
-                    try chunk("sRGB", Data([0]))
-                }
-                var density = Data()
-                density.appendNetwork(UInt32(clamping: Int((Double(width) / Double(image.size.width) * 72 / 0.0254).rounded())))
-                density.appendNetwork(UInt32(clamping: Int((Double(height) / Double(image.size.height) * 72 / 0.0254).rounded())))
-                density.append(1)
-                try chunk("pHYs", density)
+                try writeHeader()
             } catch {
                 try? file.close()
                 throw error
             }
+        }
+
+        private func writeHeader() throws {
+            try write(Data([137, 80, 78, 71, 13, 10, 26, 10]))
+            var header = Data()
+            header.appendNetwork(pngWidth)
+            header.appendNetwork(pngHeight)
+            header.append(contentsOf: [8, channels == 3 ? 2 : 6, 0, 0, 0])
+            try chunk("IHDR", header)
+            if !ScreenshotColorSpace.isSRGB(image.colorSpace), let profile = image.colorSpace.copyICCData() as Data? {
+                let limit = Int(compressBound(uLong(profile.count)))
+                var compressed = Data(count: limit)
+                var length = uLongf(limit)
+                let status = compressed.withUnsafeMutableBytes { out in
+                    profile.withUnsafeBytes { input in
+                        compress2(out.bindMemory(to: UInt8.self).baseAddress, &length,
+                                  input.bindMemory(to: UInt8.self).baseAddress, uLong(profile.count), Z_DEFAULT_COMPRESSION)
+                    }
+                }
+                if status == Z_OK {
+                    var icc = Data("Screenshot".utf8)
+                    icc.append(contentsOf: [0, 0])
+                    icc.append(compressed.prefix(Int(length)))
+                    try chunk("iCCP", icc)
+                }
+            } else {
+                try chunk("sRGB", Data([0]))
+            }
+            var density = Data()
+            density.appendNetwork(UInt32(clamping: Int((Double(pngWidth) / Double(image.size.width) * 72 / 0.0254).rounded())))
+            density.appendNetwork(UInt32(clamping: Int((Double(pngHeight) / Double(image.size.height) * 72 / 0.0254).rounded())))
+            density.append(1)
+            try chunk("pHYs", density)
         }
 
         deinit { try? file.close() }
@@ -127,16 +157,22 @@ enum ScreenshotStreamingPNG {
                     for segment in segments { segment.drawThumbnail(into: thumbnail, scale: thumbnailScale, imageHeight: image.height) }
                 }
                 let finishing = next == image.height
+                let channels = self.channels
                 var encoded = [Encoded?](repeating: nil, count: segments.count)
                 encoded.withUnsafeMutableBufferPointer { slots in
                     let slots = UnsafeSendable(slots)
                     DispatchQueue.concurrentPerform(iterations: segments.count) { index in
-                        slots.value[index] = autoreleasepool { segments[index].encode(last: finishing && index == segments.count - 1) }
+                        slots.value[index] = autoreleasepool { segments[index].encode(last: finishing && index == segments.count - 1,
+                                                                                              channels: channels) }
                     }
                 }
                 return encoded
             }
             defer { encoded.removeAll() }
+            if encoded.contains(where: { $0?.foundTransparency == true }) {
+                try restartWithAlpha()
+                return true
+            }
             for (index, result) in encoded.enumerated() {
                 guard let result else { throw CocoaError(.fileWriteUnknown) }
                 if top == 0, index == 0 { try chunk("IDAT", Data([0x78, 0x5E])) }
@@ -145,6 +181,17 @@ enum ScreenshotStreamingPNG {
             }
             top = next
             return top < image.height
+        }
+
+        /// An image declared opaque held a transparent pixel: rewrite the file from the start keeping the alpha channel.
+        private func restartWithAlpha() throws {
+            channels = 4
+            try file.truncate(atOffset: 0)
+            bytesWritten = 0
+            top = 0
+            adler = 1
+            if let thumbnail { thumbnail.clear(CGRect(x: 0, y: 0, width: thumbnail.width, height: thumbnail.height)) }
+            try writeHeader()
         }
 
         func finish() throws {
@@ -178,9 +225,10 @@ enum ScreenshotStreamingPNG {
     }
 
     private struct Encoded {
-        let deflated: Data
-        let adler: uLong
-        let length: Int
+        var foundTransparency = false
+        var deflated = Data()
+        var adler: uLong = 0
+        var length = 0
     }
 
     /// One segment's pixels, rendered with the row above it so the Up, Average and Paeth filters can look back.
@@ -207,10 +255,10 @@ enum ScreenshotStreamingPNG {
                                             width: CGFloat(width) * scale, height: CGFloat(rows.count) * scale))
         }
 
-        func encode(last: Bool) -> Encoded? {
+        func encode(last: Bool, channels: Int) -> Encoded? {
             guard let data = context.data else { return nil }
             let source = data.assumingMemoryBound(to: UInt8.self)
-            let stride = width * 4, rowBytes = stride + 1
+            let stride = width * channels, rowBytes = stride + 1
             // Working memory comes straight from the kernel: segments encode on up to eight cores, and malloc would keep
             // each core's freed buffers dirty long after the copy.
             guard let filtered = ScreenshotStreamingPNG.mapPages(rowBytes * rows.count) else { return nil }
@@ -221,13 +269,16 @@ enum ScreenshotStreamingPNG {
             var previous = scratch, current = scratch + stride
             let candidates = scratch + 2 * stride
             if rows.lowerBound > 0 {
-                straighten(source + (rows.lowerBound - 1 - firstRendered) * context.bytesPerRow, into: previous)
+                guard straighten(source + (rows.lowerBound - 1 - firstRendered) * context.bytesPerRow, into: previous,
+                                 channels: channels) else { return Encoded(foundTransparency: true) }
             } else {
                 previous.initialize(repeating: 0, count: stride)
             }
             for (offset, y) in rows.enumerated() {
-                straighten(source + (y - firstRendered) * context.bytesPerRow, into: current)
-                let kind = ScreenshotStreamingPNG.filter(current, previous: previous, count: stride, candidates: candidates)
+                guard straighten(source + (y - firstRendered) * context.bytesPerRow, into: current, channels: channels)
+                else { return Encoded(foundTransparency: true) }
+                let kind = ScreenshotStreamingPNG.filter(current, previous: previous, count: stride, bytesPerPixel: channels,
+                                                         candidates: candidates)
                 let destination = filtered + offset * rowBytes
                 destination[0] = UInt8(kind)
                 (destination + 1).update(from: candidates + kind * stride, count: stride)
@@ -239,7 +290,16 @@ enum ScreenshotStreamingPNG {
             return Encoded(deflated: deflated, adler: adler, length: length)
         }
 
-        private func straighten(_ row: UnsafePointer<UInt8>, into output: UnsafeMutablePointer<UInt8>) {
+        /// Writes straight-alpha RGBA, or RGB when `channels` is 3; returns false if RGB meets a pixel that is not opaque.
+        private func straighten(_ row: UnsafePointer<UInt8>, into output: UnsafeMutablePointer<UInt8>, channels: Int) -> Bool {
+            if channels == 3 {
+                for x in 0..<width {
+                    let pixel = row + x * 4, out = output + x * 3
+                    guard pixel[3] == 255 else { return false }
+                    out[0] = pixel[0]; out[1] = pixel[1]; out[2] = pixel[2]
+                }
+                return true
+            }
             for x in 0..<width {
                 let pixel = row + x * 4, out = output + x * 4
                 let alpha = pixel[3]
@@ -248,12 +308,13 @@ enum ScreenshotStreamingPNG {
                 out[2] = ScreenshotStreamingPNG.straight(pixel[2], alpha: alpha)
                 out[3] = alpha
             }
+            return true
         }
     }
 
     /// Writes the five PNG filters of `row` into `candidates` and returns the one with the smallest sum of absolute
     /// signed bytes, the heuristic libpng and ImageIO use.
-    private static func filter(_ row: UnsafePointer<UInt8>, previous: UnsafePointer<UInt8>, count: Int,
+    private static func filter(_ row: UnsafePointer<UInt8>, previous: UnsafePointer<UInt8>, count: Int, bytesPerPixel: Int,
                                candidates: UnsafeMutablePointer<UInt8>) -> Int {
         let none = candidates, sub = candidates + count, up = candidates + 2 * count
         let average = candidates + 3 * count, paeth = candidates + 4 * count
@@ -261,8 +322,8 @@ enum ScreenshotStreamingPNG {
         @inline(__always) func cost(_ value: UInt8) -> Int { value < 128 ? Int(value) : 256 - Int(value) }
         for index in 0..<count {
             let x = row[index], b = previous[index]
-            let a: UInt8 = index >= 4 ? row[index - 4] : 0
-            let c: UInt8 = index >= 4 ? previous[index - 4] : 0
+            let a: UInt8 = index >= bytesPerPixel ? row[index - bytesPerPixel] : 0
+            let c: UInt8 = index >= bytesPerPixel ? previous[index - bytesPerPixel] : 0
             let p = Int(a) + Int(b) - Int(c)
             let pa = abs(p - Int(a)), pb = abs(p - Int(b)), pc = abs(p - Int(c))
             let predictor = pa <= pb && pa <= pc ? a : (pb <= pc ? b : c)

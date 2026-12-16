@@ -111,3 +111,51 @@ import XCTest
         XCTAssertEqual(try topLeftInP3(flattened), [0, 255, 0, 255])
     }
 }
+
+/// Opaque screenshots are written as RGB PNG, which drops the constant alpha byte without changing a pixel.
+@MainActor final class ScreenshotOpaquePNGTests: XCTestCase {
+    private func raster(width: Int = 40, height: Int = 30, transparentRow: Int? = nil, bgra: Bool = false) throws -> CGImage {
+        let info = bgra ? CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+                        : CGImageAlphaInfo.premultipliedLast.rawValue
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: ScreenshotColorSpace.sRGB, bitmapInfo: info))
+        for y in 0..<height {
+            context.setFillColor(red: CGFloat(y) / CGFloat(height), green: 0.4, blue: CGFloat(y % 7) / 7, alpha: 1)
+            context.fill(CGRect(x: 0, y: y, width: width, height: 1))
+        }
+        if let transparentRow { context.clear(CGRect(x: 3, y: height - 1 - transparentRow, width: 5, height: 1)) }
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private func encode(_ image: CGImage, declaredOpaque: Bool) throws -> (colorType: UInt8, pixels: [UInt8]) {
+        let bands = ScreenshotBandImage(width: image.width, height: image.height, size: CGSize(width: image.width, height: image.height),
+                                        colorSpace: ScreenshotColorSpace.sRGB, isOpaque: declaredOpaque, rendersOffMainActor: true) {
+            $0.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        let data = try ScreenshotPNGFile.withTemporaryFile { url -> Data in
+            try ScreenshotStreamingPNG.write(bands, to: url, bandHeight: 7)
+            return try Data(contentsOf: url)
+        }
+        let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil)), 0, nil))
+        return (data[25], try ScreenshotScrollFrame(image: decoded).pixels)
+    }
+
+    func testOpaqueImagesWriteRGBWithIdenticalPixels() throws {
+        let image = try raster()
+        XCTAssertTrue(ScreenshotStreamingPNG.isOpaque(image))
+        XCTAssertTrue(ScreenshotStreamingPNG.isOpaque(try raster(bgra: true)))
+        let rgb = try encode(image, declaredOpaque: true), rgba = try encode(image, declaredOpaque: false)
+        XCTAssertEqual(rgb.colorType, 2)
+        XCTAssertEqual(rgba.colorType, 6)
+        XCTAssertEqual(rgb.pixels, rgba.pixels)
+    }
+
+    func testAWrongOpaqueClaimRestartsWithAlphaAndKeepsTransparency() throws {
+        let image = try raster(transparentRow: 20)
+        XCTAssertFalse(ScreenshotStreamingPNG.isOpaque(image))
+        XCTAssertFalse(ScreenshotStreamingPNG.isOpaque(try raster(transparentRow: 0, bgra: true)))
+        let claimed = try encode(image, declaredOpaque: true), honest = try encode(image, declaredOpaque: false)
+        XCTAssertEqual(claimed.colorType, 6, "Transparency found mid-file rewrites it as RGBA")
+        XCTAssertEqual(claimed.pixels, honest.pixels)
+    }
+}

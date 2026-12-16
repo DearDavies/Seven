@@ -7,6 +7,8 @@ struct ScreenshotBandImage {
     let size: CGSize
     let colorSpace: CGColorSpace
     let drawMargin: Int
+    /// Every pixel is opaque, so PNG export can drop the alpha channel; a wrong claim costs a re-encode, never pixels.
+    let isOpaque: Bool
     /// True when `drawPixels` touches only Core Graphics state and immutable inputs, so export can encode off the main actor.
     let rendersOffMainActor: Bool
     let drawPixels: (CGContext) -> Void
@@ -14,12 +16,14 @@ struct ScreenshotBandImage {
     var pixelBounds: CGRect { CGRect(x: 0, y: 0, width: width, height: height) }
 
     init(width: Int, height: Int, size: CGSize, colorSpace: CGColorSpace = ScreenshotColorSpace.sRGB,
-         drawMargin: Int = 0, rendersOffMainActor: Bool = false, drawPixels: @escaping (CGContext) -> Void) {
+         drawMargin: Int = 0, isOpaque: Bool = false, rendersOffMainActor: Bool = false,
+         drawPixels: @escaping (CGContext) -> Void) {
         self.width = width
         self.height = height
         self.size = size
         self.colorSpace = colorSpace
         self.drawMargin = drawMargin
+        self.isOpaque = isOpaque
         self.rendersOffMainActor = rendersOffMainActor
         self.drawPixels = drawPixels
     }
@@ -27,7 +31,7 @@ struct ScreenshotBandImage {
     init(_ content: ScreenshotScrollPreviewContent, scale: CGFloat) {
         self.init(width: Int(content.size.width), height: Int(content.size.height),
                   size: CGSize(width: content.size.width / scale, height: content.size.height / scale),
-                  colorSpace: content.colorSpace, rendersOffMainActor: true) { context in
+                  colorSpace: content.colorSpace, isOpaque: true, rendersOffMainActor: true) { context in
             let visible = context.boundingBoxOfClipPath.intersection(CGRect(origin: .zero, size: content.size))
             guard !visible.isNull else { return }
             content.draw(in: context, rows: (content.size.height - visible.maxY)..<(content.size.height - visible.minY))
@@ -38,7 +42,7 @@ struct ScreenshotBandImage {
         if let existing = image.screenshotBands { return existing }
         guard let raster = ScreenshotSaving.cgImage(image), raster.width * raster.height >= minimumPixels else { return nil }
         return Self(width: raster.width, height: raster.height, size: image.size,
-                    colorSpace: ScreenshotColorSpace.output(for: raster),
+                    colorSpace: ScreenshotColorSpace.output(for: raster), isOpaque: ScreenshotStreamingPNG.isOpaque(raster),
                     rendersOffMainActor: true) { context in
             context.draw(raster, in: CGRect(x: 0, y: 0, width: raster.width, height: raster.height))
         }

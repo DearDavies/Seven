@@ -150,6 +150,7 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
         case .raster(let raster):
             let colorSpace = ScreenshotColorSpace.output(for: raster)
             bands = ScreenshotBandImage(width: raster.width, height: raster.height, size: size, colorSpace: colorSpace,
+                                        isOpaque: ScreenshotStreamingPNG.isOpaque(raster),
                                         rendersOffMainActor: true) { context in
                 context.draw(raster, in: CGRect(x: 0, y: 0, width: raster.width, height: raster.height))
             }

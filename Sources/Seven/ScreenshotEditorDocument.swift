@@ -585,14 +585,15 @@ enum ScreenshotEditorGeometry {
         guard !strokes.isEmpty else {
             // Touches only the source and Core Graphics, so it inherits the source's thread safety.
             return ScreenshotBandImage(width: source.width, height: source.height, size: source.size,
-                                       colorSpace: source.colorSpace, rendersOffMainActor: source.rendersOffMainActor) { context in
+                                       colorSpace: source.colorSpace, isOpaque: source.isOpaque && clip == nil,
+                                       rendersOffMainActor: source.rendersOffMainActor) { context in
                 context.saveGState()
                 defer { context.restoreGState() }
                 drawSource(context)
             }.makeImage()
         }
         return ScreenshotBandImage(width: source.width, height: source.height, size: source.size, colorSpace: source.colorSpace,
-                                   drawMargin: 128) { context in
+                                   drawMargin: 128, isOpaque: source.isOpaque && clip == nil) { context in
             context.saveGState()
             defer { context.restoreGState() }
             drawSource(context)
