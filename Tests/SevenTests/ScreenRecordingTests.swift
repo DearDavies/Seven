@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Carbon.HIToolbox
 import CoreGraphics
+import CoreMedia
 import CoreVideo
 import Foundation
 import ImageIO
@@ -381,6 +382,148 @@ final class ScreenRecordingTests: XCTestCase {
 
         XCTAssertFalse(ScreenRecordingPhase.ready.isRecordingActive)
         XCTAssertFalse(ScreenRecordingPhase.finishing.isPaused)
+    }
+
+    @MainActor
+    func testStopFailureSuspendsFullScreenOverlayBeforePresentingAlert() async throws {
+        final class FailingStopEngine: ScreenRecordingEngineProtocol {
+            var onUnexpectedFailure: ((Error) -> Void)?
+            var onLowDiskSpace: (() -> Void)?
+            var overlayCompositor: ScreenRecordingOverlayCompositor?
+            func start(configuration: ScreenRecordingConfiguration) async throws {}
+            func pause() {}
+            func resume() {}
+            func stop() async throws -> ScreenRecordingClip {
+                throw ScreenRecordingError.emptyRecording
+            }
+            func cancel() async {}
+        }
+
+        struct NoOpEvents: ScreenshotScrollEventMonitoring {
+            func addGlobal(matching mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> Void) -> Any? { nil }
+            func addLocal(matching mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> NSEvent?) -> Any? { nil }
+            func remove(_ monitor: Any) {}
+        }
+
+        let suite = "SevenTests.ScreenRecording.AlertSuspend.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = ScreenRecordingPreferences(defaults: defaults)
+        prefs.countdownEnabled = false
+
+        var observedOverlayIgnoredMouse: Bool?
+        var observedOverlayVisible: Bool?
+        var observedAlertLevel: NSWindow.Level?
+        var controllerRef: ScreenRecordingWindowController?
+
+        let controller = ScreenRecordingWindowController(
+            rect: CGRect(x: 100, y: 100, width: 320, height: 200),
+            preferences: prefs,
+            events: NoOpEvents(),
+            makeEngine: { FailingStopEngine() },
+            presentAlert: { alert in
+                observedOverlayIgnoredMouse = controllerRef?.window?.ignoresMouseEvents
+                observedOverlayVisible = controllerRef?.window?.isVisible
+                observedAlertLevel = alert.window.level
+                return .alertFirstButtonReturn
+            },
+            onFinished: { _ in }
+        )
+        controllerRef = controller
+        defer { controller.cancelAndClose() }
+
+        controller.showWindow(nil)
+        // Start recording via global shortcut, let start() finish, then trigger stop via global shortcut.
+        controller.handleGlobalShortcut()
+        try await Task.sleep(for: .milliseconds(30))
+        controller.handleGlobalShortcut()
+        try await Task.sleep(for: .milliseconds(60))
+
+        XCTAssertEqual(observedOverlayIgnoredMouse, true)
+        XCTAssertEqual(observedOverlayVisible, false)
+        let alertLevel = try XCTUnwrap(observedAlertLevel)
+        XCTAssertGreaterThan(alertLevel.rawValue, ScreenshotPresentation.overlayLevel.rawValue)
+    }
+
+    func testAudioBufferCopyCreatesOwnedSampleBufferWithAdjustedPTS() throws {
+        var asbd = AudioStreamBasicDescription(
+            mSampleRate: 48_000,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 8,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: 8,
+            mChannelsPerFrame: 2,
+            mBitsPerChannel: 32,
+            mReserved: 0
+        )
+        var formatDesc: CMAudioFormatDescription?
+        XCTAssertEqual(
+            CMAudioFormatDescriptionCreate(
+                allocator: kCFAllocatorDefault,
+                asbd: &asbd,
+                layoutSize: 0,
+                layout: nil,
+                magicCookieSize: 0,
+                magicCookie: nil,
+                extensions: nil,
+                formatDescriptionOut: &formatDesc
+            ),
+            noErr
+        )
+        let desc = try XCTUnwrap(formatDesc)
+
+        let numSamples = 960
+        let byteCount = numSamples * 8
+        var block: CMBlockBuffer?
+        XCTAssertEqual(
+            CMBlockBufferCreateWithMemoryBlock(
+                allocator: kCFAllocatorDefault,
+                memoryBlock: nil,
+                blockLength: byteCount,
+                blockAllocator: nil,
+                customBlockSource: nil,
+                offsetToData: 0,
+                dataLength: byteCount,
+                flags: kCMBlockBufferAssureMemoryNowFlag,
+                blockBufferOut: &block
+            ),
+            noErr
+        )
+        let srcBlock = try XCTUnwrap(block)
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 48_000),
+            presentationTimeStamp: CMTime(seconds: 10.0, preferredTimescale: 48_000),
+            decodeTimeStamp: .invalid
+        )
+        var sample: CMSampleBuffer?
+        XCTAssertEqual(
+            CMSampleBufferCreate(
+                allocator: kCFAllocatorDefault,
+                dataBuffer: srcBlock,
+                dataReady: true,
+                makeDataReadyCallback: nil,
+                refcon: nil,
+                formatDescription: desc,
+                sampleCount: numSamples,
+                sampleTimingEntryCount: 1,
+                sampleTimingArray: &timing,
+                sampleSizeEntryCount: 0,
+                sampleSizeArray: nil,
+                sampleBufferOut: &sample
+            ),
+            noErr
+        )
+        let original = try XCTUnwrap(sample)
+
+        let shiftedPTS = CMTime(seconds: 7.5, preferredTimescale: 48_000)
+        let copied = try XCTUnwrap(
+            ScreenRecordingAudioBufferCopy.makeCleanCopy(from: original, presentationTimeStamp: shiftedPTS)
+        )
+        XCTAssertEqual(CMSampleBufferGetNumSamples(copied), numSamples)
+        XCTAssertEqual(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(copied)), 7.5, accuracy: 0.0001)
+        XCTAssertEqual(CMTimeGetSeconds(CMSampleBufferGetDuration(copied)), Double(numSamples) / 48_000.0, accuracy: 0.0001)
+        XCTAssertFalse(CMSampleBufferGetDataBuffer(copied) === srcBlock)
     }
 
     private static func makeRasterFrame(

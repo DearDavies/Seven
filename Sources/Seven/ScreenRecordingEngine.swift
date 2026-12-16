@@ -301,9 +301,13 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         activeMic?.stop()
 
         let result = await writer.finish()
-        guard result.succeeded, result.videoFrames > 0 else {
+        guard result.videoFrames > 0 else {
             try? FileManager.default.removeItem(at: workspace)
             throw ScreenRecordingError.emptyRecording
+        }
+        guard result.succeeded else {
+            try? FileManager.default.removeItem(at: workspace)
+            throw ScreenRecordingError.writerFailed
         }
 
         // When both system audio and microphone were recorded, mix them into a single AAC track so chat apps never drop track 2.
@@ -464,15 +468,24 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
                 let videoPump = UncheckedAVBox((videoInput, videoOutput))
                 let audioPump = UncheckedAVBox((audioInput, audioOutput))
                 let writerBox = UncheckedAVBox(writer)
+                let videoFinished = UncheckedFlagBox()
+                let audioFinished = UncheckedFlagBox()
 
                 group.enter()
                 videoInput.requestMediaDataWhenReady(on: videoQueue) {
+                    guard !videoFinished.value else { return }
                     let (input, output) = videoPump.value
                     while input.isReadyForMoreMediaData {
                         if let sample = output.copyNextSampleBuffer() {
-                            input.append(sample)
+                            if !input.append(sample) {
+                                input.markAsFinished()
+                                videoFinished.value = true
+                                group.leave()
+                                return
+                            }
                         } else {
                             input.markAsFinished()
+                            videoFinished.value = true
                             group.leave()
                             return
                         }
@@ -481,12 +494,19 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
 
                 group.enter()
                 audioInput.requestMediaDataWhenReady(on: audioQueue) {
+                    guard !audioFinished.value else { return }
                     let (input, output) = audioPump.value
                     while input.isReadyForMoreMediaData {
                         if let sample = output.copyNextSampleBuffer() {
-                            input.append(sample)
+                            if !input.append(sample) {
+                                input.markAsFinished()
+                                audioFinished.value = true
+                                group.leave()
+                                return
+                            }
                         } else {
                             input.markAsFinished()
+                            audioFinished.value = true
                             group.leave()
                             return
                         }
@@ -511,6 +531,10 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
 private struct UncheckedAVBox<Value>: @unchecked Sendable {
     let value: Value
     init(_ value: Value) { self.value = value }
+}
+
+private final class UncheckedFlagBox: @unchecked Sendable {
+    var value = false
 }
 
 private final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
@@ -603,6 +627,8 @@ private final class RecordingWriter: @unchecked Sendable {
 
     private var sessionStartTime: CMTime?
     private var lastAdjustedVideoPTS: CMTime?
+    private var lastMicAudioEndPTS: CMTime?
+    private var lastSystemAudioEndPTS: CMTime?
     private var lastFrameWallTime: TimeInterval = 0
     private var lastRawBuffer: CVPixelBuffer?
     private var paused = false
@@ -643,6 +669,7 @@ private final class RecordingWriter: @unchecked Sendable {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: bitRate,
                 AVVideoMaxKeyFrameIntervalKey: Int(fps) * 2,
+                AVVideoAllowFrameReorderingKey: false,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoExpectedSourceFrameRateKey: Int(fps)
             ]
@@ -745,7 +772,8 @@ private final class RecordingWriter: @unchecked Sendable {
     }
 
     func appendVideo(_ sampleBuffer: CMSampleBuffer) {
-        guard !finished, !paused, sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer) else { return }
+        guard !finished, !paused, assetWriter.status == .writing,
+              sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer) else { return }
         guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               let rawStatus = attachments.first?[.status] as? Int,
               let status = SCFrameStatus(rawValue: rawStatus),
@@ -786,7 +814,7 @@ private final class RecordingWriter: @unchecked Sendable {
 
     /// Re-emits the latest captured frame when overlay animations tick or annotations change on an idle static screen.
     private func replayStaticFrameIfNeeded() {
-        guard !finished, !paused, let compositor, sessionStartTime != nil,
+        guard !finished, !paused, assetWriter.status == .writing, let compositor, sessionStartTime != nil,
               let raw = lastRawBuffer, videoInput.isReadyForMoreMediaData else { return }
         let nowWall = ProcessInfo.processInfo.systemUptime
         let generation = compositor.currentGeneration
@@ -814,57 +842,51 @@ private final class RecordingWriter: @unchecked Sendable {
 
     func appendMicAudio(_ sampleBuffer: CMSampleBuffer) {
         guard !finished, !paused, let micAudioInput else { return }
-        if appendAdjustedAudio(sampleBuffer, to: micAudioInput) {
+        if appendAdjustedAudio(sampleBuffer, to: micAudioInput, lastTrackEndPTS: &lastMicAudioEndPTS) {
             micSamples += 1
         }
     }
 
     func appendSystemAudio(_ sampleBuffer: CMSampleBuffer) {
         guard !finished, !paused, let systemAudioInput else { return }
-        if appendAdjustedAudio(sampleBuffer, to: systemAudioInput) {
+        if appendAdjustedAudio(sampleBuffer, to: systemAudioInput, lastTrackEndPTS: &lastSystemAudioEndPTS) {
             systemAudioSamples += 1
         }
     }
 
-    private func appendAdjustedAudio(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput) -> Bool {
-        guard let sessionStartTime, sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer),
+    private func appendAdjustedAudio(
+        _ sampleBuffer: CMSampleBuffer,
+        to input: AVAssetWriterInput,
+        lastTrackEndPTS: inout CMTime?
+    ) -> Bool {
+        guard assetWriter.status == .writing,
+              let sessionStartTime,
+              sampleBuffer.isValid,
+              CMSampleBufferDataIsReady(sampleBuffer),
+              CMSampleBufferGetNumSamples(sampleBuffer) > 0,
               input.isReadyForMoreMediaData else { return false }
         let rawPTS = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         guard rawPTS.isValid, !rawPTS.isIndefinite else { return false }
         let adjustedPTS = CMTimeSubtract(rawPTS, accumulatedPauseOffset)
         guard adjustedPTS >= sessionStartTime else { return false }
-
-        if accumulatedPauseOffset == .zero {
-            return input.append(sampleBuffer)
+        if let lastEnd = lastTrackEndPTS, adjustedPTS < lastEnd {
+            return false
         }
-        guard let retimed = Self.retimeSampleBuffer(sampleBuffer, offset: accumulatedPauseOffset) else { return false }
-        return input.append(retimed)
-    }
 
-    private static func retimeSampleBuffer(_ sample: CMSampleBuffer, offset: CMTime) -> CMSampleBuffer? {
-        var count: CMItemCount = 0
-        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count) == noErr,
-              count > 0 else { return nil }
-        var timing = Array(repeating: CMSampleTimingInfo(), count: count)
-        guard CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: count, arrayToFill: &timing, entriesNeededOut: &count) == noErr
-        else { return nil }
-        for index in 0..<count {
-            if timing[index].presentationTimeStamp.isValid {
-                timing[index].presentationTimeStamp = CMTimeSubtract(timing[index].presentationTimeStamp, offset)
-            }
-            if timing[index].decodeTimeStamp.isValid {
-                timing[index].decodeTimeStamp = CMTimeSubtract(timing[index].decodeTimeStamp, offset)
-            }
+        // Deep-copy into an owned CMBlockBuffer with adjusted timing so recycled SCStream buffers never fail AVAssetWriter.
+        guard let cleanBuffer = ScreenRecordingAudioBufferCopy.makeCleanCopy(
+            from: sampleBuffer,
+            presentationTimeStamp: adjustedPTS
+        ) else { return false }
+
+        guard input.append(cleanBuffer) else { return false }
+        let duration = CMSampleBufferGetDuration(cleanBuffer)
+        if duration.isValid, !duration.isIndefinite, duration > .zero {
+            lastTrackEndPTS = CMTimeAdd(adjustedPTS, duration)
+        } else {
+            lastTrackEndPTS = adjustedPTS
         }
-        var copy: CMSampleBuffer?
-        let status = CMSampleBufferCreateCopyWithNewTiming(
-            allocator: kCFAllocatorDefault,
-            sampleBuffer: sample,
-            sampleTimingEntryCount: count,
-            sampleTimingArray: &timing,
-            sampleBufferOut: &copy
-        )
-        return status == noErr ? copy : nil
+        return true
     }
 
     private func copyPixelBuffer(_ source: CVPixelBuffer) -> CVPixelBuffer? {
@@ -938,11 +960,11 @@ private final class RecordingWriter: @unchecked Sendable {
                     rawEnd = CMClockGetTime(CMClockGetHostTimeClock())
                 }
                 let adjustedNow = CMTimeSubtract(rawEnd, accumulatedPauseOffset)
-                let endPTS: CMTime
-                if let last = lastAdjustedVideoPTS, adjustedNow.isValid, !adjustedNow.isIndefinite, adjustedNow > last {
-                    endPTS = adjustedNow
-                } else {
-                    endPTS = lastAdjustedVideoPTS ?? .zero
+                var endPTS = lastAdjustedVideoPTS ?? .zero
+                for candidate in [adjustedNow, lastMicAudioEndPTS, lastSystemAudioEndPTS].compactMap({ $0 }) {
+                    if candidate.isValid, !candidate.isIndefinite, candidate > endPTS {
+                        endPTS = candidate
+                    }
                 }
                 let elapsed: Double
                 if let start = sessionStartTime, endPTS.isValid {
@@ -953,6 +975,10 @@ private final class RecordingWriter: @unchecked Sendable {
                 guard sessionStartTime != nil, frames > 0 else {
                     assetWriter.cancelWriting()
                     continuation.resume(returning: FinishResult(succeeded: false, videoFrames: 0, micSamples: 0, systemAudioSamples: 0, elapsedSeconds: 0))
+                    return
+                }
+                if assetWriter.status != .writing {
+                    continuation.resume(returning: FinishResult(succeeded: false, videoFrames: frames, micSamples: mic, systemAudioSamples: sys, elapsedSeconds: elapsed))
                     return
                 }
                 videoInput.markAsFinished()
@@ -984,5 +1010,83 @@ private final class RecordingWriter: @unchecked Sendable {
                 continuation.resume()
             }
         }
+    }
+}
+
+/// Deep-copies incoming SCStream / AVCapture audio CMSampleBuffers into freshly owned CMBlockBuffers
+/// with adjusted presentation timestamps so AVAssetWriter never reads recycled capture buffers.
+enum ScreenRecordingAudioBufferCopy {
+    static func makeCleanCopy(from sampleBuffer: CMSampleBuffer, presentationTimeStamp: CMTime) -> CMSampleBuffer? {
+        let numSamples = CMSampleBufferGetNumSamples(sampleBuffer)
+        guard numSamples > 0,
+              let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc),
+              let sourceBlock = CMSampleBufferGetDataBuffer(sampleBuffer) else {
+            return nil
+        }
+
+        let dataLength = CMBlockBufferGetDataLength(sourceBlock)
+        guard dataLength > 0 else { return nil }
+
+        var copiedBlock: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(
+            allocator: kCFAllocatorDefault,
+            memoryBlock: nil,
+            blockLength: dataLength,
+            blockAllocator: nil,
+            customBlockSource: nil,
+            offsetToData: 0,
+            dataLength: dataLength,
+            flags: kCMBlockBufferAssureMemoryNowFlag,
+            blockBufferOut: &copiedBlock
+        ) == noErr,
+              let block = copiedBlock else {
+            return nil
+        }
+
+        var destPointer: UnsafeMutablePointer<CChar>?
+        guard CMBlockBufferGetDataPointer(
+            block,
+            atOffset: 0,
+            lengthAtOffsetOut: nil,
+            totalLengthOut: nil,
+            dataPointerOut: &destPointer
+        ) == noErr,
+              let dstPtr = destPointer,
+              CMBlockBufferCopyDataBytes(
+                  sourceBlock,
+                  atOffset: 0,
+                  dataLength: dataLength,
+                  destination: dstPtr
+              ) == noErr else {
+            return nil
+        }
+
+        let sampleRate = max(1, asbd.pointee.mSampleRate)
+        let perSampleDuration = CMTime(value: 1, timescale: CMTimeScale(sampleRate.rounded()))
+        var timing = CMSampleTimingInfo(
+            duration: perSampleDuration,
+            presentationTimeStamp: presentationTimeStamp,
+            decodeTimeStamp: .invalid
+        )
+
+        var outputBuffer: CMSampleBuffer?
+        guard CMSampleBufferCreate(
+            allocator: kCFAllocatorDefault,
+            dataBuffer: block,
+            dataReady: true,
+            makeDataReadyCallback: nil,
+            refcon: nil,
+            formatDescription: formatDesc,
+            sampleCount: numSamples,
+            sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing,
+            sampleSizeEntryCount: 0,
+            sampleSizeArray: nil,
+            sampleBufferOut: &outputBuffer
+        ) == noErr else {
+            return nil
+        }
+        return outputBuffer
     }
 }

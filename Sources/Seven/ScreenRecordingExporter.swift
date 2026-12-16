@@ -125,6 +125,10 @@ enum ScreenRecordingExporter {
         init(_ value: Value) { self.value = value }
     }
 
+    private final class UncheckedFlagBox: @unchecked Sendable {
+        var value = false
+    }
+
     private static func runExportSession(
         asset: AVAsset,
         preset: String,
@@ -230,21 +234,30 @@ enum ScreenRecordingExporter {
             let audioQueue = DispatchQueue(label: "Seven.ScreenRecording.TranscodeAudio")
             let videoPump = SendableBox((reader, videoInput, videoOutput))
             let writerBox = SendableBox(writer)
+            let videoFinished = UncheckedFlagBox()
 
             group.enter()
             videoInput.requestMediaDataWhenReady(on: videoQueue) {
+                guard !videoFinished.value else { return }
                 let (readerRef, input, output) = videoPump.value
                 while input.isReadyForMoreMediaData {
                     if Task.isCancelled {
                         readerRef.cancelReading()
                         input.markAsFinished()
+                        videoFinished.value = true
                         group.leave()
                         return
                     }
                     if let sample = output.copyNextSampleBuffer() {
-                        input.append(sample)
+                        if !input.append(sample) {
+                            input.markAsFinished()
+                            videoFinished.value = true
+                            group.leave()
+                            return
+                        }
                     } else {
                         input.markAsFinished()
+                        videoFinished.value = true
                         group.leave()
                         return
                     }
@@ -253,19 +266,28 @@ enum ScreenRecordingExporter {
 
             if let audioInput, let audioOutput {
                 let audioPump = SendableBox((audioInput, audioOutput))
+                let audioFinished = UncheckedFlagBox()
                 group.enter()
                 audioInput.requestMediaDataWhenReady(on: audioQueue) {
+                    guard !audioFinished.value else { return }
                     let (input, output) = audioPump.value
                     while input.isReadyForMoreMediaData {
                         if Task.isCancelled {
                             input.markAsFinished()
+                            audioFinished.value = true
                             group.leave()
                             return
                         }
                         if let sample = output.copyNextSampleBuffer() {
-                            input.append(sample)
+                            if !input.append(sample) {
+                                input.markAsFinished()
+                                audioFinished.value = true
+                                group.leave()
+                                return
+                            }
                         } else {
                             input.markAsFinished()
+                            audioFinished.value = true
                             group.leave()
                             return
                         }

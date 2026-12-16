@@ -708,9 +708,11 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let alert = NSAlert()
         alert.messageText = L10n.text("screenRecording.title")
         alert.informativeText = error.localizedDescription
+        alert.addButton(withTitle: L10n.text("ok"))
         if let window {
             alert.beginSheetModal(for: window)
         } else {
+            alert.window.level = NSWindow.Level(rawValue: ScreenshotPresentation.overlayLevel.rawValue + 5)
             AppAlert.runModal(alert)
         }
     }

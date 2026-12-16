@@ -18,6 +18,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let preferences: ScreenRecordingPreferences
     private let makeEngine: () -> any ScreenRecordingEngineProtocol
     private let events: any ScreenshotScrollEventMonitoring
+    private let presentAlert: (NSAlert) -> NSApplication.ModalResponse
     private let onFinished: (ScreenRecordingClip) -> Void
     private let onDeliveredDirectly: () -> Void
     private let onCancel: () -> Void
@@ -38,7 +39,10 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private var elapsedTimer: Timer?
     private var overlayDisplayTimer: Timer?
     private var countdownTask: Task<Void, Never>?
+    private var startTask: Task<Void, Never>?
     private var finishTask: Task<Void, Never>?
+    private var isEngineStarting = false
+    private var overlaysSuspended = false
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
     private var globalClickMonitor: Any?
@@ -100,6 +104,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         preferences: ScreenRecordingPreferences = ScreenRecordingPreferences(),
         events: (any ScreenshotScrollEventMonitoring)? = nil,
         makeEngine: (@MainActor () -> any ScreenRecordingEngineProtocol)? = nil,
+        presentAlert: (@MainActor (NSAlert) -> NSApplication.ModalResponse)? = nil,
         onFinished: @escaping (ScreenRecordingClip) -> Void,
         onDeliveredDirectly: @escaping () -> Void = {},
         onCancel: @escaping () -> Void = {}
@@ -110,6 +115,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         self.selectedFormat = preferences.selectedFormat
         self.events = events ?? ScreenshotScrollSystemEvents()
         self.makeEngine = makeEngine ?? { ScreenRecordingEngine() }
+        self.presentAlert = presentAlert ?? { AppAlert.runModal($0) }
         self.onFinished = onFinished
         self.onDeliveredDirectly = onDeliveredDirectly
         self.onCancel = onCancel
@@ -609,9 +615,12 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             applyPhaseUI()
         case .notDetermined:
             Task { @MainActor [weak self] in
-                NSApp.activate(ignoringOtherApps: true)
-                let granted = await ScreenRecordingMicrophonePermission.requestAccess()
                 guard let self, !self.cleanedUp, self.phase == .ready else { return }
+                let granted = await self.withOverlaysSuspendedForAsyncPrompt {
+                    NSApp.activate(ignoringOtherApps: true)
+                    return await ScreenRecordingMicrophonePermission.requestAccess()
+                }
+                guard !self.cleanedUp, self.phase == .ready else { return }
                 self.microphoneEnabled = granted
                 self.applyPhaseUI()
             }
@@ -630,7 +639,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         alert.messageText = L10n.text("screenRecording.microphonePermissionRequired")
         alert.addButton(withTitle: L10n.text("screenRecording.openMicrophoneSettings"))
         alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
-        guard AppAlert.runModal(alert) == .alertFirstButtonReturn,
+        let response = presentModalAlertSafely(alert)
+        guard response == .alertFirstButtonReturn,
               let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") else { return }
         Task { @MainActor in
             _ = await PermissionSettingsNavigator(workspace: SystemPermissionSettings()).open(url)
@@ -708,16 +718,24 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             self?.handleLowDiskSpace()
         }
         engine = newEngine
+        isEngineStarting = true
         phase = .recording(microphoneEnabled: micActive, systemAudioEnabled: sysAudioActive, paused: false)
         applyPhaseUI()
         startElapsedTimer()
 
-        Task { @MainActor [weak self] in
+        startTask?.cancel()
+        startTask = Task { @MainActor [weak self] in
             guard let self, !self.cleanedUp else { return }
             do {
                 try await newEngine.start(configuration: config)
+                guard !self.cleanedUp, self.engine === newEngine else { return }
+                self.isEngineStarting = false
+                self.startTask = nil
+                self.applyPhaseUI()
             } catch {
-                guard !self.cleanedUp else { return }
+                guard !self.cleanedUp, self.engine === newEngine else { return }
+                self.isEngineStarting = false
+                self.startTask = nil
                 self.stopElapsedTimer()
                 self.stopOverlayDisplayTimer()
                 self.engine = nil
@@ -823,6 +841,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private func stopRecording(directDelivery: ScreenshotDeliveryRequest?, lowDiskWarning: Bool) {
         guard let activeEngine = engine else { return }
+        let pendingStart = startTask
         isAnnotating = false
         phase = .finishing
         stopElapsedTimer()
@@ -830,7 +849,10 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         applyPhaseUI()
 
         finishTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            if let pendingStart {
+                await pendingStart.value
+            }
+            guard let self, !self.cleanedUp, self.engine === activeEngine else { return }
             do {
                 let clip = try await activeEngine.stop()
                 guard !self.cleanedUp else {
@@ -907,7 +929,64 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         let alert = NSAlert()
         alert.messageText = L10n.text("screenRecording.title")
         alert.informativeText = error.localizedDescription
-        AppAlert.runModal(alert)
+        alert.addButton(withTitle: L10n.text("ok"))
+        _ = presentModalAlertSafely(alert)
+    }
+
+    /// Suspends all full-screen status-bar-level overlays before running a modal alert so a full-screen
+    /// non-click-through overlay can never sit above the modal panel and lock the desktop.
+    @discardableResult
+    private func presentModalAlertSafely(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        alert.window.level = NSWindow.Level(rawValue: ScreenshotPresentation.overlayLevel.rawValue + 5)
+        alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        return withOverlaysSuspendedForModal {
+            presentAlert(alert)
+        }
+    }
+
+    private func withOverlaysSuspendedForModal<T>(_ work: () -> T) -> T {
+        let shouldRestore = !overlaysSuspended && (window?.isVisible ?? false)
+        overlaysSuspended = true
+        window?.ignoresMouseEvents = true
+        toolbarPanel.ignoresMouseEvents = true
+        if shouldRestore {
+            toolbarPanel.orderOut(nil)
+            statusPanel.orderOut(nil)
+            window?.orderOut(nil)
+        }
+        defer {
+            overlaysSuspended = false
+            toolbarPanel.ignoresMouseEvents = false
+            if shouldRestore && !cleanedUp {
+                window?.orderFrontRegardless()
+                toolbarPanel.orderFrontRegardless()
+                statusPanel.orderFrontRegardless()
+                applyPhaseUI()
+            }
+        }
+        return work()
+    }
+
+    private func withOverlaysSuspendedForAsyncPrompt<T>(_ work: () async -> T) async -> T {
+        let shouldRestore = !overlaysSuspended && (window?.isVisible ?? false)
+        overlaysSuspended = true
+        window?.ignoresMouseEvents = true
+        toolbarPanel.ignoresMouseEvents = true
+        if shouldRestore {
+            toolbarPanel.orderOut(nil)
+            statusPanel.orderOut(nil)
+            window?.orderOut(nil)
+        }
+        let result = await work()
+        overlaysSuspended = false
+        toolbarPanel.ignoresMouseEvents = false
+        if shouldRestore && !cleanedUp {
+            window?.orderFrontRegardless()
+            toolbarPanel.orderFrontRegardless()
+            statusPanel.orderFrontRegardless()
+            applyPhaseUI()
+        }
+        return result
     }
 
     // MARK: - UI State & Layout
@@ -921,7 +1000,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         if case .countdown(let remaining) = phase { countdownValue = remaining } else { countdownValue = nil }
 
         // Border window receives pointer events only for pre-record region adjustment or active live drawing.
-        let interactiveBorder = isReady || (isRecording && !paused && isAnnotating)
+        let interactiveBorder = !overlaysSuspended && (isReady || (isRecording && !paused && isAnnotating))
         window?.ignoresMouseEvents = !interactiveBorder
         borderView.update(phase: phase)
         borderView.updateAnnotation(active: isRecording && !paused && isAnnotating, tool: annotationTool, color: annotationColor)
@@ -936,11 +1015,14 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         startButton.isHidden = !(isReady || countdownValue != nil)
 
         annotateButton.isHidden = !isRecording
-        annotateButton.isEnabled = isRecording && !paused
+        annotateButton.isEnabled = isRecording && !paused && !isEngineStarting
         annotateButton.state = isAnnotating ? .on : .off
         pauseButton.isHidden = !isRecording
+        pauseButton.isEnabled = isRecording && !isEngineStarting
         restartButton.isHidden = !isRecording
+        restartButton.isEnabled = isRecording && !isEngineStarting
         finishButton.isHidden = !isRecording
+        finishButton.isEnabled = isRecording && !isEngineStarting
         cancelButton.isHidden = isFinishing
 
         toolbar.hasOptions = isRecording && !paused && isAnnotating
@@ -1169,6 +1251,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         stopOverlayDisplayTimer()
         countdownTask?.cancel()
         countdownTask = nil
+        startTask?.cancel()
+        startTask = nil
+        isEngineStarting = false
         finishTask?.cancel()
         finishTask = nil
         if let globalKeyMonitor { events.remove(globalKeyMonitor) }
