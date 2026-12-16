@@ -743,6 +743,7 @@ private actor ScreenshotScrollProcessor {
                 self.preview.content = nil
                 self.completed(ScreenshotBandImage(content, scale: self.scale).makeImage())
                 self.close()
+                if action.outputsWithoutEditor { Self.advanceEventLoop() }
             } else {
                 if case .deliver(let request) = action { request.cancel() }
                 if self.interfaceConcealed {
@@ -761,6 +762,15 @@ private actor ScreenshotScrollProcessor {
         for panel in [toolbarPanel, statusPanel, previewPanel] { panel.orderOut(nil) }
         window?.orderOut(nil)
         CATransaction.flush()
+    }
+    /// After a direct output Seven shows no window, so no further event arrives to end the event loop iteration that
+    /// still references the closed capture panels and their full-screen backing stores. Queue one windowless event
+    /// behind any pending input so that iteration finishes and releases them.
+    private static func advanceEventLoop() {
+        guard let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+                                             context: nil, subtype: 0, data1: 0, data2: 0) else { return }
+        NSApp.postEvent(event, atStart: false)
     }
     private static func presentUnavailableScreenshotAlert() {
         let alert = NSAlert()
