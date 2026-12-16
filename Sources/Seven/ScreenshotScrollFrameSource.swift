@@ -148,12 +148,13 @@ final class ScreenshotScrollFrameBuffer: Sendable {
         guard configuration.width > 0, configuration.height > 0 else { throw ScreenshotTranslationError.captureFailed }
         configuration.captureResolution = .best
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        configuration.colorSpaceName = CGColorSpace.sRGB
         configuration.showsCursor = false
         configuration.capturesAudio = false
         configuration.queueDepth = 4
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: Self.framesPerSecond)
-        let output = Output(buffer: buffer, width: configuration.width, height: configuration.height)
+        // Frames keep the display's own color space; this covers buffers that arrive without one attached.
+        let output = Output(buffer: buffer, width: configuration.width, height: configuration.height,
+                            colorSpace: CGDisplayCopyColorSpace(region.displayID))
         let stream = SCStream(filter: filter, configuration: configuration, delegate: output)
         try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: DispatchQueue(label: "Seven.ScrollCapture", qos: .userInteractive))
         self.output = output
@@ -173,11 +174,13 @@ final class ScreenshotScrollFrameBuffer: Sendable {
         let buffer: ScreenshotScrollFrameBuffer
         let width: Int
         let height: Int
+        let colorSpace: CGColorSpace
 
-        init(buffer: ScreenshotScrollFrameBuffer, width: Int, height: Int) {
+        init(buffer: ScreenshotScrollFrameBuffer, width: Int, height: Int, colorSpace: CGColorSpace) {
             self.buffer = buffer
             self.width = width
             self.height = height
+            self.colorSpace = colorSpace
         }
 
         func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -199,7 +202,7 @@ final class ScreenshotScrollFrameBuffer: Sendable {
             guard let bytes = CVPixelBufferGetBaseAddress(pixels),
                   let data = CFDataCreate(nil, bytes.assumingMemoryBound(to: UInt8.self), stride * height),
                   let provider = CGDataProvider(data: data),
-                  let colorSpace = CVImageBufferGetColorSpace(pixels)?.takeUnretainedValue() ?? CGColorSpace(name: CGColorSpace.sRGB),
+                  case let colorSpace = CVImageBufferGetColorSpace(pixels)?.takeUnretainedValue() ?? self.colorSpace,
                   let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
                                       space: colorSpace, bitmapInfo: .init(alpha: .noneSkipFirst, byteOrder: .order32Little),
                                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return }

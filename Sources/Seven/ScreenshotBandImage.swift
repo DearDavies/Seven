@@ -27,7 +27,7 @@ struct ScreenshotBandImage {
     init(_ content: ScreenshotScrollPreviewContent, scale: CGFloat) {
         self.init(width: Int(content.size.width), height: Int(content.size.height),
                   size: CGSize(width: content.size.width / scale, height: content.size.height / scale),
-                  colorSpace: ScreenshotColorSpace.sRGB, rendersOffMainActor: true) { context in
+                  colorSpace: content.colorSpace, rendersOffMainActor: true) { context in
             let visible = context.boundingBoxOfClipPath.intersection(CGRect(origin: .zero, size: content.size))
             guard !visible.isNull else { return }
             content.draw(in: context, rows: (content.size.height - visible.maxY)..<(content.size.height - visible.minY))

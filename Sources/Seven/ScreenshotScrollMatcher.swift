@@ -14,10 +14,12 @@ struct ScreenshotScrollFrame {
     init(image: CGImage) throws {
         let width = image.width, height = image.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        // Matching needs only consistent values, so keep the frame's own space and skip a per-frame color conversion.
+        let space = ScreenshotColorSpace.output(for: image)
         let rendered = pixels.withUnsafeMutableBytes { storage -> Bool in
             guard let context = CGContext(data: storage.baseAddress, width: width, height: height,
                                           bitsPerComponent: 8, bytesPerRow: width * 4,
-                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          space: space,
                                           bitmapInfo: .init(alpha: .premultipliedLast, byteOrder: .order32Big)) else { return false }
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
@@ -85,6 +87,8 @@ struct ScreenshotScrollMatcher {
     var referenceCount: Int { references.count }
     private let maximumPixels: Int
     private let maximumHeight: Int
+    /// Fixed by the first frame, so a display profile change mid-capture never mixes spaces among the tiles.
+    let colorSpace: CGColorSpace
     private(set) var position = 0
     private(set) var lower = 0, upper = 0
     private(set) var acceptedFrames = 1
@@ -95,6 +99,7 @@ struct ScreenshotScrollMatcher {
     init(initial:ScreenshotScrollFrame,maximumPixels:Int = ScreenshotScrollPolicy.maximumPixels,
          maximumHeight:Int = ScreenshotScrollPolicy.maximumHeight) {
         width=initial.width;height=initial.height;current=initial;self.maximumPixels=maximumPixels;self.maximumHeight=maximumHeight
+        colorSpace=ScreenshotColorSpace.output(for:initial.image)
         tiles=[Tile(origin:0,image:initial.image)]
         references = ScreenshotScrollReferences(width: initial.width, height: initial.height)
         references.remember(initial, position: 0, lower: 0, upper: 0)
@@ -197,16 +202,16 @@ struct ScreenshotScrollMatcher {
         guard count>0,top>=0,top+count<=image.height,
               let crop=image.cropping(to:CGRect(x:0,y:top,width:image.width,height:count)),
               let context=CGContext(data:nil,width:image.width,height:count,bitsPerComponent:8,bytesPerRow:image.width*4,
-                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo: .init(alpha: .premultipliedLast)) else {return nil}
+                space:colorSpace,bitmapInfo: .init(alpha: .premultipliedLast)) else {return nil}
         context.draw(crop,in:CGRect(x:0,y:0,width:image.width,height:count));return context.makeImage()
     }
     var preview: ScreenshotScrollPreviewContent {
-        .init(size: CGSize(width: width, height: outputHeight), origin: lower, tiles: tiles)
+        .init(size: CGSize(width: width, height: outputHeight), origin: lower, tiles: tiles, colorSpace: colorSpace)
     }
     var image: CGImage? {
         let height = outputHeight
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: .init(alpha: .premultipliedLast)) else { return nil }
+                                      space: colorSpace, bitmapInfo: .init(alpha: .premultipliedLast)) else { return nil }
         preview.draw(in: context, rows: 0..<CGFloat(height))
         return context.makeImage()
     }
@@ -222,6 +227,7 @@ struct ScreenshotScrollPreviewContent: Sendable {
     let size: CGSize
     let origin: Int
     let tiles: [Tile]
+    var colorSpace = ScreenshotColorSpace.sRGB
 
     /// The native scroll view supplies a dirty rect. Find the first visible strip
     /// without traversing or flattening the growing screenshot.

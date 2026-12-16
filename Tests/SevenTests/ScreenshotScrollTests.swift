@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ImageIO
 import ScreenCaptureKit
 import XCTest
 @testable import Seven
@@ -55,7 +56,8 @@ import XCTest
 }
 
 final class ScreenshotScrollTests: XCTestCase {
-    private func frame(offset: Int, height: Int = 80, width: Int = 100, top: Int = 0, bottom: Int = 0, bright: Bool = false, rowPeriod: Int? = nil, scrollbar: Bool = false) throws -> ScreenshotScrollFrame {
+    private func frame(offset: Int, height: Int = 80, width: Int = 100, top: Int = 0, bottom: Int = 0, bright: Bool = false, rowPeriod: Int? = nil, scrollbar: Bool = false,
+                       space: CGColorSpace = CGColorSpaceCreateDeviceRGB(), colored: Bool = false) throws -> ScreenshotScrollFrame {
         var bytes = [UInt8]()
         for y in 0..<height {
             let original = y < top ? y : y >= height - bottom ? 900 + y : y + offset
@@ -65,12 +67,12 @@ final class ScreenshotScrollTests: XCTestCase {
                 let mixed = (absolute &* 31 &+ x &* 67) ^ (absolute &* x &* 13)
                 let value = bright ? 230 + abs(mixed % 20) : 20 + abs(mixed % 210)
                 let byte = scrollbar && x >= width-3 && y >= 2 && y < height-2 ? UInt8(110) : UInt8(value)
-                bytes += [byte, byte, byte, 255]
+                bytes += colored ? [byte, 255 - byte, byte / 3, 255] : [byte, byte, byte, 255]
             }
         }
         let provider = try XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData))
         let image = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                                         space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
                                          provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
         return try ScreenshotScrollFrame(image: image)
     }
@@ -128,6 +130,22 @@ final class ScreenshotScrollTests: XCTestCase {
             XCTAssertEqual(rendered.height, 80 + offset)
             XCTAssertEqual(rendered.pixels, try frame(offset: 0, height: 80 + offset).pixels)
         }
+    }
+
+    func testWideGamutCaptureStitchesAndExportsInTheDisplaySpace() throws {
+        let p3 = try XCTUnwrap(CGColorSpace(name: CGColorSpace.displayP3))
+        var matcher = ScreenshotScrollMatcher(initial: try frame(offset: 0, space: p3, colored: true))
+        XCTAssertEqual(matcher.consume(try frame(offset: 24, space: p3, colored: true)), .addedPixels(24))
+        let stitched = try XCTUnwrap(matcher.image)
+        XCTAssertEqual(stitched.colorSpace?.copyICCData() as Data?, p3.copyICCData() as Data?)
+        XCTAssertEqual(try ScreenshotScrollFrame(image: stitched).pixels,
+                       try frame(offset: 0, height: 104, space: p3, colored: true).pixels, "Stitched rows keep the captured values")
+        let png = try ScreenshotPNGFile.withTemporaryFile { url -> Data in
+            try ScreenshotStreamingPNG.write(ScreenshotBandImage(matcher.preview, scale: 2), to: url)
+            return try Data(contentsOf: url)
+        }
+        let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil)), 0, nil))
+        XCTAssertEqual(decoded.colorSpace?.copyICCData() as Data?, p3.copyICCData() as Data?, "The long screenshot PNG embeds the display profile")
     }
 
     func testUpwardCapturePrependsAndRevisitingDoesNotDuplicateRows() throws {
