@@ -166,6 +166,8 @@ private final class ClosureMenuItem: NSMenuItem {
 
 /// Language button: shows "Language · Tag" with chevron, fades in background on hover, and pops up a native menu on click.
 final class LanguageMenuButton: NSButton, ThemeApplying {
+    enum NoteStyle { case secondary, matchingTitle }
+    private let noteStyle: NoteStyle
     private var palette = ThemePalette.system
     var menuProvider: (() -> NSMenu)?
     var showsChevron = true { didSet { if oldValue != showsChevron { updateTitle() } } }
@@ -180,7 +182,8 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     private var isPressed = false { didSet { updateFill(animated: true) } }
     private var hoverArea: NSTrackingArea?
 
-    init(accessibilityLabel: String) {
+    init(accessibilityLabel: String, noteStyle: NoteStyle = .secondary) {
+        self.noteStyle = noteStyle
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Design.Radius.control
@@ -222,8 +225,13 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
             .font: Design.Text.title.nsFont, .foregroundColor: ink
         ])
         if let note = label.note {
-            title.append(NSAttributedString(string: " · \(note)", attributes: [
-                .font: Design.Text.body.nsFont, .foregroundColor: isEnabled ? palette.inkSecondary : ink
+            let secondaryInk = isEnabled ? palette.inkSecondary : ink
+            let font = noteStyle == .matchingTitle ? Design.Text.title.nsFont : Design.Text.body.nsFont
+            title.append(NSAttributedString(string: " · ", attributes: [
+                .font: font, .foregroundColor: secondaryInk
+            ]))
+            title.append(NSAttributedString(string: note, attributes: [
+                .font: font, .foregroundColor: noteStyle == .matchingTitle ? ink : secondaryInk
             ]))
         }
         if showsChevron {

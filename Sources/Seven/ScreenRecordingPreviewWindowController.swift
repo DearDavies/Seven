@@ -55,7 +55,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let trimBar = ScreenRecordingTrimBar()
 
     private let actionBar = NSStackView()
-    private let qualityButton = LanguageMenuButton(accessibilityLabel: "")
+    private let qualityButton = LanguageMenuButton(accessibilityLabel: "", noteStyle: .matchingTitle)
     private let deliveryButtons = ScreenshotDeliveryButtons()
     private let deliveryDivider = ScreenshotToolbarDivider()
     private let shareButton: ScreenshotToolbarButton
