@@ -402,7 +402,7 @@
 "pinWindow2" = "Pin Window";
 "pinWindowP" = "Pin Window (⌘P)";
 "pinned" = "Pinned";
-"pinnedImageDragToMoveItOr" = "Pinned image. Drag to move it or right-click for actions.";
+"pinnedImageDragToMoveItOr" = "Pinned image. Drag to move, drag an edge to resize, or right-click for actions.";
 "pinnedImages" = "Pinned Images";
 "pinnedScreenshot" = "Pinned Screenshot";
 "pixelMagnifier" = "Pixel Magnifier";
