@@ -703,15 +703,15 @@ final class ScreenRecordingTests: XCTestCase {
 
         let snapshot = controller.layoutSnapshotForTesting()
         XCTAssertTrue(snapshot.hasPlayerLayer)
-        XCTAssertGreaterThanOrEqual(snapshot.videoFrame.width, 400)
+        XCTAssertEqual(snapshot.videoFrame.minX, 0, accuracy: 0.5)
+        XCTAssertEqual(snapshot.videoFrame.width, snapshot.windowSize.width, accuracy: 0.5)
         XCTAssertGreaterThanOrEqual(snapshot.videoFrame.height, Design.ScreenRecording.previewMinimumHeight)
         XCTAssertEqual(snapshot.playerLayerFrame.size, snapshot.videoFrame.size)
-        XCTAssertGreaterThan(snapshot.trimCardFrame.height, 60)
-        XCTAssertGreaterThan(snapshot.actionBarFrame.height, 28)
-        XCTAssertGreaterThan(snapshot.copyButtonFrame.width, 40)
-        // AppKit coordinates grow upward: video sits above trim card, which sits above action bar.
-        XCTAssertGreaterThan(snapshot.videoFrame.minY, snapshot.trimCardFrame.maxY)
-        XCTAssertGreaterThan(snapshot.trimCardFrame.minY, snapshot.actionBarFrame.maxY)
+        XCTAssertGreaterThan(snapshot.consoleFrame.height, 80)
+        XCTAssertGreaterThan(snapshot.actionBarFrame.height, 26)
+        XCTAssertGreaterThanOrEqual(snapshot.copyButtonFrame.width, Design.ScreenshotEditor.toolbarButtonSize)
+        // AppKit coordinates grow upward: edge-to-edge video sits directly above the bottom console.
+        XCTAssertGreaterThanOrEqual(snapshot.videoFrame.minY, snapshot.consoleFrame.maxY)
     }
 
     private static func makeRasterFrame(
