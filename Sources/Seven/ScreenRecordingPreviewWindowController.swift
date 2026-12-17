@@ -849,12 +849,14 @@ private final class ScreenRecordingPreviewCardContainerView: NSView {
     }
 }
 
-/// Tinted bottom console surface (`theme.surface`) creating clear separation from the edge-to-edge video above.
+/// Tinted bottom console surface (`theme.surface` + `theme.blockFill`) creating clear tonal separation from the video above.
 @MainActor
 private final class ScreenRecordingPreviewConsoleSurfaceView: ThemedDrawingView {
     override func draw(_ dirtyRect: NSRect) {
         theme.surface.setFill()
-        dirtyRect.fill()
+        bounds.fill()
+        theme.blockFill.setFill()
+        bounds.fill()
     }
 }
 
@@ -869,6 +871,8 @@ private final class ScreenRecordingPreviewHairlineView: ThemedDrawingView {
     required init?(coder: NSCoder) { nil }
 
     override func draw(_ dirtyRect: NSRect) {
+        theme.surface.setFill()
+        bounds.fill()
         let thickness = 1 / (window?.backingScaleFactor ?? 1)
         theme.separator.setFill()
         NSRect(x: 0, y: (bounds.height - thickness) / 2, width: bounds.width, height: thickness).fill()
