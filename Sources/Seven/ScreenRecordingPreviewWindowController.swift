@@ -929,14 +929,13 @@ private final class ScreenRecordingTrimSurface: ThemedDrawingView {
     }
 }
 
-/// Play/pause control with a momentary highlight and SF Symbol transitions.
+/// The symbol transition provides feedback without highlighting the shared trim surface.
 @MainActor
 private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
     var onToggle: (() -> Void)?
 
     private let iconView = NSImageView()
     private var palette = ThemePalette.system
-    private var isPressed = false { didSet { if isPressed != oldValue { needsDisplay = true } } }
     private var currentPlaying = false
 
     override init(frame frameRect: NSRect) {
@@ -987,31 +986,12 @@ private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
         setAccessibilityLabel(label)
     }
 
-    override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        isPressed = true
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        isPressed = isEnabled && bounds.contains(convert(event.locationInWindow, from: nil))
-    }
+    // Handle the click on release without NSControl's default press tracking.
+    override func mouseDown(with event: NSEvent) {}
 
     override func mouseUp(with event: NSEvent) {
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-        isPressed = false
-        if isEnabled && inside {
-            onToggle?()
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard isEnabled, isPressed else { return }
-        palette.toolbarPressedFill.setFill()
-        NSBezierPath(
-            roundedRect: bounds,
-            xRadius: Design.ScreenshotEditor.toolbarButtonRadius,
-            yRadius: Design.ScreenshotEditor.toolbarButtonRadius
-        ).fill()
+        guard isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onToggle?()
     }
 }
 
