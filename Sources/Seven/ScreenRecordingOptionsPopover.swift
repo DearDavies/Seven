@@ -308,6 +308,9 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         microphoneSwitch.setAccessibilityLabel(L10n.text("screenRecording.microphone"))
         clickRippleSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsClickRipple"))
         keystrokesSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsKeystrokes"))
+        let keystrokeHint = L10n.text("screenRecording.showsKeystrokes.detail")
+        keystrokesLabel.toolTip = keystrokeHint
+        keystrokesSwitch.toolTip = keystrokeHint
     }
 
     private func syncControls() {

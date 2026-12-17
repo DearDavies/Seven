@@ -58,13 +58,6 @@ extension SettingsView {
             get: { effectiveMicID },
             set: { screenRecordingMicrophoneDeviceID = $0 }
         )
-        let countdownBinding = Binding<ScreenRecordingCountdownDuration>(
-            get: { ScreenRecordingCountdownDuration(rawValue: screenRecordingCountdownSeconds) ?? .off },
-            set: { picked in
-                screenRecordingCountdownSeconds = picked.rawValue
-                ScreenRecordingPreferences().countdownDuration = picked
-            }
-        )
         return SettingsForm {
             SettingsGroup(L10n.text("keyboardShortcuts")) {
                 SettingsShortcutRow(
@@ -75,11 +68,6 @@ extension SettingsView {
                 )
             }
             SettingsGroup(L10n.text("screenRecording.recordingGroup")) {
-                SettingsPickerRow(L10n.text("screenRecording.countdown"), selection: countdownBinding) {
-                    ForEach(ScreenRecordingCountdownDuration.allCases) { option in
-                        Text(option.title).tag(option)
-                    }
-                }
                 SettingsPickerRow(L10n.text("screenRecording.microphoneDevice"), selection: micBinding) {
                     Text(L10n.text("screenRecording.microphoneDevice.default"))
                         .tag(ScreenRecordingMicrophoneDevice.systemDefaultID)
@@ -88,12 +76,6 @@ extension SettingsView {
                     }
                 }
                 SettingsToggleRow(L10n.text("screenRecording.showsCursor"), isOn: $screenRecordingShowsCursor)
-                SettingsToggleRow(L10n.text("screenRecording.showsClickRipple"), isOn: $screenRecordingShowsClickRipple)
-                SettingsToggleRow(
-                    L10n.text("screenRecording.showsKeystrokes"),
-                    isOn: $screenRecordingShowsKeystrokes,
-                    explanation: L10n.text("screenRecording.showsKeystrokes.detail")
-                )
             }
             SettingsGroup(L10n.text("screenRecording.exportGroup")) {
                 SettingsPickerRow(L10n.text("screenRecording.frameRate"), selection: $screenRecordingFrameRate) {

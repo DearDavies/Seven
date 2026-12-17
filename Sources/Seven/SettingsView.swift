@@ -224,14 +224,11 @@ struct SettingsView: View {
     @AppStorage(ScreenshotCapturePreferences.crosshairKey) var showScreenshotCrosshair=true
     @AppStorage(ScreenshotCapturePreferences.magnifierKey) var showScreenshotMagnifier=true
     @AppStorage(ScreenshotCapturePreferences.hintsKey) var showScreenshotHints=true
-    @AppStorage(ScreenRecordingPreferences.countdownSecondsKey) var screenRecordingCountdownSeconds = ScreenRecordingPreferences().countdownDuration.rawValue
     @AppStorage(ScreenRecordingPreferences.gifQualityKey) var screenRecordingGIFQuality = ScreenRecordingGIFQuality.standard
     @AppStorage(ScreenRecordingPreferences.mp4QualityKey) var screenRecordingMP4Quality = ScreenRecordingMP4Quality.standard
     @AppStorage(ScreenRecordingPreferences.frameRateKey) var screenRecordingFrameRate = ScreenRecordingFrameRate.fps30
     @AppStorage(ScreenRecordingPreferences.microphoneDeviceIDKey) var screenRecordingMicrophoneDeviceID = ScreenRecordingMicrophoneDevice.systemDefaultID
     @AppStorage(ScreenRecordingPreferences.showsCursorKey) var screenRecordingShowsCursor = true
-    @AppStorage(ScreenRecordingPreferences.showsClickRippleKey) var screenRecordingShowsClickRipple = true
-    @AppStorage(ScreenRecordingPreferences.showsKeystrokesKey) var screenRecordingShowsKeystrokes = false
     @AppStorage(ScreenshotCapturePreferences.doubleClickKey) var screenshotDoubleClick=ScreenshotDoubleClickAction.copy
     @AppStorage(ScreenshotSavePreferences.locationKey) var screenshotSaveLocation=ScreenshotSaveLocation.ask
     @AppStorage(ScreenshotSavePreferences.folderKey) var screenshotSaveFolder=""

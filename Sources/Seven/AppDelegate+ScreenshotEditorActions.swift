@@ -4,6 +4,18 @@ enum ScreenshotEditorSource: CaseIterable {
     case screenshot, scrollingScreenshot, imageTranslation, importedImage, pin, shelf
 }
 
+/// Determines which live-capture handoffs are valid from the screenshot editor for a given selection.
+enum ScreenshotCaptureHandoffPolicy {
+    static func allowsScroll(captureRect: CGRect?, isWindowComposition: Bool) -> Bool {
+        captureRect != nil && !isWindowComposition
+    }
+
+    static func allowsRecord(captureRect: CGRect?, isWindowComposition: Bool) -> Bool {
+        _ = isWindowComposition
+        return captureRect != nil
+    }
+}
+
 extension AppDelegate {
     func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
                                    captureRect: CGRect? = nil, deliveryTargets: [ScreenshotDeliveryTarget] = []) {
@@ -48,12 +60,16 @@ extension AppDelegate {
             return try self.model.imageTranslationPlan(using: id)
         }
         editor.onOpenImageTranslationSettings = { [weak self] in self?.showImageTranslationServiceSettings() }
-        if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
+        let resolvedCaptureRect = editor.captureRect ?? captureRect
+        let isWindowComposition = frozenScreenshotCapture.lastSelectionContext?.isWindowComposition == true
+        if ScreenshotCaptureHandoffPolicy.allowsScroll(captureRect: resolvedCaptureRect, isWindowComposition: isWindowComposition) {
             editor.onScroll = { [weak editor, weak self] in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
                 self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
                 self.completeScrollCaptureHandoff(from: editor)
             }
+        }
+        if ScreenshotCaptureHandoffPolicy.allowsRecord(captureRect: resolvedCaptureRect, isWindowComposition: isWindowComposition) {
             editor.onRecord = { [weak editor, weak self] in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
                 self.startScreenRecording(in: currentRect, deliveryTargets: deliveryTargets)

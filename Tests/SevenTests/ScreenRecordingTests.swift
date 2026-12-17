@@ -199,6 +199,15 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertTrue(SettingsNavigationGroup.screenshot.sections.contains(.screenRecording))
     }
 
+    func testWholeWindowScreenshotSelectionAllowsRecordHandoff() {
+        let windowRect = CGRect(x: 120, y: 80, width: 900, height: 640)
+        XCTAssertTrue(ScreenshotCaptureHandoffPolicy.allowsRecord(captureRect: windowRect, isWindowComposition: true))
+        XCTAssertTrue(ScreenshotCaptureHandoffPolicy.allowsRecord(captureRect: windowRect, isWindowComposition: false))
+        XCTAssertFalse(ScreenshotCaptureHandoffPolicy.allowsRecord(captureRect: nil, isWindowComposition: false))
+        XCTAssertFalse(ScreenshotCaptureHandoffPolicy.allowsScroll(captureRect: windowRect, isWindowComposition: true))
+        XCTAssertTrue(ScreenshotCaptureHandoffPolicy.allowsScroll(captureRect: windowRect, isWindowComposition: false))
+    }
+
     @MainActor
     func testAsyncSaveToFixedDirectoryWritesArtifactOffMainActor() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "SevenTests-AsyncSave-\(UUID().uuidString)", directoryHint: .isDirectory)
