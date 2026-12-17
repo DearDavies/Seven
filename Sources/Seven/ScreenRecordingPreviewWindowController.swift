@@ -316,6 +316,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             self?.seek(to: seconds)
         }
 
+        let playButtonInset = Design.Space.xxs
         let trimRow = ScreenRecordingTrimSurface()
         trimRow.translatesAutoresizingMaskIntoConstraints = false
         trimRow.addSubview(playButton)
@@ -373,9 +374,9 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             trimRow.leadingAnchor.constraint(equalTo: consoleSurface.leadingAnchor, constant: padH),
             trimRow.trailingAnchor.constraint(equalTo: consoleSurface.trailingAnchor, constant: -padH),
             trimRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimSurfaceHeight),
-            playButton.leadingAnchor.constraint(equalTo: trimRow.leadingAnchor),
+            playButton.leadingAnchor.constraint(equalTo: trimRow.leadingAnchor, constant: playButtonInset),
             playButton.centerYAnchor.constraint(equalTo: trimRow.centerYAnchor),
-            trimBar.leadingAnchor.constraint(equalTo: playButton.trailingAnchor, constant: Design.Space.xs),
+            trimBar.leadingAnchor.constraint(equalTo: playButton.trailingAnchor, constant: playButtonInset),
             trimBar.trailingAnchor.constraint(equalTo: trimRow.trailingAnchor, constant: -Design.Space.xs),
             trimBar.centerYAnchor.constraint(equalTo: trimRow.centerYAnchor),
             trimBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight),
