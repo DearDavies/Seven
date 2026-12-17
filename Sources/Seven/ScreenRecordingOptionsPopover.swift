@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-/// Theme-aware pill switch that keeps its active accent color inside non-activating floating panels
+/// Theme-aware pill switch that keeps its active accent color inside non-activating floating panels and popovers
 /// (native NSSwitch turns inactive gray whenever its hosting panel is not key).
 @MainActor
 final class ScreenRecordingOptionSwitch: NSControl, ThemeApplying {
@@ -126,140 +126,54 @@ final class ScreenRecordingOptionSwitch: NSControl, ThemeApplying {
     }
 }
 
-/// Unified popover surface matching ScreenshotToolbarSurface fill & hairline border with a seamless pointer arrow.
+/// Rounded inner group card designed to sit concentrically inside a native macOS NSPopover.
 @MainActor
-final class ScreenRecordingPopoverSurface: ThemedDrawingView {
-    enum ArrowEdge {
-        case bottom
-        case top
-    }
+private final class ScreenRecordingPopoverGroupCard: ThemedDrawingView {
+    private let cornerRadius: CGFloat
 
-    let cornerRadius: CGFloat
-    var arrowEdge: ArrowEdge = .bottom { didSet { if arrowEdge != oldValue { needsDisplay = true } } }
-    var arrowCenterX: CGFloat = 0 { didSet { if abs(arrowCenterX - oldValue) > 0.25 { needsDisplay = true } } }
-
-    var bodyRect: CGRect {
-        let h = Design.ScreenRecording.popoverArrowHeight
-        switch arrowEdge {
-        case .bottom:
-            return CGRect(x: 0, y: h, width: bounds.width, height: max(0, bounds.height - h))
-        case .top:
-            return CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - h))
-        }
-    }
-
-    init(cornerRadius: CGFloat) {
+    init(cornerRadius: CGFloat = Design.ScreenRecording.optionsCardRadius) {
         self.cornerRadius = cornerRadius
         super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        let fillPath = makePopoverPath(inset: 0)
         theme.surfaceRaised.setFill()
-        fillPath.fill()
+        NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
 
         let strokeWidth = 1 / (window?.backingScaleFactor ?? 1)
-        let strokePath = makePopoverPath(inset: strokeWidth / 2)
+        let outlineBounds = bounds.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2)
+        let outlineRadius = max(0, cornerRadius - strokeWidth / 2)
+        let outline = NSBezierPath(roundedRect: outlineBounds, xRadius: outlineRadius, yRadius: outlineRadius)
         theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
-        strokePath.lineWidth = strokeWidth
-        strokePath.lineJoinStyle = .round
-        strokePath.stroke()
-    }
-
-    private func makePopoverPath(inset: CGFloat) -> NSBezierPath {
-        let halfArrowW = Design.ScreenRecording.popoverArrowWidth / 2
-        let body = bodyRect.insetBy(dx: inset, dy: inset)
-        let r = min(max(0, cornerRadius - inset), min(body.width, body.height) / 2)
-        let minTipX = body.minX + r + halfArrowW + 2
-        let maxTipX = body.maxX - r - halfArrowW - 2
-        let fallbackX = body.midX
-        let tipX = maxTipX >= minTipX ? min(max(arrowCenterX, minTipX), maxTipX) : fallbackX
-        let leftBaseX = tipX - halfArrowW
-        let rightBaseX = tipX + halfArrowW
-
-        let path = NSBezierPath()
-        // Start at top-left after corner radius, trace clockwise in unflipped AppKit coords (y up).
-        path.move(to: CGPoint(x: body.minX + r, y: body.maxY))
-
-        if arrowEdge == .top {
-            let tipY = bounds.maxY - inset
-            path.line(to: CGPoint(x: leftBaseX, y: body.maxY))
-            path.curve(
-                to: CGPoint(x: tipX, y: tipY),
-                controlPoint1: CGPoint(x: leftBaseX + halfArrowW * 0.42, y: body.maxY),
-                controlPoint2: CGPoint(x: tipX - 2, y: tipY)
-            )
-            path.curve(
-                to: CGPoint(x: rightBaseX, y: body.maxY),
-                controlPoint1: CGPoint(x: tipX + 2, y: tipY),
-                controlPoint2: CGPoint(x: rightBaseX - halfArrowW * 0.42, y: body.maxY)
-            )
-        }
-
-        // Top edge to top-right corner.
-        path.line(to: CGPoint(x: body.maxX - r, y: body.maxY))
-        path.appendArc(
-            withCenter: CGPoint(x: body.maxX - r, y: body.maxY - r),
-            radius: r,
-            startAngle: 90,
-            endAngle: 0,
-            clockwise: true
-        )
-
-        // Right edge to bottom-right corner.
-        path.line(to: CGPoint(x: body.maxX, y: body.minY + r))
-        path.appendArc(
-            withCenter: CGPoint(x: body.maxX - r, y: body.minY + r),
-            radius: r,
-            startAngle: 0,
-            endAngle: 270,
-            clockwise: true
-        )
-
-        if arrowEdge == .bottom {
-            let tipY = bounds.minY + inset
-            path.line(to: CGPoint(x: rightBaseX, y: body.minY))
-            path.curve(
-                to: CGPoint(x: tipX, y: tipY),
-                controlPoint1: CGPoint(x: rightBaseX - halfArrowW * 0.42, y: body.minY),
-                controlPoint2: CGPoint(x: tipX + 2, y: tipY)
-            )
-            path.curve(
-                to: CGPoint(x: leftBaseX, y: body.minY),
-                controlPoint1: CGPoint(x: tipX - 2, y: tipY),
-                controlPoint2: CGPoint(x: leftBaseX + halfArrowW * 0.42, y: body.minY)
-            )
-        }
-
-        // Bottom edge to bottom-left corner.
-        path.line(to: CGPoint(x: body.minX + r, y: body.minY))
-        path.appendArc(
-            withCenter: CGPoint(x: body.minX + r, y: body.minY + r),
-            radius: r,
-            startAngle: 270,
-            endAngle: 180,
-            clockwise: true
-        )
-
-        // Left edge back to top-left corner.
-        path.line(to: CGPoint(x: body.minX, y: body.maxY - r))
-        path.appendArc(
-            withCenter: CGPoint(x: body.minX + r, y: body.maxY - r),
-            radius: r,
-            startAngle: 180,
-            endAngle: 90,
-            clockwise: true
-        )
-        path.close()
-        return path
+        outline.lineWidth = strokeWidth
+        outline.stroke()
     }
 }
 
-/// Floating pre-record options card styled identically to ScreenshotToolbarSurface with a seamless pointer arrow.
+/// Hairline horizontal divider aligned inside a concentric popover group card.
 @MainActor
-final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
+private final class ScreenRecordingPopoverRowDivider: ThemedDrawingView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 1).isActive = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let thickness = 1 / (window?.backingScaleFactor ?? 1)
+        theme.separator.setFill()
+        NSRect(x: 0, y: (bounds.height - thickness) / 2, width: bounds.width, height: thickness).fill()
+    }
+}
+
+/// Native NSPopover content view controller for pre-record options, structured into concentric HIG group cards.
+@MainActor
+final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeApplying {
     struct State: Equatable {
         var format: ScreenRecordingExportFormat
         var systemAudioEnabled: Bool
@@ -274,68 +188,75 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
     var onToggleClickRipple: ((Bool) -> Void)?
     var onToggleKeystrokes: ((Bool) -> Void)?
     var onSelectCountdown: ((ScreenRecordingCountdownDuration) -> Void)?
+    var onPreferredSizeChanged: ((NSSize) -> Void)?
 
     private var state: State
     private var palette = ThemePalette.system
 
-    private let surface = ScreenRecordingPopoverSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
-    private let stack = NSStackView()
-    private var topStackConstraint: NSLayoutConstraint?
-    private var bottomStackConstraint: NSLayoutConstraint?
+    private let outerStack = NSStackView()
+    private let audioCard = ScreenRecordingPopoverGroupCard()
+    private let audioCardStack = NSStackView()
+    private var systemAudioRow: NSStackView?
+    private var audioRowDivider: NSView?
+    private var microphoneRow: NSStackView?
+    private var gifAudioRow: NSStackView?
 
-    var shadowBodyFrame: CGRect { surface.bodyRect }
-
-    private let audioHeader = NSTextField(labelWithString: "")
+    private let systemAudioIcon = NSImageView()
     private let systemAudioLabel = NSTextField(labelWithString: "")
     private let systemAudioSwitch = ScreenRecordingOptionSwitch(frame: .zero)
+
+    private let microphoneIcon = NSImageView()
     private let microphoneLabel = NSTextField(labelWithString: "")
     private let microphoneSwitch = ScreenRecordingOptionSwitch(frame: .zero)
+
+    private let gifAudioIcon = NSImageView()
     private let gifAudioNote = NSTextField(labelWithString: "")
 
-    private let visualsHeader = NSTextField(labelWithString: "")
+    private let visualsCard = ScreenRecordingPopoverGroupCard()
+    private let clickRippleIcon = NSImageView()
     private let clickRippleLabel = NSTextField(labelWithString: "")
     private let clickRippleSwitch = ScreenRecordingOptionSwitch(frame: .zero)
+
+    private let keystrokesIcon = NSImageView()
     private let keystrokesLabel = NSTextField(labelWithString: "")
     private let keystrokesSwitch = ScreenRecordingOptionSwitch(frame: .zero)
 
+    private let countdownCard = ScreenRecordingPopoverGroupCard()
+    private let countdownIcon = NSImageView()
     private let countdownHeader = NSTextField(labelWithString: "")
     private let countdownControl = SlidingSegmentedControl(size: .compact)
 
-    private let contentWidth: CGFloat
+    private let cardWidth: CGFloat
+    private let innerRowWidth: CGFloat
 
     init(state: State) {
         self.state = state
-        self.contentWidth = Design.ScreenRecording.optionsCardWidth - Design.ScreenRecording.optionsCardInset * 2
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        setupLayout()
-        ThemeManager.shared.register(self)
-        refreshInterfaceLanguage()
-        syncControls()
+        let inset = Design.ScreenRecording.optionsPopoverInset
+        self.cardWidth = Design.ScreenRecording.optionsPopoverWidth - inset * 2
+        self.innerRowWidth = self.cardWidth - Design.ScreenRecording.optionsCardPaddingH * 2
+        super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    private func setupLayout() {
-        surface.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(surface)
+    override func loadView() {
+        let root = NSView()
+        root.translatesAutoresizingMaskIntoConstraints = false
 
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = Design.ScreenRecording.optionsSectionSpacing
-        stack.detachesHiddenViews = true
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        surface.addSubview(stack)
+        outerStack.orientation = .vertical
+        outerStack.alignment = .leading
+        outerStack.spacing = Design.ScreenRecording.optionsCardSpacing
+        outerStack.detachesHiddenViews = true
+        outerStack.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(outerStack)
 
-        for header in [audioHeader, visualsHeader, countdownHeader] {
-            header.font = Design.ScreenRecording.optionsSectionFont
-        }
         for label in [systemAudioLabel, microphoneLabel, clickRippleLabel, keystrokesLabel] {
             label.font = Design.ScreenRecording.optionsRowFont
             label.lineBreakMode = .byTruncatingTail
         }
         gifAudioNote.font = Design.ScreenRecording.optionsCaptionFont
         gifAudioNote.lineBreakMode = .byTruncatingTail
+        countdownHeader.font = Design.ScreenRecording.optionsSectionFont
 
         systemAudioSwitch.onToggle = { [weak self] enabled in
             self?.state.systemAudioEnabled = enabled
@@ -354,10 +275,29 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
             self?.onToggleKeystrokes?(enabled)
         }
 
+        // Card 1: Audio (or compact GIF muted note).
+        let sysRow = makeToggleRow(icon: systemAudioIcon, label: systemAudioLabel, toggle: systemAudioSwitch)
+        let micRow = makeToggleRow(icon: microphoneIcon, label: microphoneLabel, toggle: microphoneSwitch)
+        let audioDivider = makeInsetDivider()
+        let gifRow = makeCaptionRow(icon: gifAudioIcon, label: gifAudioNote)
+        systemAudioRow = sysRow
+        audioRowDivider = audioDivider
+        microphoneRow = micRow
+        gifAudioRow = gifRow
+
+        populateCard(audioCard, stack: audioCardStack, views: [sysRow, audioDivider, micRow, gifRow])
+
+        // Card 2: Visual Aids.
+        let rippleRow = makeToggleRow(icon: clickRippleIcon, label: clickRippleLabel, toggle: clickRippleSwitch)
+        let keystrokeRow = makeToggleRow(icon: keystrokesIcon, label: keystrokesLabel, toggle: keystrokesSwitch)
+        populateCard(visualsCard, stack: NSStackView(), views: [rippleRow, makeInsetDivider(), keystrokeRow])
+
+        // Card 3: Countdown.
+        let countdownTitleRow = makeHeaderRow(icon: countdownIcon, label: countdownHeader)
         countdownControl.segmentCount = ScreenRecordingCountdownDuration.allCases.count
         countdownControl.trackingMode = .selectOne
         countdownControl.widthMode = .equal
-        let segmentWidth = floor(contentWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
+        let segmentWidth = floor(innerRowWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
         for index in 0..<ScreenRecordingCountdownDuration.allCases.count {
             countdownControl.setWidth(segmentWidth, forSegment: index)
         }
@@ -368,86 +308,63 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
             self.state.countdownDuration = picked
             self.onSelectCountdown?(picked)
         }
+        let countdownStack = NSStackView()
+        populateCard(countdownCard, stack: countdownStack, views: [countdownTitleRow, countdownControl], spacing: Design.Space.s)
 
-        let audioSection = makeSection(header: audioHeader, rows: [
-            makeToggleRow(label: systemAudioLabel, toggle: systemAudioSwitch),
-            makeToggleRow(label: microphoneLabel, toggle: microphoneSwitch),
-            gifAudioNote
-        ])
-        let visualsSection = makeSection(header: visualsHeader, rows: [
-            makeToggleRow(label: clickRippleLabel, toggle: clickRippleSwitch),
-            makeToggleRow(label: keystrokesLabel, toggle: keystrokesSwitch)
-        ])
-        let countdownSection = makeSection(header: countdownHeader, rows: [countdownControl])
+        outerStack.addArrangedSubview(audioCard)
+        outerStack.addArrangedSubview(visualsCard)
+        outerStack.addArrangedSubview(countdownCard)
 
-        stack.addArrangedSubview(audioSection)
-        stack.addArrangedSubview(makeDivider())
-        stack.addArrangedSubview(visualsSection)
-        stack.addArrangedSubview(makeDivider())
-        stack.addArrangedSubview(countdownSection)
-
-        let inset = Design.ScreenRecording.optionsCardInset
-        let arrowH = Design.ScreenRecording.popoverArrowHeight
-        let top = stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: inset)
-        let bottom = stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -(inset + arrowH))
-        topStackConstraint = top
-        bottomStackConstraint = bottom
+        let inset = Design.ScreenRecording.optionsPopoverInset
         NSLayoutConstraint.activate([
-            surface.topAnchor.constraint(equalTo: topAnchor),
-            surface.bottomAnchor.constraint(equalTo: bottomAnchor),
-            surface.leadingAnchor.constraint(equalTo: leadingAnchor),
-            surface.trailingAnchor.constraint(equalTo: trailingAnchor),
-            surface.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsCardWidth),
-            top,
-            bottom,
-            stack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: inset),
-            stack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset)
+            root.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsPopoverWidth),
+            outerStack.topAnchor.constraint(equalTo: root.topAnchor, constant: inset),
+            outerStack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
+            outerStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            outerStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset)
         ])
-    }
 
-    func updateArrow(edge: ScreenRecordingPopoverSurface.ArrowEdge, centerX: CGFloat) {
-        let inset = Design.ScreenRecording.optionsCardInset
-        let arrowH = Design.ScreenRecording.popoverArrowHeight
-        surface.arrowEdge = edge
-        surface.arrowCenterX = centerX
-        topStackConstraint?.constant = edge == .top ? inset + arrowH : inset
-        bottomStackConstraint?.constant = edge == .bottom ? -(inset + arrowH) : -inset
+        view = root
+        ThemeManager.shared.register(self)
+        refreshInterfaceLanguage()
+        syncControls()
+        updatePreferredSize()
     }
 
     func update(state: State) {
         self.state = state
+        guard isViewLoaded else { return }
         syncControls()
-    }
-
-    func preferredSize() -> NSSize {
-        layoutSubtreeIfNeeded()
-        let size = fittingSize
-        return NSSize(width: Design.ScreenRecording.optionsCardWidth, height: max(120, ceil(size.height)))
+        updatePreferredSize()
     }
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
-        for header in [audioHeader, visualsHeader, countdownHeader] {
-            header.textColor = palette.inkSecondary
-        }
         for label in [systemAudioLabel, microphoneLabel, clickRippleLabel, keystrokesLabel] {
             label.textColor = palette.ink
         }
         gifAudioNote.textColor = palette.inkSecondary
+        countdownHeader.textColor = palette.inkSecondary
+        updateIcons()
     }
 
     func refreshInterfaceLanguage() {
-        audioHeader.stringValue = L10n.text("screenRecording.options.audio")
+        audioCard.setAccessibilityLabel(L10n.text("screenRecording.options.audio"))
+        visualsCard.setAccessibilityLabel(L10n.text("screenRecording.options.visuals"))
+        countdownCard.setAccessibilityLabel(L10n.text("screenRecording.countdown"))
+
         systemAudioLabel.stringValue = L10n.text("screenRecording.systemAudio")
         microphoneLabel.stringValue = L10n.text("screenRecording.microphone")
         gifAudioNote.stringValue = L10n.text("screenRecording.options.gifAudioNote")
 
-        visualsHeader.stringValue = L10n.text("screenRecording.options.visuals")
         clickRippleLabel.stringValue = L10n.text("screenRecording.showsClickRipple")
         keystrokesLabel.stringValue = L10n.text("screenRecording.showsKeystrokes")
+        let keystrokeHint = L10n.text("screenRecording.showsKeystrokes.detail")
+        keystrokesLabel.toolTip = keystrokeHint
+        keystrokesSwitch.toolTip = keystrokeHint
 
         countdownHeader.stringValue = L10n.text("screenRecording.countdown")
-        let segmentWidth = floor(contentWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
+        let segmentWidth = floor(innerRowWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
         for (index, option) in ScreenRecordingCountdownDuration.allCases.enumerated() {
             countdownControl.setLabel(option.title, forSegment: index)
             countdownControl.setWidth(segmentWidth, forSegment: index)
@@ -457,20 +374,23 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         microphoneSwitch.setAccessibilityLabel(L10n.text("screenRecording.microphone"))
         clickRippleSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsClickRipple"))
         keystrokesSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsKeystrokes"))
-        let keystrokeHint = L10n.text("screenRecording.showsKeystrokes.detail")
-        keystrokesLabel.toolTip = keystrokeHint
-        keystrokesSwitch.toolTip = keystrokeHint
+        updateIcons()
+        if isViewLoaded {
+            updatePreferredSize()
+        }
     }
 
     private func syncControls() {
         let allowsAudio = state.format == .mp4
+        systemAudioRow?.isHidden = !allowsAudio
+        audioRowDivider?.isHidden = !allowsAudio
+        microphoneRow?.isHidden = !allowsAudio
+        gifAudioRow?.isHidden = allowsAudio
+
         systemAudioSwitch.isEnabled = allowsAudio
         microphoneSwitch.isEnabled = allowsAudio
-        systemAudioLabel.alphaValue = allowsAudio ? 1 : 0.45
-        microphoneLabel.alphaValue = allowsAudio ? 1 : 0.45
         systemAudioSwitch.setOn(allowsAudio && state.systemAudioEnabled, animated: false)
         microphoneSwitch.setOn(allowsAudio && state.microphoneEnabled, animated: false)
-        gifAudioNote.isHidden = allowsAudio
 
         clickRippleSwitch.setOn(state.showsClickRipple, animated: false)
         keystrokesSwitch.setOn(state.showsKeystrokes, animated: false)
@@ -478,24 +398,72 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         if let index = ScreenRecordingCountdownDuration.allCases.firstIndex(of: state.countdownDuration) {
             countdownControl.setSelectedSegment(index, animated: false)
         }
+        updateIcons()
     }
 
-    private func makeSection(header: NSTextField, rows: [NSView]) -> NSStackView {
-        let section = NSStackView()
-        section.orientation = .vertical
-        section.alignment = .leading
-        section.spacing = Design.Space.xs
-        section.detachesHiddenViews = true
-        section.addArrangedSubview(header)
-        for row in rows {
-            section.addArrangedSubview(row)
+    private func updateIcons() {
+        let config = NSImage.SymbolConfiguration(pointSize: Design.ScreenRecording.optionsRowIconSize, weight: .regular)
+        func applySymbol(_ imageView: NSImageView, name: String, active: Bool) {
+            imageView.image = Design.Icon.symbol(name, description: "")?.withSymbolConfiguration(config)
+            imageView.contentTintColor = active ? palette.accent : palette.inkSecondary
         }
-        section.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
-        return section
+        let allowsAudio = state.format == .mp4
+        applySymbol(systemAudioIcon, name: "speaker.wave.2", active: allowsAudio && state.systemAudioEnabled)
+        applySymbol(microphoneIcon, name: "mic", active: allowsAudio && state.microphoneEnabled)
+        applySymbol(gifAudioIcon, name: "speaker.slash", active: false)
+        applySymbol(clickRippleIcon, name: "cursorarrow.click.2", active: state.showsClickRipple)
+        applySymbol(keystrokesIcon, name: "command", active: state.showsKeystrokes)
+        applySymbol(countdownIcon, name: "timer", active: state.countdownDuration != .off)
     }
 
-    private func makeToggleRow(label: NSTextField, toggle: ScreenRecordingOptionSwitch) -> NSStackView {
-        let row = NSStackView(views: [label, toggle])
+    private func updatePreferredSize() {
+        view.layoutSubtreeIfNeeded()
+        let size = NSSize(
+            width: Design.ScreenRecording.optionsPopoverWidth,
+            height: ceil(view.fittingSize.height)
+        )
+        preferredContentSize = size
+        onPreferredSizeChanged?(size)
+    }
+
+    private func populateCard(
+        _ card: ScreenRecordingPopoverGroupCard,
+        stack: NSStackView,
+        views: [NSView],
+        spacing: CGFloat = Design.Space.xs
+    ) {
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = spacing
+        stack.detachesHiddenViews = true
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        for item in views {
+            stack.addArrangedSubview(item)
+        }
+        card.addSubview(stack)
+        let padH = Design.ScreenRecording.optionsCardPaddingH
+        let padV = Design.ScreenRecording.optionsCardPaddingV
+        NSLayoutConstraint.activate([
+            card.widthAnchor.constraint(equalToConstant: cardWidth),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: padV),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -padV),
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: padH),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -padH)
+        ])
+    }
+
+    private func makeIconView(_ imageView: NSImageView) -> NSImageView {
+        imageView.imageAlignment = .alignCenter
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            imageView.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowIconWidth),
+            imageView.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowIconWidth)
+        ])
+        return imageView
+    }
+
+    private func makeToggleRow(icon: NSImageView, label: NSTextField, toggle: ScreenRecordingOptionSwitch) -> NSStackView {
+        let row = NSStackView(views: [makeIconView(icon), label, toggle])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.distribution = .fill
@@ -504,62 +472,151 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         toggle.setContentHuggingPriority(.required, for: .horizontal)
         toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
         NSLayoutConstraint.activate([
-            row.widthAnchor.constraint(equalToConstant: contentWidth),
+            row.widthAnchor.constraint(equalToConstant: innerRowWidth),
             row.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowHeight)
         ])
         return row
     }
 
-    private func makeDivider() -> NSBox {
-        let box = NSBox()
-        box.boxType = .separator
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
-        return box
+    private func makeCaptionRow(icon: NSImageView, label: NSTextField) -> NSStackView {
+        let row = NSStackView(views: [makeIconView(icon), label])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = Design.ScreenRecording.optionsRowSpacing
+        NSLayoutConstraint.activate([
+            row.widthAnchor.constraint(equalToConstant: innerRowWidth),
+            row.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowHeight)
+        ])
+        return row
+    }
+
+    private func makeHeaderRow(icon: NSImageView, label: NSTextField) -> NSStackView {
+        let row = NSStackView(views: [makeIconView(icon), label])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = Design.Space.xs
+        row.widthAnchor.constraint(equalToConstant: innerRowWidth).isActive = true
+        return row
+    }
+
+    private func makeInsetDivider() -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let line = ScreenRecordingPopoverRowDivider(frame: .zero)
+        container.addSubview(line)
+        let leading = Design.ScreenRecording.optionsRowIconWidth + Design.ScreenRecording.optionsRowSpacing
+        NSLayoutConstraint.activate([
+            container.widthAnchor.constraint(equalToConstant: innerRowWidth),
+            container.heightAnchor.constraint(equalToConstant: 1),
+            line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: leading),
+            line.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            line.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+        ])
+        return container
     }
 }
 
-/// Compact floating confirmation card anchored above the recording toolbar's Restart or Cancel button.
+/// Native NSPopover content view controller for destructive Restart/Discard confirmation above the recording toolbar.
 @MainActor
-final class ScreenRecordingConfirmCardView: NSView, ThemeApplying {
+final class ScreenRecordingConfirmPopoverController: NSViewController, ThemeApplying {
     var onContinue: (() -> Void)?
     var onConfirm: (() -> Void)?
 
     private var palette = ThemePalette.system
-    private let surface = ScreenRecordingPopoverSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
+    private let card = ScreenRecordingPopoverGroupCard()
     private let titleLabel = NSTextField(wrappingLabelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     private let continueButton = ScreenRecordingConfirmActionButton(destructive: false)
     private let confirmButton = ScreenRecordingConfirmActionButton(destructive: true)
-    private var topStackConstraint: NSLayoutConstraint?
-    private var bottomStackConstraint: NSLayoutConstraint?
 
-    var shadowBodyFrame: CGRect { surface.bodyRect }
+    private var pendingTitle: String
+    private var pendingMessage: String
+    private var pendingContinueTitle: String
+    private var pendingConfirmTitle: String
 
-    private let contentWidth: CGFloat
+    private let cardWidth: CGFloat
+    private let textWidth: CGFloat
 
     init(title: String, message: String, continueTitle: String, confirmTitle: String) {
-        self.contentWidth = Design.ScreenRecording.confirmCardWidth - Design.ScreenRecording.optionsCardInset * 2
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        setupLayout()
-        configure(title: title, message: message, continueTitle: continueTitle, confirmTitle: confirmTitle)
-        ThemeManager.shared.register(self)
+        self.pendingTitle = title
+        self.pendingMessage = message
+        self.pendingContinueTitle = continueTitle
+        self.pendingConfirmTitle = confirmTitle
+        let inset = Design.ScreenRecording.optionsPopoverInset
+        self.cardWidth = Design.ScreenRecording.confirmPopoverWidth - inset * 2
+        self.textWidth = self.cardWidth - Design.ScreenRecording.optionsCardPaddingH * 2
+        super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func configure(title: String, message: String, continueTitle: String, confirmTitle: String) {
-        titleLabel.stringValue = title
-        messageLabel.stringValue = message
-        continueButton.labelText = continueTitle
-        confirmButton.labelText = confirmTitle
+    override func loadView() {
+        let root = NSView()
+        root.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = Design.ScreenRecording.confirmTitleFont
+        titleLabel.preferredMaxLayoutWidth = textWidth
+        messageLabel.font = Design.ScreenRecording.optionsCaptionFont
+        messageLabel.preferredMaxLayoutWidth = textWidth
+
+        let textStack = NSStackView(views: [titleLabel, messageLabel])
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = Design.Space.xs
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(textStack)
+
+        let padH = Design.ScreenRecording.optionsCardPaddingH
+        let padV = Design.ScreenRecording.optionsCardPaddingV + 2
+        NSLayoutConstraint.activate([
+            card.widthAnchor.constraint(equalToConstant: cardWidth),
+            textStack.topAnchor.constraint(equalTo: card.topAnchor, constant: padV),
+            textStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -padV),
+            textStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: padH),
+            textStack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -padH),
+            titleLabel.widthAnchor.constraint(equalToConstant: textWidth),
+            messageLabel.widthAnchor.constraint(equalToConstant: textWidth)
+        ])
+
+        continueButton.onPress = { [weak self] in self?.onContinue?() }
+        confirmButton.onPress = { [weak self] in self?.onConfirm?() }
+
+        let buttons = NSStackView(views: [continueButton, confirmButton])
+        buttons.orientation = .horizontal
+        buttons.alignment = .centerY
+        buttons.distribution = .fillEqually
+        buttons.spacing = Design.Space.s
+        buttons.widthAnchor.constraint(equalToConstant: cardWidth).isActive = true
+
+        let outer = NSStackView(views: [card, buttons])
+        outer.orientation = .vertical
+        outer.alignment = .leading
+        outer.spacing = Design.ScreenRecording.optionsCardSpacing
+        outer.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(outer)
+
+        let inset = Design.ScreenRecording.optionsPopoverInset
+        NSLayoutConstraint.activate([
+            root.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.confirmPopoverWidth),
+            outer.topAnchor.constraint(equalTo: root.topAnchor, constant: inset),
+            outer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
+            outer.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
+            outer.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset)
+        ])
+
+        view = root
+        ThemeManager.shared.register(self)
+        applyPendingContent()
     }
 
-    func preferredSize() -> NSSize {
-        layoutSubtreeIfNeeded()
-        let size = fittingSize
-        return NSSize(width: Design.ScreenRecording.confirmCardWidth, height: max(88, ceil(size.height)))
+    func configure(title: String, message: String, continueTitle: String, confirmTitle: String) {
+        pendingTitle = title
+        pendingMessage = message
+        pendingContinueTitle = continueTitle
+        pendingConfirmTitle = confirmTitle
+        if isViewLoaded {
+            applyPendingContent()
+        }
     }
 
     func applyTheme(_ palette: ThemePalette) {
@@ -570,61 +627,16 @@ final class ScreenRecordingConfirmCardView: NSView, ThemeApplying {
         confirmButton.applyTheme(palette)
     }
 
-    private func setupLayout() {
-        surface.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(surface)
-
-        titleLabel.font = Design.ScreenRecording.confirmTitleFont
-        titleLabel.preferredMaxLayoutWidth = contentWidth
-        messageLabel.font = Design.ScreenRecording.optionsCaptionFont
-        messageLabel.preferredMaxLayoutWidth = contentWidth
-
-        continueButton.onPress = { [weak self] in self?.onContinue?() }
-        confirmButton.onPress = { [weak self] in self?.onConfirm?() }
-
-        let buttons = NSStackView(views: [continueButton, confirmButton])
-        buttons.orientation = .horizontal
-        buttons.alignment = .centerY
-        buttons.distribution = .fillEqually
-        buttons.spacing = Design.Space.s
-        buttons.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
-
-        let stack = NSStackView(views: [titleLabel, messageLabel, buttons])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = Design.Space.s
-        stack.setCustomSpacing(Design.Space.xs, after: titleLabel)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        surface.addSubview(stack)
-
-        let inset = Design.ScreenRecording.optionsCardInset
-        let arrowH = Design.ScreenRecording.popoverArrowHeight
-        let top = stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: inset)
-        let bottom = stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -(inset + arrowH))
-        topStackConstraint = top
-        bottomStackConstraint = bottom
-        NSLayoutConstraint.activate([
-            surface.topAnchor.constraint(equalTo: topAnchor),
-            surface.bottomAnchor.constraint(equalTo: bottomAnchor),
-            surface.leadingAnchor.constraint(equalTo: leadingAnchor),
-            surface.trailingAnchor.constraint(equalTo: trailingAnchor),
-            surface.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.confirmCardWidth),
-            top,
-            bottom,
-            stack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: inset),
-            stack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset),
-            titleLabel.widthAnchor.constraint(equalToConstant: contentWidth),
-            messageLabel.widthAnchor.constraint(equalToConstant: contentWidth)
-        ])
-    }
-
-    func updateArrow(edge: ScreenRecordingPopoverSurface.ArrowEdge, centerX: CGFloat) {
-        let inset = Design.ScreenRecording.optionsCardInset
-        let arrowH = Design.ScreenRecording.popoverArrowHeight
-        surface.arrowEdge = edge
-        surface.arrowCenterX = centerX
-        topStackConstraint?.constant = edge == .top ? inset + arrowH : inset
-        bottomStackConstraint?.constant = edge == .bottom ? -(inset + arrowH) : -inset
+    private func applyPendingContent() {
+        titleLabel.stringValue = pendingTitle
+        messageLabel.stringValue = pendingMessage
+        continueButton.labelText = pendingContinueTitle
+        confirmButton.labelText = pendingConfirmTitle
+        view.layoutSubtreeIfNeeded()
+        preferredContentSize = NSSize(
+            width: Design.ScreenRecording.confirmPopoverWidth,
+            height: ceil(view.fittingSize.height)
+        )
     }
 }
 
@@ -690,18 +702,32 @@ private final class ScreenRecordingConfirmActionButton: NSControl, ThemeApplying
     override func draw(_ dirtyRect: NSRect) {
         let radius = Design.ScreenRecording.confirmButtonRadius
         let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
-        let fill: NSColor
         if destructive {
-            fill = pressed
+            let fill = pressed
                 ? Design.ScreenRecording.accent.withAlphaComponent(0.82)
                 : hovering ? Design.ScreenRecording.accent.withAlphaComponent(0.92) : Design.ScreenRecording.accent
+            fill.setFill()
+            path.fill()
         } else {
-            fill = pressed
-                ? Design.ScreenRecording.confirmSecondaryButtonFill.withAlphaComponent(0.28)
-                : hovering ? Design.ScreenRecording.confirmSecondaryButtonFill.withAlphaComponent(0.22) : Design.ScreenRecording.confirmSecondaryButtonFill
+            palette.surfaceRaised.setFill()
+            path.fill()
+            if pressed || hovering {
+                let overlay = pressed
+                    ? Design.ScreenRecording.confirmSecondaryButtonFill.withAlphaComponent(0.24)
+                    : Design.ScreenRecording.confirmSecondaryButtonFill
+                overlay.setFill()
+                path.fill()
+            }
+            let strokeWidth = 1 / (window?.backingScaleFactor ?? 1)
+            let outline = NSBezierPath(
+                roundedRect: bounds.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2),
+                xRadius: max(0, radius - strokeWidth / 2),
+                yRadius: max(0, radius - strokeWidth / 2)
+            )
+            palette.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
+            outline.lineWidth = strokeWidth
+            outline.stroke()
         }
-        fill.setFill()
-        path.fill()
 
         let textColor = destructive ? Design.ScreenRecording.countdownText : palette.ink
         let attrs: [NSAttributedString.Key: Any] = [

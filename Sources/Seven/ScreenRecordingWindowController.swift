@@ -9,7 +9,7 @@ enum ScreenRecordingCompletionOutcome: Equatable {
 /// Manages pre-recording region adjustment, optional countdown, and active recording with pause and auto-fading live annotations.
 /// The overlay stays click-through during recording unless live annotation drawing mode is explicitly enabled.
 @MainActor
-final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegate, ThemeApplying {
+final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegate, NSPopoverDelegate, ThemeApplying {
     let sessionID: UUID
     private(set) var captureRect: CGRect
     let screenFrame: CGRect
@@ -66,12 +66,6 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         case restart
     }
 
-    private let optionsPanel = ScreenshotEditorToolsPanel(
-        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
-    )
-    private let confirmPanel = ScreenshotEditorToolsPanel(
-        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
-    )
     private let toolbar = ScreenshotEditorToolbar(compactStatus: false)
     private let statusStack = NSStackView()
     private let statusDot = ScreenRecordingIndicatorDot()
@@ -91,12 +85,15 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let cancelButton: ScreenshotToolbarButton
     private let dragButton = ScreenshotToolbarDragButton()
 
-    private var optionsCardView: ScreenRecordingOptionsCardView?
-    private var isOptionsCardVisible = false
-    private var confirmCardView: ScreenRecordingConfirmCardView?
+    private var optionsPopover: NSPopover?
+    private var optionsPopoverController: ScreenRecordingOptionsPopoverController?
+    private var isOptionsPopoverVisible: Bool { optionsPopover?.isShown == true }
+
+    private var confirmPopover: NSPopover?
+    private var confirmPopoverController: ScreenRecordingConfirmPopoverController?
     private var pendingConfirmAction: PendingConfirmAction?
     private var confirmPausedRecording = false
-    private var isConfirmCardVisible: Bool { pendingConfirmAction != nil }
+    private var isConfirmPopoverVisible: Bool { confirmPopover?.isShown == true || pendingConfirmAction != nil }
 
     private var annotationToolButtons: [ScreenRecordingAnnotationTool: ScreenshotToolbarButton] = [:]
     private let annotationColorWell = ColorSelectionWell(frame: .zero)
@@ -251,18 +248,15 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         updateButtonStyling()
         toolbar.updateShadow()
         updateStatusPanelShadow()
-        updateOptionsPanelShadow()
-        updateConfirmPanelShadow()
     }
 
     func refreshInterfaceLanguage() {
         window?.title = L10n.text("screenRecording.selectionTitle")
         toolbarPanel.title = L10n.text("screenRecording.toolbar")
         statusPanel.title = L10n.text("screenRecording.status")
-        optionsPanel.title = L10n.text("screenRecording.options")
         dragButton.updateLocalizedLabel(L10n.text("dragToolbar"))
         toolbar.deliveryButtons.refresh()
-        optionsCardView?.refreshInterfaceLanguage()
+        optionsPopoverController?.refreshInterfaceLanguage()
         updateButtonLabels()
         updateStatusText()
         positionOverlays()
@@ -302,8 +296,6 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         }
         toolbarPanel.orderOut(nil)
         statusPanel.orderOut(nil)
-        optionsPanel.orderOut(nil)
-        confirmPanel.orderOut(nil)
         if shouldNotifyCancel {
             onCancel()
         }
@@ -314,9 +306,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private func setupPanels(attachedTo borderWindow: NSPanel) {
         toolbarPanel.title = L10n.text("screenRecording.toolbar")
         statusPanel.title = L10n.text("screenRecording.status")
-        optionsPanel.title = L10n.text("screenRecording.options")
-        confirmPanel.title = L10n.text("screenRecording.title")
-        for panel in [toolbarPanel, statusPanel, optionsPanel, confirmPanel] {
+        for panel in [toolbarPanel, statusPanel] {
             panel.isReleasedWhenClosed = false
             panel.animationBehavior = .none
             panel.becomesKeyOnlyIfNeeded = true
@@ -329,10 +319,6 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             borderWindow.addChildWindow(panel, ordered: .above)
             panel.installToolbarShadow()
         }
-        optionsPanel.level = NSWindow.Level(rawValue: borderWindow.level.rawValue + 2)
-        optionsPanel.orderOut(nil)
-        confirmPanel.level = NSWindow.Level(rawValue: borderWindow.level.rawValue + 2)
-        confirmPanel.orderOut(nil)
         statusPanel.ignoresMouseEvents = true
     }
 
@@ -354,7 +340,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
         optionsButton.setButtonType(.pushOnPushOff)
         optionsButton.target = self
-        optionsButton.action = #selector(toggleOptionsCard)
+        optionsButton.action = #selector(toggleOptionsPopover)
 
         startButton.target = self
         startButton.action = #selector(startRequested)
@@ -412,8 +398,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
         dragButton.onDragBegan = { [weak self] in
             guard let self else { return }
-            self.closeOptionsCard()
-            self.dismissConfirmCard(resumeIfNeeded: true)
+            self.closeOptionsPopover()
+            self.dismissConfirmPopover(resumeIfNeeded: true)
             let frame = self.toolbarPanel.frame
             self.toolbarDragStart = CGPoint(x: frame.minX, y: frame.maxY)
         }
@@ -494,26 +480,11 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func handleClickEvent(_ event: NSEvent) {
-        guard !cleanedUp else { return }
-        let screenPoint = NSEvent.mouseLocation
-        if isOptionsCardVisible {
-            let buttonRect = toolbarPanel.convertToScreen(optionsButton.convert(optionsButton.bounds, to: nil))
-            if !optionsPanel.frame.contains(screenPoint) && !buttonRect.contains(screenPoint) {
-                closeOptionsCard()
-            }
-            return
-        }
-        if let action = pendingConfirmAction {
-            let anchor = confirmAnchorButton(for: action)
-            let buttonRect = toolbarPanel.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-            if !confirmPanel.frame.contains(screenPoint) && !buttonRect.contains(screenPoint) {
-                dismissConfirmCard(resumeIfNeeded: true)
-            }
-            return
-        }
-        guard preferences.showsClickRipple,
+        guard !cleanedUp, !isOptionsPopoverVisible, !isConfirmPopoverVisible,
+              preferences.showsClickRipple,
               case .recording(_, _, paused: false) = phase,
               !isAnnotating else { return }
+        let screenPoint = NSEvent.mouseLocation
         // Ignore clicks on the recording toolbar itself when it overlaps the region.
         if toolbarPanel.frame.contains(screenPoint) { return }
         guard captureRect.contains(screenPoint), captureRect.width > 0, captureRect.height > 0 else { return }
@@ -546,12 +517,12 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         guard modifiers.isEmpty else { return false }
 
         if event.keyCode == 53 {
-            if isConfirmCardVisible {
-                dismissConfirmCard(resumeIfNeeded: true)
+            if isConfirmPopoverVisible {
+                dismissConfirmPopover(resumeIfNeeded: true)
                 return true
             }
-            if isOptionsCardVisible {
-                closeOptionsCard()
+            if isOptionsPopoverVisible {
+                closeOptionsPopover()
                 return true
             }
             if isAnnotating {
@@ -565,7 +536,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             cancelSession()
             return true
         }
-        guard local, !isOptionsCardVisible, !isConfirmCardVisible else { return false }
+        guard local, !isOptionsPopoverVisible, !isConfirmPopoverVisible else { return false }
         if event.keyCode == 36 || event.keyCode == 49 {
             switch phase {
             case .ready:
@@ -585,7 +556,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private func handleSelectionRectChanged(_ updatedLocalRect: CGRect) {
         guard phase == .ready else { return }
-        closeOptionsCard()
+        closeOptionsPopover()
         captureRect = updatedLocalRect.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY)
         updateStatusText()
         positionOverlays()
@@ -606,65 +577,83 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         applyPhaseUI()
     }
 
-    @objc private func toggleOptionsCard() {
+    @objc private func toggleOptionsPopover() {
         guard phase == .ready else {
-            closeOptionsCard()
+            closeOptionsPopover()
             return
         }
-        if isOptionsCardVisible {
-            closeOptionsCard()
+        if isOptionsPopoverVisible {
+            closeOptionsPopover()
             return
         }
-        let card: ScreenRecordingOptionsCardView
-        if let existing = optionsCardView {
-            existing.update(state: currentOptionsState())
-            card = existing
-        } else {
-            let created = ScreenRecordingOptionsCardView(state: currentOptionsState())
-            created.onToggleSystemAudio = { [weak self] enabled in
-                self?.setSystemAudioEnabled(enabled)
-            }
-            created.onToggleMicrophone = { [weak self] enabled in
-                self?.setMicrophoneEnabled(enabled)
-            }
-            created.onToggleClickRipple = { [weak self] enabled in
-                guard let self else { return }
-                self.preferences.showsClickRipple = enabled
-                self.syncOptionsCard()
-            }
-            created.onToggleKeystrokes = { [weak self] enabled in
-                guard let self else { return }
-                self.preferences.showsKeystrokes = enabled
-                self.syncOptionsCard()
-            }
-            created.onSelectCountdown = { [weak self] duration in
-                guard let self else { return }
-                self.preferences.countdownDuration = duration
-                self.syncOptionsCard()
-            }
-            optionsCardView = created
-            optionsPanel.contentView = created
-            card = created
+        let controller = ScreenRecordingOptionsPopoverController(state: currentOptionsState())
+        controller.onToggleSystemAudio = { [weak self] enabled in
+            self?.setSystemAudioEnabled(enabled)
         }
-        isOptionsCardVisible = true
+        controller.onToggleMicrophone = { [weak self] enabled in
+            self?.setMicrophoneEnabled(enabled)
+        }
+        controller.onToggleClickRipple = { [weak self] enabled in
+            guard let self else { return }
+            self.preferences.showsClickRipple = enabled
+            self.syncOptionsPopover()
+        }
+        controller.onToggleKeystrokes = { [weak self] enabled in
+            guard let self else { return }
+            self.preferences.showsKeystrokes = enabled
+            self.syncOptionsPopover()
+        }
+        controller.onSelectCountdown = { [weak self] duration in
+            guard let self else { return }
+            self.preferences.countdownDuration = duration
+            self.syncOptionsPopover()
+        }
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = controller
+        controller.onPreferredSizeChanged = { [weak popover] size in
+            popover?.contentSize = size
+        }
+
+        optionsPopoverController = controller
+        optionsPopover = popover
         optionsButton.state = .on
-        positionOptionsPanel(card: card)
-        optionsPanel.orderFrontRegardless()
-        updateOptionsPanelShadow()
+        // NSButton is flipped, so .minY anchors the popover above the toolbar button with the arrow pointing down.
+        popover.show(relativeTo: optionsButton.bounds, of: optionsButton, preferredEdge: .minY)
     }
 
-    private func closeOptionsCard() {
-        guard isOptionsCardVisible || optionsPanel.isVisible else {
+    func popoverDidClose(_ notification: Notification) {
+        guard let closed = notification.object as? NSPopover else { return }
+        if closed === optionsPopover {
+            optionsPopover = nil
+            optionsPopoverController = nil
             optionsButton.state = .off
-            return
+        } else if closed === confirmPopover {
+            let shouldResume = confirmPausedRecording && !isPaused && !cleanedUp && phase.isRecordingActive
+            confirmPopover = nil
+            confirmPopoverController = nil
+            pendingConfirmAction = nil
+            confirmPausedRecording = false
+            if shouldResume {
+                segmentStartedUptime = ProcessInfo.processInfo.systemUptime
+                engine?.resume()
+            }
         }
-        isOptionsCardVisible = false
-        optionsPanel.orderOut(nil)
+    }
+
+    private func closeOptionsPopover() {
+        if let popover = optionsPopover, popover.isShown {
+            popover.performClose(nil)
+        }
+        optionsPopover = nil
+        optionsPopoverController = nil
         optionsButton.state = .off
     }
 
-    private func currentOptionsState() -> ScreenRecordingOptionsCardView.State {
-        ScreenRecordingOptionsCardView.State(
+    private func currentOptionsState() -> ScreenRecordingOptionsPopoverController.State {
+        ScreenRecordingOptionsPopoverController.State(
             format: selectedFormat,
             systemAudioEnabled: systemAudioEnabled,
             microphoneEnabled: microphoneEnabled,
@@ -674,53 +663,13 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         )
     }
 
-    private func syncOptionsCard() {
-        guard let card = optionsCardView else { return }
-        card.update(state: currentOptionsState())
-        if isOptionsCardVisible {
-            positionOptionsPanel(card: card)
-            updateOptionsPanelShadow()
-        }
-    }
-
-    private func positionOptionsPanel(card: ScreenRecordingOptionsCardView) {
-        let size = card.preferredSize()
-        let gap = Design.ScreenRecording.popoverAnchorGap
-        let edgeInset = Design.Space.s
-        let area = visibleScreenFrame.insetBy(dx: edgeInset, dy: edgeInset)
-        let buttonScreenRect = toolbarPanel.convertToScreen(optionsButton.convert(optionsButton.bounds, to: nil))
-        let preferredX = buttonScreenRect.midX - size.width / 2
-        let x = min(max(preferredX, area.minX), max(area.minX, area.maxX - size.width)).rounded()
-        let aboveY = toolbarPanel.frame.maxY + gap
-        let belowY = toolbarPanel.frame.minY - gap - size.height
-        let y: CGFloat
-        let arrowEdge: ScreenRecordingPopoverSurface.ArrowEdge
-        if aboveY + size.height <= area.maxY {
-            y = aboveY
-            arrowEdge = .bottom
-        } else if belowY >= area.minY {
-            y = belowY
-            arrowEdge = .top
-        } else {
-            y = min(max(aboveY, area.minY), max(area.minY, area.maxY - size.height))
-            arrowEdge = .bottom
-        }
-        card.updateArrow(edge: arrowEdge, centerX: buttonScreenRect.midX - x)
-        optionsPanel.setFrame(CGRect(origin: CGPoint(x: x, y: y.rounded()), size: size), display: true)
-    }
-
-    private func updateOptionsPanelShadow() {
-        guard isOptionsCardVisible, let card = optionsCardView else { return }
-        let bar = ScreenshotToolbarShadowBar(
-            frame: card.convert(card.shadowBodyFrame, to: nil),
-            cornerRadius: Design.ScreenshotEditor.toolbarRadius
-        )
-        optionsPanel.updateToolbarShadow(bars: [bar])
+    private func syncOptionsPopover() {
+        optionsPopoverController?.update(state: currentOptionsState())
     }
 
     private func setSystemAudioEnabled(_ enabled: Bool) {
         guard phase == .ready, selectedFormat == .mp4 else {
-            syncOptionsCard()
+            syncOptionsPopover()
             return
         }
         systemAudioEnabled = enabled
@@ -729,7 +678,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private func setMicrophoneEnabled(_ enabled: Bool) {
         guard phase == .ready, selectedFormat == .mp4 else {
-            syncOptionsCard()
+            syncOptionsPopover()
             return
         }
         if !enabled {
@@ -743,7 +692,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             microphoneEnabled = true
             applyPhaseUI()
         case .notDetermined:
-            closeOptionsCard()
+            closeOptionsPopover()
             Task { @MainActor [weak self] in
                 guard let self, !self.cleanedUp, self.phase == .ready else { return }
                 let granted = await self.withOverlaysSuspendedForAsyncPrompt {
@@ -756,7 +705,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             }
         case .denied, .restricted:
             microphoneEnabled = false
-            closeOptionsCard()
+            closeOptionsPopover()
             applyPhaseUI()
             promptOpenMicrophoneSettings()
         @unknown default:
@@ -781,7 +730,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     @objc private func startRequested() {
         switch phase {
         case .ready:
-            closeOptionsCard()
+            closeOptionsPopover()
             let countdownSeconds = preferences.countdownDuration.seconds
             if countdownSeconds > 0 {
                 beginCountdown(seconds: countdownSeconds)
@@ -888,7 +837,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func togglePause() {
         guard case .recording(let mic, let sys, let currentlyPaused) = phase else { return }
-        dismissConfirmCard(resumeIfNeeded: false)
+        dismissConfirmPopover(resumeIfNeeded: false)
         if currentlyPaused {
             segmentStartedUptime = ProcessInfo.processInfo.systemUptime
             isPaused = false
@@ -951,13 +900,23 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    /// Presents a compact floating confirmation card above the clicked toolbar button and pauses recording while open.
-    private func presentConfirmCard(for action: PendingConfirmAction) {
-        if pendingConfirmAction == action {
-            dismissConfirmCard(resumeIfNeeded: true)
+    /// Presents a native NSPopover confirmation above the clicked toolbar button and pauses recording while open.
+    private func presentConfirmPopover(for action: PendingConfirmAction) {
+        if pendingConfirmAction == action && confirmPopover?.isShown == true {
+            dismissConfirmPopover(resumeIfNeeded: true)
             return
         }
-        if pendingConfirmAction == nil, !isPaused {
+        let alreadyPausedByConfirm = confirmPausedRecording
+        if confirmPopover?.isShown == true {
+            // Switching between Discard and Restart popovers keeps the paused state intact.
+            confirmPausedRecording = false
+            confirmPopover?.performClose(nil)
+            confirmPopover = nil
+            confirmPopoverController = nil
+        }
+        if alreadyPausedByConfirm {
+            confirmPausedRecording = true
+        } else if !isPaused {
             activeElapsedSeconds += max(0, ProcessInfo.processInfo.systemUptime - segmentStartedUptime)
             confirmPausedRecording = true
             engine?.pause()
@@ -982,44 +941,41 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             confirmTitle = L10n.text("screenRecording.confirmRestart.confirm")
         }
 
-        let card: ScreenRecordingConfirmCardView
-        if let existing = confirmCardView {
-            existing.configure(
-                title: title,
-                message: message,
-                continueTitle: L10n.text("screenRecording.confirm.continue"),
-                confirmTitle: confirmTitle
-            )
-            card = existing
-        } else {
-            let created = ScreenRecordingConfirmCardView(
-                title: title,
-                message: message,
-                continueTitle: L10n.text("screenRecording.confirm.continue"),
-                confirmTitle: confirmTitle
-            )
-            created.onContinue = { [weak self] in
-                self?.dismissConfirmCard(resumeIfNeeded: true)
-            }
-            created.onConfirm = { [weak self] in
-                self?.executePendingConfirmAction()
-            }
-            confirmCardView = created
-            confirmPanel.contentView = created
-            card = created
+        let controller = ScreenRecordingConfirmPopoverController(
+            title: title,
+            message: message,
+            continueTitle: L10n.text("screenRecording.confirm.continue"),
+            confirmTitle: confirmTitle
+        )
+        controller.onContinue = { [weak self] in
+            self?.dismissConfirmPopover(resumeIfNeeded: true)
         }
+        controller.onConfirm = { [weak self] in
+            self?.executePendingConfirmAction()
+        }
+
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = controller
+
         pendingConfirmAction = action
-        positionConfirmPanel(card: card, anchor: confirmAnchorButton(for: action))
-        confirmPanel.orderFrontRegardless()
-        updateConfirmPanelShadow()
+        confirmPopoverController = controller
+        confirmPopover = popover
+        let anchor = confirmAnchorButton(for: action)
+        // NSButton is flipped, so .minY anchors the popover above the toolbar button with the arrow pointing down.
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
 
-    private func dismissConfirmCard(resumeIfNeeded: Bool) {
-        guard pendingConfirmAction != nil || confirmPanel.isVisible else { return }
+    private func dismissConfirmPopover(resumeIfNeeded: Bool) {
         let shouldResume = resumeIfNeeded && confirmPausedRecording && !isPaused && !cleanedUp && phase.isRecordingActive
         pendingConfirmAction = nil
         confirmPausedRecording = false
-        confirmPanel.orderOut(nil)
+        if let popover = confirmPopover, popover.isShown {
+            popover.performClose(nil)
+        }
+        confirmPopover = nil
+        confirmPopoverController = nil
         if shouldResume {
             segmentStartedUptime = ProcessInfo.processInfo.systemUptime
             engine?.resume()
@@ -1028,7 +984,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private func executePendingConfirmAction() {
         guard let action = pendingConfirmAction else { return }
-        dismissConfirmCard(resumeIfNeeded: false)
+        dismissConfirmPopover(resumeIfNeeded: false)
         switch action {
         case .discard:
             cancelAndClose()
@@ -1037,44 +993,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    private func positionConfirmPanel(card: ScreenRecordingConfirmCardView, anchor: NSView) {
-        let size = card.preferredSize()
-        let gap = Design.ScreenRecording.popoverAnchorGap
-        let edgeInset = Design.Space.s
-        let area = visibleScreenFrame.insetBy(dx: edgeInset, dy: edgeInset)
-        let anchorScreenRect = toolbarPanel.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-        let preferredX = anchorScreenRect.midX - size.width / 2
-        let x = min(max(preferredX, area.minX), max(area.minX, area.maxX - size.width)).rounded()
-        let aboveY = toolbarPanel.frame.maxY + gap
-        let belowY = toolbarPanel.frame.minY - gap - size.height
-        let y: CGFloat
-        let arrowEdge: ScreenRecordingPopoverSurface.ArrowEdge
-        if aboveY + size.height <= area.maxY {
-            y = aboveY
-            arrowEdge = .bottom
-        } else if belowY >= area.minY {
-            y = belowY
-            arrowEdge = .top
-        } else {
-            y = min(max(aboveY, area.minY), max(area.minY, area.maxY - size.height))
-            arrowEdge = .bottom
-        }
-        card.updateArrow(edge: arrowEdge, centerX: anchorScreenRect.midX - x)
-        confirmPanel.setFrame(CGRect(origin: CGPoint(x: x, y: y.rounded()), size: size), display: true)
-    }
-
-    private func updateConfirmPanelShadow() {
-        guard isConfirmCardVisible, let card = confirmCardView else { return }
-        let bar = ScreenshotToolbarShadowBar(
-            frame: card.convert(card.shadowBodyFrame, to: nil),
-            cornerRadius: Design.ScreenshotEditor.toolbarRadius
-        )
-        confirmPanel.updateToolbarShadow(bars: [bar])
-    }
-
     @objc private func restartRecording() {
         guard case .recording = phase else { return }
-        presentConfirmCard(for: .restart)
+        presentConfirmPopover(for: .restart)
     }
 
     private func performRestartRecording() {
@@ -1098,19 +1019,19 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func finishToPreview() {
         guard case .recording = phase else { return }
-        dismissConfirmCard(resumeIfNeeded: false)
+        dismissConfirmPopover(resumeIfNeeded: false)
         stopRecording(directDelivery: nil, lowDiskWarning: false)
     }
 
     private func handleLowDiskSpace() {
         guard case .recording = phase, !cleanedUp else { return }
-        dismissConfirmCard(resumeIfNeeded: false)
+        dismissConfirmPopover(resumeIfNeeded: false)
         stopRecording(directDelivery: nil, lowDiskWarning: true)
     }
 
     private func deliverDirectly(to target: ScreenshotDeliveryTarget, from button: NSView) {
         guard case .recording = phase, let coordinator = deliveryCoordinator else { return }
-        dismissConfirmCard(resumeIfNeeded: false)
+        dismissConfirmPopover(resumeIfNeeded: false)
         let request = coordinator.begin(target, from: button)
         pendingDeliveryRequest = request
         stopRecording(directDelivery: request, lowDiskWarning: false)
@@ -1186,7 +1107,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func cancelSession() {
         if phase.isRecordingActive {
-            presentConfirmCard(for: .discard)
+            presentConfirmPopover(for: .discard)
             return
         }
         cancelAndClose()
@@ -1228,8 +1149,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private func withOverlaysSuspendedForModal<T>(_ work: () -> T) -> T {
         let shouldRestore = !overlaysSuspended && (window?.isVisible ?? false)
         overlaysSuspended = true
-        closeOptionsCard()
-        dismissConfirmCard(resumeIfNeeded: false)
+        closeOptionsPopover()
+        dismissConfirmPopover(resumeIfNeeded: false)
         annotationColorWell.dismissSelection()
         window?.ignoresMouseEvents = true
         toolbarPanel.ignoresMouseEvents = true
@@ -1254,8 +1175,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private func withOverlaysSuspendedForAsyncPrompt<T>(_ work: () async -> T) async -> T {
         let shouldRestore = !overlaysSuspended && (window?.isVisible ?? false)
         overlaysSuspended = true
-        closeOptionsCard()
-        dismissConfirmCard(resumeIfNeeded: false)
+        closeOptionsPopover()
+        dismissConfirmPopover(resumeIfNeeded: false)
         annotationColorWell.dismissSelection()
         window?.ignoresMouseEvents = true
         toolbarPanel.ignoresMouseEvents = true
@@ -1297,12 +1218,12 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         )
 
         if !isReady {
-            closeOptionsCard()
+            closeOptionsPopover()
         }
         formatControl.isHidden = !isReady
         formatDivider.isHidden = !isReady
         optionsButton.isHidden = !isReady
-        optionsButton.state = isOptionsCardVisible ? .on : .off
+        optionsButton.state = isOptionsPopoverVisible ? .on : .off
         startButton.isHidden = !(isReady || countdownValue != nil)
 
         for (tool, button) in annotationToolButtons {
@@ -1350,7 +1271,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         statusSystemAudioBadge.setRecording(isRecording && !paused && systemAudioEnabled)
         statusMicBadge.setRecording(isRecording && !paused && microphoneEnabled)
 
-        syncOptionsCard()
+        syncOptionsPopover()
         updateButtonLabels()
         updateButtonStyling()
         updateStatusText()
@@ -1393,7 +1314,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         }
         startButton.image = Design.Icon.symbol("record.circle.fill", description: startTitle, tint: Design.ScreenRecording.accent)?
             .withSymbolConfiguration(.init(pointSize: Design.ScreenshotEditor.toolbarSymbolSize, weight: .regular))
-        optionsButton.state = isOptionsCardVisible ? .on : .off
+        optionsButton.state = isOptionsPopoverVisible ? .on : .off
         syncAnnotationControls()
     }
 
@@ -1452,14 +1373,6 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         )
         toolbarPanel.setFrame(finalToolbar, display: true)
         toolbar.updateShadow()
-        if isOptionsCardVisible, let card = optionsCardView {
-            positionOptionsPanel(card: card)
-            updateOptionsPanelShadow()
-        }
-        if let action = pendingConfirmAction, let card = confirmCardView {
-            positionConfirmPanel(card: card, anchor: confirmAnchorButton(for: action))
-            updateConfirmPanelShadow()
-        }
     }
 
     private func resizeStatusPanel() {
@@ -1541,8 +1454,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func cleanupMonitorsAndTimers() {
-        closeOptionsCard()
-        dismissConfirmCard(resumeIfNeeded: false)
+        closeOptionsPopover()
+        dismissConfirmPopover(resumeIfNeeded: false)
         annotationColorWell.dismissSelection()
         statusSystemAudioBadge.stopAnimation()
         statusMicBadge.stopAnimation()
@@ -1577,8 +1490,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func collectExcludedWindows(primary: NSWindow) -> Set<CGWindowID> {
-        let windows = [primary, toolbarPanel, statusPanel, optionsPanel, confirmPanel]
-            + [toolbarPanel, statusPanel, optionsPanel, confirmPanel].flatMap { $0.childWindows ?? [] }
+        let windows = [primary, toolbarPanel, statusPanel]
+            + [toolbarPanel, statusPanel].flatMap { $0.childWindows ?? [] }
         return Set(windows.compactMap { $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil })
     }
 }
