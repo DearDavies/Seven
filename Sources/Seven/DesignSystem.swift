@@ -419,11 +419,18 @@ enum Design {
             return base
         }
         static let optionsPopoverWidth: CGFloat = 264
-        static let optionsPopoverInset: CGFloat = 10
-        static let optionsCardSpacing: CGFloat = 8
-        static let optionsCardRadius: CGFloat = 12
+        static let optionsPopoverInset: CGFloat = 8
+        static let optionsCardSpacing: CGFloat = 6
+        static let optionsCardRadius: CGFloat = 14
         static let optionsCardPaddingH: CGFloat = 12
-        static let optionsCardPaddingV: CGFloat = 8
+        static let optionsCardPaddingV: CGFloat = 7
+        static let optionsLightCardOpacity: CGFloat = 0.92
+        static let optionsLightCardBorderOpacity: CGFloat = 0.42
+        static let optionsDarkCardOpacity: CGFloat = 0.68
+        static let optionsDarkCardLiftFraction: CGFloat = 0.08
+        static let optionsDarkCardLiftColor = NSColor.white
+        static let optionsDarkCardBorder = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.16)
+        static let optionsDarkCardDivider = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.11)
         static let optionsRowSpacing: CGFloat = 8
         static let optionsRowHeight: CGFloat = 26
         static let optionsRowIconWidth: CGFloat = 16
@@ -432,6 +439,7 @@ enum Design {
         static let optionsSwitchHeight: CGFloat = 18
         static let optionsSwitchKnobInset: CGFloat = 2
         static let optionsSwitchOffTrack = NSColor(srgbRed: 0.48, green: 0.48, blue: 0.52, alpha: 0.34)
+        static let optionsSwitchOffTrackDark = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
         static let optionsSwitchKnobFill = NSColor.white
         static let optionsSectionFont = NSFont.systemFont(ofSize: 12, weight: .medium)
         static let optionsCaptionFont = NSFont.systemFont(ofSize: 11.5, weight: .regular)
@@ -442,6 +450,8 @@ enum Design {
         static let confirmTitleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
         static let confirmButtonFont = NSFont.systemFont(ofSize: 12.5, weight: .medium)
         static let confirmSecondaryButtonFill = NSColor(srgbRed: 0.48, green: 0.48, blue: 0.52, alpha: 0.14)
+        static let confirmSecondaryButtonHoverDark = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.10)
+        static let confirmSecondaryButtonPressDark = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.18)
         static let audioBadgeSize = NSSize(width: 16, height: 15)
         static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         static let metadataFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)

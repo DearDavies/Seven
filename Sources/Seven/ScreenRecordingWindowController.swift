@@ -245,9 +245,16 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         self.palette = palette
         borderView.applyTheme(palette)
         statusLabel.textColor = palette.ink
+        let appearance = popoverAppearance(for: palette)
+        optionsPopover?.appearance = appearance
+        confirmPopover?.appearance = appearance
         updateButtonStyling()
         toolbar.updateShadow()
         updateStatusPanelShadow()
+    }
+
+    private func popoverAppearance(for palette: ThemePalette) -> NSAppearance? {
+        NSAppearance(named: palette.variant == .dark ? .darkAqua : .aqua)
     }
 
     func refreshInterfaceLanguage() {
@@ -611,6 +618,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
         let popover = NSPopover()
         popover.behavior = .transient
+        popover.appearance = popoverAppearance(for: palette)
         popover.delegate = self
         popover.contentViewController = controller
         controller.onPreferredSizeChanged = { [weak popover] size in
@@ -956,6 +964,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
         let popover = NSPopover()
         popover.behavior = .transient
+        popover.appearance = popoverAppearance(for: palette)
         popover.delegate = self
         popover.contentViewController = controller
 

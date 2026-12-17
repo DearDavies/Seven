@@ -106,9 +106,12 @@ final class ScreenRecordingOptionSwitch: NSControl, ThemeApplying {
         let knobSize = max(4, h - inset * 2)
         let knobX = isOn ? (w - inset - knobSize) : inset
 
+        let offTrackColor = palette.variant == .dark
+            ? Design.ScreenRecording.optionsSwitchOffTrackDark
+            : Design.ScreenRecording.optionsSwitchOffTrack
         let fillColor: CGColor = isOn
             ? palette.accent.cgColor
-            : Design.ScreenRecording.optionsSwitchOffTrack.cgColor
+            : offTrackColor.cgColor
 
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
@@ -126,6 +129,26 @@ final class ScreenRecordingOptionSwitch: NSControl, ThemeApplying {
     }
 }
 
+/// Resolves concentric popover card fill and hairline border for both light and dark Liquid Glass appearances.
+@MainActor
+private func screenRecordingPopoverCardColors(for palette: ThemePalette) -> (fill: NSColor, border: NSColor) {
+    if palette.variant == .dark {
+        let base = palette.surfaceRaised.usingColorSpace(.sRGB) ?? palette.surfaceRaised
+        let lifted = base.blended(
+            withFraction: Design.ScreenRecording.optionsDarkCardLiftFraction,
+            of: Design.ScreenRecording.optionsDarkCardLiftColor
+        ) ?? base
+        return (
+            fill: lifted.withAlphaComponent(Design.ScreenRecording.optionsDarkCardOpacity),
+            border: Design.ScreenRecording.optionsDarkCardBorder
+        )
+    }
+    return (
+        fill: palette.surfaceRaised.withAlphaComponent(Design.ScreenRecording.optionsLightCardOpacity),
+        border: palette.swatch.border.withAlphaComponent(Design.ScreenRecording.optionsLightCardBorderOpacity)
+    )
+}
+
 /// Rounded inner group card designed to sit concentrically inside a native macOS NSPopover.
 @MainActor
 private final class ScreenRecordingPopoverGroupCard: ThemedDrawingView {
@@ -135,19 +158,21 @@ private final class ScreenRecordingPopoverGroupCard: ThemedDrawingView {
         self.cornerRadius = cornerRadius
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .vertical)
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        theme.surfaceRaised.setFill()
+        let colors = screenRecordingPopoverCardColors(for: theme)
+        colors.fill.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
 
         let strokeWidth = 1 / (window?.backingScaleFactor ?? 1)
         let outlineBounds = bounds.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2)
         let outlineRadius = max(0, cornerRadius - strokeWidth / 2)
         let outline = NSBezierPath(roundedRect: outlineBounds, xRadius: outlineRadius, yRadius: outlineRadius)
-        theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
+        colors.border.setStroke()
         outline.lineWidth = strokeWidth
         outline.stroke()
     }
@@ -166,7 +191,10 @@ private final class ScreenRecordingPopoverRowDivider: ThemedDrawingView {
 
     override func draw(_ dirtyRect: NSRect) {
         let thickness = 1 / (window?.backingScaleFactor ?? 1)
-        theme.separator.setFill()
+        let dividerColor = theme.variant == .dark
+            ? Design.ScreenRecording.optionsDarkCardDivider
+            : theme.separator
+        dividerColor.setFill()
         NSRect(x: 0, y: (bounds.height - thickness) / 2, width: bounds.width, height: thickness).fill()
     }
 }
@@ -200,6 +228,7 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
     private var audioRowDivider: NSView?
     private var microphoneRow: NSStackView?
     private var gifAudioRow: NSStackView?
+    private var audioCardShowsMP4Rows: Bool?
 
     private let systemAudioIcon = NSImageView()
     private let systemAudioLabel = NSTextField(labelWithString: "")
@@ -275,7 +304,7 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
             self?.onToggleKeystrokes?(enabled)
         }
 
-        // Card 1: Audio (or compact GIF muted note).
+        // Card 1: Audio (rows are swapped per format so hidden rows never inflate card height).
         let sysRow = makeToggleRow(icon: systemAudioIcon, label: systemAudioLabel, toggle: systemAudioSwitch)
         let micRow = makeToggleRow(icon: microphoneIcon, label: microphoneLabel, toggle: microphoneSwitch)
         let audioDivider = makeInsetDivider()
@@ -285,7 +314,7 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
         microphoneRow = micRow
         gifAudioRow = gifRow
 
-        populateCard(audioCard, stack: audioCardStack, views: [sysRow, audioDivider, micRow, gifRow])
+        populateCard(audioCard, stack: audioCardStack, views: [])
 
         // Card 2: Visual Aids.
         let rippleRow = makeToggleRow(icon: clickRippleIcon, label: clickRippleLabel, toggle: clickRippleSwitch)
@@ -326,7 +355,7 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
 
         view = root
         ThemeManager.shared.register(self)
-        refreshInterfaceLanguage()
+        applyLocalizedStrings()
         syncControls()
         updatePreferredSize()
     }
@@ -349,6 +378,13 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
     }
 
     func refreshInterfaceLanguage() {
+        applyLocalizedStrings()
+        if isViewLoaded {
+            updatePreferredSize()
+        }
+    }
+
+    private func applyLocalizedStrings() {
         audioCard.setAccessibilityLabel(L10n.text("screenRecording.options.audio"))
         visualsCard.setAccessibilityLabel(L10n.text("screenRecording.options.visuals"))
         countdownCard.setAccessibilityLabel(L10n.text("screenRecording.countdown"))
@@ -375,17 +411,27 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
         clickRippleSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsClickRipple"))
         keystrokesSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsKeystrokes"))
         updateIcons()
-        if isViewLoaded {
-            updatePreferredSize()
+    }
+
+    private func syncAudioCardRows(allowsAudio: Bool) {
+        guard audioCardShowsMP4Rows != allowsAudio else { return }
+        audioCardShowsMP4Rows = allowsAudio
+        for subview in audioCardStack.arrangedSubviews {
+            audioCardStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        if allowsAudio {
+            if let systemAudioRow { audioCardStack.addArrangedSubview(systemAudioRow) }
+            if let audioRowDivider { audioCardStack.addArrangedSubview(audioRowDivider) }
+            if let microphoneRow { audioCardStack.addArrangedSubview(microphoneRow) }
+        } else if let gifAudioRow {
+            audioCardStack.addArrangedSubview(gifAudioRow)
         }
     }
 
     private func syncControls() {
         let allowsAudio = state.format == .mp4
-        systemAudioRow?.isHidden = !allowsAudio
-        audioRowDivider?.isHidden = !allowsAudio
-        microphoneRow?.isHidden = !allowsAudio
-        gifAudioRow?.isHidden = allowsAudio
+        syncAudioCardRows(allowsAudio: allowsAudio)
 
         systemAudioSwitch.isEnabled = allowsAudio
         microphoneSwitch.isEnabled = allowsAudio
@@ -709,12 +755,20 @@ private final class ScreenRecordingConfirmActionButton: NSControl, ThemeApplying
             fill.setFill()
             path.fill()
         } else {
-            palette.surfaceRaised.setFill()
+            let colors = screenRecordingPopoverCardColors(for: palette)
+            colors.fill.setFill()
             path.fill()
             if pressed || hovering {
-                let overlay = pressed
-                    ? Design.ScreenRecording.confirmSecondaryButtonFill.withAlphaComponent(0.24)
-                    : Design.ScreenRecording.confirmSecondaryButtonFill
+                let overlay: NSColor
+                if palette.variant == .dark {
+                    overlay = pressed
+                        ? Design.ScreenRecording.confirmSecondaryButtonPressDark
+                        : Design.ScreenRecording.confirmSecondaryButtonHoverDark
+                } else {
+                    overlay = pressed
+                        ? Design.ScreenRecording.confirmSecondaryButtonFill.withAlphaComponent(0.24)
+                        : Design.ScreenRecording.confirmSecondaryButtonFill
+                }
                 overlay.setFill()
                 path.fill()
             }
@@ -724,7 +778,7 @@ private final class ScreenRecordingConfirmActionButton: NSControl, ThemeApplying
                 xRadius: max(0, radius - strokeWidth / 2),
                 yRadius: max(0, radius - strokeWidth / 2)
             )
-            palette.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
+            colors.border.setStroke()
             outline.lineWidth = strokeWidth
             outline.stroke()
         }
