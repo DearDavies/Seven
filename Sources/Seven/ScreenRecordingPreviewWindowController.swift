@@ -170,7 +170,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         formatBadge.applyTheme(palette)
         playButton.applyTheme(palette)
         trimBar.applyTheme(palette)
-        copyButton.state = .on
     }
 
     func refreshInterfaceLanguage() {
@@ -338,7 +337,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         saveButton.action = #selector(saveClicked)
         copyButton.target = self
         copyButton.action = #selector(copyClicked)
-        copyButton.state = .on
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
 
@@ -737,7 +735,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         shareButton.isEnabled = enabled
         saveButton.isEnabled = enabled
         copyButton.isEnabled = enabled
-        copyButton.state = .on
         closeButton.isEnabled = enabled
     }
 
