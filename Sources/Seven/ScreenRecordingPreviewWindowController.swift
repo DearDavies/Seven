@@ -3,7 +3,7 @@ import AVFoundation
 import CoreGraphics
 import QuartzCore
 
-/// In-place preview with QuickTime-style head/tail trimming, SF Symbol play/pause animation, drag-out, and quick delivery.
+/// Resizable native preview window with a distinct header bar, framed video stage, QuickTime-style trim console, and delivery bar.
 @MainActor
 final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindowDelegate, ThemeApplying {
     let clip: ScreenRecordingClip
@@ -17,6 +17,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private var currentTime: Double = 0
     private var isPlaying = false
     private var cleanedUp = false
+    private var toolbarVariant: ThemeVariant?
 
     private let player: AVPlayer
     private var timeObserver: Any?
@@ -29,22 +30,29 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private var deliveryTargets: [ScreenshotDeliveryTarget] = []
     private weak var deliveryCoordinator: ScreenshotDeliveryCoordinator?
 
-    private let surface = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
-    private let videoContainer: ScreenRecordingVideoStageView
+    private let rootContainer = ScreenRecordingPreviewSurfaceView(role: .window)
+    private let headerBar = ScreenRecordingPreviewSurfaceView(role: .chrome)
+    private let headerDivider = ScreenRecordingPreviewHairlineView()
+    private let videoStage: ScreenRecordingVideoStageView
+    private let consoleDivider = ScreenRecordingPreviewHairlineView()
+    private let bottomConsole = ScreenRecordingPreviewSurfaceView(role: .chrome)
+    private let actionDivider = ScreenRecordingPreviewHairlineView()
+
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let formatBadge = ScreenRecordingFormatBadgeView()
+    private let sizeSpinner = NSProgressIndicator()
+    private let fileStatsLabel = NSTextField(labelWithString: "")
+    private let qualityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+
+    private let trimRangeLabel = NSTextField(labelWithString: "")
+    private let playheadLabel = NSTextField(labelWithString: "")
     private let playButton = ScreenRecordingPlayPauseButton()
     private let trimBar = ScreenRecordingTrimBar()
-    private let trimRangeLabel = NSTextField(labelWithString: "")
-    private let trimInfoLabel = NSTextField(labelWithString: "")
-    private let sizeSpinner = NSProgressIndicator()
 
-    private let formatBadgeLabel = NSTextField(labelWithString: "")
-    private let qualityPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let deliveryButtons = ScreenshotDeliveryButtons()
-    private let deliveryDivider = ScreenshotToolbarDivider()
-    private let shareButton: ScreenshotToolbarButton
-    private let saveButton: ScreenshotToolbarButton
-    private let copyButton: ScreenshotToolbarButton
-    private let closeButton: ScreenshotToolbarButton
+    private let shareButton = ScreenRecordingPreviewActionButton(symbol: "square.and.arrow.up", emphasis: .secondary)
+    private let saveButton = ScreenRecordingPreviewActionButton(symbol: "square.and.arrow.down", emphasis: .secondary)
+    private let copyButton = ScreenRecordingPreviewActionButton(symbol: "checkmark", emphasis: .primary)
 
     private var palette = ThemePalette.system
 
@@ -64,56 +72,30 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
         let item = AVPlayerItem(url: clip.fileURL)
         self.player = AVPlayer(playerItem: item)
-        self.videoContainer = ScreenRecordingVideoStageView(player: player)
-
-        self.shareButton = ScreenshotToolbarButton(
-            symbol: "square.and.arrow.up",
-            title: L10n.text("share"),
-            target: nil,
-            action: nil
-        )
-        self.saveButton = ScreenshotToolbarButton(
-            symbol: "square.and.arrow.down",
-            title: L10n.text("save"),
-            target: nil,
-            action: nil
-        )
-        self.copyButton = ScreenshotToolbarButton(
-            symbol: "checkmark",
-            title: L10n.text("copy"),
-            target: nil,
-            action: nil
-        )
-        self.closeButton = ScreenshotToolbarButton(
-            symbol: "xmark",
-            title: L10n.text("close"),
-            target: nil,
-            action: nil
-        )
+        self.videoStage = ScreenRecordingVideoStageView(player: player, pixelSize: clip.pixelSize)
 
         let frame = Self.initialWindowFrame(for: clip)
-        let panel = ScreenshotEditorToolsPanel(
+        let window = NSWindow(
             contentRect: frame,
-            styleMask: [.borderless, .nonactivatingPanel],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
-        panel.title = L10n.text("screenRecording.previewTitle")
-        panel.isReleasedWhenClosed = false
-        panel.animationBehavior = .none
-        panel.level = ScreenshotPresentation.overlayLevel
-        panel.isOpaque = false
-        panel.backgroundColor = ThemePalette.clear
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isMovableByWindowBackground = true
-        panel.becomesKeyOnlyIfNeeded = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.title = L10n.text("screenRecording.previewTitle")
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        window.contentMinSize = NSSize(
+            width: Design.ScreenRecording.previewMinimumWidth,
+            height: Design.ScreenRecording.previewMinimumHeight
+        )
 
-        super.init(window: panel)
-        panel.delegate = self
+        super.init(window: window)
+        window.delegate = self
 
-        setupUI(in: panel)
+        setupUI(in: window)
         setupPlayback()
         ThemeManager.shared.register(self)
         refreshInterfaceLanguage()
@@ -129,9 +111,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         deliveryButtons.setTargets(targets) { [weak self] target, button in
             self?.deliver(to: target, from: button)
         }
-        let hasTargets = !targets.isEmpty
-        deliveryButtons.isHidden = !hasTargets
-        deliveryDivider.isHidden = !hasTargets
+        deliveryButtons.isHidden = targets.isEmpty
     }
 
     override func showWindow(_ sender: Any?) {
@@ -139,7 +119,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         window?.makeKeyAndOrderFront(nil)
         installKeyMonitor()
         player.isMuted = format == .gif
-        // Start paused on the first frame; the user plays explicitly via the left button, video click, or Space.
+        // Start paused on the first frame; the user plays explicitly via the play button, video click, or Space.
         isPlaying = false
         player.pause()
         seek(to: trim.start)
@@ -148,27 +128,68 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
+        if let window {
+            window.backgroundColor = palette.windowBackground
+            if #available(macOS 26, *) {
+                let usesThemeSurface = palette.usesThemedTitlebar
+                let appearanceChanged = toolbarVariant != palette.variant
+                toolbarVariant = palette.variant
+                if usesThemeSurface, window.titlebarAppearsTransparent, appearanceChanged {
+                    // Let AppKit refresh the native glass material after propagating the new appearance.
+                    window.titlebarAppearsTransparent = false
+                    let variant = palette.variant
+                    DispatchQueue.main.async { [weak self, weak window] in
+                        guard let self, self.toolbarVariant == variant, ThemeManager.shared.palette.usesThemedTitlebar else { return }
+                        window?.titlebarAppearsTransparent = true
+                    }
+                } else {
+                    window.titlebarAppearsTransparent = usesThemeSurface
+                }
+            } else {
+                window.titlebarAppearsTransparent = true
+            }
+        }
+        titleLabel.textColor = palette.ink
+        fileStatsLabel.textColor = palette.inkSecondary
         trimRangeLabel.textColor = palette.inkSecondary
-        trimInfoLabel.textColor = palette.inkSecondary
-        formatBadgeLabel.textColor = palette.inkSecondary
+        playheadLabel.textColor = palette.inkSecondary
+        formatBadge.applyTheme(palette)
+        videoStage.applyTheme(palette)
         playButton.applyTheme(palette)
         trimBar.applyTheme(palette)
+        shareButton.applyTheme(palette)
+        saveButton.applyTheme(palette)
+        copyButton.applyTheme(palette)
     }
 
     func refreshInterfaceLanguage() {
-        window?.title = L10n.text("screenRecording.previewTitle")
-        shareButton.updateLocalizedLabel(L10n.text("share"))
-        saveButton.updateLocalizedLabel(L10n.text("save"))
-        copyButton.updateLocalizedLabel(L10n.text("copy"))
-        closeButton.updateLocalizedLabel(L10n.text("close"))
-        formatBadgeLabel.stringValue = format.title
+        let title = L10n.text("screenRecording.previewTitle")
+        window?.title = title
+        titleLabel.stringValue = title
+        formatBadge.text = format.title
         qualityPopup.setAccessibilityLabel(
             format == .gif ? L10n.text("screenRecording.gifQuality") : L10n.text("screenRecording.mp4Quality")
         )
+        shareButton.configure(title: L10n.text("share"), toolTip: L10n.text("share"))
+        saveButton.configure(title: L10n.text("save"), toolTip: "\(L10n.text("save")) (⌘S)")
+        copyButton.configure(title: L10n.text("copy"), toolTip: "\(L10n.text("copy")) (⌘C)")
         playButton.refreshAccessibility(isPlaying: isPlaying)
         deliveryButtons.refresh()
         rebuildQualityMenu()
         updateMetadataDisplay(artifact: exportCache[currentRequest], loading: exportTask != nil)
+    }
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        let minimum = sender.frameRect(
+            forContentRect: NSRect(
+                origin: .zero,
+                size: NSSize(
+                    width: Design.ScreenRecording.previewMinimumWidth,
+                    height: Design.ScreenRecording.previewMinimumHeight
+                )
+            )
+        ).size
+        return NSSize(width: max(frameSize.width, minimum.width), height: max(frameSize.height, minimum.height))
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -181,65 +202,95 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     static func initialWindowFrame(for clip: ScreenRecordingClip) -> CGRect {
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(clip.captureRect) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? clip.screenFrame
-        let chromeHeight = Design.Space.s * 5
+        let trimSectionHeight = Design.ScreenRecording.previewConsolePaddingV * 2
             + Design.ScreenRecording.trimMetaRowHeight
+            + Design.Space.xs
             + Design.ScreenRecording.trimBarHeight
-            + Design.ScreenRecording.previewControlsHeight
-            + Design.Space.l
-        let inset = Design.ScreenRecording.previewEdgeInset
-        let maxWidth = max(Design.ScreenRecording.previewMinimumWidth, visible.width - inset * 2)
-        let maxHeight = max(Design.ScreenRecording.previewMinimumHeight + chromeHeight, visible.height - inset * 2)
+        let chromeHeight = Design.ScreenRecording.previewHeaderHeight
+            + trimSectionHeight
+            + Design.ScreenRecording.previewActionBarHeight
+            + 3
+        let stagePadding = Design.ScreenRecording.previewStageInset * 2
+        let edgeInset = Design.ScreenRecording.previewEdgeInset
+
+        let maxWidth = max(Design.ScreenRecording.previewMinimumWidth, visible.width - edgeInset * 2)
+        let maxHeight = max(Design.ScreenRecording.previewMinimumHeight, visible.height - edgeInset * 2)
+        let maxStageWidth = max(240, maxWidth - stagePadding)
+        let maxStageHeight = max(Design.ScreenRecording.previewMinimumStageHeight, maxHeight - chromeHeight - stagePadding)
 
         let aspect = clip.pixelSize.height > 0 ? (clip.pixelSize.width / clip.pixelSize.height) : 16.0 / 9.0
-        var videoWidth = max(clip.captureRect.width, Design.ScreenRecording.previewMinimumWidth - Design.Space.s * 2)
+        var videoWidth = max(clip.captureRect.width, Design.ScreenRecording.previewMinimumWidth - stagePadding)
         var videoHeight = videoWidth / max(0.25, aspect)
 
-        let maxVideoWidth = maxWidth - Design.Space.s * 2
-        let maxVideoHeight = max(Design.ScreenRecording.previewMinimumHeight, maxHeight - chromeHeight)
-        if videoWidth > maxVideoWidth {
-            videoWidth = maxVideoWidth
+        if videoWidth > maxStageWidth {
+            videoWidth = maxStageWidth
             videoHeight = videoWidth / max(0.25, aspect)
         }
-        if videoHeight > maxVideoHeight {
-            videoHeight = maxVideoHeight
+        if videoHeight > maxStageHeight {
+            videoHeight = maxStageHeight
             videoWidth = videoHeight * max(0.25, aspect)
         }
-        let width = min(maxWidth, max(Design.ScreenRecording.previewMinimumWidth, videoWidth + Design.Space.s * 2))
-        let height = min(maxHeight, videoHeight + chromeHeight)
+
+        let width = min(maxWidth, max(Design.ScreenRecording.previewMinimumWidth, videoWidth + stagePadding))
+        let height = min(
+            maxHeight,
+            max(Design.ScreenRecording.previewMinimumHeight, max(videoHeight, Design.ScreenRecording.previewMinimumStageHeight) + stagePadding + chromeHeight)
+        )
 
         let centeredX = clip.captureRect.midX - width / 2
         let centeredY = clip.captureRect.midY - height / 2
-        let x = min(max(centeredX, visible.minX + inset), visible.maxX - width - inset)
-        let y = min(max(centeredY, visible.minY + inset), visible.maxY - height - inset)
+        let x = min(max(centeredX, visible.minX + edgeInset), visible.maxX - width - edgeInset)
+        let y = min(max(centeredY, visible.minY + edgeInset), visible.maxY - height - edgeInset)
         return CGRect(x: x.rounded(), y: y.rounded(), width: width.rounded(), height: height.rounded())
     }
 
-    private func setupUI(in panel: NSPanel) {
-        let root = NSStackView()
-        root.orientation = .vertical
-        root.alignment = .leading
-        root.spacing = Design.Space.s
-        root.translatesAutoresizingMaskIntoConstraints = false
+    private func setupUI(in window: NSWindow) {
+        rootContainer.translatesAutoresizingMaskIntoConstraints = false
 
-        videoContainer.translatesAutoresizingMaskIntoConstraints = false
-        videoContainer.onTogglePlay = { [weak self] in self?.togglePlayPause() }
-        videoContainer.dragFileProvider = { [weak self] in self?.prepareStagedDragFile() }
-        videoContainer.setContentHuggingPriority(.defaultLow, for: .vertical)
-        videoContainer.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        setupHeaderBar()
+        setupVideoStage()
+        setupBottomConsole()
 
-        // Independent metadata row above the trim bar so changing size text never shifts the timeline.
-        let trimMetaRow = NSStackView()
-        trimMetaRow.orientation = .horizontal
-        trimMetaRow.alignment = .centerY
-        trimMetaRow.spacing = Design.Space.xs
-        trimMetaRow.translatesAutoresizingMaskIntoConstraints = false
+        for view in [headerBar, headerDivider, videoStage, consoleDivider, bottomConsole] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            rootContainer.addSubview(view)
+        }
 
-        trimRangeLabel.font = Design.ScreenRecording.metadataFont
-        trimRangeLabel.alignment = .left
-        trimRangeLabel.lineBreakMode = .byTruncatingTail
+        NSLayoutConstraint.activate([
+            rootContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: Design.ScreenRecording.previewMinimumWidth),
+            rootContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: Design.ScreenRecording.previewMinimumHeight),
 
-        let metaSpacer = NSView()
-        metaSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            headerBar.topAnchor.constraint(equalTo: rootContainer.topAnchor),
+            headerBar.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
+            headerBar.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
+            headerBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewHeaderHeight),
+
+            headerDivider.topAnchor.constraint(equalTo: headerBar.bottomAnchor),
+            headerDivider.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
+            headerDivider.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
+
+            videoStage.topAnchor.constraint(equalTo: headerDivider.bottomAnchor),
+            videoStage.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
+            videoStage.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
+            videoStage.heightAnchor.constraint(greaterThanOrEqualToConstant: Design.ScreenRecording.previewMinimumStageHeight),
+
+            consoleDivider.topAnchor.constraint(equalTo: videoStage.bottomAnchor),
+            consoleDivider.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
+            consoleDivider.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
+
+            bottomConsole.topAnchor.constraint(equalTo: consoleDivider.bottomAnchor),
+            bottomConsole.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
+            bottomConsole.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
+            bottomConsole.bottomAnchor.constraint(equalTo: rootContainer.bottomAnchor)
+        ])
+
+        window.contentView = rootContainer
+    }
+
+    private func setupHeaderBar() {
+        titleLabel.font = Design.ScreenRecording.previewTitleFont
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         sizeSpinner.style = .spinning
         sizeSpinner.controlSize = .small
@@ -247,21 +298,73 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         sizeSpinner.widthAnchor.constraint(equalToConstant: Design.Icon.action).isActive = true
         sizeSpinner.heightAnchor.constraint(equalToConstant: Design.Icon.action).isActive = true
 
-        trimInfoLabel.font = Design.ScreenRecording.metadataFont
-        trimInfoLabel.alignment = .right
-        trimInfoLabel.lineBreakMode = .byTruncatingTail
+        fileStatsLabel.font = Design.ScreenRecording.metadataFont
+        fileStatsLabel.alignment = .right
+        fileStatsLabel.lineBreakMode = .byTruncatingTail
+        fileStatsLabel.setContentHuggingPriority(.required, for: .horizontal)
 
-        trimMetaRow.addArrangedSubview(trimRangeLabel)
-        trimMetaRow.addArrangedSubview(metaSpacer)
-        trimMetaRow.addArrangedSubview(sizeSpinner)
-        trimMetaRow.addArrangedSubview(trimInfoLabel)
+        qualityPopup.controlSize = .small
+        qualityPopup.target = self
+        qualityPopup.action = #selector(qualityChanged)
+        qualityPopup.setContentHuggingPriority(.required, for: .horizontal)
 
-        // QuickTime-style trim bar row: left play/pause button + full-width filmstrip timeline.
-        let trimRow = NSStackView()
-        trimRow.orientation = .horizontal
-        trimRow.alignment = .centerY
-        trimRow.spacing = Design.Space.s
-        trimRow.translatesAutoresizingMaskIntoConstraints = false
+        let leftGroup = NSStackView(views: [titleLabel, formatBadge])
+        leftGroup.orientation = .horizontal
+        leftGroup.alignment = .centerY
+        leftGroup.spacing = Design.Space.s
+        leftGroup.translatesAutoresizingMaskIntoConstraints = false
+
+        let rightGroup = NSStackView(views: [sizeSpinner, fileStatsLabel, qualityPopup])
+        rightGroup.orientation = .horizontal
+        rightGroup.alignment = .centerY
+        rightGroup.spacing = Design.Space.s
+        rightGroup.translatesAutoresizingMaskIntoConstraints = false
+
+        headerBar.addSubview(leftGroup)
+        headerBar.addSubview(rightGroup)
+
+        NSLayoutConstraint.activate([
+            leftGroup.leadingAnchor.constraint(
+                equalTo: headerBar.leadingAnchor,
+                constant: Design.ScreenRecording.previewHeaderTrafficLightInset
+            ),
+            leftGroup.centerYAnchor.constraint(equalTo: headerBar.centerYAnchor),
+            rightGroup.trailingAnchor.constraint(
+                equalTo: headerBar.trailingAnchor,
+                constant: -Design.ScreenRecording.previewConsolePaddingH
+            ),
+            rightGroup.centerYAnchor.constraint(equalTo: headerBar.centerYAnchor),
+            leftGroup.trailingAnchor.constraint(lessThanOrEqualTo: rightGroup.leadingAnchor, constant: -Design.Space.m)
+        ])
+    }
+
+    private func setupVideoStage() {
+        videoStage.onTogglePlay = { [weak self] in self?.togglePlayPause() }
+        videoStage.setContentHuggingPriority(.defaultLow, for: .vertical)
+        videoStage.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    }
+
+    private func setupBottomConsole() {
+        let padH = Design.ScreenRecording.previewConsolePaddingH
+        let padV = Design.ScreenRecording.previewConsolePaddingV
+
+        // Section 3A: Trimming & Playback.
+        trimRangeLabel.font = Design.ScreenRecording.metadataFont
+        trimRangeLabel.alignment = .left
+        trimRangeLabel.lineBreakMode = .byTruncatingTail
+
+        playheadLabel.font = Design.ScreenRecording.metadataFont
+        playheadLabel.alignment = .right
+        playheadLabel.lineBreakMode = .byTruncatingTail
+
+        let metaSpacer = NSView()
+        metaSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let trimMetaRow = NSStackView(views: [trimRangeLabel, metaSpacer, playheadLabel])
+        trimMetaRow.orientation = .horizontal
+        trimMetaRow.alignment = .centerY
+        trimMetaRow.spacing = Design.Space.s
+        trimMetaRow.translatesAutoresizingMaskIntoConstraints = false
 
         playButton.translatesAutoresizingMaskIntoConstraints = false
         playButton.onToggle = { [weak self] in self?.togglePlayPause() }
@@ -281,72 +384,54 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             self?.seek(to: seconds)
         }
 
-        trimRow.addArrangedSubview(playButton)
-        trimRow.addArrangedSubview(trimBar)
+        let trimRow = NSStackView(views: [playButton, trimBar])
+        trimRow.orientation = .horizontal
+        trimRow.alignment = .centerY
+        trimRow.spacing = Design.Space.m
+        trimRow.translatesAutoresizingMaskIntoConstraints = false
 
-        // Bottom controls row (format is locked to what was chosen before recording).
-        let controlsRow = NSStackView()
-        controlsRow.orientation = .horizontal
-        controlsRow.alignment = .centerY
-        controlsRow.spacing = Design.ScreenRecording.controlSpacing
-        controlsRow.translatesAutoresizingMaskIntoConstraints = false
-
-        formatBadgeLabel.font = Design.ScreenRecording.timerFont
-        formatBadgeLabel.stringValue = format.title
-
-        qualityPopup.controlSize = .small
-        qualityPopup.target = self
-        qualityPopup.action = #selector(qualityChanged)
-
-        shareButton.target = self
-        shareButton.action = #selector(shareClicked)
-        saveButton.target = self
-        saveButton.action = #selector(saveClicked)
-        copyButton.target = self
-        copyButton.action = #selector(copyClicked)
-        closeButton.target = self
-        closeButton.action = #selector(closeClicked)
-
-        deliveryDivider.boxType = .separator
-        deliveryDivider.widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerWidth).isActive = true
-        deliveryDivider.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerHeight).isActive = true
-        deliveryDivider.isHidden = true
+        // Section 3B: Delivery & Export Actions.
         deliveryButtons.isHidden = true
+        shareButton.onPress = { [weak self] in self?.shareClicked() }
+        saveButton.onPress = { [weak self] in self?.saveClicked() }
+        copyButton.onPress = { [weak self] in self?.copyClicked() }
 
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let actionSpacer = NSView()
+        actionSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        for view in [
-            formatBadgeLabel, qualityPopup,
-            spacer,
-            deliveryButtons, deliveryDivider,
-            shareButton, saveButton, copyButton, closeButton
-        ] {
-            controlsRow.addArrangedSubview(view)
+        let actionsStack = NSStackView(views: [deliveryButtons, actionSpacer, shareButton, saveButton, copyButton])
+        actionsStack.orientation = .horizontal
+        actionsStack.alignment = .centerY
+        actionsStack.spacing = Design.ScreenRecording.previewActionButtonSpacing
+        actionsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        actionDivider.translatesAutoresizingMaskIntoConstraints = false
+
+        for subview in [trimMetaRow, trimRow, actionDivider, actionsStack] {
+            bottomConsole.addSubview(subview)
         }
 
-        root.addArrangedSubview(videoContainer)
-        root.addArrangedSubview(trimMetaRow)
-        root.addArrangedSubview(trimRow)
-        root.addArrangedSubview(controlsRow)
-        root.setCustomSpacing(Design.Space.xs, after: trimMetaRow)
-
-        surface.addSubview(root)
         NSLayoutConstraint.activate([
-            root.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: Design.Space.s),
-            root.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -Design.Space.s),
-            root.topAnchor.constraint(equalTo: surface.topAnchor, constant: Design.Space.s),
-            root.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -Design.Space.s),
-            videoContainer.widthAnchor.constraint(equalTo: root.widthAnchor),
-            trimMetaRow.widthAnchor.constraint(equalTo: root.widthAnchor),
+            trimMetaRow.topAnchor.constraint(equalTo: bottomConsole.topAnchor, constant: padV),
+            trimMetaRow.leadingAnchor.constraint(equalTo: bottomConsole.leadingAnchor, constant: padH),
+            trimMetaRow.trailingAnchor.constraint(equalTo: bottomConsole.trailingAnchor, constant: -padH),
             trimMetaRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimMetaRowHeight),
-            trimRow.widthAnchor.constraint(equalTo: root.widthAnchor),
-            trimBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight),
-            controlsRow.widthAnchor.constraint(equalTo: root.widthAnchor),
-            controlsRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewControlsHeight)
-        ])
 
-        panel.contentView = surface
+            trimRow.topAnchor.constraint(equalTo: trimMetaRow.bottomAnchor, constant: Design.Space.xs),
+            trimRow.leadingAnchor.constraint(equalTo: bottomConsole.leadingAnchor, constant: padH),
+            trimRow.trailingAnchor.constraint(equalTo: bottomConsole.trailingAnchor, constant: -padH),
+            trimBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight),
+
+            actionDivider.topAnchor.constraint(equalTo: trimRow.bottomAnchor, constant: padV),
+            actionDivider.leadingAnchor.constraint(equalTo: bottomConsole.leadingAnchor, constant: padH),
+            actionDivider.trailingAnchor.constraint(equalTo: bottomConsole.trailingAnchor, constant: -padH),
+
+            actionsStack.topAnchor.constraint(equalTo: actionDivider.bottomAnchor),
+            actionsStack.leadingAnchor.constraint(equalTo: bottomConsole.leadingAnchor, constant: padH),
+            actionsStack.trailingAnchor.constraint(equalTo: bottomConsole.trailingAnchor, constant: -padH),
+            actionsStack.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewActionBarHeight),
+            actionsStack.bottomAnchor.constraint(equalTo: bottomConsole.bottomAnchor)
+        ])
     }
 
     private func rebuildQualityMenu() {
@@ -382,6 +467,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
                 guard seconds.isFinite else { return }
                 self.currentTime = seconds
                 self.trimBar.playheadSeconds = seconds
+                self.playheadLabel.stringValue = ScreenRecordingFormatting.preciseClockText(seconds: seconds)
                 if self.isPlaying && seconds >= self.trim.end - 0.02 {
                     self.stopAtTrimEnd()
                 }
@@ -425,6 +511,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let clamped = min(max(0, seconds), clip.seconds)
         currentTime = clamped
         trimBar.playheadSeconds = clamped
+        playheadLabel.stringValue = ScreenRecordingFormatting.preciseClockText(seconds: clamped)
         let target = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
     }
@@ -530,28 +617,22 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let startText = ScreenRecordingFormatting.preciseClockText(seconds: trim.start)
         let endText = ScreenRecordingFormatting.preciseClockText(seconds: trim.end)
         trimRangeLabel.stringValue = "\(startText) – \(endText)"
+        playheadLabel.stringValue = ScreenRecordingFormatting.preciseClockText(seconds: currentTime)
         let durationText = ScreenRecordingFormatting.preciseClockText(seconds: trim.length)
         if loading {
             sizeSpinner.isHidden = false
             sizeSpinner.startAnimation(nil)
-            trimInfoLabel.stringValue = durationText
+            fileStatsLabel.stringValue = durationText
         } else {
             sizeSpinner.stopAnimation(nil)
             sizeSpinner.isHidden = true
             if let artifact {
                 let sizeText = ScreenRecordingFormatting.byteSizeText(artifact.byteSize)
-                trimInfoLabel.stringValue = "\(durationText) · \(sizeText)"
+                fileStatsLabel.stringValue = "\(durationText) · \(sizeText)"
             } else {
-                trimInfoLabel.stringValue = durationText
+                fileStatsLabel.stringValue = durationText
             }
         }
-    }
-
-    /// Supplies a staged file URL for drag-out. Uses the cached export immediately when ready.
-    private func prepareStagedDragFile() -> ScreenRecordingStagedFile? {
-        guard let artifact = exportCache[currentRequest] else { return nil }
-        let filename = ScreenRecordingFormatting.defaultFilename(format: artifact.format)
-        return try? ScreenRecordingTemporaryStore.stageForDelivery(source: artifact.url, filename: filename)
     }
 
     // MARK: - Actions
@@ -576,7 +657,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
     }
 
-    @objc private func shareClicked() {
+    private func shareClicked() {
         if isPlaying {
             player.pause()
             isPlaying = false
@@ -610,7 +691,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
     }
 
-    @objc private func copyClicked() {
+    private func copyClicked() {
         setControlsEnabled(false)
         Task { @MainActor [weak self] in
             guard let self, !self.cleanedUp else { return }
@@ -628,7 +709,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
     }
 
-    @objc private func saveClicked() {
+    private func saveClicked() {
         if isPlaying {
             player.pause()
             isPlaying = false
@@ -691,17 +772,12 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
     }
 
-    @objc private func closeClicked() {
-        close()
-    }
-
     private func setControlsEnabled(_ enabled: Bool) {
         playButton.isEnabled = enabled
         qualityPopup.isEnabled = enabled
         shareButton.isEnabled = enabled
         saveButton.isEnabled = enabled
         copyButton.isEnabled = enabled
-        closeButton.isEnabled = enabled
     }
 
     private func showError(_ error: Error) {
@@ -712,7 +788,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         if let window {
             alert.beginSheetModal(for: window)
         } else {
-            alert.window.level = NSWindow.Level(rawValue: ScreenshotPresentation.overlayLevel.rawValue + 5)
             AppAlert.runModal(alert)
         }
     }
@@ -726,8 +801,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if flags.isEmpty {
                 switch event.keyCode {
-                case 53: // Esc
-                    self.closeClicked()
+                case 53: // Esc is intentionally ignored so an accidental press never discards a finished recording.
                     return nil
                 case 49: // Space
                     self.togglePlayPause()
@@ -741,7 +815,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             } else if flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
                 if key == "c" { self.copyClicked(); return nil }
                 if key == "s" { self.saveClicked(); return nil }
-                if key == "w" { self.closeClicked(); return nil }
+                if key == "w" { self.close(); return nil }
             }
             return event
         }
@@ -768,12 +842,279 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         thumbnailTask?.cancel()
         thumbnailTask = nil
         player.replaceCurrentItem(with: nil)
-        // Staged clipboard/drag exports live in separate 24-hour directories, so removing the session workspace is safe.
+        // Staged clipboard/share exports live in separate 24-hour directories, so removing the session workspace is safe.
         try? FileManager.default.removeItem(at: clip.workspaceDirectory)
     }
 }
 
-/// Play/pause control using macOS 14+ SF Symbol `.replace` content transitions for smooth morphing.
+/// Themed solid surface distinguishing preview chrome zones (header and bottom console) from the video stage.
+@MainActor
+private final class ScreenRecordingPreviewSurfaceView: ThemedDrawingView {
+    enum Role {
+        case window
+        case chrome
+    }
+
+    private let role: Role
+
+    init(role: Role) {
+        self.role = role
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let color = role == .chrome ? theme.surfaceRaised : theme.windowBackground
+        color.setFill()
+        dirtyRect.fill()
+    }
+}
+
+/// Crisp 1px horizontal divider separating the preview header, video stage, trim editor, and action bar.
+@MainActor
+private final class ScreenRecordingPreviewHairlineView: ThemedDrawingView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        heightAnchor.constraint(equalToConstant: 1).isActive = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let thickness = 1 / (window?.backingScaleFactor ?? 1)
+        theme.separator.setFill()
+        NSRect(x: 0, y: (bounds.height - thickness) / 2, width: bounds.width, height: thickness).fill()
+    }
+}
+
+/// Read-only format pill displayed beside the preview title to show the locked recording format (MP4 or GIF).
+@MainActor
+private final class ScreenRecordingFormatBadgeView: ThemedDrawingView {
+    private let label = NSTextField(labelWithString: "")
+
+    var text = "" {
+        didSet {
+            label.stringValue = text
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        label.font = Design.ScreenRecording.previewBadgeFont
+        label.alignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        let padH = Design.ScreenRecording.previewBadgePaddingH
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewBadgeHeight),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: padH),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -padH),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func applyTheme(_ palette: ThemePalette) {
+        super.applyTheme(palette)
+        label.textColor = palette.inkSecondary
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = Design.ScreenRecording.previewBadgeRadius
+        theme.blockFill.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+}
+
+/// Labeled button for preview delivery actions, highlighting the primary export action with the theme accent.
+@MainActor
+private final class ScreenRecordingPreviewActionButton: NSControl, ThemeApplying {
+    enum Emphasis {
+        case primary
+        case secondary
+    }
+
+    var onPress: (() -> Void)?
+
+    private let symbolName: String
+    private let emphasis: Emphasis
+    private var titleText = ""
+    private var palette = ThemePalette.system
+    private var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
+    private var pressed = false { didSet { if pressed != oldValue { needsDisplay = true } } }
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override var isEnabled: Bool {
+        didSet { needsDisplay = true }
+    }
+
+    init(symbol: String, emphasis: Emphasis) {
+        self.symbolName = symbol
+        self.emphasis = emphasis
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setAccessibilityRole(.button)
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+        heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewActionButtonHeight).isActive = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    func configure(title: String, toolTip: String) {
+        self.titleText = title
+        self.toolTip = toolTip
+        setAccessibilityLabel(title)
+        invalidateIntrinsicContentSize()
+        needsDisplay = true
+    }
+
+    func applyTheme(_ palette: ThemePalette) {
+        self.palette = palette
+        needsDisplay = true
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let font = Design.ScreenRecording.previewActionButtonFont
+        let textWidth = (titleText as NSString).size(withAttributes: [.font: font]).width
+        let iconWidth = Design.ScreenRecording.previewActionSymbolSize + 2
+        let gap: CGFloat = titleText.isEmpty ? 0 : 6
+        let width = ceil(Design.ScreenRecording.previewActionButtonPaddingH * 2 + iconWidth + gap + textWidth)
+        return NSSize(width: width, height: Design.ScreenRecording.previewActionButtonHeight)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; pressed = false }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        pressed = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        pressed = false
+        if isEnabled && inside {
+            onPress?()
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        onPress?()
+        return true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = Design.ScreenRecording.previewActionButtonRadius
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        let alphaScale: CGFloat = isEnabled ? 1.0 : 0.45
+
+        let fillColor: NSColor
+        let foregroundColor: NSColor
+        switch emphasis {
+        case .primary:
+            let base = palette.accent
+            fillColor = pressed ? base.withAlphaComponent(0.80 * alphaScale)
+                : hovering ? base.withAlphaComponent(0.92 * alphaScale) : base.withAlphaComponent(alphaScale)
+            foregroundColor = palette.onAccent.withAlphaComponent(alphaScale)
+        case .secondary:
+            let isDark = palette.variant == .dark
+            let base: NSColor
+            if pressed {
+                base = isDark
+                    ? Design.ScreenRecording.previewSecondaryButtonDarkPress
+                    : Design.ScreenRecording.previewSecondaryButtonLightPress
+            } else if hovering {
+                base = isDark
+                    ? Design.ScreenRecording.previewSecondaryButtonDarkHover
+                    : Design.ScreenRecording.previewSecondaryButtonLightHover
+            } else {
+                base = isDark
+                    ? Design.ScreenRecording.previewSecondaryButtonDarkFill
+                    : Design.ScreenRecording.previewSecondaryButtonLightFill
+            }
+            fillColor = base.withAlphaComponent(base.alphaComponent * alphaScale)
+            foregroundColor = palette.ink.withAlphaComponent(alphaScale)
+        }
+
+        fillColor.setFill()
+        path.fill()
+
+        if emphasis == .secondary {
+            let strokeWidth = 1 / (window?.backingScaleFactor ?? 1)
+            let outline = NSBezierPath(
+                roundedRect: bounds.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2),
+                xRadius: max(0, radius - strokeWidth / 2),
+                yRadius: max(0, radius - strokeWidth / 2)
+            )
+            palette.swatch.border.withAlphaComponent(0.38 * alphaScale).setStroke()
+            outline.lineWidth = strokeWidth
+            outline.stroke()
+        }
+
+        let font = Design.ScreenRecording.previewActionButtonFont
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: foregroundColor
+        ]
+        let text = titleText as NSString
+        let textSize = text.size(withAttributes: attrs)
+        let symbolConfig = NSImage.SymbolConfiguration(
+            pointSize: Design.ScreenRecording.previewActionSymbolSize,
+            weight: .medium
+        )
+        let symbolImage = Design.Icon.symbol(symbolName, description: titleText)?.withSymbolConfiguration(symbolConfig)
+        let symbolSize = symbolImage?.size ?? .zero
+        let gap: CGFloat = (!titleText.isEmpty && symbolImage != nil) ? 6 : 0
+        let totalWidth = symbolSize.width + gap + textSize.width
+        let startX = (bounds.width - totalWidth) / 2
+
+        if let symbolImage {
+            let tinted = NSImage(size: symbolSize, flipped: false) { rect in
+                symbolImage.draw(in: rect)
+                foregroundColor.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }
+            let iconRect = NSRect(
+                x: startX,
+                y: (bounds.height - symbolSize.height) / 2,
+                width: symbolSize.width,
+                height: symbolSize.height
+            )
+            tinted.draw(in: iconRect)
+        }
+
+        if !titleText.isEmpty {
+            text.draw(
+                at: CGPoint(x: startX + symbolSize.width + gap, y: (bounds.height - textSize.height) / 2),
+                withAttributes: attrs
+            )
+        }
+    }
+}
+
+/// Play/pause control with a subtle rounded backing and macOS 14+ SF Symbol `.replace` morph transitions.
 @MainActor
 private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
     var onToggle: (() -> Void)?
@@ -863,87 +1204,168 @@ private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
 
     override func draw(_ dirtyRect: NSRect) {
         guard isEnabled else { return }
-        let fill: NSColor? = isPressed ? palette.toolbarPressedFill : (isHovering ? palette.toolbarHoverFill : nil)
-        if let fill {
-            fill.setFill()
-            NSBezierPath(
-                roundedRect: bounds,
-                xRadius: Design.ScreenshotEditor.toolbarButtonRadius,
-                yRadius: Design.ScreenshotEditor.toolbarButtonRadius
-            ).fill()
-        }
+        let baseFill = palette.variant == .dark
+            ? Design.ScreenRecording.previewPlayButtonDarkFill
+            : Design.ScreenRecording.previewPlayButtonLightFill
+        let fill: NSColor = isPressed ? palette.toolbarPressedFill : (isHovering ? palette.toolbarHoverFill : baseFill)
+        fill.setFill()
+        NSBezierPath(
+            roundedRect: bounds,
+            xRadius: Design.ScreenRecording.previewActionButtonRadius,
+            yRadius: Design.ScreenRecording.previewActionButtonRadius
+        ).fill()
     }
 }
 
-/// Hosts the AVPlayerLayer, click-to-pause/resume, and drag-out file export.
+/// Recessed stage framing the aspect-fitted video viewport with crisp edges and soft elevation shadow.
+/// Single click on the video toggles playback; dragging anywhere on the stage moves the preview window.
 @MainActor
-private final class ScreenRecordingVideoStageView: NSView, NSDraggingSource {
+private final class ScreenRecordingVideoStageView: NSView, ThemeApplying {
+    private let pixelSize: CGSize
+    private let stageBackgroundLayer = CALayer()
+    private let videoShadowLayer = CALayer()
+    private let videoFrameLayer = CALayer()
     private let playerLayer: AVPlayerLayer
+    private let videoBorderLayer = CAShapeLayer()
+
+    private var palette = ThemePalette.system
+    private var videoRect: CGRect = .zero
     private var mouseDownPoint: CGPoint?
-    private var activeDragFile: ScreenRecordingStagedFile?
+    private var mouseDownEvent: NSEvent?
 
     var onTogglePlay: (() -> Void)?
-    var dragFileProvider: (() -> ScreenRecordingStagedFile?)?
 
-    init(player: AVPlayer) {
+    init(player: AVPlayer, pixelSize: CGSize) {
+        self.pixelSize = pixelSize
         self.playerLayer = AVPlayerLayer(player: player)
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Design.ScreenRecording.trimCornerRadius
-        layer?.masksToBounds = true
-        playerLayer.videoGravity = .resizeAspect
-        layer?.addSublayer(playerLayer)
+
+        guard let rootLayer = layer else { return }
+        rootLayer.addSublayer(stageBackgroundLayer)
+
+        videoShadowLayer.shadowColor = Design.ScreenRecording.previewVideoShadowColor.cgColor
+        videoShadowLayer.shadowOpacity = 0.20
+        videoShadowLayer.shadowRadius = 12
+        videoShadowLayer.shadowOffset = CGSize(width: 0, height: -4)
+        rootLayer.addSublayer(videoShadowLayer)
+
+        videoFrameLayer.cornerRadius = Design.ScreenRecording.previewVideoCornerRadius
+        videoFrameLayer.masksToBounds = true
+        playerLayer.videoGravity = .resizeAspectFill
+        videoFrameLayer.addSublayer(playerLayer)
+        rootLayer.addSublayer(videoFrameLayer)
+
+        videoBorderLayer.fillColor = nil
+        rootLayer.addSublayer(videoBorderLayer)
+
+        updateStageColors()
     }
 
     required init?(coder: NSCoder) { nil }
 
-    override func layout() {
-        super.layout()
+    func applyTheme(_ palette: ThemePalette) {
+        self.palette = palette
+        updateStageColors()
+    }
+
+    private func updateStageColors() {
+        let isDark = palette.variant == .dark
+        let stageFill = isDark
+            ? Design.ScreenRecording.previewStageDarkFill
+            : Design.ScreenRecording.previewStageLightFill
+        let borderColor = isDark
+            ? Design.ScreenRecording.previewVideoBorderDark
+            : Design.ScreenRecording.previewVideoBorderLight
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        playerLayer.frame = bounds
+        stageBackgroundLayer.backgroundColor = stageFill.cgColor
+        videoShadowLayer.shadowOpacity = isDark ? 0.42 : 0.18
+        videoBorderLayer.strokeColor = borderColor.cgColor
         CATransaction.commit()
+    }
+
+    override func layout() {
+        super.layout()
+        let inset = Design.ScreenRecording.previewStageInset
+        let available = bounds.insetBy(dx: inset, dy: inset)
+        let aspect = pixelSize.height > 0 ? (pixelSize.width / pixelSize.height) : 16.0 / 9.0
+        let fitted = Self.aspectFitRect(aspect: max(0.1, aspect), inside: available)
+        videoRect = fitted
+
+        let scale = window?.backingScaleFactor ?? 2
+        let strokeWidth = 1 / scale
+        let radius = Design.ScreenRecording.previewVideoCornerRadius
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        stageBackgroundLayer.frame = bounds
+        videoShadowLayer.frame = fitted
+        videoShadowLayer.shadowPath = CGPath(
+            roundedRect: CGRect(origin: .zero, size: fitted.size),
+            cornerWidth: radius,
+            cornerHeight: radius,
+            transform: nil
+        )
+        videoFrameLayer.frame = fitted
+        playerLayer.frame = videoFrameLayer.bounds
+        videoBorderLayer.frame = fitted
+        videoBorderLayer.lineWidth = strokeWidth
+        videoBorderLayer.path = CGPath(
+            roundedRect: CGRect(origin: .zero, size: fitted.size).insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2),
+            cornerWidth: max(0, radius - strokeWidth / 2),
+            cornerHeight: max(0, radius - strokeWidth / 2),
+            transform: nil
+        )
+        CATransaction.commit()
+    }
+
+    private static func aspectFitRect(aspect: CGFloat, inside bounds: CGRect) -> CGRect {
+        guard bounds.width > 0, bounds.height > 0 else { return .zero }
+        let containerAspect = bounds.width / bounds.height
+        let width: CGFloat
+        let height: CGFloat
+        if containerAspect > aspect {
+            height = bounds.height
+            width = height * aspect
+        } else {
+            width = bounds.width
+            height = width / aspect
+        }
+        return CGRect(
+            x: (bounds.midX - width / 2).rounded(),
+            y: (bounds.midY - height / 2).rounded(),
+            width: max(1, width.rounded()),
+            height: max(1, height.rounded())
+        )
     }
 
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
         mouseDownPoint = convert(event.locationInWindow, from: nil)
+        mouseDownEvent = event
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let start = mouseDownPoint else { return }
         let current = convert(event.locationInWindow, from: nil)
-        guard hypot(current.x - start.x, current.y - start.y) > 6 else { return }
+        guard hypot(current.x - start.x, current.y - start.y) > 4 else { return }
+        let dragEvent = mouseDownEvent ?? event
         mouseDownPoint = nil
-
-        guard let staged = dragFileProvider?() else { return }
-        activeDragFile = staged
-        let item = NSDraggingItem(pasteboardWriter: staged.fileURL as NSURL)
-        let icon = NSWorkspace.shared.icon(forFile: staged.fileURL.fileSystemPath)
-        let size = NSSize(width: 48, height: 48)
-        icon.size = size
-        item.setDraggingFrame(CGRect(origin: CGPoint(x: current.x - size.width / 2, y: current.y - size.height / 2), size: size), contents: icon)
-        beginDraggingSession(with: [item], event: event, source: self)
+        mouseDownEvent = nil
+        window?.performDrag(with: dragEvent)
     }
 
     override func mouseUp(with event: NSEvent) {
         guard mouseDownPoint != nil else { return }
+        let upPoint = convert(event.locationInWindow, from: nil)
         mouseDownPoint = nil
-        onTogglePlay?()
-    }
-
-    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        .copy
-    }
-
-    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        if operation != [] {
-            activeDragFile?.retainForReceiver()
-        } else {
-            activeDragFile?.cancel()
+        mouseDownEvent = nil
+        if videoRect.contains(upPoint) {
+            onTogglePlay?()
         }
-        activeDragFile = nil
     }
 }
 
