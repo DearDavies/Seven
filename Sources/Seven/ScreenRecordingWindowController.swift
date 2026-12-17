@@ -193,7 +193,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             action: nil
         )
         self.editButton = ScreenshotToolbarButton(
-            symbol: "square.and.pencil", title: L10n.text("screenRecording.edit"), target: nil, action: nil
+            symbol: "scissors", title: L10n.text("screenRecording.edit"), target: nil, action: nil
         )
         self.saveButton = ScreenshotToolbarButton(
             symbol: "square.and.arrow.down", title: L10n.text("save"), target: nil, action: nil

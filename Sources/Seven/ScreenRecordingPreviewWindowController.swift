@@ -47,6 +47,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let consoleSurface = NSView()
     private let cardOutline = ScreenRecordingPreviewCardOutlineView()
 
+    private var activeHandle: ScreenRecordingTrimBar.Handle?
     private let handleTimeLabel = NSTextField(labelWithString: "")
     private let sizeSpinner = NSProgressIndicator()
     private let trimInfoLabel = NSTextField(labelWithString: "")
@@ -54,7 +55,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let trimBar = ScreenRecordingTrimBar()
 
     private let actionBar = NSStackView()
-    private let formatBadge = ScreenRecordingFormatBadgeView()
     private let qualityButton = LanguageMenuButton(accessibilityLabel: "")
     private let deliveryButtons = ScreenshotDeliveryButtons()
     private let deliveryDivider = ScreenshotToolbarDivider()
@@ -167,14 +167,12 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         self.palette = palette
         handleTimeLabel.textColor = palette.inkSecondary
         trimInfoLabel.textColor = palette.inkSecondary
-        formatBadge.applyTheme(palette)
         playButton.applyTheme(palette)
         trimBar.applyTheme(palette)
     }
 
     func refreshInterfaceLanguage() {
         window?.title = L10n.text("screenRecording.previewTitle")
-        formatBadge.text = format.title
         shareButton.updateLocalizedLabel(L10n.text("share"))
         saveButton.updateLocalizedLabel(L10n.text("save"), toolTip: "\(L10n.text("save")) (⌘S)")
         copyButton.updateLocalizedLabel(L10n.text("copy"), toolTip: "\(L10n.text("copy")) (⌘C)")
@@ -313,8 +311,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         trimBar.setContentHuggingPriority(.defaultLow, for: .horizontal)
         trimBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         trimBar.trim = trim
-        trimBar.onTrimChanged = { [weak self] updated, dragging, seekTarget in
-            self?.handleTrimChange(updated, dragging: dragging, seekTarget: seekTarget)
+        trimBar.onTrimChanged = { [weak self] updated, handle in
+            self?.handleTrimChange(updated, handle: handle)
         }
         trimBar.onScrub = { [weak self] seconds in
             self?.seek(to: seconds)
@@ -326,7 +324,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         trimRow.spacing = Design.Space.s
         trimRow.translatesAutoresizingMaskIntoConstraints = false
 
-        // Row 3: Locked format pill + Seven dropdown menu pill + pure-icon delivery/action toolbar.
+        // Row 3: A single quality menu for the recorded format, followed by delivery actions.
         qualityButton.horizontalContentInset = Design.ScreenRecording.previewQualityButtonInset
         qualityButton.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewQualityButtonHeight).isActive = true
         qualityButton.menuProvider = { [weak self] in self?.buildQualityMenu() ?? NSMenu() }
@@ -355,7 +353,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         actionBar.translatesAutoresizingMaskIntoConstraints = false
 
         for view in [
-            formatBadge, qualityButton,
+            qualityButton,
             spacer,
             deliveryButtons, deliveryDivider,
             shareButton, saveButton, copyButton, closeButton
@@ -391,7 +389,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let labelText = format == .gif ? gifQuality.title : mp4Quality.title
         let help = format == .gif ? L10n.text("screenRecording.gifQuality") : L10n.text("screenRecording.mp4Quality")
         qualityButton.setAccessibilityLabel(help)
-        qualityButton.apply(LanguageBarLabel(name: labelText, note: nil), help: help)
+        qualityButton.apply(LanguageBarLabel(name: format.title, note: labelText), help: help)
     }
 
     private func buildQualityMenu() -> NSMenu {
@@ -475,17 +473,17 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
-    private func handleTrimChange(_ updated: ScreenRecordingTrimRange, dragging: Bool, seekTarget: Double) {
+    private func handleTrimChange(_ updated: ScreenRecordingTrimRange, handle: ScreenRecordingTrimBar.Handle?) {
         trim = updated
         trimBar.trim = updated
-        handleTimeLabel.stringValue = dragging ? ScreenRecordingFormatting.preciseClockText(seconds: seekTarget) : ""
-        if dragging {
+        activeHandle = handle
+        if let handle {
             if isPlaying {
                 player.pause()
                 isPlaying = false
                 playButton.setPlaying(false, animated: true)
             }
-            seek(to: seekTarget)
+            seek(to: handle == .start ? updated.start : updated.end)
             updateMetadataDisplay(artifact: exportCache[currentRequest], loading: false)
         } else {
             if currentTime < trim.start || currentTime > trim.end {
@@ -574,7 +572,15 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     private func updateMetadataDisplay(artifact: ScreenRecordingExportArtifact?, loading: Bool) {
-        let durationText = ScreenRecordingFormatting.preciseClockText(seconds: trim.length)
+        switch activeHandle {
+        case .start:
+            handleTimeLabel.stringValue = L10n.format("screenRecording.trimStart", ScreenRecordingFormatting.preciseClockText(seconds: trim.start))
+        case .end:
+            handleTimeLabel.stringValue = L10n.format("screenRecording.trimEnd", ScreenRecordingFormatting.preciseClockText(seconds: trim.end))
+        case nil:
+            handleTimeLabel.stringValue = ""
+        }
+        let durationText = L10n.format("screenRecording.trimDuration", ScreenRecordingFormatting.preciseClockText(seconds: trim.length))
         if loading {
             sizeSpinner.isHidden = false
             sizeSpinner.startAnimation(nil)
@@ -864,49 +870,6 @@ private final class ScreenRecordingPreviewCardOutlineView: ThemedDrawingView {
     }
 }
 
-/// Compact read-only pill showing the locked recording format (MP4 or GIF).
-@MainActor
-private final class ScreenRecordingFormatBadgeView: ThemedDrawingView {
-    private let label = NSTextField(labelWithString: "")
-
-    var text = "" {
-        didSet {
-            label.stringValue = text
-            invalidateIntrinsicContentSize()
-            needsDisplay = true
-        }
-    }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        translatesAutoresizingMaskIntoConstraints = false
-        label.font = Design.ScreenRecording.previewBadgeFont
-        label.alignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
-        let padH = Design.ScreenRecording.previewBadgePaddingH
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewBadgeHeight),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: padH),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -padH),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func applyTheme(_ palette: ThemePalette) {
-        super.applyTheme(palette)
-        label.textColor = palette.inkSecondary
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let radius = Design.ScreenRecording.previewBadgeRadius
-        theme.blockFill.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
-    }
-}
-
 /// Play/pause control with subtle rounded backing and macOS 14+ SF Symbol `.replace` morph transitions.
 @MainActor
 private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
@@ -1098,6 +1061,7 @@ private final class ScreenRecordingVideoViewportView: NSView {
 /// Filmstrip timeline with aspect-filled frames, Seven theme-accent trim handles, and a thin red playhead.
 @MainActor
 private final class ScreenRecordingTrimBar: NSView {
+    enum Handle { case start, end }
     private enum DragTarget { case startHandle, endHandle, scrub }
 
     var trim = ScreenRecordingTrimRange.full(seconds: 1) {
@@ -1109,7 +1073,8 @@ private final class ScreenRecordingTrimBar: NSView {
     var playheadSeconds: Double = 0 { didSet { needsDisplay = true } }
     var thumbnails: [CGImage] = [] { didSet { needsDisplay = true } }
 
-    var onTrimChanged: ((ScreenRecordingTrimRange, Bool, Double) -> Void)?
+    /// A nil handle commits the range on mouse-up.
+    var onTrimChanged: ((ScreenRecordingTrimRange, Handle?) -> Void)?
     var onScrub: ((Double) -> Void)?
 
     private var palette = ThemePalette.system
@@ -1309,10 +1274,10 @@ private final class ScreenRecordingTrimBar: NSView {
         switch dragTarget {
         case .startHandle:
             let updated = trim.updatingStart(candidate)
-            onTrimChanged?(updated, dragging, updated.start)
+            onTrimChanged?(updated, dragging ? .start : nil)
         case .endHandle:
             let updated = trim.updatingEnd(candidate)
-            onTrimChanged?(updated, dragging, updated.end)
+            onTrimChanged?(updated, dragging ? .end : nil)
         case .scrub:
             let clamped = min(max(candidate, trim.start), trim.end)
             onScrub?(clamped)

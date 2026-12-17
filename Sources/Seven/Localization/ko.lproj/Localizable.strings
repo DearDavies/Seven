@@ -809,6 +809,9 @@
 "screenRecording.selectionTitle" = "녹화 영역";
 "screenRecording.toolbar" = "화면 녹화 도구 막대";
 "screenRecording.status" = "녹화 상태";
+"screenRecording.trimStart" = "시작 %@";
+"screenRecording.trimEnd" = "종료 %@";
+"screenRecording.trimDuration" = "길이 %@";
 "screenRecording.previewTitle" = "녹화 미리보기";
 "screenRecording.start" = "녹화 시작";
 "screenRecording.startNow" = "지금 시작";

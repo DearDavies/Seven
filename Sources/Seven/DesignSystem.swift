@@ -468,10 +468,6 @@ enum Design {
         static let previewActionBarHeight: CGFloat = 30
         static let previewQualityButtonHeight: CGFloat = 26
         static let previewQualityButtonInset: CGFloat = 8
-        static let previewBadgeRadius: CGFloat = 5
-        static let previewBadgePaddingH: CGFloat = 7
-        static let previewBadgeHeight: CGFloat = 22
-        static let previewBadgeFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
         static let previewPlayButtonLightFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.05)
         static let previewPlayButtonDarkFill = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.08)
         static let trimBarHeight: CGFloat = 38

@@ -809,6 +809,9 @@
 "screenRecording.selectionTitle" = "Recording Area";
 "screenRecording.toolbar" = "Screen Recording Toolbar";
 "screenRecording.status" = "Recording Status";
+"screenRecording.trimStart" = "Start %@";
+"screenRecording.trimEnd" = "End %@";
+"screenRecording.trimDuration" = "Duration %@";
 "screenRecording.previewTitle" = "Recording Preview";
 "screenRecording.start" = "Start Recording";
 "screenRecording.startNow" = "Start Now";
