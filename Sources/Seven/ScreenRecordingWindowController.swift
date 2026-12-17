@@ -860,7 +860,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             systemAudioEnabled: sysAudioActive,
             showsCursor: preferences.showsCursor,
             targetFormat: selectedFormat,
-            framesPerSecond: Int32(preferences.frameRate.rawValue)
+            framesPerSecond: preferences.captureFramesPerSecond(for: selectedFormat)
         )
         overlayCompositor.clearAll()
         activeAnnotationTool = nil

@@ -78,14 +78,14 @@ extension SettingsView {
                 SettingsToggleRow(L10n.text("screenRecording.showsCursor"), isOn: $screenRecordingShowsCursor)
             }
             SettingsGroup(L10n.text("screenRecording.exportGroup")) {
-                SettingsPickerRow(L10n.text("screenRecording.frameRate"), selection: $screenRecordingFrameRate) {
-                    ForEach(ScreenRecordingFrameRate.allCases) { rate in
-                        Text(rate.title).tag(rate)
-                    }
-                }
                 SettingsPickerRow(L10n.text("screenRecording.mp4Quality"), selection: $screenRecordingMP4Quality) {
                     ForEach(ScreenRecordingMP4Quality.allCases) { tier in
                         Text(tier.title).tag(tier)
+                    }
+                }
+                SettingsPickerRow(L10n.text("screenRecording.frameRate"), selection: $screenRecordingFrameRate) {
+                    ForEach(ScreenRecordingFrameRate.allCases) { rate in
+                        Text(rate.title).tag(rate)
                     }
                 }
                 SettingsPickerRow(L10n.text("screenRecording.gifQuality"), selection: $screenRecordingGIFQuality) {

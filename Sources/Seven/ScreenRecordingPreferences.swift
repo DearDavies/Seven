@@ -121,6 +121,8 @@ enum ScreenRecordingMP4Quality: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum ScreenRecordingFrameRate: Int, CaseIterable, Identifiable, Sendable {
+    case fps15 = 15
+    case fps24 = 24
     case fps30 = 30
     case fps60 = 60
 
@@ -272,6 +274,13 @@ struct ScreenRecordingPreferences {
         }
         nonmutating set {
             defaults.set(newValue.rawValue, forKey: Self.mp4QualityKey)
+        }
+    }
+
+    func captureFramesPerSecond(for format: ScreenRecordingExportFormat) -> Int32 {
+        switch format {
+        case .mp4: Int32(frameRate.rawValue)
+        case .gif: Int32(gifQuality.framesPerSecond)
         }
     }
 

@@ -851,7 +851,7 @@
 "screenRecording.mp4Quality.light" = "Light";
 "screenRecording.mp4Quality.standard" = "Standard";
 "screenRecording.mp4Quality.high" = "Original";
-"screenRecording.frameRate" = "Frame Rate";
+"screenRecording.frameRate" = "MP4 Frame Rate";
 "screenRecording.microphoneDevice" = "Microphone";
 "screenRecording.microphoneDevice.default" = "System Default";
 "screenRecording.showsCursor" = "Show Cursor";

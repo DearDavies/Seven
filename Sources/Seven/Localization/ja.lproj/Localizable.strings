@@ -851,7 +851,7 @@
 "screenRecording.mp4Quality.light" = "軽量";
 "screenRecording.mp4Quality.standard" = "標準";
 "screenRecording.mp4Quality.high" = "高画質";
-"screenRecording.frameRate" = "フレームレート";
+"screenRecording.frameRate" = "MP4 フレームレート";
 "screenRecording.microphoneDevice" = "マイクデバイス";
 "screenRecording.microphoneDevice.default" = "システムデフォルト";
 "screenRecording.showsCursor" = "カーソルを表示";

@@ -237,6 +237,22 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: savedURL), Data("sample-mp4".utf8))
     }
 
+    func testCaptureRateUsesStoredMP4RateAndIndependentGIFQuality() throws {
+        let suite = "SevenTests.Recording.FrameRate.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = ScreenRecordingPreferences(defaults: defaults)
+        for fps in [15, 24, 30, 60] {
+            prefs.frameRate = try XCTUnwrap(ScreenRecordingFrameRate(rawValue: fps))
+            for (quality, expected) in [(ScreenRecordingGIFQuality.light, 10), (.standard, 15), (.high, 20)] {
+                prefs.gifQuality = quality
+                let restored = ScreenRecordingPreferences(defaults: defaults)
+                XCTAssertEqual(restored.captureFramesPerSecond(for: .mp4), Int32(fps))
+                XCTAssertEqual(restored.captureFramesPerSecond(for: .gif), Int32(expected))
+            }
+        }
+    }
+
     func testPreferencesPersistNewRecordingSettingsAndAudioGating() throws {
         let suite = "SevenTests.ScreenRecording.V2.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

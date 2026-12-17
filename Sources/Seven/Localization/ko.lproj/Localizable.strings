@@ -851,7 +851,7 @@
 "screenRecording.mp4Quality.light" = "가볍게";
 "screenRecording.mp4Quality.standard" = "표준";
 "screenRecording.mp4Quality.high" = "원본";
-"screenRecording.frameRate" = "프레임률";
+"screenRecording.frameRate" = "MP4 프레임률";
 "screenRecording.microphoneDevice" = "마이크 장치";
 "screenRecording.microphoneDevice.default" = "시스템 기본값";
 "screenRecording.showsCursor" = "마우스 커서 표시";

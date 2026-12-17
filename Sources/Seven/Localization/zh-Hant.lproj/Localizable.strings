@@ -851,7 +851,7 @@
 "screenRecording.mp4Quality.light" = "輕量";
 "screenRecording.mp4Quality.standard" = "標準";
 "screenRecording.mp4Quality.high" = "原畫";
-"screenRecording.frameRate" = "影格率";
+"screenRecording.frameRate" = "MP4 影格率";
 "screenRecording.microphoneDevice" = "麥克風裝置";
 "screenRecording.microphoneDevice.default" = "系統預設";
 "screenRecording.showsCursor" = "錄製滑鼠游標";

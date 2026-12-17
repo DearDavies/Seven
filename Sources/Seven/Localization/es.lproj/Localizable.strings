@@ -851,7 +851,7 @@
 "screenRecording.mp4Quality.light" = "Ligera";
 "screenRecording.mp4Quality.standard" = "Estándar";
 "screenRecording.mp4Quality.high" = "Original";
-"screenRecording.frameRate" = "Velocidad de fotogramas";
+"screenRecording.frameRate" = "Velocidad de fotogramas de MP4";
 "screenRecording.microphoneDevice" = "Micrófono";
 "screenRecording.microphoneDevice.default" = "Predeterminado del sistema";
 "screenRecording.showsCursor" = "Mostrar cursor";

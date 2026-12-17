@@ -851,7 +851,7 @@
 "screenRecording.mp4Quality.light" = "轻量";
 "screenRecording.mp4Quality.standard" = "标准";
 "screenRecording.mp4Quality.high" = "原画";
-"screenRecording.frameRate" = "帧率";
+"screenRecording.frameRate" = "MP4 帧率";
 "screenRecording.microphoneDevice" = "麦克风设备";
 "screenRecording.microphoneDevice.default" = "系统默认";
 "screenRecording.showsCursor" = "录制鼠标指针";
