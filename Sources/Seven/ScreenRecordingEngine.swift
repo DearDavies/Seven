@@ -109,10 +109,105 @@ enum ScreenRecordingMicrophonePermission {
     }
 }
 
+struct ScreenRecordingAudioLevels: Equatable, Sendable {
+    var system: Float
+    var microphone: Float
+
+    static let silent = Self(system: 0, microphone: 0)
+}
+
+/// Computes normalized 0...1 RMS audio levels from PCM CMSampleBuffers for live status-bar feedback.
+enum ScreenRecordingAudioLevelMeter {
+    static func normalizedLevel(from sampleBuffer: CMSampleBuffer) -> Float {
+        guard let format = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(format) else { return 0 }
+        let asbd = asbdPtr.pointee
+        guard asbd.mFormatID == kAudioFormatLinearPCM else { return 0 }
+
+        var sizeNeeded = 0
+        let probeStatus = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer,
+            bufferListSizeNeededOut: &sizeNeeded,
+            bufferListOut: nil,
+            bufferListSize: 0,
+            blockBufferAllocator: nil,
+            blockBufferMemoryAllocator: nil,
+            flags: 0,
+            blockBufferOut: nil
+        )
+        guard probeStatus == noErr, sizeNeeded >= MemoryLayout<AudioBufferList>.size else { return 0 }
+
+        var blockBuffer: CMBlockBuffer?
+        let rawList = UnsafeMutableRawPointer.allocate(byteCount: sizeNeeded, alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { rawList.deallocate() }
+        let audioBufferList = rawList.bindMemory(to: AudioBufferList.self, capacity: 1)
+
+        let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer,
+            bufferListSizeNeededOut: nil,
+            bufferListOut: audioBufferList,
+            bufferListSize: sizeNeeded,
+            blockBufferAllocator: nil,
+            blockBufferMemoryAllocator: nil,
+            flags: 0,
+            blockBufferOut: &blockBuffer
+        )
+        guard status == noErr else { return 0 }
+
+        let isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+        let isSignedInt = (asbd.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0
+        let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
+
+        var sumSquares: Double = 0
+        var count = 0
+
+        for buffer in buffers {
+            guard let data = buffer.mData, buffer.mDataByteSize > 0 else { continue }
+            if isFloat && asbd.mBitsPerChannel == 32 {
+                let sampleCount = Int(buffer.mDataByteSize) / MemoryLayout<Float>.size
+                let stride = max(1, sampleCount / 256)
+                var i = 0
+                while i < sampleCount {
+                    let v = Double(data.loadUnaligned(fromByteOffset: i * MemoryLayout<Float>.size, as: Float.self))
+                    if v.isFinite {
+                        sumSquares += v * v
+                        count += 1
+                    }
+                    i += stride
+                }
+            } else if isSignedInt && asbd.mBitsPerChannel == 16 {
+                let sampleCount = Int(buffer.mDataByteSize) / MemoryLayout<Int16>.size
+                let stride = max(1, sampleCount / 256)
+                let scale = 1.0 / Double(Int16.max)
+                var i = 0
+                while i < sampleCount {
+                    let v = Double(data.loadUnaligned(fromByteOffset: i * MemoryLayout<Int16>.size, as: Int16.self)) * scale
+                    sumSquares += v * v
+                    count += 1
+                    i += stride
+                }
+            }
+        }
+
+        guard count > 0 else { return 0 }
+        let rms = sqrt(sumSquares / Double(count))
+        return normalizeRMS(rms)
+    }
+
+    static func normalizeRMS(_ rms: Double) -> Float {
+        guard rms > 0.0001 else { return 0 }
+        let db = 20.0 * log10(rms)
+        // Map -48 dB (quiet noise floor) ... -8 dB (loud speech/audio) onto 0...1.
+        let normalized = (db + 48.0) / 40.0
+        return Float(min(1, max(0, normalized)))
+    }
+}
+
 @MainActor
 protocol ScreenRecordingEngineProtocol: AnyObject {
     var onUnexpectedFailure: ((Error) -> Void)? { get set }
     var onLowDiskSpace: (() -> Void)? { get set }
+    var onAudioLevels: ((ScreenRecordingAudioLevels) -> Void)? { get set }
     var overlayCompositor: ScreenRecordingOverlayCompositor? { get set }
     func start(configuration: ScreenRecordingConfiguration) async throws
     func pause()
@@ -129,6 +224,7 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
 
     var onUnexpectedFailure: ((Error) -> Void)?
     var onLowDiskSpace: (() -> Void)?
+    var onAudioLevels: ((ScreenRecordingAudioLevels) -> Void)?
     var overlayCompositor: ScreenRecordingOverlayCompositor?
 
     private var stream: SCStream?
@@ -269,6 +365,12 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         self.audioActive = wantsMic
         self.systemAudioActive = wantsSystemAudio
         self.isStopping = false
+        writer.onAudioLevels = { [weak self] levels in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isStopping else { return }
+                self.onAudioLevels?(levels)
+            }
+        }
         writer.startOverlayReplayTimer()
         startDiskSpaceMonitor(directory: workspace)
     }
@@ -636,6 +738,12 @@ private final class RecordingWriter: @unchecked Sendable {
     private var accumulatedPauseOffset = CMTime.zero
     private var lastCompositedRevision: UInt64 = 0
     private var replayTimer: DispatchSourceTimer?
+    private var lastSystemAudioLevel: Float = 0
+    private var lastMicAudioLevel: Float = 0
+    private var lastSystemAudioLevelTime: TimeInterval = 0
+    private var lastMicAudioLevelTime: TimeInterval = 0
+    private var lastAudioReportTime: TimeInterval = 0
+    var onAudioLevels: ((ScreenRecordingAudioLevels) -> Void)?
 
     private var videoFrames = 0
     private var micSamples = 0
@@ -754,6 +862,9 @@ private final class RecordingWriter: @unchecked Sendable {
             guard !finished, !paused else { return }
             paused = true
             pauseStartPTS = CMClockGetTime(CMClockGetHostTimeClock())
+            lastSystemAudioLevel = 0
+            lastMicAudioLevel = 0
+            onAudioLevels?(.silent)
         }
     }
 
@@ -842,6 +953,11 @@ private final class RecordingWriter: @unchecked Sendable {
 
     func appendMicAudio(_ sampleBuffer: CMSampleBuffer) {
         guard !finished, !paused, let micAudioInput else { return }
+        let level = ScreenRecordingAudioLevelMeter.normalizedLevel(from: sampleBuffer)
+        let now = ProcessInfo.processInfo.systemUptime
+        lastMicAudioLevel = level
+        lastMicAudioLevelTime = now
+        reportAudioLevelsIfNeeded(now: now)
         if appendAdjustedAudio(sampleBuffer, to: micAudioInput, lastTrackEndPTS: &lastMicAudioEndPTS) {
             micSamples += 1
         }
@@ -849,9 +965,22 @@ private final class RecordingWriter: @unchecked Sendable {
 
     func appendSystemAudio(_ sampleBuffer: CMSampleBuffer) {
         guard !finished, !paused, let systemAudioInput else { return }
+        let level = ScreenRecordingAudioLevelMeter.normalizedLevel(from: sampleBuffer)
+        let now = ProcessInfo.processInfo.systemUptime
+        lastSystemAudioLevel = level
+        lastSystemAudioLevelTime = now
+        reportAudioLevelsIfNeeded(now: now)
         if appendAdjustedAudio(sampleBuffer, to: systemAudioInput, lastTrackEndPTS: &lastSystemAudioEndPTS) {
             systemAudioSamples += 1
         }
+    }
+
+    private func reportAudioLevelsIfNeeded(now: TimeInterval) {
+        guard let onAudioLevels, now - lastAudioReportTime >= 0.055 else { return }
+        lastAudioReportTime = now
+        let sys = (now - lastSystemAudioLevelTime <= 0.25) ? lastSystemAudioLevel : 0
+        let mic = (now - lastMicAudioLevelTime <= 0.25) ? lastMicAudioLevel : 0
+        onAudioLevels(ScreenRecordingAudioLevels(system: sys, microphone: mic))
     }
 
     private func appendAdjustedAudio(

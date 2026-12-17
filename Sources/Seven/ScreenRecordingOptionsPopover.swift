@@ -1,10 +1,134 @@
 import AppKit
 import QuartzCore
 
-/// Compact native popover anchored to the pre-record toolbar settings button.
-/// Consolidates per-session audio switches, visual aids, and countdown duration without cluttering the toolbar.
+/// Theme-aware pill switch that keeps its active accent color inside non-activating floating panels
+/// (native NSSwitch turns inactive gray whenever its hosting panel is not key).
 @MainActor
-final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeApplying {
+final class ScreenRecordingOptionSwitch: NSControl, ThemeApplying {
+    var isOn = false {
+        didSet {
+            guard isOn != oldValue else { return }
+            updateAppearance(animated: window != nil && !Design.Motion.reduced)
+            setAccessibilityValue(isOn ? 1 : 0)
+        }
+    }
+
+    var onToggle: ((Bool) -> Void)?
+
+    private var palette = ThemePalette.system
+    private let trackLayer = CALayer()
+    private let knobLayer = CALayer()
+
+    override var isEnabled: Bool {
+        didSet { updateAppearance(animated: false) }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        setAccessibilityRole(.checkBox)
+        setAccessibilitySubrole(.switch)
+        setAccessibilityValue(0)
+
+        let width = Design.ScreenRecording.optionsSwitchWidth
+        let height = Design.ScreenRecording.optionsSwitchHeight
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: width),
+            heightAnchor.constraint(equalToConstant: height)
+        ])
+
+        trackLayer.cornerRadius = height / 2
+        knobLayer.backgroundColor = Design.ScreenRecording.optionsSwitchKnobFill.cgColor
+        knobLayer.shadowColor = Design.ScreenRecording.countdownShadowColor.cgColor
+        knobLayer.shadowOpacity = 0.22
+        knobLayer.shadowRadius = 1.5
+        knobLayer.shadowOffset = CGSize(width: 0, height: -0.5)
+
+        layer?.addSublayer(trackLayer)
+        layer?.addSublayer(knobLayer)
+        ThemeManager.shared.register(self)
+        updateAppearance(animated: false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func layout() {
+        super.layout()
+        updateAppearance(animated: false)
+    }
+
+    func applyTheme(_ palette: ThemePalette) {
+        self.palette = palette
+        updateAppearance(animated: false)
+    }
+
+    func setOn(_ value: Bool, animated: Bool) {
+        if isOn == value {
+            updateAppearance(animated: false)
+            return
+        }
+        isOn = value
+        if !animated {
+            updateAppearance(animated: false)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        toggle()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if isEnabled, event.keyCode == 49 {
+            toggle()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        toggle()
+        return true
+    }
+
+    private func toggle() {
+        isOn.toggle()
+        onToggle?(isOn)
+    }
+
+    private func updateAppearance(animated: Bool) {
+        let w = bounds.width > 0 ? bounds.width : Design.ScreenRecording.optionsSwitchWidth
+        let h = bounds.height > 0 ? bounds.height : Design.ScreenRecording.optionsSwitchHeight
+        let inset = Design.ScreenRecording.optionsSwitchKnobInset
+        let knobSize = max(4, h - inset * 2)
+        let knobX = isOn ? (w - inset - knobSize) : inset
+
+        let fillColor: CGColor = isOn
+            ? palette.accent.cgColor
+            : Design.ScreenRecording.optionsSwitchOffTrack.cgColor
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        if animated {
+            CATransaction.setAnimationDuration(Design.Motion.fast)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+        }
+        trackLayer.frame = CGRect(x: 0, y: 0, width: w, height: h)
+        trackLayer.cornerRadius = h / 2
+        trackLayer.backgroundColor = fillColor
+        knobLayer.frame = CGRect(x: knobX, y: inset, width: knobSize, height: knobSize)
+        knobLayer.cornerRadius = knobSize / 2
+        layer?.opacity = isEnabled ? 1.0 : 0.45
+        CATransaction.commit()
+    }
+}
+
+/// Floating pre-record options card styled identically to ScreenshotToolbarSurface (same radius, fill, and soft shadow).
+@MainActor
+final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
     struct State: Equatable {
         var format: ScreenRecordingExportFormat
         var systemAudioEnabled: Bool
@@ -23,38 +147,50 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
     private var state: State
     private var palette = ThemePalette.system
 
+    private let surface = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
+    private let stack = NSStackView()
+
     private let audioHeader = NSTextField(labelWithString: "")
     private let systemAudioLabel = NSTextField(labelWithString: "")
-    private let systemAudioSwitch = NSSwitch()
+    private let systemAudioSwitch = ScreenRecordingOptionSwitch(frame: .zero)
     private let microphoneLabel = NSTextField(labelWithString: "")
-    private let microphoneSwitch = NSSwitch()
-    private let gifAudioNote = NSTextField(wrappingLabelWithString: "")
+    private let microphoneSwitch = ScreenRecordingOptionSwitch(frame: .zero)
+    private let gifAudioNote = NSTextField(labelWithString: "")
 
     private let visualsHeader = NSTextField(labelWithString: "")
     private let clickRippleLabel = NSTextField(labelWithString: "")
-    private let clickRippleSwitch = NSSwitch()
+    private let clickRippleSwitch = ScreenRecordingOptionSwitch(frame: .zero)
     private let keystrokesLabel = NSTextField(labelWithString: "")
-    private let keystrokesSwitch = NSSwitch()
+    private let keystrokesSwitch = ScreenRecordingOptionSwitch(frame: .zero)
 
     private let countdownHeader = NSTextField(labelWithString: "")
     private let countdownControl = SlidingSegmentedControl(size: .compact)
 
+    private let contentWidth: CGFloat
+
     init(state: State) {
         self.state = state
-        super.init(nibName: nil, bundle: nil)
+        self.contentWidth = Design.ScreenRecording.optionsCardWidth - Design.ScreenRecording.optionsCardInset * 2
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setupLayout()
+        ThemeManager.shared.register(self)
+        refreshInterfaceLanguage()
+        syncControls()
     }
 
     required init?(coder: NSCoder) { nil }
 
-    override func loadView() {
-        let root = NSView()
-        root.translatesAutoresizingMaskIntoConstraints = false
+    private func setupLayout() {
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(surface)
 
-        let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = Design.ScreenRecording.optionsSectionSpacing
+        stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(stack)
 
         for header in [audioHeader, visualsHeader, countdownHeader] {
             header.font = Design.ScreenRecording.optionsSectionFont
@@ -64,20 +200,32 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
             label.lineBreakMode = .byTruncatingTail
         }
         gifAudioNote.font = Design.ScreenRecording.optionsCaptionFont
-        gifAudioNote.maximumNumberOfLines = 2
+        gifAudioNote.lineBreakMode = .byTruncatingTail
 
-        for toggle in [systemAudioSwitch, microphoneSwitch, clickRippleSwitch, keystrokesSwitch] {
-            toggle.controlSize = .mini
-            toggle.target = self
+        systemAudioSwitch.onToggle = { [weak self] enabled in
+            self?.state.systemAudioEnabled = enabled
+            self?.onToggleSystemAudio?(enabled)
         }
-        systemAudioSwitch.action = #selector(systemAudioChanged)
-        microphoneSwitch.action = #selector(microphoneChanged)
-        clickRippleSwitch.action = #selector(clickRippleChanged)
-        keystrokesSwitch.action = #selector(keystrokesChanged)
+        microphoneSwitch.onToggle = { [weak self] enabled in
+            self?.state.microphoneEnabled = enabled
+            self?.onToggleMicrophone?(enabled)
+        }
+        clickRippleSwitch.onToggle = { [weak self] enabled in
+            self?.state.showsClickRipple = enabled
+            self?.onToggleClickRipple?(enabled)
+        }
+        keystrokesSwitch.onToggle = { [weak self] enabled in
+            self?.state.showsKeystrokes = enabled
+            self?.onToggleKeystrokes?(enabled)
+        }
 
         countdownControl.segmentCount = ScreenRecordingCountdownDuration.allCases.count
         countdownControl.trackingMode = .selectOne
         countdownControl.widthMode = .equal
+        let segmentWidth = floor(contentWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
+        for index in 0..<ScreenRecordingCountdownDuration.allCases.count {
+            countdownControl.setWidth(segmentWidth, forSegment: index)
+        }
         countdownControl.onSelectionChange = { [weak self] index in
             let cases = ScreenRecordingCountdownDuration.allCases
             guard let self, cases.indices.contains(index) else { return }
@@ -103,32 +251,29 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
         stack.addArrangedSubview(makeDivider())
         stack.addArrangedSubview(countdownSection)
 
-        let inset = Design.ScreenRecording.optionsPopoverInset
-        root.addSubview(stack)
+        let inset = Design.ScreenRecording.optionsCardInset
         NSLayoutConstraint.activate([
-            root.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsPopoverWidth),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: inset),
-            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -inset),
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: inset),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -inset),
-            audioSection.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            visualsSection.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            countdownSection.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            countdownControl.widthAnchor.constraint(equalTo: countdownSection.widthAnchor)
+            surface.topAnchor.constraint(equalTo: topAnchor),
+            surface.bottomAnchor.constraint(equalTo: bottomAnchor),
+            surface.leadingAnchor.constraint(equalTo: leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: trailingAnchor),
+            surface.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsCardWidth),
+            stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: inset),
+            stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -inset),
+            stack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: inset),
+            stack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset)
         ])
-
-        view = root
-        ThemeManager.shared.register(self)
-        refreshInterfaceLanguage()
-        syncControls()
-        updatePreferredSize()
     }
 
     func update(state: State) {
         self.state = state
-        guard isViewLoaded else { return }
         syncControls()
-        updatePreferredSize()
+    }
+
+    func preferredSize() -> NSSize {
+        layoutSubtreeIfNeeded()
+        let size = fittingSize
+        return NSSize(width: Design.ScreenRecording.optionsCardWidth, height: max(120, ceil(size.height)))
     }
 
     func applyTheme(_ palette: ThemePalette) {
@@ -153,15 +298,16 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
         keystrokesLabel.stringValue = L10n.text("screenRecording.showsKeystrokes")
 
         countdownHeader.stringValue = L10n.text("screenRecording.countdown")
+        let segmentWidth = floor(contentWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
         for (index, option) in ScreenRecordingCountdownDuration.allCases.enumerated() {
             countdownControl.setLabel(option.title, forSegment: index)
+            countdownControl.setWidth(segmentWidth, forSegment: index)
         }
         countdownControl.setAccessibilityLabel(L10n.text("screenRecording.countdown"))
         systemAudioSwitch.setAccessibilityLabel(L10n.text("screenRecording.systemAudio"))
         microphoneSwitch.setAccessibilityLabel(L10n.text("screenRecording.microphone"))
         clickRippleSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsClickRipple"))
         keystrokesSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsKeystrokes"))
-        updatePreferredSize()
     }
 
     private func syncControls() {
@@ -170,41 +316,33 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
         microphoneSwitch.isEnabled = allowsAudio
         systemAudioLabel.alphaValue = allowsAudio ? 1 : 0.45
         microphoneLabel.alphaValue = allowsAudio ? 1 : 0.45
-        systemAudioSwitch.state = allowsAudio && state.systemAudioEnabled ? .on : .off
-        microphoneSwitch.state = allowsAudio && state.microphoneEnabled ? .on : .off
+        systemAudioSwitch.setOn(allowsAudio && state.systemAudioEnabled, animated: false)
+        microphoneSwitch.setOn(allowsAudio && state.microphoneEnabled, animated: false)
         gifAudioNote.isHidden = allowsAudio
 
-        clickRippleSwitch.state = state.showsClickRipple ? .on : .off
-        keystrokesSwitch.state = state.showsKeystrokes ? .on : .off
+        clickRippleSwitch.setOn(state.showsClickRipple, animated: false)
+        keystrokesSwitch.setOn(state.showsKeystrokes, animated: false)
 
         if let index = ScreenRecordingCountdownDuration.allCases.firstIndex(of: state.countdownDuration) {
             countdownControl.setSelectedSegment(index, animated: false)
         }
     }
 
-    private func updatePreferredSize() {
-        view.layoutSubtreeIfNeeded()
-        let fitting = view.fittingSize
-        preferredContentSize = NSSize(
-            width: Design.ScreenRecording.optionsPopoverWidth,
-            height: max(120, fitting.height)
-        )
-    }
-
     private func makeSection(header: NSTextField, rows: [NSView]) -> NSStackView {
         let section = NSStackView()
         section.orientation = .vertical
         section.alignment = .leading
-        section.spacing = Design.Space.s
+        section.spacing = Design.Space.xs
+        section.detachesHiddenViews = true
         section.addArrangedSubview(header)
         for row in rows {
             section.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
         }
+        section.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
         return section
     }
 
-    private func makeToggleRow(label: NSTextField, toggle: NSSwitch) -> NSStackView {
+    private func makeToggleRow(label: NSTextField, toggle: ScreenRecordingOptionSwitch) -> NSStackView {
         let row = NSStackView(views: [label, toggle])
         row.orientation = .horizontal
         row.alignment = .centerY
@@ -213,6 +351,10 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         toggle.setContentHuggingPriority(.required, for: .horizontal)
         toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        NSLayoutConstraint.activate([
+            row.widthAnchor.constraint(equalToConstant: contentWidth),
+            row.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowHeight)
+        ])
         return row
     }
 
@@ -220,39 +362,161 @@ final class ScreenRecordingOptionsPopoverController: NSViewController, ThemeAppl
         let box = NSBox()
         box.boxType = .separator
         box.translatesAutoresizingMaskIntoConstraints = false
-        box.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsPopoverWidth - Design.ScreenRecording.optionsPopoverInset * 2).isActive = true
+        box.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
         return box
-    }
-
-    @objc private func systemAudioChanged() {
-        let enabled = systemAudioSwitch.state == .on
-        state.systemAudioEnabled = enabled
-        onToggleSystemAudio?(enabled)
-    }
-
-    @objc private func microphoneChanged() {
-        let enabled = microphoneSwitch.state == .on
-        state.microphoneEnabled = enabled
-        onToggleMicrophone?(enabled)
-    }
-
-    @objc private func clickRippleChanged() {
-        let enabled = clickRippleSwitch.state == .on
-        state.showsClickRipple = enabled
-        onToggleClickRipple?(enabled)
-    }
-
-    @objc private func keystrokesChanged() {
-        let enabled = keystrokesSwitch.state == .on
-        state.showsKeystrokes = enabled
-        onToggleKeystrokes?(enabled)
     }
 }
 
-/// Animated circular countdown badge with a recording-red 1-second sweep ring, pulse halo, and spring digit entry.
+/// Live audio-reactive status-bar indicator for system audio (variable SF Symbol waves) and microphone (bottom-up fill).
+@MainActor
+final class ScreenRecordingAudioBadgeView: NSView, ThemeApplying {
+    enum Kind {
+        case system
+        case microphone
+    }
+
+    private let kind: Kind
+    private var palette = ThemePalette.system
+    private var targetLevel: Float = 0
+    private var displayLevel: Float = 0
+    private var isLiveRecording = false
+    private var decayTimer: Timer?
+
+    init(kind: Kind) {
+        self.kind = kind
+        super.init(frame: CGRect(origin: .zero, size: Design.ScreenRecording.audioBadgeSize))
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: Design.ScreenRecording.audioBadgeSize.width),
+            heightAnchor.constraint(equalToConstant: Design.ScreenRecording.audioBadgeSize.height)
+        ])
+        ThemeManager.shared.register(self)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func applyTheme(_ palette: ThemePalette) {
+        self.palette = palette
+        needsDisplay = true
+    }
+
+    func setRecording(_ active: Bool) {
+        isLiveRecording = active
+        if !active {
+            targetLevel = 0
+            displayLevel = 0
+            stopDecayTimer()
+        }
+        needsDisplay = true
+    }
+
+    func updateLevel(_ level: Float) {
+        guard isLiveRecording else { return }
+        let clamped = min(1, max(0, level))
+        targetLevel = clamped
+        if clamped > displayLevel {
+            displayLevel = clamped
+        } else {
+            displayLevel = displayLevel * 0.65 + clamped * 0.35
+        }
+        needsDisplay = true
+        if displayLevel > 0.01 {
+            ensureDecayTimer()
+        }
+    }
+
+    func stopAnimation() {
+        targetLevel = 0
+        displayLevel = 0
+        stopDecayTimer()
+        needsDisplay = true
+    }
+
+    private func ensureDecayTimer() {
+        guard decayTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.targetLevel *= 0.6
+                self.displayLevel = self.displayLevel * 0.72 + self.targetLevel * 0.28
+                if self.displayLevel < 0.015 {
+                    self.displayLevel = 0
+                    self.targetLevel = 0
+                    self.stopDecayTimer()
+                }
+                self.needsDisplay = true
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        decayTimer = timer
+    }
+
+    private func stopDecayTimer() {
+        decayTimer?.invalidate()
+        decayTimer = nil
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let symbolConfig = NSImage.SymbolConfiguration(
+            pointSize: Design.ScreenshotEditor.sizeSymbolSize,
+            weight: .regular
+        )
+        let active = isLiveRecording && displayLevel > 0.04
+
+        switch kind {
+        case .system:
+            let variable: Double
+            if !isLiveRecording {
+                variable = 1.0
+            } else if Design.Motion.reduced {
+                variable = active ? 1.0 : 0.25
+            } else {
+                variable = Double(max(0.08, displayLevel))
+            }
+            let image = NSImage(
+                systemSymbolName: "speaker.wave.3.fill",
+                variableValue: variable,
+                accessibilityDescription: L10n.text("screenRecording.systemAudio")
+            )?.withSymbolConfiguration(symbolConfig)
+            let tint = active ? palette.accent : palette.inkSecondary
+            drawTintedSymbol(image, tint: tint, in: bounds)
+
+        case .microphone:
+            let base = Design.Icon.symbol("mic.fill", description: L10n.text("screenRecording.microphone"))?
+                .withSymbolConfiguration(symbolConfig)
+            drawTintedSymbol(base, tint: palette.inkSecondary, in: bounds)
+            guard active, let base, let context = NSGraphicsContext.current?.cgContext else { return }
+            let fillRatio: CGFloat = Design.Motion.reduced ? 1.0 : CGFloat(max(0.2, displayLevel))
+            let fillHeight = bounds.height * fillRatio
+            context.saveGState()
+            context.clip(to: CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: fillHeight))
+            drawTintedSymbol(base, tint: palette.accent, in: bounds)
+            context.restoreGState()
+        }
+    }
+
+    private func drawTintedSymbol(_ image: NSImage?, tint: NSColor, in rect: CGRect) {
+        guard let image else { return }
+        let drawSize = image.size
+        let target = CGRect(
+            x: rect.midX - drawSize.width / 2,
+            y: rect.midY - drawSize.height / 2,
+            width: drawSize.width,
+            height: drawSize.height
+        )
+        let tinted = NSImage(size: drawSize, flipped: false) { imgRect in
+            image.draw(in: imgRect)
+            tint.setFill()
+            imgRect.fill(using: .sourceAtop)
+            return true
+        }
+        tinted.draw(in: target)
+    }
+}
+
+/// Clean circular countdown badge with a recording-red 1-second sweep ring and crisp digit entry (no outer ripple).
 @MainActor
 final class ScreenRecordingCountdownOverlayView: NSView {
-    private let pulseRingLayer = CAShapeLayer()
     private let badgeLayer = CAShapeLayer()
     private let trackRingLayer = CAShapeLayer()
     private let progressRingLayer = CAShapeLayer()
@@ -267,11 +531,6 @@ final class ScreenRecordingCountdownOverlayView: NSView {
         wantsLayer = true
         layer?.masksToBounds = false
         isHidden = true
-
-        pulseRingLayer.fillColor = nil
-        pulseRingLayer.strokeColor = Design.ScreenRecording.accent.cgColor
-        pulseRingLayer.lineWidth = Design.ScreenRecording.recordingBorderWidth
-        pulseRingLayer.opacity = 0
 
         badgeLayer.fillColor = Design.ScreenRecording.countdownBadgeFill.cgColor
         badgeLayer.strokeColor = Design.ScreenRecording.keystrokeBorder.cgColor
@@ -292,7 +551,6 @@ final class ScreenRecordingCountdownOverlayView: NSView {
         progressRingLayer.strokeStart = 0
         progressRingLayer.strokeEnd = 1
 
-        layer?.addSublayer(pulseRingLayer)
         layer?.addSublayer(badgeLayer)
         layer?.addSublayer(trackRingLayer)
         layer?.addSublayer(progressRingLayer)
@@ -352,8 +610,6 @@ final class ScreenRecordingCountdownOverlayView: NSView {
         progressRingLayer.add(sweep, forKey: "countdownSweep")
 
         if Design.Motion.reduced {
-            pulseRingLayer.removeAllAnimations()
-            pulseRingLayer.opacity = 0
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = 0.25
             fade.toValue = 1.0
@@ -363,23 +619,6 @@ final class ScreenRecordingCountdownOverlayView: NSView {
             digitContainer.layer?.add(fade, forKey: "reducedDigitFade")
             return
         }
-
-        // Expanding outer recording-red halo pulse on each beat.
-        pulseRingLayer.removeAllAnimations()
-        let pulseScale = CABasicAnimation(keyPath: "transform.scale")
-        pulseScale.fromValue = 1.0
-        pulseScale.toValue = Design.ScreenRecording.countdownPulseScale
-
-        let pulseFade = CABasicAnimation(keyPath: "opacity")
-        pulseFade.fromValue = 0.62
-        pulseFade.toValue = 0.0
-
-        let pulseGroup = CAAnimationGroup()
-        pulseGroup.animations = [pulseScale, pulseFade]
-        pulseGroup.duration = Design.ScreenRecording.countdownPulseDuration
-        pulseGroup.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        pulseGroup.isRemovedOnCompletion = true
-        pulseRingLayer.add(pulseGroup, forKey: "countdownPulse")
 
         // Crisp pop-in for the new digit centered in the badge using a center-pivoted 3D transform.
         if let digitLayer = digitContainer.layer {
@@ -410,7 +649,6 @@ final class ScreenRecordingCountdownOverlayView: NSView {
         guard !isHidden || lastAnimatedStep != nil else { return }
         lastAnimatedStep = nil
         progressRingLayer.removeAllAnimations()
-        pulseRingLayer.removeAllAnimations()
         digitContainer.layer?.removeAllAnimations()
         isHidden = true
     }
@@ -435,11 +673,10 @@ final class ScreenRecordingCountdownOverlayView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for shape in [pulseRingLayer, badgeLayer, trackRingLayer, progressRingLayer] {
+        for shape in [badgeLayer, trackRingLayer, progressRingLayer] {
             shape.bounds = localBounds
             shape.position = center
         }
-        pulseRingLayer.path = circlePath
         badgeLayer.path = circlePath
         trackRingLayer.path = ringPath
         progressRingLayer.path = ringPath

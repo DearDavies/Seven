@@ -841,7 +841,6 @@
 "screenRecording.systemAudio" = "Audio del sistema";
 "screenRecording.resume" = "Reanudar";
 "screenRecording.paused" = "En pausa";
-"screenRecording.annotate" = "Anotación en vivo";
 "screenRecording.tool.pen" = "Lápiz";
 "screenRecording.tool.arrow" = "Flecha";
 "screenRecording.tool.rectangle" = "Rectángulo";
@@ -863,3 +862,10 @@
 "screenRecording.options.gifAudioNote" = "El formato GIF no incluye audio.";
 "screenRecording.countdown.off" = "No";
 "screenRecording.countdown.seconds" = "%lld s";
+"screenRecording.confirm.continue" = "Seguir grabando";
+"screenRecording.confirmDiscard.title" = "¿Descartar la grabación actual?";
+"screenRecording.confirmDiscard.message" = "Lo que has grabado hasta ahora no se guardará.";
+"screenRecording.confirmDiscard.confirm" = "Descartar grabación";
+"screenRecording.confirmRestart.title" = "¿Reiniciar la grabación?";
+"screenRecording.confirmRestart.message" = "Se descartará lo grabado hasta ahora y la grabación comenzará de nuevo.";
+"screenRecording.confirmRestart.confirm" = "Reiniciar";

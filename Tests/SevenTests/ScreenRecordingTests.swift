@@ -405,6 +405,7 @@ final class ScreenRecordingTests: XCTestCase {
         final class FailingStopEngine: ScreenRecordingEngineProtocol {
             var onUnexpectedFailure: ((Error) -> Void)?
             var onLowDiskSpace: (() -> Void)?
+            var onAudioLevels: ((ScreenRecordingAudioLevels) -> Void)?
             var overlayCompositor: ScreenRecordingOverlayCompositor?
             func start(configuration: ScreenRecordingConfiguration) async throws {}
             func pause() {}
@@ -459,6 +460,134 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(observedOverlayVisible, false)
         let alertLevel = try XCTUnwrap(observedAlertLevel)
         XCTAssertGreaterThan(alertLevel.rawValue, ScreenshotPresentation.overlayLevel.rawValue)
+    }
+
+    func testAudioLevelMeterNormalizesSilenceAndLoudPCM() throws {
+        XCTAssertEqual(ScreenRecordingAudioLevelMeter.normalizeRMS(0), 0)
+        XCTAssertGreaterThan(ScreenRecordingAudioLevelMeter.normalizeRMS(0.1), 0.5)
+        XCTAssertEqual(ScreenRecordingAudioLevelMeter.normalizeRMS(1.0), 1.0)
+
+        var asbd = AudioStreamBasicDescription(
+            mSampleRate: 48_000,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 4,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: 4,
+            mChannelsPerFrame: 1,
+            mBitsPerChannel: 32,
+            mReserved: 0
+        )
+        var formatDesc: CMAudioFormatDescription?
+        XCTAssertEqual(
+            CMAudioFormatDescriptionCreate(
+                allocator: kCFAllocatorDefault,
+                asbd: &asbd,
+                layoutSize: 0,
+                layout: nil,
+                magicCookieSize: 0,
+                magicCookie: nil,
+                extensions: nil,
+                formatDescriptionOut: &formatDesc
+            ),
+            noErr
+        )
+        let format = try XCTUnwrap(formatDesc)
+
+        func makeBuffer(amplitude: Float) throws -> CMSampleBuffer {
+            let frames = 256
+            var samples = [Float](repeating: amplitude, count: frames)
+            var block: CMBlockBuffer?
+            let byteCount = frames * MemoryLayout<Float>.size
+            XCTAssertEqual(CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: byteCount, blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0, dataLength: byteCount, flags: 0, blockBufferOut: &block), noErr)
+            let owned = try XCTUnwrap(block)
+            XCTAssertEqual(samples.withUnsafeMutableBytes { ptr in
+                CMBlockBufferReplaceDataBytes(with: ptr.baseAddress!, blockBuffer: owned, offsetIntoDestination: 0, dataLength: byteCount)
+            }, noErr)
+            var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 48_000), presentationTimeStamp: .zero, decodeTimeStamp: .invalid)
+            var sampleSize = 4
+            var sampleBuffer: CMSampleBuffer?
+            XCTAssertEqual(CMSampleBufferCreate(allocator: kCFAllocatorDefault, dataBuffer: owned, dataReady: true, makeDataReadyCallback: nil, refcon: nil, formatDescription: format, sampleCount: frames, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize, sampleBufferOut: &sampleBuffer), noErr)
+            return try XCTUnwrap(sampleBuffer)
+        }
+
+        let silent = try makeBuffer(amplitude: 0)
+        let loud = try makeBuffer(amplitude: 0.25)
+        XCTAssertEqual(ScreenRecordingAudioLevelMeter.normalizedLevel(from: silent), 0)
+        XCTAssertGreaterThan(ScreenRecordingAudioLevelMeter.normalizedLevel(from: loud), 0.7)
+    }
+
+    @MainActor
+    func testEscIsIgnoredDuringActiveRecording() async throws {
+        final class IdleRecordingEngine: ScreenRecordingEngineProtocol {
+            var onUnexpectedFailure: ((Error) -> Void)?
+            var onLowDiskSpace: (() -> Void)?
+            var onAudioLevels: ((ScreenRecordingAudioLevels) -> Void)?
+            var overlayCompositor: ScreenRecordingOverlayCompositor?
+            func start(configuration: ScreenRecordingConfiguration) async throws {}
+            func pause() {}
+            func resume() {}
+            func stop() async throws -> ScreenRecordingClip { throw ScreenRecordingError.emptyRecording }
+            func cancel() async {}
+        }
+
+        final class CapturingEvents: ScreenshotScrollEventMonitoring {
+            var localKeyHandler: ((NSEvent) -> NSEvent?)?
+            func addGlobal(matching mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> Void) -> Any? { nil }
+            func addLocal(matching mask: NSEvent.EventTypeMask, handler: @escaping (NSEvent) -> NSEvent?) -> Any? {
+                if mask.contains(.keyDown) { localKeyHandler = handler }
+                return UUID()
+            }
+            func remove(_ monitor: Any) {}
+        }
+
+        let suite = "SevenTests.ScreenRecording.EscIgnored.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = ScreenRecordingPreferences(defaults: defaults)
+        prefs.countdownDuration = .off
+
+        let events = CapturingEvents()
+        var cancelled = false
+        var alertCount = 0
+
+        let controller = ScreenRecordingWindowController(
+            rect: CGRect(x: 100, y: 100, width: 320, height: 200),
+            preferences: prefs,
+            events: events,
+            makeEngine: { IdleRecordingEngine() },
+            presentAlert: { _ in
+                alertCount += 1
+                return .alertFirstButtonReturn
+            },
+            onFinished: { _ in },
+            onCancel: { cancelled = true }
+        )
+        defer { controller.cancelAndClose() }
+
+        controller.showWindow(nil)
+        controller.handleGlobalShortcut()
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertTrue(controller.phase.isRecordingActive)
+
+        let escEvent = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false,
+            keyCode: 53
+        ))
+        // Esc during active non-annotating recording must pass through without cancelling or prompting.
+        let returned = events.localKeyHandler?(escEvent)
+        XCTAssertNotNil(returned)
+        XCTAssertTrue(controller.phase.isRecordingActive)
+        XCTAssertFalse(cancelled)
+        XCTAssertEqual(alertCount, 0)
     }
 
     func testAudioBufferCopyCreatesOwnedSampleBufferWithAdjustedPTS() throws {

@@ -841,7 +841,6 @@
 "screenRecording.systemAudio" = "系统声音";
 "screenRecording.resume" = "继续";
 "screenRecording.paused" = "已暂停";
-"screenRecording.annotate" = "实时标注";
 "screenRecording.tool.pen" = "画笔";
 "screenRecording.tool.arrow" = "箭头";
 "screenRecording.tool.rectangle" = "矩形";
@@ -863,3 +862,10 @@
 "screenRecording.options.gifAudioNote" = "GIF 格式不含音频。";
 "screenRecording.countdown.off" = "关闭";
 "screenRecording.countdown.seconds" = "%lld 秒";
+"screenRecording.confirm.continue" = "继续录制";
+"screenRecording.confirmDiscard.title" = "放弃当前录屏？";
+"screenRecording.confirmDiscard.message" = "当前已录制的内容将不会被保存。";
+"screenRecording.confirmDiscard.confirm" = "放弃录屏";
+"screenRecording.confirmRestart.title" = "重新开始录制？";
+"screenRecording.confirmRestart.message" = "当前已录制的内容将被丢弃并重新开始。";
+"screenRecording.confirmRestart.confirm" = "重新录制";

@@ -841,7 +841,6 @@
 "screenRecording.systemAudio" = "시스템 오디오";
 "screenRecording.resume" = "재개";
 "screenRecording.paused" = "일시 정지됨";
-"screenRecording.annotate" = "실시간 주석";
 "screenRecording.tool.pen" = "펜";
 "screenRecording.tool.arrow" = "화살표";
 "screenRecording.tool.rectangle" = "사각형";
@@ -863,3 +862,10 @@
 "screenRecording.options.gifAudioNote" = "GIF에는 오디오가 포함되지 않습니다.";
 "screenRecording.countdown.off" = "끄기";
 "screenRecording.countdown.seconds" = "%lld초";
+"screenRecording.confirm.continue" = "녹화 계속하기";
+"screenRecording.confirmDiscard.title" = "현재 녹화를 취소할까요?";
+"screenRecording.confirmDiscard.message" = "지금까지 녹화한 내용은 저장되지 않습니다.";
+"screenRecording.confirmDiscard.confirm" = "녹화 폐기";
+"screenRecording.confirmRestart.title" = "녹화를 다시 시작할까요?";
+"screenRecording.confirmRestart.message" = "지금까지 녹화한 내용을 폐기하고 처음부터 다시 녹화합니다.";
+"screenRecording.confirmRestart.confirm" = "다시 녹화";

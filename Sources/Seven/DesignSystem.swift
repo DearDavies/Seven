@@ -406,10 +406,8 @@ enum Design {
         static let countdownRingTrack = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.18)
         static let countdownShadowColor = NSColor.black
         static let countdownText = NSColor.white
-        static let countdownPulseScale: CGFloat = 1.48
         static let countdownStepDuration: TimeInterval = 1.0
         static let countdownDigitPopDuration: TimeInterval = 0.22
-        static let countdownPulseDuration: TimeInterval = 0.55
         static let countdownReducedFadeDuration: TimeInterval = 0.16
         static func countdownDigitFont(forBadgeSize size: CGFloat) -> NSFont {
             let pointSize = max(24, (size * 0.48).rounded())
@@ -420,13 +418,20 @@ enum Design {
             }
             return base
         }
-        static let optionsPopoverWidth: CGFloat = 256
-        static let optionsPopoverInset: CGFloat = 14
+        static let optionsCardWidth: CGFloat = 248
+        static let optionsCardInset: CGFloat = 12
         static let optionsRowSpacing: CGFloat = 10
-        static let optionsSectionSpacing: CGFloat = 12
+        static let optionsSectionSpacing: CGFloat = 10
+        static let optionsRowHeight: CGFloat = 24
+        static let optionsSwitchWidth: CGFloat = 32
+        static let optionsSwitchHeight: CGFloat = 18
+        static let optionsSwitchKnobInset: CGFloat = 2
+        static let optionsSwitchOffTrack = NSColor(srgbRed: 0.48, green: 0.48, blue: 0.52, alpha: 0.34)
+        static let optionsSwitchKnobFill = NSColor.white
         static let optionsSectionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
         static let optionsCaptionFont = NSFont.systemFont(ofSize: 11, weight: .regular)
         static let optionsRowFont = NSFont.systemFont(ofSize: 13, weight: .regular)
+        static let audioBadgeSize = NSSize(width: 16, height: 15)
         static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         static let metadataFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         static let playBadgeSize: CGFloat = 48
