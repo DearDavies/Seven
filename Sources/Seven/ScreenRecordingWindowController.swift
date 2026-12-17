@@ -16,6 +16,24 @@ struct ScreenRecordingDirectOutput {
     var playSound: @MainActor () -> Void = { ScreenRecordingDelivery.playCompletionSoundIfEnabled() }
 }
 
+/// Point-based limits apply only after a selection enters the recording workflow.
+enum ScreenRecordingSelection {
+    static let minimumSide: CGFloat = 100
+
+    static func expanded(_ rect: CGRect, within display: CGRect) -> CGRect {
+        guard rect.width < minimumSide || rect.height < minimumSide else { return rect }
+        let width = min(display.width, max(minimumSide, rect.width))
+        let height = min(display.height, max(minimumSide, rect.height))
+        let x = rect.width < minimumSide ? (rect.midX - width / 2).rounded() : rect.minX
+        let y = rect.height < minimumSide ? (rect.midY - height / 2).rounded() : rect.minY
+        return CGRect(
+            x: min(max(x, display.minX), display.maxX - width),
+            y: min(max(y, display.minY), display.maxY - height),
+            width: width, height: height
+        )
+    }
+}
+
 /// Manages pre-recording region adjustment, optional countdown, and active recording with pause and auto-fading live annotations.
 /// The overlay stays click-through during recording unless live annotation drawing mode is explicitly enabled.
 @MainActor
@@ -144,7 +162,6 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         onCancel: @escaping () -> Void = {}
     ) {
         self.sessionID = sessionID
-        self.captureRect = rect
         self.preferences = preferences
         self.selectedFormat = preferences.selectedFormat
         self.events = events ?? ScreenshotScrollSystemEvents()
@@ -160,12 +177,13 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             ?? NSScreen.screens.first(where: { $0.frame.intersects(rect) })
             ?? NSScreen.main
         let displayFrame = screen?.frame ?? rect
+        self.captureRect = ScreenRecordingSelection.expanded(rect, within: displayFrame)
         self.screenFrame = displayFrame
         self.visibleScreenFrame = screen?.visibleFrame ?? displayFrame
         let screenNumber = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
         self.displayID = screenNumber?.uint32Value
 
-        let localRect = rect.offsetBy(dx: -displayFrame.minX, dy: -displayFrame.minY)
+        let localRect = captureRect.offsetBy(dx: -displayFrame.minX, dy: -displayFrame.minY)
         self.borderView = ScreenRecordingBorderView(
             frame: CGRect(origin: .zero, size: displayFrame.size),
             rect: localRect,
@@ -1658,7 +1676,6 @@ private final class ScreenRecordingBorderView: NSView {
         case resize(left: Bool, right: Bool, bottom: Bool, top: Bool)
     }
 
-    private static let minimumSelectionSide: CGFloat = 40
     private static let handleHitRadius: CGFloat = 10
 
     var onRectChanged: ((CGRect) -> Void)?
@@ -1852,7 +1869,7 @@ private final class ScreenRecordingBorderView: NSView {
     }
 
     private func applySelectionDrag(mode: SelectionDragMode, dx: CGFloat, dy: CGFloat) -> CGRect {
-        let minSide = Self.minimumSelectionSide
+        let minSide = ScreenRecordingSelection.minimumSide
         switch mode {
         case .move:
             let x = min(max(bounds.minX, dragStartRect.minX + dx), max(bounds.minX, bounds.maxX - dragStartRect.width))

@@ -231,6 +231,59 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertTrue(SettingsNavigationGroup.screenshot.sections.contains(.screenRecording))
     }
 
+    func testSmallRecordingSelectionsExpandWithinTheSelectedDisplay() {
+        let display = CGRect(x: -1280, y: -200, width: 1280, height: 800)
+        func expand(_ rect: CGRect) -> CGRect {
+            ScreenRecordingSelection.expanded(rect, within: display)
+        }
+        let valid = CGRect(x: -900, y: -100, width: 300, height: 100)
+        XCTAssertEqual(expand(valid), valid)
+        XCTAssertEqual(expand(CGRect(x: -800, y: 120, width: 40, height: 150)),
+                       CGRect(x: -830, y: 120, width: 100, height: 150))
+        XCTAssertEqual(expand(CGRect(x: -800, y: 120, width: 150, height: 40)),
+                       CGRect(x: -800, y: 90, width: 150, height: 100))
+        for x in [display.minX, display.maxX - 5] {
+            for y in [display.minY, display.maxY - 5] {
+                let original = CGRect(x: x, y: y, width: 5, height: 5)
+                let expanded = expand(original)
+                XCTAssertEqual(expanded.size, CGSize(width: 100, height: 100))
+                XCTAssertTrue(expanded.contains(original))
+                XCTAssertTrue(display.contains(expanded))
+            }
+        }
+    }
+
+    @MainActor
+    func testRecordingSelectionHandlesStopAtMinimumAndDoNotMoveOppositeCorner() throws {
+        let screen = try XCTUnwrap(NSScreen.main)
+        let tiny = CGRect(x: screen.frame.midX - 10, y: screen.frame.midY - 10, width: 20, height: 20)
+        let controller = ScreenRecordingWindowController(rect: tiny, onFinished: { _ in })
+        defer { controller.cancelAndClose() }
+        let window = try XCTUnwrap(controller.window)
+        let border = try XCTUnwrap(window.contentView)
+        let original = controller.captureRect
+        XCTAssertTrue(original.contains(tiny))
+        XCTAssertEqual(original.size, CGSize(width: 100, height: 100))
+        func resize(by delta: CGFloat) throws {
+            let rect = controller.captureRect
+            let corner = CGPoint(x: rect.maxX - screen.frame.minX, y: rect.maxY - screen.frame.minY)
+            func event(_ type: NSEvent.EventType, offset: CGFloat) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: corner.x + offset, y: corner.y + offset),
+                    modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+            }
+            border.mouseDown(with: try event(.leftMouseDown, offset: 0))
+            border.mouseDragged(with: try event(.leftMouseDragged, offset: delta))
+            border.mouseUp(with: try event(.leftMouseUp, offset: delta))
+        }
+        try resize(by: 40)
+        XCTAssertEqual(controller.captureRect.size, CGSize(width: 140, height: 140))
+        try resize(by: -110)
+        XCTAssertEqual(controller.captureRect, original)
+    }
+
     func testWholeWindowScreenshotSelectionAllowsRecordHandoff() {
         let windowRect = CGRect(x: 120, y: 80, width: 900, height: 640)
         XCTAssertTrue(ScreenshotCaptureHandoffPolicy.allowsRecord(captureRect: windowRect, isWindowComposition: true))
