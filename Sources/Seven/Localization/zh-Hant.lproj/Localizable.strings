@@ -817,11 +817,9 @@
 "screenRecording.restart" = "重錄";
 "screenRecording.play" = "播放";
 "screenRecording.microphone" = "麥克風";
-"screenRecording.microphoneOn" = "麥克風已開啟";
-"screenRecording.microphoneOff" = "開啟麥克風";
 "screenRecording.microphonePermissionRequired" = "需要開啟麥克風權限，才能在錄影時錄製語音。";
 "screenRecording.openMicrophoneSettings" = "打開麥克風設定";
-"screenRecording.countdown" = "錄影前 3 秒倒數";
+"screenRecording.countdown" = "錄影倒數";
 "screenRecording.readySize" = "錄影 · %lld × %lld";
 "screenRecording.startingIn" = "即將開始 · %lld";
 "screenRecording.exportFormat" = "匯出格式";
@@ -841,8 +839,6 @@
 "screenRecording.exportGroup" = "匯出";
 "screenRecording.pause" = "暫停";
 "screenRecording.systemAudio" = "系統聲音";
-"screenRecording.systemAudioOn" = "系統聲音已開啟";
-"screenRecording.systemAudioOff" = "開啟系統聲音";
 "screenRecording.resume" = "繼續";
 "screenRecording.paused" = "已暫停";
 "screenRecording.annotate" = "即時標註";
@@ -861,3 +857,9 @@
 "screenRecording.showsKeystrokes" = "顯示快速鍵提示";
 "screenRecording.showsKeystrokes.detail" = "僅顯示快速鍵組合與功能鍵，不記錄一般輸入或密碼。";
 "screenRecording.error.lowDiskSpace" = "可用磁碟空間不足，已自動停止並保留目前錄影。";
+"screenRecording.options" = "錄製選項";
+"screenRecording.options.audio" = "音訊";
+"screenRecording.options.visuals" = "畫面輔助";
+"screenRecording.options.gifAudioNote" = "GIF 格式不含音訊。";
+"screenRecording.countdown.off" = "關閉";
+"screenRecording.countdown.seconds" = "%lld 秒";

@@ -58,6 +58,13 @@ extension SettingsView {
             get: { effectiveMicID },
             set: { screenRecordingMicrophoneDeviceID = $0 }
         )
+        let countdownBinding = Binding<ScreenRecordingCountdownDuration>(
+            get: { ScreenRecordingCountdownDuration(rawValue: screenRecordingCountdownSeconds) ?? .off },
+            set: { picked in
+                screenRecordingCountdownSeconds = picked.rawValue
+                ScreenRecordingPreferences().countdownDuration = picked
+            }
+        )
         return SettingsForm {
             SettingsGroup(L10n.text("keyboardShortcuts")) {
                 SettingsShortcutRow(
@@ -68,7 +75,11 @@ extension SettingsView {
                 )
             }
             SettingsGroup(L10n.text("screenRecording.recordingGroup")) {
-                SettingsToggleRow(L10n.text("screenRecording.countdown"), isOn: $screenRecordingCountdownEnabled)
+                SettingsPickerRow(L10n.text("screenRecording.countdown"), selection: countdownBinding) {
+                    ForEach(ScreenRecordingCountdownDuration.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
                 SettingsPickerRow(L10n.text("screenRecording.microphoneDevice"), selection: micBinding) {
                     Text(L10n.text("screenRecording.microphoneDevice.default"))
                         .tag(ScreenRecordingMicrophoneDevice.systemDefaultID)

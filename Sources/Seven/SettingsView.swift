@@ -224,7 +224,7 @@ struct SettingsView: View {
     @AppStorage(ScreenshotCapturePreferences.crosshairKey) var showScreenshotCrosshair=true
     @AppStorage(ScreenshotCapturePreferences.magnifierKey) var showScreenshotMagnifier=true
     @AppStorage(ScreenshotCapturePreferences.hintsKey) var showScreenshotHints=true
-    @AppStorage(ScreenRecordingPreferences.countdownKey) var screenRecordingCountdownEnabled=false
+    @AppStorage(ScreenRecordingPreferences.countdownSecondsKey) var screenRecordingCountdownSeconds = ScreenRecordingPreferences().countdownDuration.rawValue
     @AppStorage(ScreenRecordingPreferences.gifQualityKey) var screenRecordingGIFQuality = ScreenRecordingGIFQuality.standard
     @AppStorage(ScreenRecordingPreferences.mp4QualityKey) var screenRecordingMP4Quality = ScreenRecordingMP4Quality.standard
     @AppStorage(ScreenRecordingPreferences.frameRateKey) var screenRecordingFrameRate = ScreenRecordingFrameRate.fps30

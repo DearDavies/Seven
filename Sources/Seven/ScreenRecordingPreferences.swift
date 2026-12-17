@@ -129,6 +129,24 @@ enum ScreenRecordingFrameRate: Int, CaseIterable, Identifiable, Sendable {
     var title: String { "\(rawValue) fps" }
 }
 
+enum ScreenRecordingCountdownDuration: Int, CaseIterable, Identifiable, Sendable {
+    case off = 0
+    case three = 3
+    case six = 6
+    case nine = 9
+
+    var id: Int { rawValue }
+
+    var seconds: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: L10n.text("screenRecording.countdown.off")
+        case .three, .six, .nine: L10n.format("screenRecording.countdown.seconds", Int64(rawValue))
+        }
+    }
+}
+
 struct ScreenRecordingMicrophoneDevice: Equatable, Identifiable, Sendable {
     let id: String
     let name: String
@@ -196,6 +214,7 @@ struct ScreenRecordingTrimRange: Equatable, Sendable {
 /// Persistent screen recording preferences. Per-session audio toggles (mic/system) default off each time.
 struct ScreenRecordingPreferences {
     static let countdownKey = "screenRecording.countdown.v1"
+    static let countdownSecondsKey = "screenRecording.countdownSeconds.v1"
     static let selectedFormatKey = "screenRecording.lastFormat.v1"
     static let gifQualityKey = "screenRecording.gifQuality.v1"
     static let mp4QualityKey = "screenRecording.mp4Quality.v1"
@@ -211,9 +230,22 @@ struct ScreenRecordingPreferences {
         self.defaults = defaults
     }
 
+    var countdownDuration: ScreenRecordingCountdownDuration {
+        get {
+            if defaults.object(forKey: Self.countdownSecondsKey) != nil {
+                return ScreenRecordingCountdownDuration(rawValue: defaults.integer(forKey: Self.countdownSecondsKey)) ?? .off
+            }
+            return defaults.bool(forKey: Self.countdownKey) ? .three : .off
+        }
+        nonmutating set {
+            defaults.set(newValue.rawValue, forKey: Self.countdownSecondsKey)
+            defaults.set(newValue != .off, forKey: Self.countdownKey)
+        }
+    }
+
     var countdownEnabled: Bool {
-        get { defaults.bool(forKey: Self.countdownKey) }
-        nonmutating set { defaults.set(newValue, forKey: Self.countdownKey) }
+        get { countdownDuration != .off }
+        nonmutating set { countdownDuration = newValue ? .three : .off }
     }
 
     var selectedFormat: ScreenRecordingExportFormat {

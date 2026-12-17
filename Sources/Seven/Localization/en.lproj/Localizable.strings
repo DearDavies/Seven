@@ -817,11 +817,9 @@
 "screenRecording.restart" = "Record Again";
 "screenRecording.play" = "Play";
 "screenRecording.microphone" = "Microphone";
-"screenRecording.microphoneOn" = "Microphone On";
-"screenRecording.microphoneOff" = "Enable Microphone";
 "screenRecording.microphonePermissionRequired" = "Microphone permission is required to record voice narration.";
 "screenRecording.openMicrophoneSettings" = "Open Microphone Settings";
-"screenRecording.countdown" = "3-second countdown before recording";
+"screenRecording.countdown" = "Countdown";
 "screenRecording.readySize" = "Record · %lld × %lld";
 "screenRecording.startingIn" = "Starting in %lld";
 "screenRecording.exportFormat" = "Export Format";
@@ -841,8 +839,6 @@
 "screenRecording.exportGroup" = "Export";
 "screenRecording.pause" = "Pause";
 "screenRecording.systemAudio" = "System Audio";
-"screenRecording.systemAudioOn" = "System Audio On";
-"screenRecording.systemAudioOff" = "Enable System Audio";
 "screenRecording.resume" = "Resume";
 "screenRecording.paused" = "Paused";
 "screenRecording.annotate" = "Live Annotation";
@@ -861,3 +857,9 @@
 "screenRecording.showsKeystrokes" = "Show Shortcut HUD";
 "screenRecording.showsKeystrokes.detail" = "Shows modifier shortcuts and function keys only; plain typing and passwords are never recorded.";
 "screenRecording.error.lowDiskSpace" = "Low disk space. Recording stopped automatically and preserved what was captured.";
+"screenRecording.options" = "Recording Options";
+"screenRecording.options.audio" = "Audio";
+"screenRecording.options.visuals" = "Visual Aids";
+"screenRecording.options.gifAudioNote" = "GIF exports without audio.";
+"screenRecording.countdown.off" = "Off";
+"screenRecording.countdown.seconds" = "%llds";

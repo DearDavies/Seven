@@ -398,11 +398,35 @@ enum Design {
         static let recordingBorderWidth: CGFloat = 2
         static let indicatorDotSize: CGFloat = 8
         static let statusDotPulseInterval: TimeInterval = 0.75
-        static let countdownFont = NSFont.monospacedDigitSystemFont(ofSize: 64, weight: .bold)
-        static let countdownBadgeSize: CGFloat = 104
-        static let countdownBadgeRadius: CGFloat = 24
-        static let countdownBadgeFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.62)
+        static let countdownFont = NSFont.monospacedDigitSystemFont(ofSize: 46, weight: .bold)
+        static let countdownBadgeSize: CGFloat = 96
+        static let countdownBadgeMinimumSize: CGFloat = 56
+        static let countdownRingWidth: CGFloat = 3.5
+        static let countdownBadgeFill = NSColor(srgbRed: 0.08, green: 0.08, blue: 0.10, alpha: 0.78)
+        static let countdownRingTrack = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.18)
+        static let countdownShadowColor = NSColor.black
         static let countdownText = NSColor.white
+        static let countdownPulseScale: CGFloat = 1.48
+        static let countdownStepDuration: TimeInterval = 1.0
+        static let countdownDigitPopDuration: TimeInterval = 0.22
+        static let countdownPulseDuration: TimeInterval = 0.55
+        static let countdownReducedFadeDuration: TimeInterval = 0.16
+        static func countdownDigitFont(forBadgeSize size: CGFloat) -> NSFont {
+            let pointSize = max(24, (size * 0.48).rounded())
+            let base = NSFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .bold)
+            if let descriptor = base.fontDescriptor.withDesign(.rounded),
+               let rounded = NSFont(descriptor: descriptor, size: pointSize) {
+                return rounded
+            }
+            return base
+        }
+        static let optionsPopoverWidth: CGFloat = 256
+        static let optionsPopoverInset: CGFloat = 14
+        static let optionsRowSpacing: CGFloat = 10
+        static let optionsSectionSpacing: CGFloat = 12
+        static let optionsSectionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
+        static let optionsCaptionFont = NSFont.systemFont(ofSize: 11, weight: .regular)
+        static let optionsRowFont = NSFont.systemFont(ofSize: 13, weight: .regular)
         static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         static let metadataFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         static let playBadgeSize: CGFloat = 48

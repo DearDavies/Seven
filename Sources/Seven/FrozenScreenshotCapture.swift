@@ -634,7 +634,8 @@ final class FrozenSelectionView: ThemedDrawingView {
             : RoundedRectPath.make(selection, cornerRadii: radii)
         let details = CGMutablePath()
         details.addRects(selected)
-        if radii == .zero, selection.width > Design.ScreenshotCapture.cornerMinimumSize,
+        let isRecord = purpose == .record
+        if !isRecord, radii == .zero, selection.width > Design.ScreenshotCapture.cornerMinimumSize,
            selection.height > Design.ScreenshotCapture.cornerMinimumSize {
             let outside = Design.ScreenshotCapture.cornerOutside
             let inside = Design.ScreenshotCapture.cornerInside
@@ -646,8 +647,7 @@ final class FrozenSelectionView: ThemedDrawingView {
                 [CGPoint(x: right - inside, y: bottom - outside), CGPoint(x: right + outside, y: bottom - outside), CGPoint(x: right + outside, y: bottom + inside)]
             ] { details.addLines(between: points) }
         }
-        let isRecord = purpose == .record
-        let strokeColor = isRecord ? Design.ScreenRecording.accent.cgColor : theme.captureAccent.cgColor
+        let strokeColor = theme.captureAccent.cgColor
         let dashPattern = isRecord ? Design.ScreenRecording.selectionDashPattern : nil
         backdrop.drawSelection(border: border, details: details, color: strokeColor, dashPattern: dashPattern)
     }

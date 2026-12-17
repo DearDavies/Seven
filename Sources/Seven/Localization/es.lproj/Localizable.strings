@@ -817,11 +817,9 @@
 "screenRecording.restart" = "Volver a grabar";
 "screenRecording.play" = "Reproducir";
 "screenRecording.microphone" = "Micrófono";
-"screenRecording.microphoneOn" = "Micrófono activado";
-"screenRecording.microphoneOff" = "Activar micrófono";
 "screenRecording.microphonePermissionRequired" = "Se requiere permiso de micrófono para grabar narración de voz.";
 "screenRecording.openMicrophoneSettings" = "Abrir ajustes de micrófono";
-"screenRecording.countdown" = "Cuenta atrás de 3 segundos antes de grabar";
+"screenRecording.countdown" = "Cuenta atrás";
 "screenRecording.readySize" = "Grabar · %lld × %lld";
 "screenRecording.startingIn" = "Iniciando en %lld";
 "screenRecording.exportFormat" = "Formato de exportación";
@@ -841,8 +839,6 @@
 "screenRecording.exportGroup" = "Exportación";
 "screenRecording.pause" = "Pausar";
 "screenRecording.systemAudio" = "Audio del sistema";
-"screenRecording.systemAudioOn" = "Audio del sistema activado";
-"screenRecording.systemAudioOff" = "Activar audio del sistema";
 "screenRecording.resume" = "Reanudar";
 "screenRecording.paused" = "En pausa";
 "screenRecording.annotate" = "Anotación en vivo";
@@ -861,3 +857,9 @@
 "screenRecording.showsKeystrokes" = "Mostrar atajos en pantalla";
 "screenRecording.showsKeystrokes.detail" = "Solo muestra atajos con modificadores y teclas de función; nunca registra texto ni contraseñas.";
 "screenRecording.error.lowDiskSpace" = "Poco espacio en disco. La grabación se detuvo automáticamente y conservó lo capturado.";
+"screenRecording.options" = "Opciones de grabación";
+"screenRecording.options.audio" = "Audio";
+"screenRecording.options.visuals" = "Ayudas visuales";
+"screenRecording.options.gifAudioNote" = "El formato GIF no incluye audio.";
+"screenRecording.countdown.off" = "No";
+"screenRecording.countdown.seconds" = "%lld s";

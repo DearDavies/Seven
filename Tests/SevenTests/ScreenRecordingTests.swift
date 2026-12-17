@@ -52,6 +52,24 @@ final class ScreenRecordingTests: XCTestCase {
 
         prefs.countdownEnabled = true
         XCTAssertTrue(prefs.countdownEnabled)
+        XCTAssertEqual(prefs.countdownDuration, .three)
+
+        prefs.countdownDuration = .six
+        XCTAssertEqual(prefs.countdownDuration, .six)
+        XCTAssertEqual(prefs.countdownDuration.seconds, 6)
+        XCTAssertTrue(prefs.countdownEnabled)
+
+        prefs.countdownDuration = .nine
+        XCTAssertEqual(prefs.countdownDuration, .nine)
+
+        prefs.countdownDuration = .off
+        XCTAssertFalse(prefs.countdownEnabled)
+        XCTAssertEqual(prefs.countdownDuration, .off)
+
+        // Legacy boolean countdown preference migrates cleanly to 3 seconds when the new key is absent.
+        defaults.removeObject(forKey: ScreenRecordingPreferences.countdownSecondsKey)
+        defaults.set(true, forKey: ScreenRecordingPreferences.countdownKey)
+        XCTAssertEqual(prefs.countdownDuration, .three)
     }
 
     func testEncodedPixelDimensionsStayEvenAndGIFQualityCapsLongSideWithoutUpscaling() {
