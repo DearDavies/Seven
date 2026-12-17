@@ -846,8 +846,6 @@
 "screenRecording.resume" = "继续";
 "screenRecording.paused" = "已暂停";
 "screenRecording.annotate" = "实时标注";
-"screenRecording.clearAnnotations" = "清空标注";
-"screenRecording.tool.laser" = "激光笔";
 "screenRecording.tool.pen" = "画笔";
 "screenRecording.tool.arrow" = "箭头";
 "screenRecording.tool.rectangle" = "矩形";

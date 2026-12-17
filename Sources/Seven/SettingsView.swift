@@ -230,7 +230,7 @@ struct SettingsView: View {
     @AppStorage(ScreenRecordingPreferences.frameRateKey) var screenRecordingFrameRate = ScreenRecordingFrameRate.fps30
     @AppStorage(ScreenRecordingPreferences.microphoneDeviceIDKey) var screenRecordingMicrophoneDeviceID = ScreenRecordingMicrophoneDevice.systemDefaultID
     @AppStorage(ScreenRecordingPreferences.showsCursorKey) var screenRecordingShowsCursor = true
-    @AppStorage(ScreenRecordingPreferences.showsClickRippleKey) var screenRecordingShowsClickRipple = false
+    @AppStorage(ScreenRecordingPreferences.showsClickRippleKey) var screenRecordingShowsClickRipple = true
     @AppStorage(ScreenRecordingPreferences.showsKeystrokesKey) var screenRecordingShowsKeystrokes = false
     @AppStorage(ScreenshotCapturePreferences.doubleClickKey) var screenshotDoubleClick=ScreenshotDoubleClickAction.copy
     @AppStorage(ScreenshotSavePreferences.locationKey) var screenshotSaveLocation=ScreenshotSaveLocation.ask

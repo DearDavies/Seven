@@ -846,8 +846,6 @@
 "screenRecording.resume" = "재개";
 "screenRecording.paused" = "일시 정지됨";
 "screenRecording.annotate" = "실시간 주석";
-"screenRecording.clearAnnotations" = "주석 지우기";
-"screenRecording.tool.laser" = "레이저 포인터";
 "screenRecording.tool.pen" = "펜";
 "screenRecording.tool.arrow" = "화살표";
 "screenRecording.tool.rectangle" = "사각형";

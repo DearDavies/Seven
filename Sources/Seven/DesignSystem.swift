@@ -432,15 +432,10 @@ enum Design {
         static let statusSpacing: CGFloat = 6
         static let controlSpacing: CGFloat = 6
         static let previewControlsHeight: CGFloat = 40
-        /// Live recording annotations, laser pointer, click ripples, and keystroke HUD tokens.
-        static let annotationRed = NSColor(srgbRed: 0.96, green: 0.26, blue: 0.24, alpha: 1.0)
-        static let annotationYellow = NSColor(srgbRed: 0.99, green: 0.80, blue: 0.17, alpha: 1.0)
-        static let annotationBlue = NSColor(srgbRed: 0.19, green: 0.56, blue: 0.98, alpha: 1.0)
-        static let annotationGreen = NSColor(srgbRed: 0.20, green: 0.78, blue: 0.45, alpha: 1.0)
+        /// Auto-fading live recording annotations, click ripples, and keystroke HUD tokens.
         static let annotationLineWidth: CGFloat = 3.5
-        static let laserLineWidth: CGFloat = 5.0
-        static let laserHoldSeconds: TimeInterval = 2.0
-        static let laserFadeSeconds: TimeInterval = 0.6
+        static let annotationHoldSeconds: TimeInterval = 2.5
+        static let annotationFadeSeconds: TimeInterval = 0.6
         static let clickRippleLeft = NSColor(srgbRed: 0.96, green: 0.26, blue: 0.24, alpha: 0.92)
         static let clickRippleRight = NSColor(srgbRed: 0.99, green: 0.65, blue: 0.12, alpha: 0.92)
         static let clickRippleLifetime: TimeInterval = 0.45

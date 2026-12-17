@@ -7,7 +7,6 @@ import Foundation
 import os
 
 enum ScreenRecordingAnnotationTool: String, CaseIterable, Identifiable, Sendable {
-    case laser
     case pen
     case arrow
     case rectangle
@@ -16,8 +15,7 @@ enum ScreenRecordingAnnotationTool: String, CaseIterable, Identifiable, Sendable
 
     var symbol: String {
         switch self {
-        case .laser: "wand.and.stars"
-        case .pen: "scribble.variable"
+        case .pen: "pencil.tip"
         case .arrow: "arrow.up.right"
         case .rectangle: "rectangle"
         }
@@ -25,7 +23,6 @@ enum ScreenRecordingAnnotationTool: String, CaseIterable, Identifiable, Sendable
 
     var title: String {
         switch self {
-        case .laser: L10n.text("screenRecording.tool.laser")
         case .pen: L10n.text("screenRecording.tool.pen")
         case .arrow: L10n.text("screenRecording.tool.arrow")
         case .rectangle: L10n.text("screenRecording.tool.rectangle")
@@ -33,24 +30,38 @@ enum ScreenRecordingAnnotationTool: String, CaseIterable, Identifiable, Sendable
     }
 }
 
-enum ScreenRecordingAnnotationColor: String, CaseIterable, Identifiable, Sendable {
-    case red
-    case yellow
-    case blue
-    case green
+/// Thread-safe sRGB color snapshot shared between the recording toolbar color well and background video compositing.
+struct ScreenRecordingStrokeColor: Equatable, Sendable {
+    let red: CGFloat
+    let green: CGFloat
+    let blue: CGFloat
+    let alpha: CGFloat
 
-    var id: Self { self }
+    static let defaultColor = ScreenRecordingStrokeColor(nsColor: Design.ScreenshotEditor.defaultStrokeColor)
 
-    var nsColor: NSColor {
-        switch self {
-        case .red: Design.ScreenRecording.annotationRed
-        case .yellow: Design.ScreenRecording.annotationYellow
-        case .blue: Design.ScreenRecording.annotationBlue
-        case .green: Design.ScreenRecording.annotationGreen
-        }
+    init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat = 1) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+        self.alpha = alpha
     }
 
-    var cgColor: CGColor { nsColor.cgColor }
+    init(nsColor: NSColor) {
+        let converted = nsColor.usingColorSpace(.sRGB) ?? nsColor
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 1
+        converted.getRed(&r, green: &g, blue: &b, alpha: &a)
+        self.red = r
+        self.green = g
+        self.blue = b
+        self.alpha = a
+    }
+
+    var cgColor: CGColor {
+        CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
+    }
 }
 
 /// Formats keyboard events for the on-screen shortcut HUD while strictly rejecting plain text input (password-safe).
@@ -116,20 +127,20 @@ enum ScreenRecordingKeystrokeFormatter {
     }
 }
 
-/// Thread-safe state and CoreGraphics renderer for live annotations, auto-fading laser, click ripples, and keystroke pills.
+/// Thread-safe state and CoreGraphics renderer for auto-fading live annotations, click ripples, and keystroke pills.
 /// All positions are normalized in [0, 1] with bottom-left origin (matching AppKit and CoreGraphics).
 final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
     struct Stroke: Sendable {
         let tool: ScreenRecordingAnnotationTool
-        let color: ScreenRecordingAnnotationColor
+        let color: ScreenRecordingStrokeColor
         var points: [CGPoint]
         var committedAt: TimeInterval?
 
         func opacity(at now: TimeInterval) -> CGFloat {
-            guard tool == .laser, let committedAt else { return 1 }
+            guard let committedAt else { return 1 }
             let elapsed = now - committedAt
-            let hold = Design.ScreenRecording.laserHoldSeconds
-            let fade = Design.ScreenRecording.laserFadeSeconds
+            let hold = Design.ScreenRecording.annotationHoldSeconds
+            let fade = Design.ScreenRecording.annotationFadeSeconds
             if elapsed <= hold { return 1 }
             if elapsed >= hold + fade { return 0 }
             let t = (elapsed - hold) / fade
@@ -171,19 +182,19 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
         var active: Stroke?
         var ripples: [Ripple] = []
         var keystroke: KeystrokePill?
-        var generation: UInt64 = 0
+        var revision: UInt64 = 0
     }
 
     private let lock = OSAllocatedUnfairLock(initialState: State())
 
-    var currentGeneration: UInt64 {
-        lock.withLock { $0.generation }
+    var currentRevision: UInt64 {
+        lock.withLock { $0.revision }
     }
 
-    func beginStroke(tool: ScreenRecordingAnnotationTool, color: ScreenRecordingAnnotationColor, at normalizedPoint: CGPoint) {
+    func beginStroke(tool: ScreenRecordingAnnotationTool, color: ScreenRecordingStrokeColor, at normalizedPoint: CGPoint) {
         lock.withLock { state in
             state.active = Stroke(tool: tool, color: color, points: [normalizedPoint], committedAt: nil)
-            state.generation &+= 1
+            state.revision &+= 1
         }
     }
 
@@ -191,7 +202,7 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
         lock.withLock { state in
             guard var active = state.active else { return }
             switch active.tool {
-            case .laser, .pen:
+            case .pen:
                 if let last = active.points.last, hypot(last.x - normalizedPoint.x, last.y - normalizedPoint.y) < 0.002 {
                     return
                 }
@@ -204,7 +215,7 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
                 }
             }
             state.active = active
-            state.generation &+= 1
+            state.revision &+= 1
         }
     }
 
@@ -214,17 +225,7 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
             active.committedAt = now
             state.committed.append(active)
             state.active = nil
-            state.generation &+= 1
-        }
-    }
-
-    func clearPersistentAnnotations() {
-        lock.withLock { state in
-            state.committed.removeAll { $0.tool != .laser }
-            if state.active?.tool != .laser {
-                state.active = nil
-            }
-            state.generation &+= 1
+            state.revision &+= 1
         }
     }
 
@@ -234,7 +235,7 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
             state.active = nil
             state.ripples.removeAll()
             state.keystroke = nil
-            state.generation &+= 1
+            state.revision &+= 1
         }
     }
 
@@ -244,14 +245,14 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
             if state.ripples.count > 12 {
                 state.ripples.removeFirst(state.ripples.count - 12)
             }
-            state.generation &+= 1
+            state.revision &+= 1
         }
     }
 
     func showKeystroke(_ label: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         lock.withLock { state in
             state.keystroke = KeystrokePill(label: label, createdAt: now)
-            state.generation &+= 1
+            state.revision &+= 1
         }
     }
 
@@ -262,12 +263,11 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
         }
     }
 
-    /// True when time-driven animations (fading laser, active ripple, or keystroke pill) require periodic repaint/replay.
+    /// True when time-driven animations (fading strokes, active ripple, or keystroke pill) require periodic repaint/replay.
     func hasAnimatedContent(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         lock.withLock { state in
             pruneExpired(&state, at: now)
-            if state.active != nil { return true }
-            if state.committed.contains(where: { $0.tool == .laser }) { return true }
+            if state.active != nil || !state.committed.isEmpty { return true }
             if !state.ripples.isEmpty || state.keystroke != nil { return true }
             return false
         }
@@ -340,16 +340,6 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
 
         let mapped = stroke.points.map { point($0, in: canvasRect) }
         switch stroke.tool {
-        case .laser:
-            let baseWidth = Design.ScreenRecording.laserLineWidth * scale
-            // Soft outer glow + crisp core for laser pointer feel.
-            context.setStrokeColor(stroke.color.nsColor.withAlphaComponent(0.32).cgColor)
-            context.setLineWidth(baseWidth * 2.2)
-            strokePolyline(mapped, in: context)
-
-            context.setStrokeColor(stroke.color.cgColor)
-            context.setLineWidth(baseWidth)
-            strokePolyline(mapped, in: context)
         case .pen:
             context.setStrokeColor(stroke.color.cgColor)
             context.setLineWidth(Design.ScreenRecording.annotationLineWidth * scale)

@@ -846,8 +846,6 @@
 "screenRecording.resume" = "再開";
 "screenRecording.paused" = "一時停止中";
 "screenRecording.annotate" = "ライブ注釈";
-"screenRecording.clearAnnotations" = "注釈を消去";
-"screenRecording.tool.laser" = "レーザーポインター";
 "screenRecording.tool.pen" = "ペン";
 "screenRecording.tool.arrow" = "矢印";
 "screenRecording.tool.rectangle" = "四角形";

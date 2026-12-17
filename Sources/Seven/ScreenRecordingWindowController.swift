@@ -31,8 +31,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private var systemAudioEnabled = false
     private var isPaused = false
     private var isAnnotating = false
-    private var annotationTool: ScreenRecordingAnnotationTool = .laser
-    private var annotationColor: ScreenRecordingAnnotationColor = .red
+    private var annotationTool: ScreenRecordingAnnotationTool = .pen
+    private var annotationColor: ScreenRecordingStrokeColor = .defaultColor
 
     private var activeElapsedSeconds: TimeInterval = 0
     private var segmentStartedUptime: TimeInterval = 0
@@ -82,8 +82,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let dragButton = ScreenshotToolbarDragButton()
 
     private var annotationToolButtons: [ScreenRecordingAnnotationTool: ScreenshotToolbarButton] = [:]
-    private var annotationColorButtons: [ScreenRecordingAnnotationColor: ScreenRecordingColorSwatchButton] = [:]
-    private let clearAnnotationsButton: ScreenshotToolbarButton
+    private let annotationColorWell = ColorSelectionWell(frame: .zero)
 
     private var toolbarDragStart: CGPoint?
     private var manualToolbarTopLeft: CGPoint?
@@ -184,12 +183,6 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             target: nil,
             action: nil
         )
-        self.clearAnnotationsButton = ScreenshotToolbarButton(
-            symbol: "trash",
-            title: L10n.text("screenRecording.clearAnnotations"),
-            target: nil,
-            action: nil
-        )
 
         let borderWindow = NSPanel(
             contentRect: displayFrame,
@@ -216,6 +209,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             self?.handleSelectionRectChanged(updatedLocalRect)
         }
         borderView.onOverlayMutated = { [weak self] in
+            self?.annotationColorWell.dismissSelection()
             self?.ensureOverlayDisplayTimer()
         }
 
@@ -250,9 +244,6 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         statusLabel.textColor = palette.ink
         statusSystemAudioBadge.contentTintColor = palette.inkSecondary
         statusMicBadge.contentTintColor = palette.inkSecondary
-        for button in annotationColorButtons.values {
-            button.applyTheme(palette)
-        }
         updateButtonStyling()
         toolbar.updateShadow()
         updateStatusPanelShadow()
@@ -424,23 +415,16 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         toolDivider.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerHeight).isActive = true
         toolbar.options.addArrangedSubview(toolDivider)
 
-        for color in ScreenRecordingAnnotationColor.allCases {
-            let swatch = ScreenRecordingColorSwatchButton(color: color) { [weak self] picked in
-                self?.selectAnnotationColor(picked)
-            }
-            annotationColorButtons[color] = swatch
-            toolbar.options.addArrangedSubview(swatch)
+        annotationColorWell.colorWellStyle = .minimal
+        annotationColorWell.color = Design.ScreenshotEditor.defaultStrokeColor
+        annotationColorWell.onColorChange = { [weak self] picked in
+            self?.selectAnnotationColor(picked)
         }
-
-        let clearDivider = ScreenshotToolbarDivider()
-        clearDivider.boxType = .separator
-        clearDivider.widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerWidth).isActive = true
-        clearDivider.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerHeight).isActive = true
-        toolbar.options.addArrangedSubview(clearDivider)
-
-        clearAnnotationsButton.target = self
-        clearAnnotationsButton.action = #selector(clearAnnotationsClicked)
-        toolbar.options.addArrangedSubview(clearAnnotationsButton)
+        annotationColorWell.setAccessibilityLabel(L10n.text("annotationColor"))
+        annotationColorWell.toolTip = L10n.text("annotationColor")
+        annotationColorWell.widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarControlHeight).isActive = true
+        annotationColorWell.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarControlHeight).isActive = true
+        toolbar.options.addArrangedSubview(annotationColorWell)
 
         syncAnnotationControls()
     }
@@ -759,6 +743,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             activeElapsedSeconds += max(0, ProcessInfo.processInfo.systemUptime - segmentStartedUptime)
             isPaused = true
             isAnnotating = false
+            annotationColorWell.dismissSelection()
             engine?.pause()
             phase = .recording(microphoneEnabled: mic, systemAudioEnabled: sys, paused: true)
         }
@@ -772,6 +757,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private func setAnnotating(_ enabled: Bool) {
         isAnnotating = enabled
+        if !enabled {
+            annotationColorWell.dismissSelection()
+        }
         borderView.updateAnnotation(active: enabled, tool: annotationTool, color: annotationColor)
         applyPhaseUI()
     }
@@ -784,23 +772,14 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         syncAnnotationControls()
     }
 
-    private func selectAnnotationColor(_ color: ScreenRecordingAnnotationColor) {
-        annotationColor = color
+    private func selectAnnotationColor(_ color: NSColor) {
+        annotationColor = ScreenRecordingStrokeColor(nsColor: color)
         borderView.updateAnnotation(active: isAnnotating, tool: annotationTool, color: annotationColor)
-        syncAnnotationControls()
-    }
-
-    @objc private func clearAnnotationsClicked() {
-        overlayCompositor.clearPersistentAnnotations()
-        borderView.needsDisplay = true
     }
 
     private func syncAnnotationControls() {
         for (tool, button) in annotationToolButtons {
             button.state = tool == annotationTool ? .on : .off
-        }
-        for (color, button) in annotationColorButtons {
-            button.isSelected = color == annotationColor
         }
     }
 
@@ -809,6 +788,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         stopElapsedTimer()
         stopOverlayDisplayTimer()
         isAnnotating = false
+        annotationColorWell.dismissSelection()
         isPaused = false
         overlayCompositor.clearAll()
         let previous = engine
@@ -947,6 +927,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private func withOverlaysSuspendedForModal<T>(_ work: () -> T) -> T {
         let shouldRestore = !overlaysSuspended && (window?.isVisible ?? false)
         overlaysSuspended = true
+        annotationColorWell.dismissSelection()
         window?.ignoresMouseEvents = true
         toolbarPanel.ignoresMouseEvents = true
         if shouldRestore {
@@ -970,6 +951,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private func withOverlaysSuspendedForAsyncPrompt<T>(_ work: () async -> T) async -> T {
         let shouldRestore = !overlaysSuspended && (window?.isVisible ?? false)
         overlaysSuspended = true
+        annotationColorWell.dismissSelection()
         window?.ignoresMouseEvents = true
         toolbarPanel.ignoresMouseEvents = true
         if shouldRestore {
@@ -1091,7 +1073,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         restartButton.updateLocalizedLabel(L10n.text("screenRecording.restart"))
         finishButton.updateLocalizedLabel(L10n.text("screenRecording.finish"))
         cancelButton.updateLocalizedLabel(L10n.text("cancel"))
-        clearAnnotationsButton.updateLocalizedLabel(L10n.text("screenRecording.clearAnnotations"))
+        annotationColorWell.setAccessibilityLabel(L10n.text("annotationColor"))
+        annotationColorWell.toolTip = L10n.text("annotationColor")
         for (tool, button) in annotationToolButtons {
             button.updateLocalizedLabel(tool.title)
         }
@@ -1247,6 +1230,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func cleanupMonitorsAndTimers() {
+        annotationColorWell.dismissSelection()
         stopElapsedTimer()
         stopOverlayDisplayTimer()
         countdownTask?.cancel()
@@ -1303,8 +1287,8 @@ private final class ScreenRecordingBorderView: NSView {
     private let overlayCompositor: ScreenRecordingOverlayCompositor
     private var phase: ScreenRecordingPhase = .ready
     private var annotating = false
-    private var annotationTool: ScreenRecordingAnnotationTool = .laser
-    private var annotationColor: ScreenRecordingAnnotationColor = .red
+    private var annotationTool: ScreenRecordingAnnotationTool = .pen
+    private var annotationColor: ScreenRecordingStrokeColor = .defaultColor
 
     private var dragMode: SelectionDragMode?
     private var dragStartPoint: CGPoint = .zero
@@ -1330,7 +1314,7 @@ private final class ScreenRecordingBorderView: NSView {
         needsDisplay = true
     }
 
-    func updateAnnotation(active: Bool, tool: ScreenRecordingAnnotationTool, color: ScreenRecordingAnnotationColor) {
+    func updateAnnotation(active: Bool, tool: ScreenRecordingAnnotationTool, color: ScreenRecordingStrokeColor) {
         annotating = active
         annotationTool = tool
         annotationColor = color
@@ -1608,66 +1592,5 @@ private final class ScreenRecordingIndicatorDot: NSView {
         let color = isPaused ? Design.ScreenRecording.pausedIndicator : Design.ScreenRecording.accent
         color.setFill()
         NSBezierPath(ovalIn: bounds).fill()
-    }
-}
-
-@MainActor
-private final class ScreenRecordingColorSwatchButton: NSControl, ThemeApplying {
-    let swatchColor: ScreenRecordingAnnotationColor
-    private let onSelect: (ScreenRecordingAnnotationColor) -> Void
-    private var palette = ThemePalette.system
-    var isSelected = false {
-        didSet { if isSelected != oldValue { needsDisplay = true } }
-    }
-
-    init(color: ScreenRecordingAnnotationColor, onSelect: @escaping (ScreenRecordingAnnotationColor) -> Void) {
-        self.swatchColor = color
-        self.onSelect = onSelect
-        super.init(frame: .zero)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(color.rawValue)
-        let side = Design.ScreenshotEditor.toolbarSwatchSize + 6
-        NSLayoutConstraint.activate([
-            widthAnchor.constraint(equalToConstant: side),
-            heightAnchor.constraint(equalToConstant: side)
-        ])
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func applyTheme(_ palette: ThemePalette) {
-        self.palette = palette
-        needsDisplay = true
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) {
-            onSelect(swatchColor)
-        }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let dotSize = Design.ScreenshotEditor.toolbarSwatchSize
-        let dotRect = CGRect(
-            x: bounds.midX - dotSize / 2,
-            y: bounds.midY - dotSize / 2,
-            width: dotSize,
-            height: dotSize
-        )
-        let circle = NSBezierPath(ovalIn: dotRect)
-        swatchColor.nsColor.setFill()
-        circle.fill()
-
-        palette.toolbarSwatchBorder.setStroke()
-        circle.lineWidth = isSelected ? 2 : 1
-        circle.stroke()
-
-        if isSelected {
-            let ringRect = dotRect.insetBy(dx: -2, dy: -2)
-            let ring = NSBezierPath(ovalIn: ringRect)
-            palette.accent.setStroke()
-            ring.lineWidth = 1.5
-            ring.stroke()
-        }
     }
 }

@@ -846,8 +846,6 @@
 "screenRecording.resume" = "Resume";
 "screenRecording.paused" = "Paused";
 "screenRecording.annotate" = "Live Annotation";
-"screenRecording.clearAnnotations" = "Clear Annotations";
-"screenRecording.tool.laser" = "Laser Pointer";
 "screenRecording.tool.pen" = "Pen";
 "screenRecording.tool.arrow" = "Arrow";
 "screenRecording.tool.rectangle" = "Rectangle";

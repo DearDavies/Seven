@@ -264,7 +264,7 @@ struct ScreenRecordingPreferences {
     }
 
     var showsClickRipple: Bool {
-        get { defaults.bool(forKey: Self.showsClickRippleKey) }
+        get { defaults.object(forKey: Self.showsClickRippleKey) as? Bool ?? true }
         nonmutating set { defaults.set(newValue, forKey: Self.showsClickRippleKey) }
     }
 

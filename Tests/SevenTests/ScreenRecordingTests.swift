@@ -220,21 +220,21 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(prefs.frameRate, .fps30)
         XCTAssertEqual(prefs.microphoneDeviceID, ScreenRecordingMicrophoneDevice.systemDefaultID)
         XCTAssertTrue(prefs.showsCursor)
-        XCTAssertFalse(prefs.showsClickRipple)
+        XCTAssertTrue(prefs.showsClickRipple)
         XCTAssertFalse(prefs.showsKeystrokes)
 
         prefs.mp4Quality = .light
         prefs.frameRate = .fps60
         prefs.microphoneDeviceID = "usb-mic-1"
         prefs.showsCursor = false
-        prefs.showsClickRipple = true
+        prefs.showsClickRipple = false
         prefs.showsKeystrokes = true
 
         XCTAssertEqual(prefs.mp4Quality, .light)
         XCTAssertEqual(prefs.frameRate, .fps60)
         XCTAssertEqual(prefs.microphoneDeviceID, "usb-mic-1")
         XCTAssertFalse(prefs.showsCursor)
-        XCTAssertTrue(prefs.showsClickRipple)
+        XCTAssertFalse(prefs.showsClickRipple)
         XCTAssertTrue(prefs.showsKeystrokes)
 
         let region = ScreenshotScrollCaptureRegion(
@@ -281,27 +281,25 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_F5), modifiers: [], charactersIgnoringModifiers: nil), "F5")
     }
 
-    func testOverlayCompositorLaserFadesAndClearPreservesLaser() {
+    func testOverlayCompositorAutoFadesAllAnnotationTools() {
         let compositor = ScreenRecordingOverlayCompositor()
         let t0: TimeInterval = 100.0
+        let customColor = ScreenRecordingStrokeColor(nsColor: .systemBlue)
 
-        compositor.beginStroke(tool: .pen, color: .blue, at: CGPoint(x: 0.1, y: 0.1))
-        compositor.appendPoint(CGPoint(x: 0.5, y: 0.5))
-        compositor.endStroke(at: t0)
-
-        compositor.beginStroke(tool: .laser, color: .red, at: CGPoint(x: 0.2, y: 0.2))
-        compositor.appendPoint(CGPoint(x: 0.8, y: 0.8))
-        compositor.endStroke(at: t0)
+        for tool in ScreenRecordingAnnotationTool.allCases {
+            compositor.beginStroke(tool: tool, color: customColor, at: CGPoint(x: 0.1, y: 0.1))
+            compositor.appendPoint(CGPoint(x: 0.6, y: 0.6))
+            compositor.endStroke(at: t0)
+        }
 
         XCTAssertTrue(compositor.hasVisibleContent(at: t0))
         XCTAssertTrue(compositor.hasAnimatedContent(at: t0))
+        // Still visible during the hold window (2.5s).
+        XCTAssertTrue(compositor.hasVisibleContent(at: t0 + Design.ScreenRecording.annotationHoldSeconds - 0.1))
+        XCTAssertTrue(compositor.hasAnimatedContent(at: t0 + Design.ScreenRecording.annotationHoldSeconds + 0.1))
 
-        // Clearing persistent annotations removes pen strokes while keeping active laser fade.
-        compositor.clearPersistentAnnotations()
-        XCTAssertTrue(compositor.hasVisibleContent(at: t0 + 1.0))
-
-        // After laser hold + fade elapses, laser disappears automatically.
-        let afterFade = t0 + Design.ScreenRecording.laserHoldSeconds + Design.ScreenRecording.laserFadeSeconds + 0.1
+        // After hold + fade elapses, pen, arrow, and rectangle all vanish automatically.
+        let afterFade = t0 + Design.ScreenRecording.annotationHoldSeconds + Design.ScreenRecording.annotationFadeSeconds + 0.1
         XCTAssertFalse(compositor.hasVisibleContent(at: afterFade))
         XCTAssertFalse(compositor.hasAnimatedContent(at: afterFade))
 

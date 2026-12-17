@@ -603,7 +603,7 @@ private final class MicrophoneCapture: NSObject, AVCaptureAudioDataOutputSampleB
 }
 
 /// Serializes video, system audio, and microphone appends with virtual-clock pause offset, crash-safe 5s fragments,
-/// and live overlay compositing (including static-screen replay while laser/ripple/keystroke animations are active).
+/// and live overlay compositing (including static-screen replay while fading annotations/ripples/keystrokes are active).
 private final class RecordingWriter: @unchecked Sendable {
     struct FinishResult: Sendable {
         let succeeded: Bool
@@ -634,7 +634,7 @@ private final class RecordingWriter: @unchecked Sendable {
     private var paused = false
     private var pauseStartPTS: CMTime?
     private var accumulatedPauseOffset = CMTime.zero
-    private var lastCompositedGeneration: UInt64 = 0
+    private var lastCompositedRevision: UInt64 = 0
     private var replayTimer: DispatchSourceTimer?
 
     private var videoFrames = 0
@@ -795,7 +795,7 @@ private final class RecordingWriter: @unchecked Sendable {
         lastFrameWallTime = ProcessInfo.processInfo.systemUptime
 
         if let compositor {
-            lastCompositedGeneration = compositor.currentGeneration
+            lastCompositedRevision = compositor.currentRevision
             if compositor.hasVisibleContent(),
                let composited = renderCompositedBuffer(from: imageBuffer, compositor: compositor) {
                 if pixelBufferAdaptor.append(composited, withPresentationTime: adjustedPTS) {
@@ -817,8 +817,8 @@ private final class RecordingWriter: @unchecked Sendable {
         guard !finished, !paused, assetWriter.status == .writing, let compositor, sessionStartTime != nil,
               let raw = lastRawBuffer, videoInput.isReadyForMoreMediaData else { return }
         let nowWall = ProcessInfo.processInfo.systemUptime
-        let generation = compositor.currentGeneration
-        let overlayChanged = generation != lastCompositedGeneration
+        let revision = compositor.currentRevision
+        let overlayChanged = revision != lastCompositedRevision
         guard overlayChanged || (nowWall - lastFrameWallTime >= 0.04 && compositor.hasAnimatedContent(at: nowWall)) else {
             return
         }
@@ -836,7 +836,7 @@ private final class RecordingWriter: @unchecked Sendable {
             videoFrames += 1
             lastAdjustedVideoPTS = adjustedPTS
             lastFrameWallTime = nowWall
-            lastCompositedGeneration = generation
+            lastCompositedRevision = revision
         }
     }
 
