@@ -147,6 +147,7 @@ struct ScreenshotApplicationIdentity: Equatable {
     var hasPermission: () -> Bool
     var focusReady: (pid_t) async -> Bool
     var sendPaste: (pid_t) -> Bool
+    var restoreMinimizedWindow: (pid_t) async -> Bool = { _ in false }
     var wait: () async -> Void = { try? await Task.sleep(for: .milliseconds(40)) }
     var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
     var timeout: Duration = .seconds(2)
@@ -157,6 +158,7 @@ struct ScreenshotApplicationIdentity: Equatable {
         let pid = target.identity.pid
         var didRequestActivation = false
         var didReachTarget = false
+        var didRequestRestore = false
         while now() < deadline {
             if Task.isCancelled { return .cancelled }
             guard clipboardCount() == clipboardLease else { return .clipboardChanged }
@@ -172,6 +174,12 @@ struct ScreenshotApplicationIdentity: Equatable {
                               windowsClosed(), target.isAvailable else { return .unavailable }
                         guard hasPermission() else { return .noPermission }
                         return sendPaste(pid) ? .pastePosted : .manualPaste
+                    } else if !didRequestRestore {
+                        didRequestRestore = true
+                        if Task.isCancelled { return .cancelled }
+                        guard !interrupted(), frontmostPID() == pid, target.isAvailable else { return .unavailable }
+                        _ = await restoreMinimizedWindow(pid)
+                        continue
                     }
                 } else if didReachTarget {
                     return .unavailable
@@ -199,6 +207,43 @@ struct ScreenshotApplicationIdentity: Equatable {
         }
     }
 
+    /// Chooses the window to restore when every window of the target is minimized. Windows with an unreadable
+    /// minimized state do not count as visible; the focused and main windows are preferred over the window list.
+    nonisolated static func minimizedWindowToRestore<Window>(
+        preferred: [Window?], windows: [Window], isMinimized: (Window) -> Bool?
+    ) -> Window? {
+        guard !windows.contains(where: { isMinimized($0) == false }) else { return nil }
+        return (preferred.compactMap { $0 } + windows).first { isMinimized($0) == true }
+    }
+
+    nonisolated private static func restoreMinimizedWindow(of pid: pid_t) -> Bool {
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, 0.15)
+        func element(_ attribute: String) -> AXUIElement? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(application, attribute as CFString, &value) == .success,
+                  let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+            return unsafeBitCast(value, to: AXUIElement.self)
+        }
+        var list: CFTypeRef?
+        let windows = AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &list) == .success
+            ? (list as? [AXUIElement]) ?? [] : []
+        let window = minimizedWindowToRestore(
+            preferred: [element(kAXFocusedWindowAttribute), element(kAXMainWindowAttribute)], windows: windows
+        ) { window in
+            AXUIElementSetMessagingTimeout(window, 0.15)
+            var minimized: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized) == .success
+            else { return nil }
+            return minimized as? Bool
+        }
+        guard let window,
+              AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success
+        else { return false }
+        _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        return true
+    }
+
     static var system: Self {
         Self(frontmostPID: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
              clipboardCount: { NSPasteboard.general.changeCount },
@@ -219,7 +264,11 @@ struct ScreenshotApplicationIdentity: Equatable {
                      }
                  }.value
              },
-             sendPaste: { NativeCommandEvent.post(keyCode: UInt16(kVK_ANSI_V), to: $0) })
+             sendPaste: { NativeCommandEvent.post(keyCode: UInt16(kVK_ANSI_V), to: $0) },
+             restoreMinimizedWindow: { pid in
+                 guard NSRunningApplication(processIdentifier: pid)?.isHidden == false else { return false }
+                 return await Task.detached(priority: .userInitiated) { restoreMinimizedWindow(of: pid) }.value
+             })
     }
 }
 
