@@ -106,9 +106,12 @@ final class ScreenRecordingOptionSwitch: NSControl, ThemeApplying {
         let knobSize = max(4, h - inset * 2)
         let knobX = isOn ? (w - inset - knobSize) : inset
 
+        let offTrackColor = palette.variant == .dark
+            ? Design.ScreenRecording.optionsSwitchOffTrackDark
+            : Design.ScreenRecording.optionsSwitchOffTrack
         let fillColor: CGColor = isOn
             ? palette.accent.cgColor
-            : Design.ScreenRecording.optionsSwitchOffTrack.cgColor
+            : offTrackColor.cgColor
 
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
@@ -135,6 +138,7 @@ final class ScreenRecordingPopoverSurface: ThemedDrawingView {
     }
 
     let cornerRadius: CGFloat
+    let usesGroupedCanvas: Bool
     var arrowEdge: ArrowEdge = .bottom { didSet { if arrowEdge != oldValue { needsDisplay = true } } }
     var arrowCenterX: CGFloat = 0 { didSet { if abs(arrowCenterX - oldValue) > 0.25 { needsDisplay = true } } }
 
@@ -148,8 +152,9 @@ final class ScreenRecordingPopoverSurface: ThemedDrawingView {
         }
     }
 
-    init(cornerRadius: CGFloat) {
+    init(cornerRadius: CGFloat, usesGroupedCanvas: Bool = false) {
         self.cornerRadius = cornerRadius
+        self.usesGroupedCanvas = usesGroupedCanvas
         super.init(frame: .zero)
     }
 
@@ -157,7 +162,7 @@ final class ScreenRecordingPopoverSurface: ThemedDrawingView {
 
     override func draw(_ dirtyRect: NSRect) {
         let fillPath = makePopoverPath(inset: 0)
-        theme.surfaceRaised.setFill()
+        (usesGroupedCanvas ? theme.surface : theme.surfaceRaised).setFill()
         fillPath.fill()
 
         let strokeWidth = 1 / (window?.backingScaleFactor ?? 1)
@@ -257,7 +262,53 @@ final class ScreenRecordingPopoverSurface: ThemedDrawingView {
     }
 }
 
-/// Floating pre-record options card styled identically to ScreenshotToolbarSurface with a seamless pointer arrow.
+/// Rounded inner group card sitting concentrically inside the arrowed floating options panel.
+@MainActor
+private final class ScreenRecordingPopoverGroupCard: ThemedDrawingView {
+    private let cornerRadius: CGFloat
+
+    init(cornerRadius: CGFloat = Design.ScreenRecording.optionsGroupCardRadius) {
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        setContentHuggingPriority(.required, for: .vertical)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        theme.surfaceRaised.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+
+        let strokeWidth = 1 / (window?.backingScaleFactor ?? 1)
+        let outlineBounds = bounds.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2)
+        let outlineRadius = max(0, cornerRadius - strokeWidth / 2)
+        let outline = NSBezierPath(roundedRect: outlineBounds, xRadius: outlineRadius, yRadius: outlineRadius)
+        theme.swatch.border.withAlphaComponent(Design.ScreenRecording.optionsGroupCardBorderOpacity).setStroke()
+        outline.lineWidth = strokeWidth
+        outline.stroke()
+    }
+}
+
+/// Hairline horizontal divider aligned with the text column inside a concentric group card.
+@MainActor
+private final class ScreenRecordingPopoverRowDivider: ThemedDrawingView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 1).isActive = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let thickness = 1 / (window?.backingScaleFactor ?? 1)
+        theme.separator.setFill()
+        NSRect(x: 0, y: (bounds.height - thickness) / 2, width: bounds.width, height: thickness).fill()
+    }
+}
+
+/// Floating pre-record options panel with a seamless pointer arrow and concentric grouped cards.
 @MainActor
 final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
     struct State: Equatable {
@@ -278,34 +329,58 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
     private var state: State
     private var palette = ThemePalette.system
 
-    private let surface = ScreenRecordingPopoverSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
+    private let surface = ScreenRecordingPopoverSurface(
+        cornerRadius: Design.ScreenRecording.optionsSurfaceRadius,
+        usesGroupedCanvas: true
+    )
     private let stack = NSStackView()
     private var topStackConstraint: NSLayoutConstraint?
     private var bottomStackConstraint: NSLayoutConstraint?
 
     var shadowBodyFrame: CGRect { surface.bodyRect }
+    var shadowCornerRadius: CGFloat { surface.cornerRadius }
 
-    private let audioHeader = NSTextField(labelWithString: "")
+    private let audioCard = ScreenRecordingPopoverGroupCard()
+    private let audioCardStack = NSStackView()
+    private var systemAudioRow: NSStackView?
+    private var audioRowDivider: NSView?
+    private var microphoneRow: NSStackView?
+    private var gifAudioRow: NSStackView?
+    private var audioCardShowsMP4Rows: Bool?
+
+    private let systemAudioIcon = NSImageView()
     private let systemAudioLabel = NSTextField(labelWithString: "")
     private let systemAudioSwitch = ScreenRecordingOptionSwitch(frame: .zero)
+
+    private let microphoneIcon = NSImageView()
     private let microphoneLabel = NSTextField(labelWithString: "")
     private let microphoneSwitch = ScreenRecordingOptionSwitch(frame: .zero)
+
+    private let gifAudioIcon = NSImageView()
     private let gifAudioNote = NSTextField(labelWithString: "")
 
-    private let visualsHeader = NSTextField(labelWithString: "")
+    private let visualsCard = ScreenRecordingPopoverGroupCard()
+    private let clickRippleIcon = NSImageView()
     private let clickRippleLabel = NSTextField(labelWithString: "")
     private let clickRippleSwitch = ScreenRecordingOptionSwitch(frame: .zero)
+
+    private let keystrokesIcon = NSImageView()
     private let keystrokesLabel = NSTextField(labelWithString: "")
     private let keystrokesSwitch = ScreenRecordingOptionSwitch(frame: .zero)
 
+    private let countdownCard = ScreenRecordingPopoverGroupCard()
+    private let countdownIcon = NSImageView()
     private let countdownHeader = NSTextField(labelWithString: "")
     private let countdownControl = SlidingSegmentedControl(size: .compact)
 
-    private let contentWidth: CGFloat
+    private let cardWidth: CGFloat
+    private let innerRowWidth: CGFloat
 
     init(state: State) {
         self.state = state
-        self.contentWidth = Design.ScreenRecording.optionsCardWidth - Design.ScreenRecording.optionsCardInset * 2
+        let inset = Design.ScreenRecording.optionsCardInset
+        self.cardWidth = Design.ScreenRecording.optionsCardWidth - inset * 2
+        self.innerRowWidth = self.cardWidth - Design.ScreenRecording.optionsGroupCardPaddingH * 2
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         setupLayout()
@@ -322,20 +397,18 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
 
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = Design.ScreenRecording.optionsSectionSpacing
+        stack.spacing = Design.ScreenRecording.optionsGroupCardSpacing
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(stack)
 
-        for header in [audioHeader, visualsHeader, countdownHeader] {
-            header.font = Design.ScreenRecording.optionsSectionFont
-        }
         for label in [systemAudioLabel, microphoneLabel, clickRippleLabel, keystrokesLabel] {
             label.font = Design.ScreenRecording.optionsRowFont
             label.lineBreakMode = .byTruncatingTail
         }
         gifAudioNote.font = Design.ScreenRecording.optionsCaptionFont
         gifAudioNote.lineBreakMode = .byTruncatingTail
+        countdownHeader.font = Design.ScreenRecording.optionsSectionFont
 
         systemAudioSwitch.onToggle = { [weak self] enabled in
             self?.state.systemAudioEnabled = enabled
@@ -354,10 +427,28 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
             self?.onToggleKeystrokes?(enabled)
         }
 
+        // Card 1: Audio (rows are swapped per format so hidden rows never add dead space).
+        let sysRow = makeToggleRow(icon: systemAudioIcon, label: systemAudioLabel, toggle: systemAudioSwitch)
+        let micRow = makeToggleRow(icon: microphoneIcon, label: microphoneLabel, toggle: microphoneSwitch)
+        let audioDivider = makeInsetDivider()
+        let gifRow = makeCaptionRow(icon: gifAudioIcon, label: gifAudioNote)
+        systemAudioRow = sysRow
+        audioRowDivider = audioDivider
+        microphoneRow = micRow
+        gifAudioRow = gifRow
+        populateCard(audioCard, stack: audioCardStack, views: [])
+
+        // Card 2: Visual Aids.
+        let rippleRow = makeToggleRow(icon: clickRippleIcon, label: clickRippleLabel, toggle: clickRippleSwitch)
+        let keystrokeRow = makeToggleRow(icon: keystrokesIcon, label: keystrokesLabel, toggle: keystrokesSwitch)
+        populateCard(visualsCard, stack: NSStackView(), views: [rippleRow, makeInsetDivider(), keystrokeRow])
+
+        // Card 3: Countdown.
+        let countdownTitleRow = makeHeaderRow(icon: countdownIcon, label: countdownHeader)
         countdownControl.segmentCount = ScreenRecordingCountdownDuration.allCases.count
         countdownControl.trackingMode = .selectOne
         countdownControl.widthMode = .equal
-        let segmentWidth = floor(contentWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
+        let segmentWidth = floor(innerRowWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
         for index in 0..<ScreenRecordingCountdownDuration.allCases.count {
             countdownControl.setWidth(segmentWidth, forSegment: index)
         }
@@ -368,23 +459,11 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
             self.state.countdownDuration = picked
             self.onSelectCountdown?(picked)
         }
+        populateCard(countdownCard, stack: NSStackView(), views: [countdownTitleRow, countdownControl], spacing: Design.Space.s)
 
-        let audioSection = makeSection(header: audioHeader, rows: [
-            makeToggleRow(label: systemAudioLabel, toggle: systemAudioSwitch),
-            makeToggleRow(label: microphoneLabel, toggle: microphoneSwitch),
-            gifAudioNote
-        ])
-        let visualsSection = makeSection(header: visualsHeader, rows: [
-            makeToggleRow(label: clickRippleLabel, toggle: clickRippleSwitch),
-            makeToggleRow(label: keystrokesLabel, toggle: keystrokesSwitch)
-        ])
-        let countdownSection = makeSection(header: countdownHeader, rows: [countdownControl])
-
-        stack.addArrangedSubview(audioSection)
-        stack.addArrangedSubview(makeDivider())
-        stack.addArrangedSubview(visualsSection)
-        stack.addArrangedSubview(makeDivider())
-        stack.addArrangedSubview(countdownSection)
+        stack.addArrangedSubview(audioCard)
+        stack.addArrangedSubview(visualsCard)
+        stack.addArrangedSubview(countdownCard)
 
         let inset = Design.ScreenRecording.optionsCardInset
         let arrowH = Design.ScreenRecording.popoverArrowHeight
@@ -427,27 +506,31 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
-        for header in [audioHeader, visualsHeader, countdownHeader] {
-            header.textColor = palette.inkSecondary
-        }
         for label in [systemAudioLabel, microphoneLabel, clickRippleLabel, keystrokesLabel] {
             label.textColor = palette.ink
         }
         gifAudioNote.textColor = palette.inkSecondary
+        countdownHeader.textColor = palette.inkSecondary
+        updateIcons()
     }
 
     func refreshInterfaceLanguage() {
-        audioHeader.stringValue = L10n.text("screenRecording.options.audio")
+        audioCard.setAccessibilityLabel(L10n.text("screenRecording.options.audio"))
+        visualsCard.setAccessibilityLabel(L10n.text("screenRecording.options.visuals"))
+        countdownCard.setAccessibilityLabel(L10n.text("screenRecording.countdown"))
+
         systemAudioLabel.stringValue = L10n.text("screenRecording.systemAudio")
         microphoneLabel.stringValue = L10n.text("screenRecording.microphone")
         gifAudioNote.stringValue = L10n.text("screenRecording.options.gifAudioNote")
 
-        visualsHeader.stringValue = L10n.text("screenRecording.options.visuals")
         clickRippleLabel.stringValue = L10n.text("screenRecording.showsClickRipple")
         keystrokesLabel.stringValue = L10n.text("screenRecording.showsKeystrokes")
+        let keystrokeHint = L10n.text("screenRecording.showsKeystrokes.detail")
+        keystrokesLabel.toolTip = keystrokeHint
+        keystrokesSwitch.toolTip = keystrokeHint
 
         countdownHeader.stringValue = L10n.text("screenRecording.countdown")
-        let segmentWidth = floor(contentWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
+        let segmentWidth = floor(innerRowWidth / CGFloat(ScreenRecordingCountdownDuration.allCases.count))
         for (index, option) in ScreenRecordingCountdownDuration.allCases.enumerated() {
             countdownControl.setLabel(option.title, forSegment: index)
             countdownControl.setWidth(segmentWidth, forSegment: index)
@@ -457,20 +540,33 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         microphoneSwitch.setAccessibilityLabel(L10n.text("screenRecording.microphone"))
         clickRippleSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsClickRipple"))
         keystrokesSwitch.setAccessibilityLabel(L10n.text("screenRecording.showsKeystrokes"))
-        let keystrokeHint = L10n.text("screenRecording.showsKeystrokes.detail")
-        keystrokesLabel.toolTip = keystrokeHint
-        keystrokesSwitch.toolTip = keystrokeHint
+        updateIcons()
+    }
+
+    private func syncAudioCardRows(allowsAudio: Bool) {
+        guard audioCardShowsMP4Rows != allowsAudio else { return }
+        audioCardShowsMP4Rows = allowsAudio
+        for subview in audioCardStack.arrangedSubviews {
+            audioCardStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+        if allowsAudio {
+            if let systemAudioRow { audioCardStack.addArrangedSubview(systemAudioRow) }
+            if let audioRowDivider { audioCardStack.addArrangedSubview(audioRowDivider) }
+            if let microphoneRow { audioCardStack.addArrangedSubview(microphoneRow) }
+        } else if let gifAudioRow {
+            audioCardStack.addArrangedSubview(gifAudioRow)
+        }
     }
 
     private func syncControls() {
         let allowsAudio = state.format == .mp4
+        syncAudioCardRows(allowsAudio: allowsAudio)
+
         systemAudioSwitch.isEnabled = allowsAudio
         microphoneSwitch.isEnabled = allowsAudio
-        systemAudioLabel.alphaValue = allowsAudio ? 1 : 0.45
-        microphoneLabel.alphaValue = allowsAudio ? 1 : 0.45
         systemAudioSwitch.setOn(allowsAudio && state.systemAudioEnabled, animated: false)
         microphoneSwitch.setOn(allowsAudio && state.microphoneEnabled, animated: false)
-        gifAudioNote.isHidden = allowsAudio
 
         clickRippleSwitch.setOn(state.showsClickRipple, animated: false)
         keystrokesSwitch.setOn(state.showsKeystrokes, animated: false)
@@ -478,24 +574,62 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         if let index = ScreenRecordingCountdownDuration.allCases.firstIndex(of: state.countdownDuration) {
             countdownControl.setSelectedSegment(index, animated: false)
         }
+        updateIcons()
     }
 
-    private func makeSection(header: NSTextField, rows: [NSView]) -> NSStackView {
-        let section = NSStackView()
-        section.orientation = .vertical
-        section.alignment = .leading
-        section.spacing = Design.Space.xs
-        section.detachesHiddenViews = true
-        section.addArrangedSubview(header)
-        for row in rows {
-            section.addArrangedSubview(row)
+    private func updateIcons() {
+        let config = NSImage.SymbolConfiguration(pointSize: Design.ScreenRecording.optionsRowIconSize, weight: .regular)
+        func applySymbol(_ imageView: NSImageView, name: String, active: Bool) {
+            imageView.image = Design.Icon.symbol(name, description: "")?.withSymbolConfiguration(config)
+            imageView.contentTintColor = active ? palette.accent : palette.inkSecondary
         }
-        section.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
-        return section
+        let allowsAudio = state.format == .mp4
+        applySymbol(systemAudioIcon, name: "speaker.wave.2", active: allowsAudio && state.systemAudioEnabled)
+        applySymbol(microphoneIcon, name: "mic", active: allowsAudio && state.microphoneEnabled)
+        applySymbol(gifAudioIcon, name: "speaker.slash", active: false)
+        applySymbol(clickRippleIcon, name: "cursorarrow.click.2", active: state.showsClickRipple)
+        applySymbol(keystrokesIcon, name: "command", active: state.showsKeystrokes)
+        applySymbol(countdownIcon, name: "timer", active: state.countdownDuration != .off)
     }
 
-    private func makeToggleRow(label: NSTextField, toggle: ScreenRecordingOptionSwitch) -> NSStackView {
-        let row = NSStackView(views: [label, toggle])
+    private func populateCard(
+        _ card: ScreenRecordingPopoverGroupCard,
+        stack: NSStackView,
+        views: [NSView],
+        spacing: CGFloat = Design.Space.xs
+    ) {
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = spacing
+        stack.detachesHiddenViews = true
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        for item in views {
+            stack.addArrangedSubview(item)
+        }
+        card.addSubview(stack)
+        let padH = Design.ScreenRecording.optionsGroupCardPaddingH
+        let padV = Design.ScreenRecording.optionsGroupCardPaddingV
+        NSLayoutConstraint.activate([
+            card.widthAnchor.constraint(equalToConstant: cardWidth),
+            stack.topAnchor.constraint(equalTo: card.topAnchor, constant: padV),
+            stack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -padV),
+            stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: padH),
+            stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -padH)
+        ])
+    }
+
+    private func makeIconView(_ imageView: NSImageView) -> NSImageView {
+        imageView.imageAlignment = .alignCenter
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            imageView.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowIconWidth),
+            imageView.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowIconWidth)
+        ])
+        return imageView
+    }
+
+    private func makeToggleRow(icon: NSImageView, label: NSTextField, toggle: ScreenRecordingOptionSwitch) -> NSStackView {
+        let row = NSStackView(views: [makeIconView(icon), label, toggle])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.distribution = .fill
@@ -504,18 +638,47 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         toggle.setContentHuggingPriority(.required, for: .horizontal)
         toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
         NSLayoutConstraint.activate([
-            row.widthAnchor.constraint(equalToConstant: contentWidth),
+            row.widthAnchor.constraint(equalToConstant: innerRowWidth),
             row.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowHeight)
         ])
         return row
     }
 
-    private func makeDivider() -> NSBox {
-        let box = NSBox()
-        box.boxType = .separator
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
-        return box
+    private func makeCaptionRow(icon: NSImageView, label: NSTextField) -> NSStackView {
+        let row = NSStackView(views: [makeIconView(icon), label])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = Design.ScreenRecording.optionsRowSpacing
+        NSLayoutConstraint.activate([
+            row.widthAnchor.constraint(equalToConstant: innerRowWidth),
+            row.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsRowHeight)
+        ])
+        return row
+    }
+
+    private func makeHeaderRow(icon: NSImageView, label: NSTextField) -> NSStackView {
+        let row = NSStackView(views: [makeIconView(icon), label])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = Design.Space.xs
+        row.widthAnchor.constraint(equalToConstant: innerRowWidth).isActive = true
+        return row
+    }
+
+    private func makeInsetDivider() -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let line = ScreenRecordingPopoverRowDivider(frame: .zero)
+        container.addSubview(line)
+        let leading = Design.ScreenRecording.optionsRowIconWidth + Design.ScreenRecording.optionsRowSpacing
+        NSLayoutConstraint.activate([
+            container.widthAnchor.constraint(equalToConstant: innerRowWidth),
+            container.heightAnchor.constraint(equalToConstant: 1),
+            line.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: leading),
+            line.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            line.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+        ])
+        return container
     }
 }
 

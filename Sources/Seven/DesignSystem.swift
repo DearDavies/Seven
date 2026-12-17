@@ -418,18 +418,26 @@ enum Design {
             }
             return base
         }
-        static let optionsCardWidth: CGFloat = 248
-        static let optionsCardInset: CGFloat = 12
-        static let optionsRowSpacing: CGFloat = 10
-        static let optionsSectionSpacing: CGFloat = 10
-        static let optionsRowHeight: CGFloat = 24
+        static let optionsCardWidth: CGFloat = 264
+        static let optionsSurfaceRadius: CGFloat = 18
+        static let optionsCardInset: CGFloat = 8
+        static let optionsGroupCardSpacing: CGFloat = 6
+        static let optionsGroupCardRadius: CGFloat = 10
+        static let optionsGroupCardPaddingH: CGFloat = 12
+        static let optionsGroupCardPaddingV: CGFloat = 7
+        static let optionsGroupCardBorderOpacity: CGFloat = 0.45
+        static let optionsRowSpacing: CGFloat = 8
+        static let optionsRowHeight: CGFloat = 26
+        static let optionsRowIconWidth: CGFloat = 16
+        static let optionsRowIconSize: CGFloat = 13
         static let optionsSwitchWidth: CGFloat = 32
         static let optionsSwitchHeight: CGFloat = 18
         static let optionsSwitchKnobInset: CGFloat = 2
         static let optionsSwitchOffTrack = NSColor(srgbRed: 0.48, green: 0.48, blue: 0.52, alpha: 0.34)
+        static let optionsSwitchOffTrackDark = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
         static let optionsSwitchKnobFill = NSColor.white
-        static let optionsSectionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
-        static let optionsCaptionFont = NSFont.systemFont(ofSize: 11, weight: .regular)
+        static let optionsSectionFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+        static let optionsCaptionFont = NSFont.systemFont(ofSize: 11.5, weight: .regular)
         static let optionsRowFont = NSFont.systemFont(ofSize: 13, weight: .regular)
         static let confirmCardWidth: CGFloat = 232
         static let confirmButtonHeight: CGFloat = 26

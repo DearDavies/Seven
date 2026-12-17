@@ -713,7 +713,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         guard isOptionsCardVisible, let card = optionsCardView else { return }
         let bar = ScreenshotToolbarShadowBar(
             frame: card.convert(card.shadowBodyFrame, to: nil),
-            cornerRadius: Design.ScreenshotEditor.toolbarRadius
+            cornerRadius: card.shadowCornerRadius
         )
         optionsPanel.updateToolbarShadow(bars: [bar])
     }
