@@ -82,9 +82,16 @@ enum ScreenRecordingDelivery {
         try files.copyItem(at: source, to: destination)
     }
 
+    static var completionSoundURL: URL? {
+        let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
+        return bundle.url(forResource: "RecordingComplete", withExtension: "wav")
+    }
+
+    private static let completionSound = completionSoundURL.map(CaptureSoundPlayer.init(url:))
+
     static func playCompletionSoundIfEnabled(defaults: UserDefaults = .standard) {
         if ScreenshotCapturePreferences(defaults: defaults).completionSound {
-            ScreenshotCompletionSound.play()
+            completionSound?.play()
         }
     }
 }

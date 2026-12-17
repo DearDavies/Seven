@@ -812,7 +812,7 @@
 "screenRecording.previewTitle" = "Recording Preview";
 "screenRecording.start" = "Start Recording";
 "screenRecording.startNow" = "Start Now";
-"screenRecording.finish" = "Finish Recording";
+"screenRecording.edit" = "Edit Recording";
 "screenRecording.finishing" = "Finishing recording…";
 "screenRecording.restart" = "Record Again";
 "screenRecording.play" = "Play";

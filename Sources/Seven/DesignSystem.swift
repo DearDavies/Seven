@@ -456,8 +456,9 @@ enum Design {
         static let playBadgeSymbolSize: CGFloat = 22
         static let playBadgeFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.56)
         static let playBadgeForeground = NSColor.white
-        static let previewMinimumWidth: CGFloat = 380
-        static let previewMinimumHeight: CGFloat = 200
+        static let previewVideoSize = CGSize(width: 640, height: 360)
+        static let previewVideoInset = Space.s
+        static let previewVideoRadius = previewCardRadius - previewVideoInset
         static let previewEdgeInset: CGFloat = 20
         static let previewCardRadius: CGFloat = ScreenshotEditor.toolbarRadius
         static let previewConsolePaddingH: CGFloat = 12

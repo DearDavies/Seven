@@ -812,7 +812,7 @@
 "screenRecording.previewTitle" = "収録プレビュー";
 "screenRecording.start" = "収録を開始";
 "screenRecording.startNow" = "今すぐ開始";
-"screenRecording.finish" = "収録を完了";
+"screenRecording.edit" = "収録を編集";
 "screenRecording.finishing" = "収録を処理中…";
 "screenRecording.restart" = "撮り直す";
 "screenRecording.play" = "再生";

@@ -410,6 +410,117 @@ final class ScreenRecordingTests: XCTestCase {
     }
 
     @MainActor
+    func testRecordingCompletionRoutesAndWorkspaceOwnership() async throws {
+        final class ClipEngine: ScreenRecordingEngineProtocol {
+            var onUnexpectedFailure: ((Error) -> Void)?
+            var onLowDiskSpace: (() -> Void)?
+            var onAudioLevels: ((ScreenRecordingAudioLevels) -> Void)?
+            var overlayCompositor: ScreenRecordingOverlayCompositor?
+            let clip: ScreenRecordingClip
+            init(_ clip: ScreenRecordingClip) { self.clip = clip }
+            func start(configuration: ScreenRecordingConfiguration) async throws {}
+            func pause() {}
+            func resume() {}
+            func stop() async throws -> ScreenRecordingClip { clip }
+            func cancel() async {}
+        }
+
+        enum Action: CaseIterable { case shortcut, save, edit, copyFailure, cancelSave, saveFailure }
+        let suite = "SevenTests.RecordingOutput.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = ScreenRecordingPreferences(defaults: defaults)
+        prefs.countdownDuration = .off
+        prefs.mp4Quality = .high
+
+        for action in Action.allCases {
+            let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+            defer { try? FileManager.default.removeItem(at: workspace) }
+            let url = workspace.appending(path: "source.mp4")
+            try Data("sample".utf8).write(to: url)
+            let rect = CGRect(x: 100, y: 100, width: 400, height: 300)
+            let clip = ScreenRecordingClip(
+                fileURL: url, workspaceDirectory: workspace, pixelSize: rect.size, seconds: 2,
+                hasAudio: false, targetFormat: .mp4, captureRect: rect, screenFrame: rect
+            )
+            var events: [String] = []
+            let output = ScreenRecordingDirectOutput(
+                copy: { artifact in
+                    XCTAssertEqual(artifact.url, url)
+                    XCTAssertFalse(artifact.request.trim.isTrimmed)
+                    events.append("copy")
+                    if action == .copyFailure { throw ScreenRecordingError.exportFailed }
+                    return 1
+                },
+                save: { artifact, _ in
+                    XCTAssertEqual(artifact.url, url)
+                    events.append("save")
+                    if action == .saveFailure { throw ScreenRecordingError.exportFailed }
+                    return action == .cancelSave ? nil : url
+                },
+                playSound: { events.append("sound") }
+            )
+            let finished = expectation(description: "Recording output \(action)")
+            let controller = ScreenRecordingWindowController(
+                rect: rect, preferences: prefs, makeEngine: { ClipEngine(clip) }, output: output,
+                onFinished: { original in
+                    XCTAssertEqual(original, clip)
+                    events.append("preview")
+                    finished.fulfill()
+                },
+                onDeliveredDirectly: {
+                    events.append("done")
+                    finished.fulfill()
+                }
+            )
+            defer { controller.cancelAndClose() }
+            controller.handleGlobalShortcut()
+            switch action {
+            case .shortcut, .copyFailure: controller.handleGlobalShortcut()
+            case .save, .cancelSave, .saveFailure: controller.finishAndSave()
+            case .edit: controller.finishToPreview()
+            }
+            controller.handleGlobalShortcut()
+            await fulfillment(of: [finished], timeout: 3)
+            switch action {
+            case .shortcut: XCTAssertEqual(events, ["copy", "sound", "done"])
+            case .save: XCTAssertEqual(events, ["save", "sound", "done"])
+            case .edit: XCTAssertEqual(events, ["preview"])
+            case .copyFailure: XCTAssertEqual(events, ["copy", "preview"])
+            case .cancelSave, .saveFailure: XCTAssertEqual(events, ["save", "preview"])
+            }
+            XCTAssertEqual(FileManager.default.fileExists(atPath: url.fileSystemPath), events.last == "preview")
+        }
+    }
+
+    @MainActor
+    func testRecordingFeedbackHasItsOwnPlayableResource() throws {
+        let url = try XCTUnwrap(ScreenRecordingDelivery.completionSoundURL)
+        XCTAssertNotEqual(url, ScreenshotCompletionSound.fileURL)
+        XCTAssertGreaterThan(try AVAudioPlayer(contentsOf: url).duration, 0)
+    }
+
+    @MainActor
+    func testPreviewSizeIsIndependentOfRecordingAspectAndScale() throws {
+        let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        func frame(_ width: CGFloat, _ height: CGFloat) -> CGRect {
+            let rect = CGRect(x: 50, y: 50, width: width, height: height)
+            let clip = ScreenRecordingClip(
+                fileURL: workspace.appending(path: "source.mp4"), workspaceDirectory: workspace,
+                pixelSize: CGSize(width: width * 2, height: height * 2), seconds: 1,
+                hasAudio: false, targetFormat: .mp4, captureRect: rect,
+                screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
+            )
+            return ScreenRecordingPreviewWindowController.initialWindowFrame(for: clip)
+        }
+        let size = frame(640, 360).size
+        XCTAssertEqual(frame(360, 640).size, size)
+        XCTAssertEqual(frame(640, 640).size, size)
+        XCTAssertEqual(frame(1280, 120).size, size)
+    }
+
+    @MainActor
     func testStopFailureSuspendsFullScreenOverlayBeforePresentingAlert() async throws {
         final class FailingStopEngine: ScreenRecordingEngineProtocol {
             var onUnexpectedFailure: ((Error) -> Void)?
@@ -710,7 +821,7 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertTrue(snapshot.hasPlayerLayer)
         XCTAssertTrue(CGRect(origin: .zero, size: snapshot.windowSize).contains(snapshot.videoFrame))
         XCTAssertEqual(snapshot.videoFrame.width / snapshot.videoFrame.height, 640.0 / 360, accuracy: 0.01)
-        XCTAssertGreaterThanOrEqual(snapshot.videoFrame.height, Design.ScreenRecording.previewMinimumHeight)
+        XCTAssertGreaterThan(snapshot.videoFrame.height, 0)
         XCTAssertEqual(snapshot.playerLayerFrame.size, snapshot.videoFrame.size)
         XCTAssertGreaterThan(snapshot.consoleFrame.height, 80)
         XCTAssertGreaterThan(snapshot.actionBarFrame.height, 26)

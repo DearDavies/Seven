@@ -1,9 +1,19 @@
 import AppKit
 import CoreGraphics
 
-enum ScreenRecordingCompletionOutcome: Equatable {
-    case preview(ScreenRecordingClip)
-    case deliveredDirectly
+/// System boundaries for direct output. A nil save destination means the user dismissed the panel.
+struct ScreenRecordingDirectOutput {
+    var copy: @MainActor (ScreenRecordingExportArtifact) throws -> Int = {
+        try ScreenRecordingDelivery.copyToPasteboard(artifact: $0).lease
+    }
+    var save: @MainActor (ScreenRecordingExportArtifact, NSWindow?) async throws -> URL? = { artifact, window in
+        try await withCheckedThrowingContinuation { continuation in
+            ScreenRecordingDelivery.save(artifact: artifact, presentingWindow: window) {
+                continuation.resume(with: $0)
+            }
+        }
+    }
+    var playSound: @MainActor () -> Void = { ScreenRecordingDelivery.playCompletionSoundIfEnabled() }
 }
 
 /// Manages pre-recording region adjustment, optional countdown, and active recording with pause and auto-fading live annotations.
@@ -19,6 +29,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let makeEngine: () -> any ScreenRecordingEngineProtocol
     private let events: any ScreenshotScrollEventMonitoring
     private let presentAlert: (NSAlert) -> NSApplication.ModalResponse
+    private let output: ScreenRecordingDirectOutput
     private let onFinished: (ScreenRecordingClip) -> Void
     private let onDeliveredDirectly: () -> Void
     private let onCancel: () -> Void
@@ -87,7 +98,10 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let annotationDivider = ScreenshotToolbarDivider()
     private let pauseButton: ScreenshotToolbarButton
     private let restartButton: ScreenshotToolbarButton
-    private let finishButton: ScreenshotToolbarButton
+    private let outputDivider = ScreenshotToolbarDivider()
+    private let editButton: ScreenshotToolbarButton
+    private let saveButton: ScreenshotToolbarButton
+    private let copyButton: ScreenshotToolbarButton
     private let cancelButton: ScreenshotToolbarButton
     private let dragButton = ScreenshotToolbarDragButton()
 
@@ -121,6 +135,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         events: (any ScreenshotScrollEventMonitoring)? = nil,
         makeEngine: (@MainActor () -> any ScreenRecordingEngineProtocol)? = nil,
         presentAlert: (@MainActor (NSAlert) -> NSApplication.ModalResponse)? = nil,
+        output: ScreenRecordingDirectOutput = ScreenRecordingDirectOutput(),
         onFinished: @escaping (ScreenRecordingClip) -> Void,
         onDeliveredDirectly: @escaping () -> Void = {},
         onCancel: @escaping () -> Void = {}
@@ -132,6 +147,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         self.events = events ?? ScreenshotScrollSystemEvents()
         self.makeEngine = makeEngine ?? { ScreenRecordingEngine() }
         self.presentAlert = presentAlert ?? { AppAlert.runModal($0) }
+        self.output = output
         self.onFinished = onFinished
         self.onDeliveredDirectly = onDeliveredDirectly
         self.onCancel = onCancel
@@ -176,9 +192,15 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             target: nil,
             action: nil
         )
-        self.finishButton = ScreenshotToolbarButton(
+        self.editButton = ScreenshotToolbarButton(
+            symbol: "square.and.pencil", title: L10n.text("screenRecording.edit"), target: nil, action: nil
+        )
+        self.saveButton = ScreenshotToolbarButton(
+            symbol: "square.and.arrow.down", title: L10n.text("save"), target: nil, action: nil
+        )
+        self.copyButton = ScreenshotToolbarButton(
             symbol: "checkmark",
-            title: L10n.text("screenRecording.finish"),
+            title: L10n.text("capture.finishAndCopy"),
             target: nil,
             action: nil
         )
@@ -276,7 +298,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         case .countdown:
             skipCountdownAndRecord()
         case .recording:
-            finishToPreview()
+            finishAndCopy()
         case .finishing:
             break
         }
@@ -365,8 +387,12 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         restartButton.target = self
         restartButton.action = #selector(restartRecording)
 
-        finishButton.target = self
-        finishButton.action = #selector(finishToPreview)
+        editButton.target = self
+        editButton.action = #selector(finishToPreview)
+        saveButton.target = self
+        saveButton.action = #selector(finishAndSave)
+        copyButton.target = self
+        copyButton.action = #selector(finishAndCopy)
 
         cancelButton.target = self
         cancelButton.action = #selector(cancelSession)
@@ -400,13 +426,13 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         annotationColorWell.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarControlHeight).isActive = true
         toolbar.primary.addArrangedSubview(annotationColorWell)
 
-        annotationDivider.boxType = .separator
-        annotationDivider.widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerWidth).isActive = true
-        annotationDivider.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerHeight).isActive = true
-        toolbar.primary.addArrangedSubview(annotationDivider)
-
-        for button in [pauseButton, restartButton, finishButton, cancelButton] {
-            toolbar.primary.addArrangedSubview(button)
+        for divider in [annotationDivider, outputDivider] {
+            divider.boxType = .separator
+            divider.widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerWidth).isActive = true
+            divider.heightAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerHeight).isActive = true
+        }
+        for view in [annotationDivider, pauseButton, restartButton, outputDivider, editButton, saveButton, cancelButton, copyButton] {
+            toolbar.primary.addArrangedSubview(view)
         }
         toolbar.addDeliverySlot()
 
@@ -1080,28 +1106,23 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    @objc private func finishToPreview() {
-        guard case .recording = phase else { return }
-        dismissConfirmCard(resumeIfNeeded: false)
-        stopRecording(directDelivery: nil, lowDiskWarning: false)
-    }
+    private enum FinishAction { case edit, save, copy, lowDisk }
 
-    private func handleLowDiskSpace() {
-        guard case .recording = phase, !cleanedUp else { return }
-        dismissConfirmCard(resumeIfNeeded: false)
-        stopRecording(directDelivery: nil, lowDiskWarning: true)
-    }
+    @objc func finishToPreview() { stopRecording(.edit) }
+    @objc func finishAndSave() { stopRecording(.save) }
+    @objc private func finishAndCopy() { stopRecording(.copy) }
+
+    private func handleLowDiskSpace() { stopRecording(.lowDisk) }
 
     private func deliverDirectly(to target: ScreenshotDeliveryTarget, from button: NSView) {
-        guard case .recording = phase, let coordinator = deliveryCoordinator else { return }
-        dismissConfirmCard(resumeIfNeeded: false)
-        let request = coordinator.begin(target, from: button)
-        pendingDeliveryRequest = request
-        stopRecording(directDelivery: request, lowDiskWarning: false)
+        guard phase.isRecordingActive, !cleanedUp, let coordinator = deliveryCoordinator else { return }
+        pendingDeliveryRequest = coordinator.begin(target, from: button)
+        stopRecording(.copy)
     }
 
-    private func stopRecording(directDelivery: ScreenshotDeliveryRequest?, lowDiskWarning: Bool) {
-        guard let activeEngine = engine else { return }
+    private func stopRecording(_ action: FinishAction) {
+        guard phase.isRecordingActive, !cleanedUp, let activeEngine = engine else { return }
+        dismissConfirmCard(resumeIfNeeded: false)
         let pendingStart = startTask
         activeAnnotationTool = nil
         phase = .finishing
@@ -1122,42 +1143,10 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                 }
                 self.engine = nil
 
-                if let directDelivery {
-                    let format = clip.targetFormat
-                    let trim = ScreenRecordingTrimRange.full(seconds: clip.seconds)
-                    let exportRequest = ScreenRecordingExportRequest(
-                        format: format,
-                        trim: trim,
-                        gifQuality: self.preferences.gifQuality,
-                        mp4Quality: self.preferences.mp4Quality
-                    )
-                    if let artifact = try? await ScreenRecordingExporter.export(clip: clip, request: exportRequest),
-                       let copied = try? ScreenRecordingDelivery.copyToPasteboard(artifact: artifact) {
-                        _ = copied.staged
-                        ScreenRecordingDelivery.playCompletionSoundIfEnabled()
-                        self.cleanedUp = true
-                        self.pendingDeliveryRequest = nil
-                        let closingWindow = self.window
-                        self.close()
-                        directDelivery.copied(clipboardLease: copied.lease, editorWindow: closingWindow)
-                        try? FileManager.default.removeItem(at: clip.workspaceDirectory)
-                        self.onDeliveredDirectly()
-                        return
-                    }
-                    // Fall back to the preview window if direct export fails so the recording is never lost.
-                    directDelivery.cancel()
-                    self.pendingDeliveryRequest = nil
-                }
-
-                self.cleanedUp = true
-                self.close()
-                self.onFinished(clip)
-                if lowDiskWarning {
-                    self.showRecordingError(ScreenRecordingError.lowDiskSpace)
-                }
+                await self.completeRecording(clip, action: action)
             } catch {
                 guard !self.cleanedUp else { return }
-                directDelivery?.cancel()
+                self.pendingDeliveryRequest?.cancel()
                 self.pendingDeliveryRequest = nil
                 self.engine = nil
                 self.isPaused = false
@@ -1166,6 +1155,54 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                 self.showRecordingError(error)
             }
         }
+    }
+
+    private func completeRecording(_ clip: ScreenRecordingClip, action: FinishAction) async {
+        var transferredToPreview = false
+        defer {
+            if !transferredToPreview {
+                try? FileManager.default.removeItem(at: clip.workspaceDirectory)
+            }
+        }
+
+        if action == .copy || action == .save {
+            let request = ScreenRecordingExportRequest(
+                format: clip.targetFormat, trim: .full(seconds: clip.seconds),
+                gifQuality: preferences.gifQuality, mp4Quality: preferences.mp4Quality
+            )
+            do {
+                let artifact = try await ScreenRecordingExporter.export(clip: clip, request: request)
+                guard !cleanedUp, !Task.isCancelled else { return }
+                let lease: Int?
+                if action == .save {
+                    guard try await output.save(artifact, window) != nil else { throw CancellationError() }
+                    lease = nil
+                } else {
+                    lease = try output.copy(artifact)
+                }
+                guard !cleanedUp, !Task.isCancelled else { return }
+                output.playSound()
+                let delivery = pendingDeliveryRequest
+                pendingDeliveryRequest = nil
+                cleanedUp = true
+                let closingWindow = window
+                close()
+                if let lease { delivery?.copied(clipboardLease: lease, editorWindow: closingWindow) }
+                onDeliveredDirectly()
+                return
+            } catch {
+                // Keep the original clip editable after an export error or a dismissed save panel.
+                pendingDeliveryRequest?.cancel()
+                pendingDeliveryRequest = nil
+            }
+        }
+
+        guard !cleanedUp, !Task.isCancelled else { return }
+        transferredToPreview = true
+        cleanedUp = true
+        close()
+        onFinished(clip)
+        if action == .lowDisk { showRecordingError(ScreenRecordingError.lowDiskSpace) }
     }
 
     @objc private func cancelSession() {
@@ -1302,8 +1339,11 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         pauseButton.isEnabled = isRecording && !isEngineStarting
         restartButton.isHidden = !isRecording
         restartButton.isEnabled = isRecording && !isEngineStarting
-        finishButton.isHidden = !isRecording
-        finishButton.isEnabled = isRecording && !isEngineStarting
+        outputDivider.isHidden = !isRecording
+        for button in [editButton, saveButton, copyButton] {
+            button.isHidden = !isRecording
+            button.isEnabled = isRecording && !isEngineStarting
+        }
         cancelButton.isHidden = isFinishing
 
         toolbar.hasOptions = false
@@ -1359,7 +1399,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         pauseButton.updateLocalizedLabel(pauseTitle)
 
         restartButton.updateLocalizedLabel(L10n.text("screenRecording.restart"))
-        finishButton.updateLocalizedLabel(L10n.text("screenRecording.finish"))
+        editButton.updateLocalizedLabel(L10n.text("screenRecording.edit"))
+        saveButton.updateLocalizedLabel(L10n.text("save"))
+        copyButton.updateLocalizedLabel(L10n.text("capture.finishAndCopy"))
         cancelButton.updateLocalizedLabel(L10n.text("cancel"))
         annotationColorWell.setAccessibilityLabel(L10n.text("annotationColor"))
         annotationColorWell.toolTip = L10n.text("annotationColor")

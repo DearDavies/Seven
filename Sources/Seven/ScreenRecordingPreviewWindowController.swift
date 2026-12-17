@@ -209,7 +209,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     // MARK: - Layout
 
-    private static let videoInset = Design.Space.s
+    private static let videoInset = Design.ScreenRecording.previewVideoInset
 
     static func initialWindowFrame(for clip: ScreenRecordingClip) -> CGRect {
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(clip.captureRect) }) ?? NSScreen.main
@@ -223,30 +223,16 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             + Design.ScreenRecording.previewConsolePaddingBottom
         let edgeInset = Design.ScreenRecording.previewEdgeInset
 
-        let maxWidth = max(Design.ScreenRecording.previewMinimumWidth, visible.width - edgeInset * 2)
-        let maxHeight = max(Design.ScreenRecording.previewMinimumHeight + nonVideoHeight, visible.height - edgeInset * 2)
-
-        let aspect = clip.pixelSize.height > 0 ? (clip.pixelSize.width / clip.pixelSize.height) : 16.0 / 9.0
-        var videoWidth = max(clip.captureRect.width, Design.ScreenRecording.previewMinimumWidth)
-        var videoHeight = videoWidth / max(0.25, aspect)
-
-        let maxVideoHeight = max(Design.ScreenRecording.previewMinimumHeight, maxHeight - nonVideoHeight)
-        let maxVideoWidth = maxWidth - 2 * videoInset
-        if videoWidth > maxVideoWidth {
-            videoWidth = maxVideoWidth
-            videoHeight = videoWidth / max(0.25, aspect)
-        }
-        if videoHeight > maxVideoHeight {
-            videoHeight = maxVideoHeight
-            videoWidth = videoHeight * max(0.25, aspect)
-        }
-        let width = min(maxWidth, max(Design.ScreenRecording.previewMinimumWidth, videoWidth + 2 * videoInset))
-        let height = min(maxHeight, max(videoHeight, Design.ScreenRecording.previewMinimumHeight) + nonVideoHeight)
+        let video = Design.ScreenRecording.previewVideoSize
+        let width = video.width + 2 * videoInset
+        let height = video.height + nonVideoHeight
 
         let centeredX = clip.captureRect.midX - width / 2
         let centeredY = clip.captureRect.midY - height / 2
-        let x = min(max(centeredX, visible.minX + edgeInset), visible.maxX - width - edgeInset)
-        let y = min(max(centeredY, visible.minY + edgeInset), visible.maxY - height - edgeInset)
+        let insetX = min(edgeInset, max(0, (visible.width - width) / 2))
+        let insetY = min(edgeInset, max(0, (visible.height - height) / 2))
+        let x = min(max(centeredX, visible.minX + insetX), visible.maxX - width - insetX)
+        let y = min(max(centeredY, visible.minY + insetY), visible.maxY - height - insetY)
         return CGRect(x: x.rounded(), y: y.rounded(), width: width.rounded(), height: height.rounded())
     }
 
@@ -265,7 +251,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             videoViewport.topAnchor.constraint(equalTo: cardContainer.topAnchor, constant: Self.videoInset),
             videoViewport.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor, constant: Self.videoInset),
             videoViewport.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -Self.videoInset),
-            videoViewport.heightAnchor.constraint(greaterThanOrEqualToConstant: Design.ScreenRecording.previewMinimumHeight),
+            videoViewport.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewVideoSize.height),
 
             consoleSurface.topAnchor.constraint(equalTo: videoViewport.bottomAnchor),
             consoleSurface.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor),
@@ -515,7 +501,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         thumbnailTask?.cancel()
         let url = clip.fileURL
         let seconds = clip.seconds
-        let estimatedWidth = window?.frame.width ?? Design.ScreenRecording.previewMinimumWidth
+        let estimatedWidth = Design.ScreenRecording.previewVideoSize.width
         let count = max(10, min(18, Int((estimatedWidth / 44).rounded())))
         thumbnailTask = Task { @MainActor [weak self] in
             let images = await ScreenRecordingExporter.generateTimelineThumbnails(
@@ -643,7 +629,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
                     artifact: artifact,
                     onChosen: { [weak self] in
                         guard let self, !self.cleanedUp else { return }
-                        ScreenRecordingDelivery.playCompletionSoundIfEnabled()
                         self.close()
                     },
                     onDismissed: { [weak self] in
@@ -824,7 +809,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 }
 
-/// Only the outer card clips its corners. The player keeps the entire rectangular frame.
+/// The card and inset viewport use concentric corners.
 @MainActor
 private final class ScreenRecordingPreviewCardContainerView: ThemedDrawingView {
     override init(frame frameRect: NSRect) {
@@ -1073,6 +1058,9 @@ private final class ScreenRecordingVideoViewportView: NSView {
     init(player: AVPlayer) {
         self.playerView = ScreenRecordingPlayerLayerView(player: player)
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = Design.ScreenRecording.previewVideoRadius
+        layer?.masksToBounds = true
         playerView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(playerView)
         NSLayoutConstraint.activate([

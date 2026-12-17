@@ -812,7 +812,7 @@
 "screenRecording.previewTitle" = "녹화 미리보기";
 "screenRecording.start" = "녹화 시작";
 "screenRecording.startNow" = "지금 시작";
-"screenRecording.finish" = "녹화 완료";
+"screenRecording.edit" = "녹화 편집";
 "screenRecording.finishing" = "녹화 정리 중…";
 "screenRecording.restart" = "다시 녹화";
 "screenRecording.play" = "재생";

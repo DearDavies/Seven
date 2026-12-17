@@ -812,7 +812,7 @@
 "screenRecording.previewTitle" = "录屏预览";
 "screenRecording.start" = "开始录制";
 "screenRecording.startNow" = "立即开始";
-"screenRecording.finish" = "完成录制";
+"screenRecording.edit" = "编辑录屏";
 "screenRecording.finishing" = "正在整理录屏…";
 "screenRecording.restart" = "重录";
 "screenRecording.play" = "播放";
