@@ -680,6 +680,40 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertFalse(CMSampleBufferGetDataBuffer(copied) === srcBlock)
     }
 
+    @MainActor
+    func testPreviewWindowMountsVideoLayerWithoutCollapsing() async throws {
+        let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        let rawURL = workspace.appending(path: "preview.mp4")
+        try await Self.writeSyntheticMP4(to: rawURL, width: 640, height: 360, frameCount: 15, fps: 30)
+        let clip = ScreenRecordingClip(
+            fileURL: rawURL,
+            workspaceDirectory: workspace,
+            pixelSize: CGSize(width: 640, height: 360),
+            seconds: 0.5,
+            hasAudio: false,
+            targetFormat: .mp4,
+            captureRect: CGRect(x: 100, y: 100, width: 640, height: 360),
+            screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
+        )
+
+        let controller = ScreenRecordingPreviewWindowController(clip: clip)
+        defer { controller.close() }
+
+        let snapshot = controller.layoutSnapshotForTesting()
+        XCTAssertTrue(snapshot.hasPlayerLayer)
+        XCTAssertGreaterThanOrEqual(snapshot.videoFrame.width, 400)
+        XCTAssertGreaterThanOrEqual(snapshot.videoFrame.height, Design.ScreenRecording.previewMinimumHeight)
+        XCTAssertEqual(snapshot.playerLayerFrame.size, snapshot.videoFrame.size)
+        XCTAssertGreaterThan(snapshot.trimCardFrame.height, 60)
+        XCTAssertGreaterThan(snapshot.actionBarFrame.height, 28)
+        XCTAssertGreaterThan(snapshot.copyButtonFrame.width, 40)
+        // AppKit coordinates grow upward: video sits above trim card, which sits above action bar.
+        XCTAssertGreaterThan(snapshot.videoFrame.minY, snapshot.trimCardFrame.maxY)
+        XCTAssertGreaterThan(snapshot.trimCardFrame.minY, snapshot.actionBarFrame.maxY)
+    }
+
     private static func makeRasterFrame(
         width: Int,
         height: Int,

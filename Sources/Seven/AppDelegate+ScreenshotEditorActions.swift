@@ -164,7 +164,7 @@ extension AppDelegate {
         )
         controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         screenRecordingPreview = controller
-        ScreenshotAuxiliaryWindows.show(controller, activateApplication: true) { [weak self] in
+        ScreenshotAuxiliaryWindows.show(controller, activateApplication: false) { [weak self] in
             if self?.screenRecordingPreview === controller { self?.screenRecordingPreview = nil }
         }
     }
