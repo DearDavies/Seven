@@ -847,13 +847,12 @@ final class ScreenRecordingTests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewShowsOnlyTheActiveTrimEndpointUntilRelease() async throws {
+    func testPreviewTracksSelectedDurationWhileTrimmingAndScrubbing() async throws {
         let controller = try await makePreviewController()
         defer { controller.close() }
         let window = try XCTUnwrap(controller.window)
         let initial = controller.layoutSnapshotForTesting()
-        XCTAssertTrue(initial.handleTime.isEmpty)
-        XCTAssertTrue(initial.trimInfo.hasPrefix(L10n.format("screenRecording.trimDuration", "00:00.5")))
+        XCTAssertEqual(initial.trimInfo, "00:00.5")
 
         let bar = initial.trimFrameInWindow
         let handle = Design.ScreenRecording.trimHandleWidth
@@ -869,17 +868,32 @@ final class ScreenRecordingTests: XCTestCase {
             let target = try XCTUnwrap(window.contentView?.hitTest(down.locationInWindow))
             target.mouseDown(with: down)
             target.mouseDragged(with: try event(.leftMouseDragged, at: end))
-            XCTAssertEqual(controller.layoutSnapshotForTesting().handleTime, expected)
+            XCTAssertEqual(controller.layoutSnapshotForTesting().trimInfo, expected)
             target.mouseUp(with: try event(.leftMouseUp, at: end))
-            XCTAssertTrue(controller.layoutSnapshotForTesting().handleTime.isEmpty)
+            XCTAssertEqual(controller.layoutSnapshotForTesting().trimInfo, expected)
         }
 
-        try drag(from: bar.minX + handle / 2, to: track.minX + track.width * 0.2,
-                 expected: L10n.format("screenRecording.trimStart", "00:00.1"))
-        try drag(from: bar.maxX - handle / 2, to: track.minX + track.width * 0.8,
-                 expected: L10n.format("screenRecording.trimEnd", "00:00.4"))
-        try drag(from: track.midX, to: track.midX + 5, expected: "")
-        XCTAssertTrue(controller.layoutSnapshotForTesting().trimInfo.hasPrefix(L10n.format("screenRecording.trimDuration", "00:00.3")))
+        try drag(from: bar.minX + handle / 2, to: track.minX + track.width * 0.2, expected: "00:00.4")
+        try drag(from: bar.maxX - handle / 2, to: track.minX + track.width * 0.8, expected: "00:00.3")
+        try drag(from: track.midX, to: track.midX + 5, expected: "00:00.3")
+    }
+
+    @MainActor
+    func testChangingPreviewSpeedKeepsPausedStateAndExportRequest() async throws {
+        let controller = try await makePreviewController()
+        defer { controller.close() }
+        let request = controller.currentRequest
+        controller.setPlaybackSpeed(2)
+        XCTAssertEqual(controller.playbackRate, 0)
+        controller.togglePlayPause()
+        XCTAssertEqual(controller.playbackRate, 2)
+        controller.setPlaybackSpeed(0.75)
+        XCTAssertEqual(controller.playbackRate, 0.75)
+        controller.togglePlayPause()
+        XCTAssertEqual(controller.playbackRate, 0)
+        controller.togglePlayPause()
+        XCTAssertEqual(controller.playbackRate, 0.75)
+        XCTAssertEqual(controller.currentRequest, request)
     }
 
     private static func makeRasterFrame(

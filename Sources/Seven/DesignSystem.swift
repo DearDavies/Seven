@@ -462,7 +462,8 @@ enum Design {
         static let previewEdgeInset: CGFloat = 20
         static let previewCardRadius: CGFloat = ScreenshotEditor.toolbarRadius
         static let previewConsolePaddingH: CGFloat = 12
-        static let previewConsolePaddingTop: CGFloat = 10
+        static let previewHeaderHeight: CGFloat = 30
+        static let previewConsolePaddingTop: CGFloat = 6
         static let previewConsolePaddingBottom: CGFloat = 8
         static let previewConsoleSpacing: CGFloat = 8
         static let previewActionBarHeight: CGFloat = 30
@@ -476,7 +477,7 @@ enum Design {
         static let trimBorderWidth: CGFloat = 2.5
         static let trimPlayheadWidth: CGFloat = 1.5
         static let trimCornerRadius: CGFloat = 6
-        static let trimMetaRowHeight: CGFloat = 16
+        static let trimMetaRowHeight: CGFloat = 22
         static let trimPlayButtonSize: CGFloat = 30
         static let trimPlaySymbolSize: CGFloat = 14
         /// Filmstrip background and dimmed excluded head/tail overlay; active frame uses theme accent.

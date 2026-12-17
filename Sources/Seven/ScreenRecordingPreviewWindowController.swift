@@ -14,7 +14,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let actionBarFrame: CGRect
         let copyButtonFrame: CGRect
         let trimFrameInWindow: CGRect
-        let handleTime: String
+        let fileSize: String
         let trimInfo: String
         let hasPlayerLayer: Bool
     }
@@ -47,8 +47,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let consoleSurface = NSView()
     private let cardOutline = ScreenRecordingPreviewCardOutlineView()
 
-    private var activeHandle: ScreenRecordingTrimBar.Handle?
-    private let handleTimeLabel = NSTextField(labelWithString: "")
+    private let speedButton = LanguageMenuButton(accessibilityLabel: "")
+    private let fileSizeLabel = NSTextField(labelWithString: "")
     private let sizeSpinner = NSProgressIndicator()
     private let trimInfoLabel = NSTextField(labelWithString: "")
     private let playButton = ScreenRecordingPlayPauseButton()
@@ -61,7 +61,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let shareButton: ScreenshotToolbarButton
     private let saveButton: ScreenshotToolbarButton
     private let copyButton: ScreenshotToolbarButton
-    private let closeButton: ScreenshotToolbarButton
 
     private var palette = ThemePalette.system
 
@@ -101,21 +100,19 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             target: nil,
             action: nil
         )
-        self.closeButton = ScreenshotToolbarButton(
-            symbol: "xmark",
-            title: L10n.text("close"),
-            target: nil,
-            action: nil
-        )
 
         let frame = Self.initialWindowFrame(for: clip)
         let panel = ScreenshotEditorToolsPanel(
             contentRect: frame,
-            styleMask: [.borderless, .nonactivatingPanel],
+            styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         panel.title = L10n.text("screenRecording.previewTitle")
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        panel.standardWindowButton(.zoomButton)?.isHidden = true
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.level = ScreenshotPresentation.overlayLevel
@@ -165,7 +162,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
-        handleTimeLabel.textColor = palette.inkSecondary
+        fileSizeLabel.textColor = palette.inkSecondary
         trimInfoLabel.textColor = palette.inkSecondary
         playButton.applyTheme(palette)
         trimBar.applyTheme(palette)
@@ -176,7 +173,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         shareButton.updateLocalizedLabel(L10n.text("share"))
         saveButton.updateLocalizedLabel(L10n.text("save"), toolTip: "\(L10n.text("save")) (⌘S)")
         copyButton.updateLocalizedLabel(L10n.text("copy"), toolTip: "\(L10n.text("copy")) (⌘C)")
-        closeButton.updateLocalizedLabel(L10n.text("close"))
+        trimInfoLabel.setAccessibilityLabel(L10n.text("screenRecording.selectedDuration"))
+        updateSpeedButton()
         playButton.refreshAccessibility(isPlaying: isPlaying)
         deliveryButtons.refresh()
         updateQualityButton()
@@ -198,7 +196,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             actionBarFrame: actionBar.frame,
             copyButtonFrame: copyButton.frame,
             trimFrameInWindow: trimBar.convert(trimBar.bounds, to: nil),
-            handleTime: handleTimeLabel.stringValue,
+            fileSize: fileSizeLabel.stringValue,
             trimInfo: trimInfoLabel.stringValue,
             hasPlayerLayer: videoViewport.hasPlayerLayer
         )
@@ -211,7 +209,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     static func initialWindowFrame(for clip: ScreenRecordingClip) -> CGRect {
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(clip.captureRect) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? clip.screenFrame
-        let nonVideoHeight = videoInset + Design.ScreenRecording.previewConsolePaddingTop
+        let nonVideoHeight = Design.ScreenRecording.previewHeaderHeight + Design.ScreenRecording.previewConsolePaddingTop
             + Design.ScreenRecording.trimMetaRowHeight
             + Design.Space.xs
             + Design.ScreenRecording.trimBarHeight
@@ -239,13 +237,26 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         setupVideoViewport()
         setupConsole()
 
-        for view in [videoViewport, consoleSurface, cardOutline] {
+        fileSizeLabel.font = Design.ScreenRecording.metadataFont
+        fileSizeLabel.alignment = .right
+        sizeSpinner.style = .spinning
+        sizeSpinner.controlSize = .small
+        sizeSpinner.isDisplayedWhenStopped = false
+
+        for view in [fileSizeLabel, sizeSpinner, videoViewport, consoleSurface, cardOutline] {
             view.translatesAutoresizingMaskIntoConstraints = false
             cardContainer.addSubview(view)
         }
 
         NSLayoutConstraint.activate([
-            videoViewport.topAnchor.constraint(equalTo: cardContainer.topAnchor, constant: Self.videoInset),
+            fileSizeLabel.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -Design.ScreenRecording.previewConsolePaddingH),
+            fileSizeLabel.centerYAnchor.constraint(equalTo: cardContainer.topAnchor, constant: Design.ScreenRecording.previewHeaderHeight / 2),
+            sizeSpinner.centerYAnchor.constraint(equalTo: fileSizeLabel.centerYAnchor),
+            sizeSpinner.trailingAnchor.constraint(equalTo: fileSizeLabel.trailingAnchor),
+            sizeSpinner.widthAnchor.constraint(equalToConstant: Design.Icon.action),
+            sizeSpinner.heightAnchor.constraint(equalToConstant: Design.Icon.action),
+
+            videoViewport.topAnchor.constraint(equalTo: cardContainer.topAnchor, constant: Design.ScreenRecording.previewHeaderHeight),
             videoViewport.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor, constant: Self.videoInset),
             videoViewport.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -Self.videoInset),
             videoViewport.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewVideoSize.height),
@@ -275,25 +286,17 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let padTop = Design.ScreenRecording.previewConsolePaddingTop
         let padBottom = Design.ScreenRecording.previewConsolePaddingBottom
 
-        // Row 1: Independent metadata row above the trim bar.
-        handleTimeLabel.font = Design.ScreenRecording.metadataFont
-        handleTimeLabel.alignment = .left
-        handleTimeLabel.lineBreakMode = .byTruncatingTail
-
+        // The speed menu remains available while the size estimate changes.
+        speedButton.horizontalContentInset = Design.Space.xs
+        speedButton.menuProvider = { [weak self] in self?.buildSpeedMenu() ?? NSMenu() }
         let metaSpacer = NSView()
         metaSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        sizeSpinner.style = .spinning
-        sizeSpinner.controlSize = .small
-        sizeSpinner.isDisplayedWhenStopped = false
-        sizeSpinner.widthAnchor.constraint(equalToConstant: Design.Icon.action).isActive = true
-        sizeSpinner.heightAnchor.constraint(equalToConstant: Design.Icon.action).isActive = true
 
         trimInfoLabel.font = Design.ScreenRecording.metadataFont
         trimInfoLabel.alignment = .right
         trimInfoLabel.lineBreakMode = .byTruncatingTail
 
-        let metaRow = NSStackView(views: [handleTimeLabel, metaSpacer, sizeSpinner, trimInfoLabel])
+        let metaRow = NSStackView(views: [speedButton, metaSpacer, trimInfoLabel])
         metaRow.orientation = .horizontal
         metaRow.alignment = .centerY
         metaRow.spacing = Design.Space.xs
@@ -335,8 +338,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         saveButton.action = #selector(saveClicked)
         copyButton.target = self
         copyButton.action = #selector(copyClicked)
-        closeButton.target = self
-        closeButton.action = #selector(closeClicked)
 
         deliveryDivider.boxType = .separator
         deliveryDivider.widthAnchor.constraint(equalToConstant: Design.ScreenshotEditor.toolbarDividerWidth).isActive = true
@@ -356,7 +357,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             qualityButton,
             spacer,
             deliveryButtons, deliveryDivider,
-            shareButton, saveButton, copyButton, closeButton
+            shareButton, saveButton, copyButton
         ] {
             actionBar.addArrangedSubview(view)
         }
@@ -366,6 +367,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
 
         NSLayoutConstraint.activate([
+            speedButton.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimMetaRowHeight),
             metaRow.topAnchor.constraint(equalTo: consoleSurface.topAnchor, constant: padTop),
             metaRow.leadingAnchor.constraint(equalTo: consoleSurface.leadingAnchor, constant: padH),
             metaRow.trailingAnchor.constraint(equalTo: consoleSurface.trailingAnchor, constant: -padH),
@@ -417,6 +419,45 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     // MARK: - Playback & Trimming
 
+    private static let speeds: [Float] = [0.5, 0.75, 1, 1.5, 2]
+
+    private static func speedTitle(_ rate: Float) -> String {
+        let number = rate.formatted(.number.locale(L10n.locale).precision(.fractionLength(0...2)))
+        return "\(number)×"
+    }
+
+    private func updateSpeedButton() {
+        let help = L10n.text("screenRecording.playbackSpeed")
+        speedButton.setAccessibilityLabel(help)
+        speedButton.apply(LanguageBarLabel(name: Self.speedTitle(player.defaultRate), note: nil), help: help)
+    }
+
+    private func buildSpeedMenu() -> NSMenu {
+        let menu = NSMenu()
+        for rate in Self.speeds {
+            let item = NSMenuItem(title: Self.speedTitle(rate), action: #selector(selectSpeed(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = rate
+            item.state = player.defaultRate == rate ? .on : .off
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func selectSpeed(_ sender: NSMenuItem) {
+        guard let rate = sender.representedObject as? Float else { return }
+        setPlaybackSpeed(rate)
+    }
+
+    var playbackRate: Float { player.rate }
+
+    func setPlaybackSpeed(_ rate: Float) {
+        guard Self.speeds.contains(rate) else { return }
+        player.defaultRate = rate
+        if isPlaying { player.rate = rate }
+        updateSpeedButton()
+    }
+
     private func setupPlayback() {
         let interval = CMTime(value: 1, timescale: 30)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
@@ -450,7 +491,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         seek(to: trim.start)
     }
 
-    private func togglePlayPause() {
+    func togglePlayPause() {
         if isPlaying {
             player.pause()
             isPlaying = false
@@ -476,7 +517,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private func handleTrimChange(_ updated: ScreenRecordingTrimRange, handle: ScreenRecordingTrimBar.Handle?) {
         trim = updated
         trimBar.trim = updated
-        activeHandle = handle
         if let handle {
             if isPlaying {
                 player.pause()
@@ -510,7 +550,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     // MARK: - Export & Caching
 
-    private var currentRequest: ScreenRecordingExportRequest {
+    var currentRequest: ScreenRecordingExportRequest {
         ScreenRecordingExportRequest(format: format, trim: trim, gifQuality: gifQuality, mp4Quality: mp4Quality)
     }
 
@@ -572,28 +612,13 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     private func updateMetadataDisplay(artifact: ScreenRecordingExportArtifact?, loading: Bool) {
-        switch activeHandle {
-        case .start:
-            handleTimeLabel.stringValue = L10n.format("screenRecording.trimStart", ScreenRecordingFormatting.preciseClockText(seconds: trim.start))
-        case .end:
-            handleTimeLabel.stringValue = L10n.format("screenRecording.trimEnd", ScreenRecordingFormatting.preciseClockText(seconds: trim.end))
-        case nil:
-            handleTimeLabel.stringValue = ""
-        }
-        let durationText = L10n.format("screenRecording.trimDuration", ScreenRecordingFormatting.preciseClockText(seconds: trim.length))
+        trimInfoLabel.stringValue = ScreenRecordingFormatting.preciseClockText(seconds: trim.length)
+        fileSizeLabel.stringValue = loading ? "" : artifact.map { ScreenRecordingFormatting.byteSizeText($0.byteSize) } ?? ""
+        sizeSpinner.isHidden = !loading
         if loading {
-            sizeSpinner.isHidden = false
             sizeSpinner.startAnimation(nil)
-            trimInfoLabel.stringValue = durationText
         } else {
             sizeSpinner.stopAnimation(nil)
-            sizeSpinner.isHidden = true
-            if let artifact {
-                let sizeText = ScreenRecordingFormatting.byteSizeText(artifact.byteSize)
-                trimInfoLabel.stringValue = "\(durationText) · \(sizeText)"
-            } else {
-                trimInfoLabel.stringValue = durationText
-            }
         }
     }
 
@@ -731,17 +756,14 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
     }
 
-    @objc private func closeClicked() {
-        close()
-    }
-
     private func setControlsEnabled(_ enabled: Bool) {
         playButton.isEnabled = enabled
         qualityButton.isEnabled = enabled
         shareButton.isEnabled = enabled
         saveButton.isEnabled = enabled
         copyButton.isEnabled = enabled
-        closeButton.isEnabled = enabled
+        speedButton.isEnabled = enabled
+        window?.standardWindowButton(.closeButton)?.isEnabled = enabled
     }
 
     private func showError(_ error: Error) {
@@ -780,7 +802,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             } else if flags == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
                 if key == "c" { self.copyClicked(); return nil }
                 if key == "s" { self.saveClicked(); return nil }
-                if key == "w" { self.closeClicked(); return nil }
+                if key == "w" { self.window?.performClose(nil); return nil }
             }
             return event
         }

@@ -809,9 +809,8 @@
 "screenRecording.selectionTitle" = "収録範囲";
 "screenRecording.toolbar" = "画面収録ツールバー";
 "screenRecording.status" = "収録ステータス";
-"screenRecording.trimStart" = "開始 %@";
-"screenRecording.trimEnd" = "終了 %@";
-"screenRecording.trimDuration" = "長さ %@";
+"screenRecording.playbackSpeed" = "再生速度";
+"screenRecording.selectedDuration" = "選択区間の長さ";
 "screenRecording.previewTitle" = "収録プレビュー";
 "screenRecording.start" = "収録を開始";
 "screenRecording.startNow" = "今すぐ開始";

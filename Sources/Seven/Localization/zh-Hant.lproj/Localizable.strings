@@ -809,9 +809,8 @@
 "screenRecording.selectionTitle" = "錄影區域";
 "screenRecording.toolbar" = "錄影工具列";
 "screenRecording.status" = "錄影狀態";
-"screenRecording.trimStart" = "開始 %@";
-"screenRecording.trimEnd" = "結束 %@";
-"screenRecording.trimDuration" = "時長 %@";
+"screenRecording.playbackSpeed" = "播放速度";
+"screenRecording.selectedDuration" = "所選片段長度";
 "screenRecording.previewTitle" = "錄影預覽";
 "screenRecording.start" = "開始錄影";
 "screenRecording.startNow" = "立即開始";
