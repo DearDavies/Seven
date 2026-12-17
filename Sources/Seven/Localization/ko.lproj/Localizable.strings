@@ -810,7 +810,9 @@
 "screenRecording.toolbar" = "화면 녹화 도구 막대";
 "screenRecording.status" = "녹화 상태";
 "screenRecording.speedValue" = "속도 %@";
-"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
+"screenRecording.outputDimensions" = "%1$@ × %2$@ px";
+"screenRecording.durationAndSize" = "%1$@ · %2$@";
+"screenRecording.selectedDurationAndSize" = "선택 구간 길이 및 파일 크기";
 "screenRecording.playbackSpeed" = "재생 속도";
 "screenRecording.underOneSecond" = "1초 미만";
 "screenRecording.selectedDuration" = "선택 구간 길이";

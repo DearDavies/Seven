@@ -463,7 +463,7 @@ enum Design {
         static let previewCardRadius: CGFloat = ScreenshotEditor.toolbarRadius
         static let previewConsolePaddingH: CGFloat = 12
         static let previewHeaderHeight: CGFloat = 30
-        static let previewConsolePaddingTop: CGFloat = 6
+        static let previewMetadataGap = Space.xs
         static let previewConsolePaddingBottom: CGFloat = 8
         static let previewConsoleSpacing: CGFloat = 6
         static let previewActionBarHeight: CGFloat = 30
@@ -471,7 +471,6 @@ enum Design {
         static let previewMenuInset = Space.s
         static let trimSurfaceRadius: CGFloat = 10
         static let trimSurfaceHeight: CGFloat = 42
-        static let trimSurfaceGap = Space.xxs
         static let trimBarHeight: CGFloat = 38
         static let trimTrackHeight: CGFloat = 34
         static let trimHandleWidth: CGFloat = 12

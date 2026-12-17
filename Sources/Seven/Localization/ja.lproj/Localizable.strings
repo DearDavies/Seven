@@ -810,7 +810,9 @@
 "screenRecording.toolbar" = "画面収録ツールバー";
 "screenRecording.status" = "収録ステータス";
 "screenRecording.speedValue" = "速度 %@";
-"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
+"screenRecording.outputDimensions" = "%1$@ × %2$@ px";
+"screenRecording.durationAndSize" = "%1$@ · %2$@";
+"screenRecording.selectedDurationAndSize" = "選択区間の長さとファイルサイズ";
 "screenRecording.playbackSpeed" = "再生速度";
 "screenRecording.underOneSecond" = "1秒未満";
 "screenRecording.selectedDuration" = "選択区間の長さ";

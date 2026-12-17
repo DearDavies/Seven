@@ -810,7 +810,9 @@
 "screenRecording.toolbar" = "Screen Recording Toolbar";
 "screenRecording.status" = "Recording Status";
 "screenRecording.speedValue" = "Speed %@";
-"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
+"screenRecording.outputDimensions" = "%1$@ × %2$@ px";
+"screenRecording.durationAndSize" = "%1$@ · %2$@";
+"screenRecording.selectedDurationAndSize" = "Selected Duration and File Size";
 "screenRecording.playbackSpeed" = "Playback Speed";
 "screenRecording.underOneSecond" = "< 1 s";
 "screenRecording.selectedDuration" = "Selected Duration";

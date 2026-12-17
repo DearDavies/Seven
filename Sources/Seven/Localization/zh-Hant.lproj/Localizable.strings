@@ -810,7 +810,9 @@
 "screenRecording.toolbar" = "錄影工具列";
 "screenRecording.status" = "錄影狀態";
 "screenRecording.speedValue" = "速度 %@";
-"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
+"screenRecording.outputDimensions" = "%1$@ × %2$@ px";
+"screenRecording.durationAndSize" = "%1$@ · %2$@";
+"screenRecording.selectedDurationAndSize" = "所選片段長度和檔案大小";
 "screenRecording.playbackSpeed" = "播放速度";
 "screenRecording.underOneSecond" = "< 1秒";
 "screenRecording.selectedDuration" = "所選片段長度";
