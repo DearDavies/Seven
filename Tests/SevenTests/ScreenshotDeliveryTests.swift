@@ -184,57 +184,100 @@ import XCTest
         let state = State()
         let target = target(10, activate: { state.frontmost = 10 })
         var restored = false
-        var restoreRequests: [pid_t] = []
+        var searches: [pid_t] = []
         var attempt = state.attempt
         attempt.focusReady = { _ in restored }
-        attempt.restoreMinimizedWindow = { pid in restoreRequests.append(pid); restored = true; return true }
+        attempt.findMinimizedWindow = { pid in searches.append(pid); return self.window }
+        attempt.restoreWindow = { window in XCTAssertEqual(window, self.window); restored = true; return true }
         let outcome = await attempt.run(target: target, clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
         XCTAssertEqual(outcome, .pastePosted)
-        XCTAssertEqual(restoreRequests, [10])
+        XCTAssertEqual(searches, [10])
         XCTAssertEqual(state.posts, [10])
     }
 
-    func testUnrestorableTargetFallsBackToManualPasteAfterOneRestoreRequest() async {
+    func testFailedRestoreFallsBackToManualPasteWithoutPosting() async {
         let state = State()
         state.frontmost = 10
-        var restoreRequests = 0
-        var clock = ContinuousClock.now
+        var restores = 0
         var attempt = state.attempt
-        attempt.focusReady = { _ in false }
-        attempt.restoreMinimizedWindow = { _ in restoreRequests += 1; return false }
-        attempt.now = { clock }
-        attempt.wait = { clock += .milliseconds(500) }
+        attempt.focusReady = { _ in restores > 0 }
+        attempt.findMinimizedWindow = { _ in self.window }
+        attempt.restoreWindow = { _ in restores += 1; return false }
         let outcome = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
         XCTAssertEqual(outcome, .manualPaste)
-        XCTAssertEqual(restoreRequests, 1)
+        XCTAssertEqual(restores, 1)
         XCTAssertTrue(state.posts.isEmpty)
     }
 
-    func testInterruptionBeforeRestoreLeavesTheMinimizedWindowAlone() async {
+    func testTargetWithoutRestorableWindowKeepsWaitingForFocus() async {
         let state = State()
         state.frontmost = 10
-        var interrupted = false
+        var checks = 0
+        var searches = 0
         var attempt = state.attempt
-        attempt.focusReady = { _ in interrupted = true; return false }
-        attempt.restoreMinimizedWindow = { _ in XCTFail("Must not restore after user input"); return true }
-        let outcome = await attempt.run(target: target(10), clipboardLease: 4,
-                                        windowsClosed: { true }, interrupted: { interrupted })
-        XCTAssertEqual(outcome, .unavailable)
+        attempt.focusReady = { _ in checks += 1; return checks > 2 }
+        attempt.findMinimizedWindow = { _ in searches += 1; return nil }
+        attempt.restoreWindow = { _ in XCTFail("Nothing to restore"); return true }
+        attempt.wait = {}
+        let outcome = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(outcome, .pastePosted)
+        XCTAssertEqual(searches, 1)
+        XCTAssertEqual(state.posts, [10])
+    }
+
+    func testChangesDuringWindowSearchLeaveTheMinimizedWindowAlone() async {
+        let state = State()
+        state.frontmost = 10
+        var attempt = state.attempt
+        attempt.focusReady = { _ in false }
+        attempt.restoreWindow = { _ in XCTFail("Must not restore after the request became stale"); return true }
+
+        attempt.findMinimizedWindow = { _ in state.changeCount += 1; return self.window }
+        let clipboard = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(clipboard, .clipboardChanged)
+        state.changeCount = 4
+
+        var interrupted = false
+        attempt.findMinimizedWindow = { _ in interrupted = true; return self.window }
+        let input = await attempt.run(target: target(10), clipboardLease: 4,
+                                      windowsClosed: { true }, interrupted: { interrupted })
+        XCTAssertEqual(input, .unavailable)
+
+        var permitted = true
+        attempt.hasPermission = { permitted }
+        attempt.findMinimizedWindow = { _ in permitted = false; return self.window }
+        let revoked = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(revoked, .noPermission)
+        attempt.hasPermission = { true }
+
+        var clock = ContinuousClock.now
+        attempt.now = { clock }
+        attempt.findMinimizedWindow = { _ in clock += .seconds(3); return self.window }
+        let expired = await attempt.run(target: target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        XCTAssertEqual(expired, .unavailable)
+        attempt.now = { ContinuousClock.now }
+
+        attempt.findMinimizedWindow = { _ in withUnsafeCurrentTask { $0?.cancel() }; return self.window }
+        let cancelled = await Task {
+            await attempt.run(target: self.target(10), clipboardLease: 4, windowsClosed: { true }, interrupted: { false })
+        }.value
+        XCTAssertEqual(cancelled, .cancelled)
         XCTAssertTrue(state.posts.isEmpty)
     }
 
-    func testRestoresOnlyWhenEveryWindowIsMinimizedPreferringFocusedThenMain() {
-        let minimized: [String: Bool?] = ["a": true, "b": true, "c": true, "panel": nil, "open": false]
-        func pick(_ preferred: [String?], _ windows: [String]) -> String? {
+    func testRestoresOnlyWhenEveryListedWindowIsMinimized() {
+        let minimized: [String: Bool?] = ["a": true, "b": true, "c": true, "unknown": nil, "open": false]
+        func pick(_ preferred: [String?], _ windows: [String]?) -> String? {
             ScreenshotPasteAttempt.minimizedWindowToRestore(preferred: preferred, windows: windows) { minimized[$0] ?? nil }
         }
         XCTAssertEqual(pick(["b", "c"], ["a", "b", "c"]), "b")
         XCTAssertEqual(pick([nil, "c"], ["a", "b", "c"]), "c")
         XCTAssertEqual(pick([nil, nil], ["a", "b"]), "a")
-        XCTAssertEqual(pick([nil, "panel"], ["panel", "b"]), "b")
+        XCTAssertEqual(pick(["x", nil], ["a", "b"]), "a")
         XCTAssertNil(pick(["a", nil], ["a", "open"]))
-        XCTAssertNil(pick([nil, nil], []))
-        XCTAssertNil(pick([nil, nil], ["panel"]))
+        XCTAssertNil(pick(["a", nil], ["a", "unknown"]))
+        XCTAssertNil(pick(["a", "b"], nil))
+        XCTAssertNil(pick(["a", "b"], []))
     }
 
     func testNoAccessibilityPermissionStillActivatesTargetWithoutPosting() async {
@@ -409,6 +452,8 @@ import XCTest
         XCTAssertEqual(archived.pixelHeight, raster.height)
         XCTAssertEqual(try XCTUnwrap(pasteboard.data(forType: .png)), try XCTUnwrap(archived.obtainPNGData()))
     }
+
+    private let window = ScreenshotRestorableWindow(element: AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier))
 
     private func target(_ pid: pid_t, bundle: String = "com.example.target", running: @escaping () -> Bool = { true },
                         activate: @escaping () -> Void = {}) -> ScreenshotDeliveryTarget {

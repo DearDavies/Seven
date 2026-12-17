@@ -137,6 +137,13 @@ struct ScreenshotApplicationIdentity: Equatable {
     }
 }
 
+/// An Accessibility window element; AXUIElement references are immutable and safe to pass between threads.
+struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
+    let element: AXUIElement
+
+    static func == (lhs: Self, rhs: Self) -> Bool { CFEqual(lhs.element, rhs.element) }
+}
+
 @MainActor struct ScreenshotPasteAttempt {
     enum Result: Equatable {
         case pastePosted, noPermission, manualPaste, unavailable, clipboardChanged, cancelled
@@ -147,7 +154,8 @@ struct ScreenshotApplicationIdentity: Equatable {
     var hasPermission: () -> Bool
     var focusReady: (pid_t) async -> Bool
     var sendPaste: (pid_t) -> Bool
-    var restoreMinimizedWindow: (pid_t) async -> Bool = { _ in false }
+    var findMinimizedWindow: (pid_t) async -> ScreenshotRestorableWindow? = { _ in nil }
+    var restoreWindow: (ScreenshotRestorableWindow) async -> Bool = { _ in false }
     var wait: () async -> Void = { try? await Task.sleep(for: .milliseconds(40)) }
     var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
     var timeout: Duration = .seconds(2)
@@ -159,6 +167,14 @@ struct ScreenshotApplicationIdentity: Equatable {
         var didRequestActivation = false
         var didReachTarget = false
         var didRequestRestore = false
+        func blocked() -> Result? {
+            if Task.isCancelled { return .cancelled }
+            guard clipboardCount() == clipboardLease else { return .clipboardChanged }
+            guard !interrupted(), now() < deadline, frontmostPID() == pid,
+                  windowsClosed(), target.isAvailable else { return .unavailable }
+            guard hasPermission() else { return .noPermission }
+            return nil
+        }
         while now() < deadline {
             if Task.isCancelled { return .cancelled }
             guard clipboardCount() == clipboardLease else { return .clipboardChanged }
@@ -168,18 +184,14 @@ struct ScreenshotApplicationIdentity: Equatable {
                     didReachTarget = true
                     guard hasPermission() else { return .noPermission }
                     if await focusReady(pid) {
-                        if Task.isCancelled { return .cancelled }
-                        guard clipboardCount() == clipboardLease else { return .clipboardChanged }
-                        guard !interrupted(), now() < deadline, frontmostPID() == pid,
-                              windowsClosed(), target.isAvailable else { return .unavailable }
-                        guard hasPermission() else { return .noPermission }
+                        if let result = blocked() { return result }
                         return sendPaste(pid) ? .pastePosted : .manualPaste
                     } else if !didRequestRestore {
                         didRequestRestore = true
-                        if Task.isCancelled { return .cancelled }
-                        guard !interrupted(), frontmostPID() == pid, target.isAvailable else { return .unavailable }
-                        _ = await restoreMinimizedWindow(pid)
-                        continue
+                        if let window = await findMinimizedWindow(pid) {
+                            if let result = blocked() { return result }
+                            guard await restoreWindow(window) else { return .manualPaste }
+                        }
                     }
                 } else if didReachTarget {
                     return .unavailable
@@ -207,40 +219,49 @@ struct ScreenshotApplicationIdentity: Equatable {
         }
     }
 
-    /// Chooses the window to restore when every window of the target is minimized. Windows with an unreadable
-    /// minimized state do not count as visible; the focused and main windows are preferred over the window list.
-    nonisolated static func minimizedWindowToRestore<Window>(
-        preferred: [Window?], windows: [Window], isMinimized: (Window) -> Bool?
+    /// Chooses the window to restore only when the window list was read, is non-empty and every window reads as
+    /// minimized. The focused and main windows are preferred when they belong to that list.
+    nonisolated static func minimizedWindowToRestore<Window: Equatable>(
+        preferred: [Window?], windows: [Window]?, isMinimized: (Window) -> Bool?
     ) -> Window? {
-        guard !windows.contains(where: { isMinimized($0) == false }) else { return nil }
-        return (preferred.compactMap { $0 } + windows).first { isMinimized($0) == true }
+        guard let windows, !windows.isEmpty, windows.allSatisfy({ isMinimized($0) == true }) else { return nil }
+        return preferred.compactMap { $0 }.first(where: windows.contains) ?? windows.first
     }
 
-    nonisolated private static func restoreMinimizedWindow(of pid: pid_t) -> Bool {
+    nonisolated private static func minimizedWindow(of pid: pid_t) -> ScreenshotRestorableWindow? {
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 0.15)
-        func element(_ attribute: String) -> AXUIElement? {
+        func element(_ value: CFTypeRef?) -> ScreenshotRestorableWindow? {
+            guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+            return ScreenshotRestorableWindow(element: unsafeBitCast(value, to: AXUIElement.self))
+        }
+        func attribute(_ name: String) -> CFTypeRef? {
             var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(application, attribute as CFString, &value) == .success,
-                  let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-            return unsafeBitCast(value, to: AXUIElement.self)
+            return AXUIElementCopyAttributeValue(application, name as CFString, &value) == .success ? value : nil
         }
-        var list: CFTypeRef?
-        let windows = AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &list) == .success
-            ? (list as? [AXUIElement]) ?? [] : []
-        let window = minimizedWindowToRestore(
-            preferred: [element(kAXFocusedWindowAttribute), element(kAXMainWindowAttribute)], windows: windows
+        var windows: [ScreenshotRestorableWindow]?
+        if let list = attribute(kAXWindowsAttribute), CFGetTypeID(list) == CFArrayGetTypeID() {
+            let items = (list as? [AnyObject]) ?? []
+            let elements = items.compactMap { element($0) }
+            windows = elements.count == items.count ? elements : nil
+        }
+        return minimizedWindowToRestore(
+            preferred: [element(attribute(kAXFocusedWindowAttribute)), element(attribute(kAXMainWindowAttribute))],
+            windows: windows
         ) { window in
-            AXUIElementSetMessagingTimeout(window, 0.15)
+            AXUIElementSetMessagingTimeout(window.element, 0.15)
             var minimized: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized) == .success
-            else { return nil }
-            return minimized as? Bool
+            guard AXUIElementCopyAttributeValue(window.element, kAXMinimizedAttribute as CFString, &minimized) == .success,
+                  let minimized, CFGetTypeID(minimized) == CFBooleanGetTypeID() else { return nil }
+            return CFBooleanGetValue(unsafeBitCast(minimized, to: CFBoolean.self))
         }
-        guard let window,
-              AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success
+    }
+
+    nonisolated private static func restore(_ window: ScreenshotRestorableWindow) -> Bool {
+        AXUIElementSetMessagingTimeout(window.element, 0.15)
+        guard AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success
         else { return false }
-        _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        _ = AXUIElementPerformAction(window.element, kAXRaiseAction as CFString)
         return true
     }
 
@@ -265,9 +286,12 @@ struct ScreenshotApplicationIdentity: Equatable {
                  }.value
              },
              sendPaste: { NativeCommandEvent.post(keyCode: UInt16(kVK_ANSI_V), to: $0) },
-             restoreMinimizedWindow: { pid in
-                 guard NSRunningApplication(processIdentifier: pid)?.isHidden == false else { return false }
-                 return await Task.detached(priority: .userInitiated) { restoreMinimizedWindow(of: pid) }.value
+             findMinimizedWindow: { pid in
+                 guard NSRunningApplication(processIdentifier: pid)?.isHidden == false else { return nil }
+                 return await Task.detached(priority: .userInitiated) { minimizedWindow(of: pid) }.value
+             },
+             restoreWindow: { window in
+                 await Task.detached(priority: .userInitiated) { restore(window) }.value
              })
     }
 }
