@@ -17,7 +17,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private var currentTime: Double = 0
     private var isPlaying = false
     private var cleanedUp = false
-    private var toolbarVariant: ThemeVariant?
 
     private let player: AVPlayer
     private var timeObserver: Any?
@@ -84,6 +83,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         window.title = L10n.text("screenRecording.previewTitle")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -128,27 +128,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
-        if let window {
-            window.backgroundColor = palette.windowBackground
-            if #available(macOS 26, *) {
-                let usesThemeSurface = palette.usesThemedTitlebar
-                let appearanceChanged = toolbarVariant != palette.variant
-                toolbarVariant = palette.variant
-                if usesThemeSurface, window.titlebarAppearsTransparent, appearanceChanged {
-                    // Let AppKit refresh the native glass material after propagating the new appearance.
-                    window.titlebarAppearsTransparent = false
-                    let variant = palette.variant
-                    DispatchQueue.main.async { [weak self, weak window] in
-                        guard let self, self.toolbarVariant == variant, ThemeManager.shared.palette.usesThemedTitlebar else { return }
-                        window?.titlebarAppearsTransparent = true
-                    }
-                } else {
-                    window.titlebarAppearsTransparent = usesThemeSurface
-                }
-            } else {
-                window.titlebarAppearsTransparent = true
-            }
-        }
+        window?.backgroundColor = palette.windowBackground
         titleLabel.textColor = palette.ink
         fileStatsLabel.textColor = palette.inkSecondary
         trimRangeLabel.textColor = palette.inkSecondary
@@ -245,7 +225,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     private func setupUI(in window: NSWindow) {
-        rootContainer.translatesAutoresizingMaskIntoConstraints = false
+        rootContainer.autoresizingMask = [.width, .height]
 
         setupHeaderBar()
         setupVideoStage()
@@ -257,9 +237,6 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
 
         NSLayoutConstraint.activate([
-            rootContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: Design.ScreenRecording.previewMinimumWidth),
-            rootContainer.heightAnchor.constraint(greaterThanOrEqualToConstant: Design.ScreenRecording.previewMinimumHeight),
-
             headerBar.topAnchor.constraint(equalTo: rootContainer.topAnchor),
             headerBar.leadingAnchor.constraint(equalTo: rootContainer.leadingAnchor),
             headerBar.trailingAnchor.constraint(equalTo: rootContainer.trailingAnchor),
@@ -1239,11 +1216,16 @@ private final class ScreenRecordingVideoStageView: NSView, ThemeApplying {
         self.pixelSize = pixelSize
         self.playerLayer = AVPlayerLayer(player: player)
         super.init(frame: .zero)
+
+        // Create and attach an explicit backing root layer before enabling wantsLayer so sublayers always mount in AppKit.
+        let rootLayer = CALayer()
+        self.layer = rootLayer
         wantsLayer = true
 
-        guard let rootLayer = layer else { return }
         rootLayer.addSublayer(stageBackgroundLayer)
 
+        videoShadowLayer.backgroundColor = Design.ScreenRecording.trimTrackBackground.cgColor
+        videoShadowLayer.cornerRadius = Design.ScreenRecording.previewVideoCornerRadius
         videoShadowLayer.shadowColor = Design.ScreenRecording.previewVideoShadowColor.cgColor
         videoShadowLayer.shadowOpacity = 0.20
         videoShadowLayer.shadowRadius = 12
@@ -1263,6 +1245,12 @@ private final class ScreenRecordingVideoStageView: NSView, ThemeApplying {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateStageColors()
+        needsLayout = true
+    }
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
@@ -1311,6 +1299,7 @@ private final class ScreenRecordingVideoStageView: NSView, ThemeApplying {
         videoFrameLayer.frame = fitted
         playerLayer.frame = videoFrameLayer.bounds
         videoBorderLayer.frame = fitted
+        videoBorderLayer.contentsScale = scale
         videoBorderLayer.lineWidth = strokeWidth
         videoBorderLayer.path = CGPath(
             roundedRect: CGRect(origin: .zero, size: fitted.size).insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2),

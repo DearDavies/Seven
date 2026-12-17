@@ -460,7 +460,7 @@ enum Design {
         static let previewMinimumHeight: CGFloat = 340
         static let previewMinimumStageHeight: CGFloat = 170
         static let previewEdgeInset: CGFloat = 20
-        static let previewHeaderHeight: CGFloat = 46
+        static let previewHeaderHeight: CGFloat = 40
         static let previewHeaderTrafficLightInset: CGFloat = 78
         static let previewStageInset: CGFloat = 18
         static let previewVideoCornerRadius: CGFloat = 8
