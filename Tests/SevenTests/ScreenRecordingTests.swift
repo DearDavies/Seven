@@ -681,9 +681,9 @@ final class ScreenRecordingTests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewWindowMountsVideoLayerWithoutCollapsing() async throws {
+    private func makePreviewController() async throws -> ScreenRecordingPreviewWindowController {
         let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
-        defer { try? FileManager.default.removeItem(at: workspace) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
 
         let rawURL = workspace.appending(path: "preview.mp4")
         try await Self.writeSyntheticMP4(to: rawURL, width: 640, height: 360, frameCount: 15, fps: 30)
@@ -698,20 +698,59 @@ final class ScreenRecordingTests: XCTestCase {
             screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
         )
 
-        let controller = ScreenRecordingPreviewWindowController(clip: clip)
+        return ScreenRecordingPreviewWindowController(clip: clip)
+    }
+
+    @MainActor
+    func testPreviewWindowMountsVideoLayerWithoutCollapsing() async throws {
+        let controller = try await makePreviewController()
         defer { controller.close() }
 
         let snapshot = controller.layoutSnapshotForTesting()
         XCTAssertTrue(snapshot.hasPlayerLayer)
-        XCTAssertEqual(snapshot.videoFrame.minX, 0, accuracy: 0.5)
-        XCTAssertEqual(snapshot.videoFrame.width, snapshot.windowSize.width, accuracy: 0.5)
+        XCTAssertTrue(CGRect(origin: .zero, size: snapshot.windowSize).contains(snapshot.videoFrame))
+        XCTAssertEqual(snapshot.videoFrame.width / snapshot.videoFrame.height, 640.0 / 360, accuracy: 0.01)
         XCTAssertGreaterThanOrEqual(snapshot.videoFrame.height, Design.ScreenRecording.previewMinimumHeight)
         XCTAssertEqual(snapshot.playerLayerFrame.size, snapshot.videoFrame.size)
         XCTAssertGreaterThan(snapshot.consoleFrame.height, 80)
         XCTAssertGreaterThan(snapshot.actionBarFrame.height, 26)
         XCTAssertGreaterThanOrEqual(snapshot.copyButtonFrame.width, Design.ScreenshotEditor.toolbarButtonSize)
-        // AppKit coordinates grow upward: edge-to-edge video sits directly above the bottom console.
+        // AppKit coordinates grow upward: the preview sits above the bottom console.
         XCTAssertGreaterThanOrEqual(snapshot.videoFrame.minY, snapshot.consoleFrame.maxY)
+    }
+
+    @MainActor
+    func testPreviewShowsOnlyTheActiveTrimEndpointUntilRelease() async throws {
+        let controller = try await makePreviewController()
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let initial = controller.layoutSnapshotForTesting()
+        XCTAssertTrue(initial.handleTime.isEmpty)
+        XCTAssertTrue(initial.trimInfo.hasPrefix("00:00.5"))
+
+        let bar = initial.trimFrameInWindow
+        let handle = Design.ScreenRecording.trimHandleWidth
+        let track = bar.insetBy(dx: handle, dy: 0)
+        func drag(from start: CGFloat, to end: CGFloat, expected: String) throws {
+            func event(_ type: NSEvent.EventType, at x: CGFloat) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: x, y: bar.midY), modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ))
+            }
+            let down = try event(.leftMouseDown, at: start)
+            let target = try XCTUnwrap(window.contentView?.hitTest(down.locationInWindow))
+            target.mouseDown(with: down)
+            target.mouseDragged(with: try event(.leftMouseDragged, at: end))
+            XCTAssertEqual(controller.layoutSnapshotForTesting().handleTime, expected)
+            target.mouseUp(with: try event(.leftMouseUp, at: end))
+            XCTAssertTrue(controller.layoutSnapshotForTesting().handleTime.isEmpty)
+        }
+
+        try drag(from: bar.minX + handle / 2, to: track.minX + track.width * 0.2, expected: "00:00.1")
+        try drag(from: bar.maxX - handle / 2, to: track.minX + track.width * 0.8, expected: "00:00.4")
+        try drag(from: track.midX, to: track.midX + 5, expected: "")
+        XCTAssertTrue(controller.layoutSnapshotForTesting().trimInfo.hasPrefix("00:00.3"))
     }
 
     private static func makeRasterFrame(
