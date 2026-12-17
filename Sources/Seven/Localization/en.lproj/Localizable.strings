@@ -862,10 +862,7 @@
 "screenRecording.options.gifAudioNote" = "GIF exports without audio.";
 "screenRecording.countdown.off" = "Off";
 "screenRecording.countdown.seconds" = "%llds";
-"screenRecording.confirm.continue" = "Continue Recording";
-"screenRecording.confirmDiscard.title" = "Discard current recording?";
 "screenRecording.confirmDiscard.message" = "What you have recorded so far will not be saved.";
 "screenRecording.confirmDiscard.confirm" = "Discard Recording";
-"screenRecording.confirmRestart.title" = "Restart recording?";
 "screenRecording.confirmRestart.message" = "What you have recorded so far will be discarded and recording will start over.";
 "screenRecording.confirmRestart.confirm" = "Restart";

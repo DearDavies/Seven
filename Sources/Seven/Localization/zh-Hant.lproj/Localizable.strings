@@ -862,10 +862,7 @@
 "screenRecording.options.gifAudioNote" = "GIF 格式不含音訊。";
 "screenRecording.countdown.off" = "關閉";
 "screenRecording.countdown.seconds" = "%lld 秒";
-"screenRecording.confirm.continue" = "繼續錄影";
-"screenRecording.confirmDiscard.title" = "放棄目前錄影？";
 "screenRecording.confirmDiscard.message" = "目前已錄製的內容將不會儲存。";
 "screenRecording.confirmDiscard.confirm" = "放棄錄影";
-"screenRecording.confirmRestart.title" = "重新開始錄影？";
 "screenRecording.confirmRestart.message" = "目前已錄製的內容將會捨棄並重新開始。";
 "screenRecording.confirmRestart.confirm" = "重新錄影";

@@ -459,7 +459,7 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
             self.state.countdownDuration = picked
             self.onSelectCountdown?(picked)
         }
-        populateCard(countdownCard, stack: NSStackView(), views: [countdownTitleRow, countdownControl], spacing: Design.Space.s)
+        populateCard(countdownCard, stack: NSStackView(), views: [countdownTitleRow, countdownControl], spacing: Design.Space.m)
 
         stack.addArrangedSubview(audioCard)
         stack.addArrangedSubview(visualsCard)
@@ -596,7 +596,7 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         _ card: ScreenRecordingPopoverGroupCard,
         stack: NSStackView,
         views: [NSView],
-        spacing: CGFloat = Design.Space.xs
+        spacing: CGFloat = Design.ScreenRecording.optionsGroupRowSpacing
     ) {
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -660,7 +660,7 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         let row = NSStackView(views: [makeIconView(icon), label])
         row.orientation = .horizontal
         row.alignment = .centerY
-        row.spacing = Design.Space.xs
+        row.spacing = Design.ScreenRecording.optionsRowSpacing
         row.widthAnchor.constraint(equalToConstant: innerRowWidth).isActive = true
         return row
     }
@@ -682,18 +682,15 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
     }
 }
 
-/// Compact floating confirmation card anchored above the recording toolbar's Restart or Cancel button.
+/// Minimal single-button floating confirmation card anchored above the recording toolbar's Restart or Cancel button.
 @MainActor
 final class ScreenRecordingConfirmCardView: NSView, ThemeApplying {
-    var onContinue: (() -> Void)?
     var onConfirm: (() -> Void)?
 
     private var palette = ThemePalette.system
     private let surface = ScreenRecordingPopoverSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
-    private let titleLabel = NSTextField(wrappingLabelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
-    private let continueButton = ScreenRecordingConfirmActionButton(destructive: false)
-    private let confirmButton = ScreenRecordingConfirmActionButton(destructive: true)
+    private let confirmButton = ScreenRecordingConfirmActionButton()
     private var topStackConstraint: NSLayoutConstraint?
     private var bottomStackConstraint: NSLayoutConstraint?
 
@@ -701,35 +698,31 @@ final class ScreenRecordingConfirmCardView: NSView, ThemeApplying {
 
     private let contentWidth: CGFloat
 
-    init(title: String, message: String, continueTitle: String, confirmTitle: String) {
-        self.contentWidth = Design.ScreenRecording.confirmCardWidth - Design.ScreenRecording.optionsCardInset * 2
+    init(message: String, confirmTitle: String) {
+        self.contentWidth = Design.ScreenRecording.confirmCardWidth - Design.ScreenRecording.confirmCardInset * 2
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         setupLayout()
-        configure(title: title, message: message, continueTitle: continueTitle, confirmTitle: confirmTitle)
+        configure(message: message, confirmTitle: confirmTitle)
         ThemeManager.shared.register(self)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func configure(title: String, message: String, continueTitle: String, confirmTitle: String) {
-        titleLabel.stringValue = title
+    func configure(message: String, confirmTitle: String) {
         messageLabel.stringValue = message
-        continueButton.labelText = continueTitle
         confirmButton.labelText = confirmTitle
     }
 
     func preferredSize() -> NSSize {
         layoutSubtreeIfNeeded()
         let size = fittingSize
-        return NSSize(width: Design.ScreenRecording.confirmCardWidth, height: max(88, ceil(size.height)))
+        return NSSize(width: Design.ScreenRecording.confirmCardWidth, height: max(76, ceil(size.height)))
     }
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
-        titleLabel.textColor = palette.ink
-        messageLabel.textColor = palette.inkSecondary
-        continueButton.applyTheme(palette)
+        messageLabel.textColor = palette.ink
         confirmButton.applyTheme(palette)
     }
 
@@ -737,30 +730,19 @@ final class ScreenRecordingConfirmCardView: NSView, ThemeApplying {
         surface.translatesAutoresizingMaskIntoConstraints = false
         addSubview(surface)
 
-        titleLabel.font = Design.ScreenRecording.confirmTitleFont
-        titleLabel.preferredMaxLayoutWidth = contentWidth
-        messageLabel.font = Design.ScreenRecording.optionsCaptionFont
+        messageLabel.font = Design.ScreenRecording.confirmMessageFont
         messageLabel.preferredMaxLayoutWidth = contentWidth
 
-        continueButton.onPress = { [weak self] in self?.onContinue?() }
         confirmButton.onPress = { [weak self] in self?.onConfirm?() }
 
-        let buttons = NSStackView(views: [continueButton, confirmButton])
-        buttons.orientation = .horizontal
-        buttons.alignment = .centerY
-        buttons.distribution = .fillEqually
-        buttons.spacing = Design.Space.s
-        buttons.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
-
-        let stack = NSStackView(views: [titleLabel, messageLabel, buttons])
+        let stack = NSStackView(views: [messageLabel, confirmButton])
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = Design.Space.s
-        stack.setCustomSpacing(Design.Space.xs, after: titleLabel)
+        stack.spacing = Design.Space.m
         stack.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(stack)
 
-        let inset = Design.ScreenRecording.optionsCardInset
+        let inset = Design.ScreenRecording.confirmCardInset
         let arrowH = Design.ScreenRecording.popoverArrowHeight
         let top = stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: inset)
         let bottom = stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -(inset + arrowH))
@@ -776,13 +758,13 @@ final class ScreenRecordingConfirmCardView: NSView, ThemeApplying {
             bottom,
             stack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: inset),
             stack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset),
-            titleLabel.widthAnchor.constraint(equalToConstant: contentWidth),
-            messageLabel.widthAnchor.constraint(equalToConstant: contentWidth)
+            messageLabel.widthAnchor.constraint(equalToConstant: contentWidth),
+            confirmButton.widthAnchor.constraint(equalToConstant: contentWidth)
         ])
     }
 
     func updateArrow(edge: ScreenRecordingPopoverSurface.ArrowEdge, centerX: CGFloat) {
-        let inset = Design.ScreenRecording.optionsCardInset
+        let inset = Design.ScreenRecording.confirmCardInset
         let arrowH = Design.ScreenRecording.popoverArrowHeight
         surface.arrowEdge = edge
         surface.arrowCenterX = centerX
@@ -801,15 +783,12 @@ private final class ScreenRecordingConfirmActionButton: NSControl, ThemeApplying
         }
     }
 
-    private let destructive: Bool
-    private var palette = ThemePalette.system
     private var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
     private var pressed = false { didSet { if pressed != oldValue { needsDisplay = true } } }
     private var hoverTrackingArea: NSTrackingArea?
 
-    init(destructive: Bool) {
-        self.destructive = destructive
-        super.init(frame: .zero)
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
         setAccessibilityRole(.button)
         heightAnchor.constraint(equalToConstant: Design.ScreenRecording.confirmButtonHeight).isActive = true
         ThemeManager.shared.register(self)
@@ -820,7 +799,6 @@ private final class ScreenRecordingConfirmActionButton: NSControl, ThemeApplying
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func applyTheme(_ palette: ThemePalette) {
-        self.palette = palette
         needsDisplay = true
     }
 
@@ -853,23 +831,15 @@ private final class ScreenRecordingConfirmActionButton: NSControl, ThemeApplying
     override func draw(_ dirtyRect: NSRect) {
         let radius = Design.ScreenRecording.confirmButtonRadius
         let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
-        let fill: NSColor
-        if destructive {
-            fill = pressed
-                ? Design.ScreenRecording.accent.withAlphaComponent(0.82)
-                : hovering ? Design.ScreenRecording.accent.withAlphaComponent(0.92) : Design.ScreenRecording.accent
-        } else {
-            fill = pressed
-                ? Design.ScreenRecording.confirmSecondaryButtonFill.withAlphaComponent(0.28)
-                : hovering ? Design.ScreenRecording.confirmSecondaryButtonFill.withAlphaComponent(0.22) : Design.ScreenRecording.confirmSecondaryButtonFill
-        }
+        let fill = pressed
+            ? Design.ScreenRecording.accent.withAlphaComponent(0.82)
+            : hovering ? Design.ScreenRecording.accent.withAlphaComponent(0.92) : Design.ScreenRecording.accent
         fill.setFill()
         path.fill()
 
-        let textColor = destructive ? Design.ScreenRecording.countdownText : palette.ink
         let attrs: [NSAttributedString.Key: Any] = [
             .font: Design.ScreenRecording.confirmButtonFont,
-            .foregroundColor: textColor
+            .foregroundColor: Design.ScreenRecording.countdownText
         ]
         let text = labelText as NSString
         let size = text.size(withAttributes: attrs)

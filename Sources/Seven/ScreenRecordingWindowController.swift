@@ -968,39 +968,23 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         annotationColorWell.dismissSelection()
         syncAnnotationControls()
 
-        let title: String
         let message: String
         let confirmTitle: String
         switch action {
         case .discard:
-            title = L10n.text("screenRecording.confirmDiscard.title")
             message = L10n.text("screenRecording.confirmDiscard.message")
             confirmTitle = L10n.text("screenRecording.confirmDiscard.confirm")
         case .restart:
-            title = L10n.text("screenRecording.confirmRestart.title")
             message = L10n.text("screenRecording.confirmRestart.message")
             confirmTitle = L10n.text("screenRecording.confirmRestart.confirm")
         }
 
         let card: ScreenRecordingConfirmCardView
         if let existing = confirmCardView {
-            existing.configure(
-                title: title,
-                message: message,
-                continueTitle: L10n.text("screenRecording.confirm.continue"),
-                confirmTitle: confirmTitle
-            )
+            existing.configure(message: message, confirmTitle: confirmTitle)
             card = existing
         } else {
-            let created = ScreenRecordingConfirmCardView(
-                title: title,
-                message: message,
-                continueTitle: L10n.text("screenRecording.confirm.continue"),
-                confirmTitle: confirmTitle
-            )
-            created.onContinue = { [weak self] in
-                self?.dismissConfirmCard(resumeIfNeeded: true)
-            }
+            let created = ScreenRecordingConfirmCardView(message: message, confirmTitle: confirmTitle)
             created.onConfirm = { [weak self] in
                 self?.executePendingConfirmAction()
             }

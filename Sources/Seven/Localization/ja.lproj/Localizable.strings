@@ -862,10 +862,7 @@
 "screenRecording.options.gifAudioNote" = "GIF には音声が含まれません。";
 "screenRecording.countdown.off" = "オフ";
 "screenRecording.countdown.seconds" = "%lld 秒";
-"screenRecording.confirm.continue" = "収録を続ける";
-"screenRecording.confirmDiscard.title" = "現在の収録を破棄しますか？";
 "screenRecording.confirmDiscard.message" = "これまでに収録した内容は保存されません。";
 "screenRecording.confirmDiscard.confirm" = "収録を破棄";
-"screenRecording.confirmRestart.title" = "収録をやり直しますか？";
 "screenRecording.confirmRestart.message" = "これまでに収録した内容は破棄され、最初から収録を開始します。";
 "screenRecording.confirmRestart.confirm" = "やり直す";
