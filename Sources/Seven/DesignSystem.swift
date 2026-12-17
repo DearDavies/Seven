@@ -431,6 +431,12 @@ enum Design {
         static let optionsSectionFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
         static let optionsCaptionFont = NSFont.systemFont(ofSize: 11, weight: .regular)
         static let optionsRowFont = NSFont.systemFont(ofSize: 13, weight: .regular)
+        static let confirmCardWidth: CGFloat = 232
+        static let confirmButtonHeight: CGFloat = 26
+        static let confirmButtonRadius: CGFloat = 7
+        static let confirmTitleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        static let confirmButtonFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+        static let confirmSecondaryButtonFill = NSColor(srgbRed: 0.48, green: 0.48, blue: 0.52, alpha: 0.16)
         static let audioBadgeSize = NSSize(width: 16, height: 15)
         static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         static let metadataFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)

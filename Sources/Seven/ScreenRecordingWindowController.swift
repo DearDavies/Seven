@@ -61,7 +61,15 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let statusPanel = ScreenshotEditorToolsPanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
     )
+    private enum PendingConfirmAction: Equatable {
+        case discard
+        case restart
+    }
+
     private let optionsPanel = ScreenshotEditorToolsPanel(
+        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+    )
+    private let confirmPanel = ScreenshotEditorToolsPanel(
         contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
     )
     private let toolbar = ScreenshotEditorToolbar(compactStatus: false)
@@ -85,6 +93,10 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private var optionsCardView: ScreenRecordingOptionsCardView?
     private var isOptionsCardVisible = false
+    private var confirmCardView: ScreenRecordingConfirmCardView?
+    private var pendingConfirmAction: PendingConfirmAction?
+    private var confirmPausedRecording = false
+    private var isConfirmCardVisible: Bool { pendingConfirmAction != nil }
 
     private var annotationToolButtons: [ScreenRecordingAnnotationTool: ScreenshotToolbarButton] = [:]
     private let annotationColorWell = ColorSelectionWell(frame: .zero)
@@ -98,7 +110,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private var currentElapsedSeconds: TimeInterval {
-        if isPaused { return activeElapsedSeconds }
+        if isPaused || confirmPausedRecording { return activeElapsedSeconds }
         return activeElapsedSeconds + max(0, ProcessInfo.processInfo.systemUptime - segmentStartedUptime)
     }
 
@@ -240,6 +252,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         toolbar.updateShadow()
         updateStatusPanelShadow()
         updateOptionsPanelShadow()
+        updateConfirmPanelShadow()
     }
 
     func refreshInterfaceLanguage() {
@@ -290,6 +303,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         toolbarPanel.orderOut(nil)
         statusPanel.orderOut(nil)
         optionsPanel.orderOut(nil)
+        confirmPanel.orderOut(nil)
         if shouldNotifyCancel {
             onCancel()
         }
@@ -301,7 +315,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         toolbarPanel.title = L10n.text("screenRecording.toolbar")
         statusPanel.title = L10n.text("screenRecording.status")
         optionsPanel.title = L10n.text("screenRecording.options")
-        for panel in [toolbarPanel, statusPanel, optionsPanel] {
+        confirmPanel.title = L10n.text("screenRecording.title")
+        for panel in [toolbarPanel, statusPanel, optionsPanel, confirmPanel] {
             panel.isReleasedWhenClosed = false
             panel.animationBehavior = .none
             panel.becomesKeyOnlyIfNeeded = true
@@ -316,6 +331,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         }
         optionsPanel.level = NSWindow.Level(rawValue: borderWindow.level.rawValue + 2)
         optionsPanel.orderOut(nil)
+        confirmPanel.level = NSWindow.Level(rawValue: borderWindow.level.rawValue + 2)
+        confirmPanel.orderOut(nil)
         statusPanel.ignoresMouseEvents = true
     }
 
@@ -396,6 +413,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         dragButton.onDragBegan = { [weak self] in
             guard let self else { return }
             self.closeOptionsCard()
+            self.dismissConfirmCard(resumeIfNeeded: true)
             let frame = self.toolbarPanel.frame
             self.toolbarDragStart = CGPoint(x: frame.minX, y: frame.maxY)
         }
@@ -485,6 +503,14 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             }
             return
         }
+        if let action = pendingConfirmAction {
+            let anchor = confirmAnchorButton(for: action)
+            let buttonRect = toolbarPanel.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            if !confirmPanel.frame.contains(screenPoint) && !buttonRect.contains(screenPoint) {
+                dismissConfirmCard(resumeIfNeeded: true)
+            }
+            return
+        }
         guard preferences.showsClickRipple,
               case .recording(_, _, paused: false) = phase,
               !isAnnotating else { return }
@@ -520,6 +546,10 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         guard modifiers.isEmpty else { return false }
 
         if event.keyCode == 53 {
+            if isConfirmCardVisible {
+                dismissConfirmCard(resumeIfNeeded: true)
+                return true
+            }
             if isOptionsCardVisible {
                 closeOptionsCard()
                 return true
@@ -535,7 +565,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             cancelSession()
             return true
         }
-        guard local, !isOptionsCardVisible else { return false }
+        guard local, !isOptionsCardVisible, !isConfirmCardVisible else { return false }
         if event.keyCode == 36 || event.keyCode == 49 {
             switch phase {
             case .ready:
@@ -852,6 +882,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func togglePause() {
         guard case .recording(let mic, let sys, let currentlyPaused) = phase else { return }
+        dismissConfirmCard(resumeIfNeeded: false)
         if currentlyPaused {
             segmentStartedUptime = ProcessInfo.processInfo.systemUptime
             isPaused = false
@@ -907,41 +938,135 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    /// Pauses active recording while presenting a destructive confirmation dialog so accidental clicks never discard footage.
-    private func confirmDestructiveRecordingAction(title: String, message: String, confirmTitle: String) -> Bool {
-        let wasPaused = isPaused
-        if !wasPaused {
+    private func confirmAnchorButton(for action: PendingConfirmAction) -> NSView {
+        switch action {
+        case .discard: cancelButton
+        case .restart: restartButton
+        }
+    }
+
+    /// Presents a compact floating confirmation card above the clicked toolbar button and pauses recording while open.
+    private func presentConfirmCard(for action: PendingConfirmAction) {
+        if pendingConfirmAction == action {
+            dismissConfirmCard(resumeIfNeeded: true)
+            return
+        }
+        if pendingConfirmAction == nil, !isPaused {
             activeElapsedSeconds += max(0, ProcessInfo.processInfo.systemUptime - segmentStartedUptime)
+            confirmPausedRecording = true
             engine?.pause()
             statusSystemAudioBadge.stopAnimation()
             statusMicBadge.stopAnimation()
         }
+        activeAnnotationTool = nil
+        annotationColorWell.dismissSelection()
+        syncAnnotationControls()
 
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = message
-        let continueButton = alert.addButton(withTitle: L10n.text("screenRecording.confirm.continue"))
-        continueButton.keyEquivalent = "\u{1b}"
-        let destructiveButton = alert.addButton(withTitle: confirmTitle)
-        destructiveButton.hasDestructiveAction = true
+        let title: String
+        let message: String
+        let confirmTitle: String
+        switch action {
+        case .discard:
+            title = L10n.text("screenRecording.confirmDiscard.title")
+            message = L10n.text("screenRecording.confirmDiscard.message")
+            confirmTitle = L10n.text("screenRecording.confirmDiscard.confirm")
+        case .restart:
+            title = L10n.text("screenRecording.confirmRestart.title")
+            message = L10n.text("screenRecording.confirmRestart.message")
+            confirmTitle = L10n.text("screenRecording.confirmRestart.confirm")
+        }
 
-        let response = presentModalAlertSafely(alert)
-        let confirmed = response == .alertSecondButtonReturn
-        if !confirmed && !wasPaused && !cleanedUp && phase.isRecordingActive {
+        let card: ScreenRecordingConfirmCardView
+        if let existing = confirmCardView {
+            existing.configure(
+                title: title,
+                message: message,
+                continueTitle: L10n.text("screenRecording.confirm.continue"),
+                confirmTitle: confirmTitle
+            )
+            card = existing
+        } else {
+            let created = ScreenRecordingConfirmCardView(
+                title: title,
+                message: message,
+                continueTitle: L10n.text("screenRecording.confirm.continue"),
+                confirmTitle: confirmTitle
+            )
+            created.onContinue = { [weak self] in
+                self?.dismissConfirmCard(resumeIfNeeded: true)
+            }
+            created.onConfirm = { [weak self] in
+                self?.executePendingConfirmAction()
+            }
+            confirmCardView = created
+            confirmPanel.contentView = created
+            card = created
+        }
+        pendingConfirmAction = action
+        positionConfirmPanel(card: card, anchor: confirmAnchorButton(for: action))
+        confirmPanel.orderFrontRegardless()
+        updateConfirmPanelShadow()
+    }
+
+    private func dismissConfirmCard(resumeIfNeeded: Bool) {
+        guard pendingConfirmAction != nil || confirmPanel.isVisible else { return }
+        let shouldResume = resumeIfNeeded && confirmPausedRecording && !isPaused && !cleanedUp && phase.isRecordingActive
+        pendingConfirmAction = nil
+        confirmPausedRecording = false
+        confirmPanel.orderOut(nil)
+        if shouldResume {
             segmentStartedUptime = ProcessInfo.processInfo.systemUptime
             engine?.resume()
         }
-        return confirmed
+    }
+
+    private func executePendingConfirmAction() {
+        guard let action = pendingConfirmAction else { return }
+        dismissConfirmCard(resumeIfNeeded: false)
+        switch action {
+        case .discard:
+            cancelAndClose()
+        case .restart:
+            performRestartRecording()
+        }
+    }
+
+    private func positionConfirmPanel(card: ScreenRecordingConfirmCardView, anchor: NSView) {
+        let size = card.preferredSize()
+        let gap = Design.Space.s
+        let area = visibleScreenFrame.insetBy(dx: gap, dy: gap)
+        let anchorScreenRect = toolbarPanel.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+        let preferredX = anchorScreenRect.midX - size.width / 2
+        let x = min(max(preferredX, area.minX), max(area.minX, area.maxX - size.width))
+        let aboveY = toolbarPanel.frame.maxY + gap
+        let belowY = toolbarPanel.frame.minY - gap - size.height
+        let y: CGFloat
+        if aboveY + size.height <= area.maxY {
+            y = aboveY
+        } else if belowY >= area.minY {
+            y = belowY
+        } else {
+            y = min(max(aboveY, area.minY), max(area.minY, area.maxY - size.height))
+        }
+        confirmPanel.setFrame(CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size), display: true)
+    }
+
+    private func updateConfirmPanelShadow() {
+        guard isConfirmCardVisible, let content = confirmPanel.contentView else { return }
+        let bar = ScreenshotToolbarShadowBar(
+            frame: content.convert(content.bounds, to: nil),
+            cornerRadius: Design.ScreenshotEditor.toolbarRadius
+        )
+        confirmPanel.updateToolbarShadow(bars: [bar])
     }
 
     @objc private func restartRecording() {
         guard case .recording = phase else { return }
-        guard confirmDestructiveRecordingAction(
-            title: L10n.text("screenRecording.confirmRestart.title"),
-            message: L10n.text("screenRecording.confirmRestart.message"),
-            confirmTitle: L10n.text("screenRecording.confirmRestart.confirm")
-        ) else { return }
+        presentConfirmCard(for: .restart)
+    }
+
+    private func performRestartRecording() {
+        guard case .recording = phase else { return }
         stopElapsedTimer()
         stopOverlayDisplayTimer()
         activeAnnotationTool = nil
@@ -961,16 +1086,19 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func finishToPreview() {
         guard case .recording = phase else { return }
+        dismissConfirmCard(resumeIfNeeded: false)
         stopRecording(directDelivery: nil, lowDiskWarning: false)
     }
 
     private func handleLowDiskSpace() {
         guard case .recording = phase, !cleanedUp else { return }
+        dismissConfirmCard(resumeIfNeeded: false)
         stopRecording(directDelivery: nil, lowDiskWarning: true)
     }
 
     private func deliverDirectly(to target: ScreenshotDeliveryTarget, from button: NSView) {
         guard case .recording = phase, let coordinator = deliveryCoordinator else { return }
+        dismissConfirmCard(resumeIfNeeded: false)
         let request = coordinator.begin(target, from: button)
         pendingDeliveryRequest = request
         stopRecording(directDelivery: request, lowDiskWarning: false)
@@ -1046,11 +1174,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     @objc private func cancelSession() {
         if phase.isRecordingActive {
-            guard confirmDestructiveRecordingAction(
-                title: L10n.text("screenRecording.confirmDiscard.title"),
-                message: L10n.text("screenRecording.confirmDiscard.message"),
-                confirmTitle: L10n.text("screenRecording.confirmDiscard.confirm")
-            ) else { return }
+            presentConfirmCard(for: .discard)
+            return
         }
         cancelAndClose()
     }
@@ -1092,6 +1217,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         let shouldRestore = !overlaysSuspended && (window?.isVisible ?? false)
         overlaysSuspended = true
         closeOptionsCard()
+        dismissConfirmCard(resumeIfNeeded: false)
         annotationColorWell.dismissSelection()
         window?.ignoresMouseEvents = true
         toolbarPanel.ignoresMouseEvents = true
@@ -1117,6 +1243,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         let shouldRestore = !overlaysSuspended && (window?.isVisible ?? false)
         overlaysSuspended = true
         closeOptionsCard()
+        dismissConfirmCard(resumeIfNeeded: false)
         annotationColorWell.dismissSelection()
         window?.ignoresMouseEvents = true
         toolbarPanel.ignoresMouseEvents = true
@@ -1317,6 +1444,10 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             positionOptionsPanel(card: card)
             updateOptionsPanelShadow()
         }
+        if let action = pendingConfirmAction, let card = confirmCardView {
+            positionConfirmPanel(card: card, anchor: confirmAnchorButton(for: action))
+            updateConfirmPanelShadow()
+        }
     }
 
     private func resizeStatusPanel() {
@@ -1399,6 +1530,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private func cleanupMonitorsAndTimers() {
         closeOptionsCard()
+        dismissConfirmCard(resumeIfNeeded: false)
         annotationColorWell.dismissSelection()
         statusSystemAudioBadge.stopAnimation()
         statusMicBadge.stopAnimation()
@@ -1433,8 +1565,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func collectExcludedWindows(primary: NSWindow) -> Set<CGWindowID> {
-        let windows = [primary, toolbarPanel, statusPanel, optionsPanel]
-            + [toolbarPanel, statusPanel, optionsPanel].flatMap { $0.childWindows ?? [] }
+        let windows = [primary, toolbarPanel, statusPanel, optionsPanel, confirmPanel]
+            + [toolbarPanel, statusPanel, optionsPanel, confirmPanel].flatMap { $0.childWindows ?? [] }
         return Set(windows.compactMap { $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil })
     }
 }
