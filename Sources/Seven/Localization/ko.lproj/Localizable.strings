@@ -842,6 +842,7 @@
 "screenRecording.pause" = "일시 정지";
 "screenRecording.systemAudio" = "시스템 오디오";
 "screenRecording.resume" = "재개";
+"screenRecording.timeRemaining" = "남은 시간 %@";
 "screenRecording.paused" = "일시 정지됨";
 "screenRecording.tool.pen" = "펜";
 "screenRecording.tool.arrow" = "화살표";

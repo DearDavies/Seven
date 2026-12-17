@@ -842,6 +842,7 @@
 "screenRecording.pause" = "暂停";
 "screenRecording.systemAudio" = "系统声音";
 "screenRecording.resume" = "继续";
+"screenRecording.timeRemaining" = "剩余 %@";
 "screenRecording.paused" = "已暂停";
 "screenRecording.tool.pen" = "画笔";
 "screenRecording.tool.arrow" = "箭头";

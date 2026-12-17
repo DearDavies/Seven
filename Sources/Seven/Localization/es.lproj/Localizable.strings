@@ -842,6 +842,7 @@
 "screenRecording.pause" = "Pausar";
 "screenRecording.systemAudio" = "Audio del sistema";
 "screenRecording.resume" = "Reanudar";
+"screenRecording.timeRemaining" = "Quedan %@";
 "screenRecording.paused" = "En pausa";
 "screenRecording.tool.pen" = "Lápiz";
 "screenRecording.tool.arrow" = "Flecha";

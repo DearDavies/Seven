@@ -47,6 +47,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private var activeElapsedSeconds: TimeInterval = 0
     private var segmentStartedUptime: TimeInterval = 0
+    private let recordingUptime: () -> TimeInterval
+    private var limitTimer: Timer?
     private var elapsedTimer: Timer?
     private var overlayDisplayTimer: Timer?
     private var countdownTask: Task<Void, Never>?
@@ -124,8 +126,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private var currentElapsedSeconds: TimeInterval {
-        if isPaused || confirmPausedRecording { return activeElapsedSeconds }
-        return activeElapsedSeconds + max(0, ProcessInfo.processInfo.systemUptime - segmentStartedUptime)
+        if isEngineStarting || isPaused || confirmPausedRecording { return activeElapsedSeconds }
+        return activeElapsedSeconds + max(0, recordingUptime() - segmentStartedUptime)
     }
 
     init(
@@ -136,6 +138,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         makeEngine: (@MainActor () -> any ScreenRecordingEngineProtocol)? = nil,
         presentAlert: (@MainActor (NSAlert) -> NSApplication.ModalResponse)? = nil,
         output: ScreenRecordingDirectOutput = ScreenRecordingDirectOutput(),
+        recordingUptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         onFinished: @escaping (ScreenRecordingClip) -> Void,
         onDeliveredDirectly: @escaping () -> Void = {},
         onCancel: @escaping () -> Void = {}
@@ -147,6 +150,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         self.events = events ?? ScreenshotScrollSystemEvents()
         self.makeEngine = makeEngine ?? { ScreenRecordingEngine() }
         self.presentAlert = presentAlert ?? { AppAlert.runModal($0) }
+        self.recordingUptime = recordingUptime
         self.output = output
         self.onFinished = onFinished
         self.onDeliveredDirectly = onDeliveredDirectly
@@ -866,7 +870,6 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         activeAnnotationTool = nil
         isPaused = false
         activeElapsedSeconds = 0
-        segmentStartedUptime = ProcessInfo.processInfo.systemUptime
 
         let newEngine = makeEngine()
         newEngine.overlayCompositor = overlayCompositor
@@ -895,7 +898,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                 guard !self.cleanedUp, self.engine === newEngine else { return }
                 self.isEngineStarting = false
                 self.startTask = nil
+                self.segmentStartedUptime = self.recordingUptime()
                 self.applyPhaseUI()
+                self.updateRecordingLimit()
             } catch {
                 guard !self.cleanedUp, self.engine === newEngine else { return }
                 self.isEngineStarting = false
@@ -912,16 +917,16 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    @objc private func togglePause() {
+    @objc func togglePause() {
         guard case .recording(let mic, let sys, let currentlyPaused) = phase else { return }
         dismissConfirmCard(resumeIfNeeded: false)
         if currentlyPaused {
-            segmentStartedUptime = ProcessInfo.processInfo.systemUptime
+            segmentStartedUptime = recordingUptime()
             isPaused = false
             engine?.resume()
             phase = .recording(microphoneEnabled: mic, systemAudioEnabled: sys, paused: false)
         } else {
-            activeElapsedSeconds += max(0, ProcessInfo.processInfo.systemUptime - segmentStartedUptime)
+            activeElapsedSeconds = currentElapsedSeconds
             isPaused = true
             activeAnnotationTool = nil
             annotationColorWell.dismissSelection()
@@ -931,6 +936,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             phase = .recording(microphoneEnabled: mic, systemAudioEnabled: sys, paused: true)
         }
         applyPhaseUI()
+        updateRecordingLimit()
     }
 
     private func setActiveAnnotationTool(_ tool: ScreenRecordingAnnotationTool?) {
@@ -984,8 +990,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             return
         }
         if pendingConfirmAction == nil, !isPaused {
-            activeElapsedSeconds += max(0, ProcessInfo.processInfo.systemUptime - segmentStartedUptime)
+            activeElapsedSeconds = currentElapsedSeconds
             confirmPausedRecording = true
+            updateRecordingLimit()
             engine?.pause()
             statusSystemAudioBadge.stopAnimation()
             statusMicBadge.stopAnimation()
@@ -1031,8 +1038,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         confirmPausedRecording = false
         confirmPanel.orderOut(nil)
         if shouldResume {
-            segmentStartedUptime = ProcessInfo.processInfo.systemUptime
+            segmentStartedUptime = recordingUptime()
             engine?.resume()
+            updateRecordingLimit()
         }
     }
 
@@ -1432,9 +1440,13 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         case .countdown(let remaining):
             statusLabel.stringValue = L10n.format("screenRecording.startingIn", Int64(remaining))
         case .recording(_, _, let paused):
-            let clock = ScreenRecordingFormatting.clockText(seconds: currentElapsedSeconds)
+            let elapsed = currentElapsedSeconds
+            let clock = ScreenRecordingFormatting.clockText(seconds: elapsed)
             if paused {
                 statusLabel.stringValue = "\(clock) · \(L10n.text("screenRecording.paused"))"
+            } else if let left = selectedFormat.remainingWarningSeconds(at: elapsed) {
+                let countdown = ScreenRecordingFormatting.clockText(seconds: Double(left))
+                statusLabel.stringValue = "\(clock) · \(L10n.format("screenRecording.timeRemaining", countdown))"
             } else {
                 statusLabel.stringValue = clock
             }
@@ -1515,6 +1527,32 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         statusPanel.updateToolbarShadow(bars: [bar])
     }
 
+    /// Schedule against active recording time, independent of the status dot animation.
+    func updateRecordingLimit() {
+        limitTimer?.invalidate()
+        limitTimer = nil
+        guard let limit = selectedFormat.recordingLimit, phase.isRecordingActive,
+              !isEngineStarting, !isPaused, !confirmPausedRecording, !cleanedUp else { return }
+        let elapsed = currentElapsedSeconds
+        guard elapsed < limit else {
+            finishToPreview()
+            return
+        }
+
+        let next: TimeInterval
+        if let remaining = selectedFormat.remainingWarningSeconds(at: elapsed) {
+            next = limit - Double(remaining - 1)
+            updateStatusText()
+        } else {
+            next = limit - ScreenRecordingExportFormat.warningInterval
+        }
+        let timer = Timer(timeInterval: next - elapsed, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateRecordingLimit() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        limitTimer = timer
+    }
+
     private func startElapsedTimer() {
         stopElapsedTimer()
         pulseBright = true
@@ -1537,6 +1575,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func stopElapsedTimer() {
+        limitTimer?.invalidate()
+        limitTimer = nil
         elapsedTimer?.invalidate()
         elapsedTimer = nil
         statusDot.alphaValue = 1.0

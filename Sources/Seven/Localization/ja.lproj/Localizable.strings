@@ -842,6 +842,7 @@
 "screenRecording.pause" = "一時停止";
 "screenRecording.systemAudio" = "システム音声";
 "screenRecording.resume" = "再開";
+"screenRecording.timeRemaining" = "残り %@";
 "screenRecording.paused" = "一時停止中";
 "screenRecording.tool.pen" = "ペン";
 "screenRecording.tool.arrow" = "矢印";

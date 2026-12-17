@@ -9,6 +9,22 @@ enum ScreenRecordingExportFormat: String, CaseIterable, Identifiable, Sendable {
 
     var fileExtension: String { rawValue }
 
+    var recordingLimit: TimeInterval? {
+        switch self {
+        case .gif: 60
+        case .mp4: nil
+        }
+    }
+
+    static let warningInterval: TimeInterval = 10
+
+    func remainingWarningSeconds(at elapsed: TimeInterval) -> Int? {
+        guard let recordingLimit else { return nil }
+        let remaining = recordingLimit - elapsed
+        guard remaining > 0, remaining <= Self.warningInterval else { return nil }
+        return Int(ceil(remaining))
+    }
+
     var title: String {
         switch self {
         case .mp4: "MP4"

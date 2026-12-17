@@ -429,7 +429,9 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         let asset = AVURLAsset(url: finalURL)
         let loadedLength = try? await asset.load(.duration)
         let rawSeconds = loadedLength.map { CMTimeGetSeconds($0) } ?? result.elapsedSeconds
-        let seconds = (rawSeconds.isFinite && rawSeconds > 0.05) ? rawSeconds : max(0.25, result.elapsedSeconds)
+        let duration = (rawSeconds.isFinite && rawSeconds > 0.05) ? rawSeconds : max(0.25, result.elapsedSeconds)
+        // Stopping the stream is asynchronous. Keep any trailing samples outside the editable range.
+        let seconds = min(duration, configuration.targetFormat.recordingLimit ?? duration)
         guard seconds.isFinite, seconds > 0 else {
             try? FileManager.default.removeItem(at: workspace)
             throw ScreenRecordingError.emptyRecording

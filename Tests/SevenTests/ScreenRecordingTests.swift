@@ -454,22 +454,85 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertFalse(ScreenRecordingPhase.finishing.isPaused)
     }
 
+    private final class ClipEngine: ScreenRecordingEngineProtocol {
+        var onUnexpectedFailure: ((Error) -> Void)?
+        var onLowDiskSpace: (() -> Void)?
+        var onAudioLevels: ((ScreenRecordingAudioLevels) -> Void)?
+        var overlayCompositor: ScreenRecordingOverlayCompositor?
+        let clip: ScreenRecordingClip
+        init(_ clip: ScreenRecordingClip) { self.clip = clip }
+        var onStart: (() -> Void)?
+        func start(configuration: ScreenRecordingConfiguration) async throws { onStart?() }
+        func pause() {}
+        func resume() {}
+        func stop() async throws -> ScreenRecordingClip { clip }
+        func cancel() async {}
+    }
+
+    @MainActor
+    func testGIFLimitCountsOnlyActiveTimeAndOpensPreviewOnce() async throws {
+        XCTAssertNil(ScreenRecordingExportFormat.gif.remainingWarningSeconds(at: 49.99))
+        XCTAssertEqual(ScreenRecordingExportFormat.gif.remainingWarningSeconds(at: 50), 10)
+        XCTAssertEqual(ScreenRecordingExportFormat.gif.remainingWarningSeconds(at: 59.99), 1)
+        XCTAssertNil(ScreenRecordingExportFormat.mp4.remainingWarningSeconds(at: 55))
+        let suite = "SevenTests.RecordingLimit.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = ScreenRecordingPreferences(defaults: defaults)
+        prefs.countdownDuration = .off
+
+        for format in ScreenRecordingExportFormat.allCases {
+            prefs.selectedFormat = format
+            let dir = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let rect = CGRect(x: 100, y: 100, width: 400, height: 300)
+            let clip = ScreenRecordingClip(
+                fileURL: dir.appending(path: "clip.mp4"), workspaceDirectory: dir,
+                pixelSize: rect.size, seconds: 60, hasAudio: false, targetFormat: format,
+                captureRect: rect, screenFrame: rect
+            )
+            let engine = ClipEngine(clip)
+            let started = expectation(description: "Engine started")
+            engine.onStart = { started.fulfill() }
+            let edited = format == .gif ? expectation(description: "Time limit opens editor") : nil
+            var now: TimeInterval = 0
+            let controller = ScreenRecordingWindowController(
+                rect: rect, preferences: prefs, makeEngine: { engine }, recordingUptime: { now },
+                onFinished: { recording in
+                    XCTAssertEqual(recording, clip)
+                    XCTAssertEqual(format, .gif)
+                    edited?.fulfill()
+                },
+                onDeliveredDirectly: { XCTFail("The recording limit must not copy or save.") }
+            )
+            defer { controller.cancelAndClose() }
+            controller.handleGlobalShortcut()
+            await fulfillment(of: [started], timeout: 2)
+            now = 55
+            controller.togglePause()
+            now += 90
+            controller.updateRecordingLimit()
+            XCTAssertTrue(controller.phase.isPaused)
+            controller.togglePause()
+            now += 4.5
+            controller.updateRecordingLimit()
+            XCTAssertTrue(controller.phase.isRecordingActive)
+            now += 0.5
+            controller.updateRecordingLimit()
+            controller.updateRecordingLimit()
+            if let edited {
+                XCTAssertEqual(controller.phase, .finishing)
+                await fulfillment(of: [edited], timeout: 2)
+            } else {
+                now += 3600
+                controller.updateRecordingLimit()
+                XCTAssertTrue(controller.phase.isRecordingActive)
+            }
+        }
+    }
+
     @MainActor
     func testRecordingCompletionRoutesAndWorkspaceOwnership() async throws {
-        final class ClipEngine: ScreenRecordingEngineProtocol {
-            var onUnexpectedFailure: ((Error) -> Void)?
-            var onLowDiskSpace: (() -> Void)?
-            var onAudioLevels: ((ScreenRecordingAudioLevels) -> Void)?
-            var overlayCompositor: ScreenRecordingOverlayCompositor?
-            let clip: ScreenRecordingClip
-            init(_ clip: ScreenRecordingClip) { self.clip = clip }
-            func start(configuration: ScreenRecordingConfiguration) async throws {}
-            func pause() {}
-            func resume() {}
-            func stop() async throws -> ScreenRecordingClip { clip }
-            func cancel() async {}
-        }
-
         enum Action: CaseIterable { case shortcut, save, edit, copyFailure, cancelSave, saveFailure }
         let suite = "SevenTests.RecordingOutput.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
