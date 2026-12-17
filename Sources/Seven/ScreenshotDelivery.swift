@@ -154,7 +154,7 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     var hasPermission: () -> Bool
     var focusReady: (pid_t) async -> Bool
     var sendPaste: (pid_t) -> Bool
-    var findMinimizedWindow: (pid_t) async -> ScreenshotRestorableWindow? = { _ in nil }
+    var findMinimizedWindow: (pid_t, Duration) async -> ScreenshotRestorableWindow? = { _, _ in nil }
     var restoreWindow: (ScreenshotRestorableWindow) async -> Bool = { _ in false }
     var wait: () async -> Void = { try? await Task.sleep(for: .milliseconds(40)) }
     var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
@@ -188,9 +188,10 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
                         return sendPaste(pid) ? .pastePosted : .manualPaste
                     } else if !didRequestRestore {
                         didRequestRestore = true
-                        if let window = await findMinimizedWindow(pid) {
+                        if let result = blocked() { return result }
+                        if let window = await findMinimizedWindow(pid, deadline - now()) {
                             if let result = blocked() { return result }
-                            guard await restoreWindow(window) else { return .manualPaste }
+                            guard await restoreWindow(window) else { return blocked() ?? .manualPaste }
                         }
                     }
                 } else if didReachTarget {
@@ -228,7 +229,8 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
         return preferred.compactMap { $0 }.first(where: windows.contains) ?? windows.first
     }
 
-    nonisolated private static func minimizedWindow(of pid: pid_t) -> ScreenshotRestorableWindow? {
+    nonisolated private static func minimizedWindow(of pid: pid_t, within budget: Duration) -> ScreenshotRestorableWindow? {
+        let end = ContinuousClock.now + budget
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 0.15)
         func element(_ value: CFTypeRef?) -> ScreenshotRestorableWindow? {
@@ -249,6 +251,7 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
             preferred: [element(attribute(kAXFocusedWindowAttribute)), element(attribute(kAXMainWindowAttribute))],
             windows: windows
         ) { window in
+            guard ContinuousClock.now < end else { return nil }
             AXUIElementSetMessagingTimeout(window.element, 0.15)
             var minimized: CFTypeRef?
             guard AXUIElementCopyAttributeValue(window.element, kAXMinimizedAttribute as CFString, &minimized) == .success,
@@ -286,9 +289,9 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
                  }.value
              },
              sendPaste: { NativeCommandEvent.post(keyCode: UInt16(kVK_ANSI_V), to: $0) },
-             findMinimizedWindow: { pid in
+             findMinimizedWindow: { pid, budget in
                  guard NSRunningApplication(processIdentifier: pid)?.isHidden == false else { return nil }
-                 return await Task.detached(priority: .userInitiated) { minimizedWindow(of: pid) }.value
+                 return await Task.detached(priority: .userInitiated) { minimizedWindow(of: pid, within: budget) }.value
              },
              restoreWindow: { window in
                  await Task.detached(priority: .userInitiated) { restore(window) }.value
