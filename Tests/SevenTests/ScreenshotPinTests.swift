@@ -22,11 +22,79 @@ final class ScreenshotPinTests: XCTestCase {
         let base = NSSize(width: 100, height: 50)
         let old = NSRect(x: 20, y: 30, width: 100, height: 50)
         let mouse = NSPoint(x: 40, y: 60)
-        let changed = ScreenshotPinGeometry.resized(base: base, old: old, mouse: mouse, requestedScale: 200)
-        XCTAssertEqual((mouse.x - changed.frame.minX) / changed.frame.width, (mouse.x - old.minX) / old.width, accuracy: 0.01)
-        XCTAssertEqual((mouse.y - changed.frame.minY) / changed.frame.height, (mouse.y - old.minY) / old.height, accuracy: 0.01)
-        XCTAssertEqual(changed.frame.width / changed.frame.height, base.width / base.height, accuracy: 0.01)
-        XCTAssertGreaterThan(changed.frame.width, old.width)
+        let changed = ScreenshotPinGeometry.resized(base: base, old: old, mouse: mouse, requestedScale: 200, minimumScale: 60)
+        XCTAssertEqual((mouse.x - changed.minX) / changed.width, (mouse.x - old.minX) / old.width, accuracy: 0.01)
+        XCTAssertEqual((mouse.y - changed.minY) / changed.height, (mouse.y - old.minY) / old.height, accuracy: 0.01)
+        XCTAssertEqual(changed.width / changed.height, base.width / base.height, accuracy: 0.01)
+        XCTAssertGreaterThan(changed.width, old.width)
+    }
+
+    func testEightResizeDirectionsPreserveOppositeAnchorAndGrabOffset() {
+        let frame = CGRect(x: -300, y: 30, width: 200, height: 100)
+        let opposites: [(FrozenSelectionHandle, FrozenSelectionHandle)] = [
+            (.left, .right), (.right, .left), (.top, .bottom), (.bottom, .top),
+            (.topLeft, .bottomRight), (.bottomRight, .topLeft), (.topRight, .bottomLeft), (.bottomLeft, .topRight)
+        ]
+        for (handle, opposite) in opposites {
+            let grip = handle.point(in: frame), anchor = opposite.point(in: frame)
+            let start = CGPoint(x: grip.x + 2, y: grip.y - 2)
+            XCTAssertEqual(ScreenshotPinGeometry.handle(at: start, in: frame), handle)
+            let drag = ScreenshotPinGeometry.ResizeDrag(handle: handle, frame: frame, start: start)
+            let end = CGPoint(x: start.x + (grip.x - anchor.x) / 2, y: start.y + (grip.y - anchor.y) / 2)
+            let result = drag.resized(to: end, base: frame.size, minimumScale: 30)
+            XCTAssertEqual(result.size, CGSize(width: 300, height: 150))
+            XCTAssertEqual(opposite.point(in: result), anchor)
+        }
+    }
+
+    func testDragLimitsAllowReturningToTinyAndSubPercentInitialFit() {
+        for (base, initial, minimum) in [
+            (CGSize(width: 200, height: 100), CGSize(width: 200, height: 100), CGSize(width: 60, height: 30)),
+            (CGSize(width: 10, height: 5), CGSize(width: 10, height: 5), CGSize(width: 10, height: 5)),
+            (CGSize(width: 400, height: 100000), CGSize(width: 1, height: 250), CGSize(width: 1, height: 250))
+        ] {
+            let frame = CGRect(origin: .zero, size: initial)
+            let limit = ScreenshotPinGeometry.minimumScale(initial: initial, base: base)
+            let drag = ScreenshotPinGeometry.ResizeDrag(handle: .top, frame: frame, start: .zero)
+            func resized(_ dy: CGFloat) -> CGSize {
+                drag.resized(to: CGPoint(x: 19, y: dy), base: base, minimumScale: limit).size
+            }
+            XCTAssertEqual(resized(-1000), minimum)
+            XCTAssertEqual(resized(0), initial)
+            XCTAssertEqual(resized(1).height, initial.height + 1, accuracy: 0.0001)
+            XCTAssertEqual(resized(500000), CGSize(width: base.width * 4, height: base.height * 4))
+            XCTAssertNil(ScreenshotPinGeometry.handle(at: CGPoint(x: frame.midX, y: frame.midY), in: frame))
+        }
+    }
+
+    @MainActor func testPinEdgeDragContinuesIntoWheelZoomWithoutChangingOutput() throws {
+        let controller = ScreenshotPinWindowController(image: image(), preferences: .init(allowsTextSelection: false))
+        defer { controller.close() }
+        let view = try XCTUnwrap(controller.window?.contentView as? ScreenshotPinnedImageView)
+        let original = controller.contentFrame
+        let png = try XCTUnwrap(controller.pngData())
+        let edge = CGPoint(x: view.imageRect.maxX + 2, y: view.imageRect.midY)
+        XCTAssertTrue(view.hitTest(view.convert(edge, to: view.superview)) === view)
+        XCTAssertNil(view.resizeHandle(at: edge, modifiers: .command))
+        let start = view.convert(edge, to: nil)
+        view.mouseDown(with: try event(.leftMouseDown, at: start, clicks: 2))
+        XCTAssertFalse(controller.isClosed)
+        let end = CGPoint(x: start.x + 37, y: start.y + 10)
+        view.mouseDragged(with: try event(.leftMouseDragged, at: end))
+        view.mouseUp(with: try event(.leftMouseUp, at: end))
+        XCTAssertEqual(controller.contentFrame.width, 157, accuracy: 0.001)
+        XCTAssertEqual(controller.contentFrame.midY, original.midY, accuracy: 0.001)
+        XCTAssertEqual(controller.contentFrame.minX, original.minX, accuracy: 0.001)
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -5, wheel2: 0, wheel3: 0))
+        wheel.flags = .maskCommand
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        XCTAssertEqual(controller.contentFrame.width, 155.8, accuracy: 0.001)
+        XCTAssertEqual(controller.pngData(), png)
+        let resized = controller.contentFrame
+        view.isEditing = true
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        XCTAssertNil(view.resizeHandle(at: FrozenSelectionHandle.right.point(in: view.imageRect), modifiers: []))
+        XCTAssertEqual(controller.contentFrame, resized)
     }
 
     @MainActor private func image() -> NSImage {
@@ -35,13 +103,15 @@ final class ScreenshotPinTests: XCTestCase {
         return source
     }
     @MainActor private func pasteboard() -> NSPasteboard { NSPasteboard.withUniqueName() }
-    @MainActor private func event(_ type:NSEvent.EventType = .rightMouseDown) throws -> NSEvent {
-        try XCTUnwrap(NSEvent.mouseEvent(with:type,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,eventNumber:0,clickCount:1,pressure:1))
+    @MainActor private func event(_ type: NSEvent.EventType = .rightMouseDown,
+                                  at point: CGPoint = CGPoint(x: 40, y: 40), clicks: Int = 1) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
     }
     func testVeryTallPinCanZoomFromSubPercentFitWithoutZeroDivision() {
-        let result = ScreenshotPinGeometry.resized(base:CGSize(width:400,height:100000),old:CGRect(x:10,y:10,width:1,height:250),mouse:CGPoint(x:10.5,y:100),requestedScale:1)
-        XCTAssertTrue(result.frame.minX.isFinite);XCTAssertTrue(result.frame.minY.isFinite)
-        XCTAssertGreaterThan(result.frame.width,0)
+        let result = ScreenshotPinGeometry.resized(base:CGSize(width:400,height:100000),old:CGRect(x:10,y:10,width:1,height:250),mouse:CGPoint(x:10.5,y:100),requestedScale:1,minimumScale:0.25)
+        XCTAssertTrue(result.minX.isFinite);XCTAssertTrue(result.minY.isFinite)
+        XCTAssertGreaterThan(result.width,0)
     }
     @MainActor func testLiveWheelPreferencesCanUsePlainWheelAndDefaultsRoundTrip() throws {
         let suite="SevenPinPrefs.\(UUID().uuidString)",defaults=try XCTUnwrap(UserDefaults(suiteName:suite))
@@ -57,8 +127,11 @@ final class ScreenshotPinTests: XCTestCase {
             let event=try XCTUnwrap(CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:-5,wheel2:0,wheel3:0));event.flags=modifiers
             return try XCTUnwrap(NSEvent(cgEvent:event))
         }
-        let old=try XCTUnwrap(controller.window).frame
-        view.scrollWheel(with:try wheel([]));XCTAssertLessThan(try XCTUnwrap(controller.window).frame.width,old.width)
+        // A fractional zoom step can shrink the image without changing the integral outer window.
+        let old = controller.contentFrame
+        view.scrollWheel(with: try wheel([]))
+        XCTAssertLessThan(controller.contentFrame.width, old.width)
+        XCTAssertLessThan(controller.contentFrame.height, old.height)
         let scaled=try XCTUnwrap(controller.window).frame
         view.scrollWheel(with:try wheel(.maskControl));XCTAssertLessThan(view.displayOpacity, originalOpacity)
         XCTAssertEqual(controller.window?.frame,scaled)
@@ -106,6 +179,9 @@ final class ScreenshotPinTests: XCTestCase {
         view.layoutSubtreeIfNeeded();XCTAssertGreaterThan(close.frame.width,0);XCTAssertTrue(view.bounds.contains(close.frame))
         let hit = view.convert(CGPoint(x:close.frame.midX,y:close.frame.midY),to:view.superview)
         XCTAssertTrue(view.hitTest(hit) === close, "鼠标点击叉号必须命中关闭按钮，不能被图片截获")
+        let overlap = CGPoint(x: close.frame.minX, y: close.frame.midY)
+        XCTAssertNil(view.resizeHandle(at: overlap, modifiers: []))
+        XCTAssertTrue(view.hitTest(view.convert(overlap, to: view.superview)) === close)
         close.performClick(nil);XCTAssertTrue(controller.isClosed)
     }
     func testWheelChoicesIncludePlainAndRequireExactModifierCombination() {
@@ -344,6 +420,28 @@ final class ScreenshotPinTests: XCTestCase {
         let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: windowPoint, modifierFlags: [], timestamp: Double(click) * 0.05 + 0.02, windowNumber: window.windowNumber, context: nil, eventNumber: click * 2 + 1, clickCount: click, pressure: 0))
         window.sendEvent(down)
         window.sendEvent(up)
+    }
+
+    @MainActor func testDraggingLeftEdgeKeepsTextAlignedAcrossWindowMoves() async throws {
+        let (controller, window, view, _) = try await liveTextPin()
+        defer { controller.close() }
+        let initial = controller.contentFrame
+        func send(_ type: NSEvent.EventType, offset: CGFloat) throws {
+            let screenPoint = CGPoint(x: initial.minX + 1 + offset, y: initial.midY)
+            let location = window.convertPoint(fromScreen: screenPoint)
+            window.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location,
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)))
+        }
+        try send(.leftMouseDown, offset: 0)
+        try send(.leftMouseDragged, offset: -80)
+        try send(.leftMouseDragged, offset: -200)
+        try send(.leftMouseUp, offset: -200)
+        XCTAssertEqual(controller.contentFrame, CGRect(x: initial.minX - 200, y: initial.midY - 150, width: 600, height: 300))
+        let word = CGPoint(x: view.imageRect.minX + 120, y: view.imageRect.minY + 247.5)
+        XCTAssertTrue(view.textOverlay.hasText(at: view.analysisPoint(from: word)))
+        for count in 1...2 { try click(window, at: view.convert(word, to: nil), count: count) }
+        XCTAssertEqual(view.textOverlay.selectedText, "Alpha")
     }
 
     @MainActor func testPinDoubleClickSelectsWordAndTripleClickSelectsLine() async throws {

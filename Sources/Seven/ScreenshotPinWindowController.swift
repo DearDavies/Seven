@@ -17,20 +17,61 @@ enum ScreenshotPinGeometry {
     static func opacityStep(magnitude: Int) -> Int {
         magnitude <= 5 ? 1 : magnitude <= 9 ? 2 : magnitude <= 29 ? 5 : magnitude <= 79 ? 10 : 30
     }
-    static func resized(base: NSSize, old: NSRect, mouse: NSPoint, requestedScale: Int) -> (scale: Int, frame: NSRect) {
-        var scale = requestedScale
-        if scale > 400 {
-            scale = 400
-        } else {
-            if Int(base.width * CGFloat(scale) / 100) <= 59 { scale = Int(60 / base.width * 100) }
-            if Int(base.height * CGFloat(scale) / 100) <= 29 { scale = Int(30 / base.height * 100) }
+    static let resizeInset = max(Design.ScreenshotPin.drawingInset, Design.ScreenshotEditor.handleSize / 2)
+
+    static func handle(at point: CGPoint, in rect: CGRect) -> FrozenSelectionHandle? {
+        // Leave the middle of even a narrow pin available for moving and selecting text.
+        let x = min(resizeInset, rect.width / 4), y = min(resizeInset, rect.height / 4)
+        let left = point.x <= rect.minX + x, right = point.x >= rect.maxX - x
+        if point.y >= rect.maxY - y { return left ? .topLeft : right ? .topRight : .top }
+        if point.y <= rect.minY + y { return left ? .bottomLeft : right ? .bottomRight : .bottom }
+        return left ? .left : right ? .right : nil
+    }
+
+    static func resized(base: CGSize, old: CGRect, mouse: CGPoint, requestedScale: CGFloat,
+                        minimumScale: CGFloat) -> CGRect {
+        let scale = min(400, max(minimumScale, requestedScale)) / 100
+        let size = CGSize(width: base.width * scale, height: base.height * scale)
+        return CGRect(x: mouse.x - (mouse.x - old.minX) * size.width / old.width,
+                      y: mouse.y - (mouse.y - old.minY) * size.height / old.height,
+                      width: size.width, height: size.height)
+    }
+
+    struct ResizeDrag {
+        let handle: FrozenSelectionHandle
+        let frame: CGRect
+        let start: CGPoint
+
+        func resized(to point: CGPoint, base: CGSize, minimumScale: CGFloat) -> CGRect {
+            // Project the screen-space drag onto the resize axis through the opposite handle.
+            let grip = handle.point(in: frame)
+            let anchor = CGPoint(x: 2 * frame.midX - grip.x, y: 2 * frame.midY - grip.y)
+            let dx = grip.x - anchor.x, dy = grip.y - anchor.y
+            let change = ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy)
+            let initial = ScreenshotPinGeometry.scalePercent(frame.size, base: base)
+            return ScreenshotPinGeometry.resized(base: base, old: frame, mouse: anchor,
+                requestedScale: initial * (1 + change), minimumScale: minimumScale)
         }
-        // Very tall text pins can fit below 1% initially; do not round the actual scale to 0 before dividing for cursor-anchored zoom.
-        let previous = old.width / base.width * 100
-        let size = NSSize(width: Int(base.width * CGFloat(scale) / 100), height: Int(base.height * CGFloat(scale) / 100))
-        let origin = NSPoint(x: Int(mouse.x) - Int((mouse.x - old.minX) / previous * CGFloat(scale)),
-                             y: Int(mouse.y) - Int((mouse.y - old.minY) / previous * CGFloat(scale)))
-        return (scale, NSRect(origin: origin, size: size))
+    }
+
+    static func minimumScale(initial: CGSize, base: CGSize) -> CGFloat {
+        // Tiny images and screen-fitted long captures may start below the normal 60 × 30 pt floor.
+        min(scalePercent(initial, base: base), max(60 / base.width, 30 / base.height) * 100)
+    }
+
+    static func scalePercent(_ size: CGSize, base: CGSize) -> CGFloat {
+        max(size.width, size.height) * 100 / max(base.width, base.height)
+    }
+}
+
+private extension FrozenSelectionHandle {
+    var pinCursor: NSCursor {
+        switch self {
+        case .left, .right: return ScreenshotEditCursor.horizontal.cursor
+        case .top, .bottom: return ScreenshotEditCursor.vertical.cursor
+        case .topRight, .bottomLeft: return ScreenshotEditCursor.diagonalUp.cursor
+        case .topLeft, .bottomRight: return ScreenshotEditCursor.diagonalDown.cursor
+        }
     }
 }
 
@@ -99,13 +140,10 @@ enum ScreenshotPinGeometry {
         if let placement, placement.width > 0, placement.height > 0 {
             let aligned = ScreenshotPinGeometry.aligned(placement, scale: screen?.backingScaleFactor ?? 1)
             setContentFrame(aligned)
-            let factor = min(aligned.width / max(1, image.size.width), aligned.height / max(1, image.size.height))
-            view.scalePercent = max(1, Int((factor * 100).rounded()))
         } else if let area = screen?.visibleFrame {
             let factor = min(1, (area.width-Design.Space.l*2)/max(1,image.size.width), (area.height-Design.Space.l*2)/max(1,image.size.height))
             let size = CGSize(width: max(1,image.size.width*factor),height: max(1,image.size.height*factor))
             setContentFrame(ScreenshotPinGeometry.aligned(CGRect(x:area.midX-size.width/2,y:area.midY-size.height/2,width:size.width,height:size.height),scale:screen?.backingScaleFactor ?? 1))
-            view.scalePercent = max(1,Int(factor*100))
         } else { window.center() }
     }
     required init?(coder: NSCoder) { nil }
@@ -165,7 +203,7 @@ enum ScreenshotPinGeometry {
     }
     private func setContentFrame(_ frame:CGRect) {
         guard let window,let view=window.contentView as? ScreenshotPinnedImageView else{return}
-        let inset=Design.ScreenshotPin.drawingInset
+        let inset=ScreenshotPinGeometry.resizeInset
         let outer=CGRect(x:floor(frame.minX)-inset,y:floor(frame.minY)-inset,width:ceil(frame.maxX)-floor(frame.minX)+inset*2,height:ceil(frame.maxY)-floor(frame.minY)+inset*2)
         window.setFrame(outer,display:false)
         view.imageRect=frame.offsetBy(dx:-outer.minX,dy:-outer.minY)
@@ -255,6 +293,7 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
         didSet {
             closeButton.isHidden=true
             if isEditing {
+                drag = nil
                 cancelTextAnalysis(clearingResult: false)
                 textOverlay.resetSelection()
                 textTrackingImageView.isHidden = true
@@ -278,7 +317,8 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
     var onOCR: (() -> Void)?
     var onClose: (() -> Void)?
     var onCloseAll: (() -> Void)?
-    var scalePercent = 100
+    private var scalePercent: CGFloat { ScreenshotPinGeometry.scalePercent(imageRect.size, base: baseSize) }
+    private lazy var minimumScale = ScreenshotPinGeometry.minimumScale(initial: imageRect.size, base: baseSize)
     private let baseSize: NSSize
     private let preferences: ScreenshotPinPreferences
     private let closeShortcut:HotKeyManager
@@ -454,11 +494,17 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
         let local = textOverlay.convert(point, from: self)
         return textOverlay.isFlipped ? local : CGPoint(x: local.x, y: textOverlay.bounds.height - local.y)
     }
+    func resizeHandle(at point: CGPoint, modifiers: NSEvent.ModifierFlags) -> FrozenSelectionHandle? {
+        guard !isEditing, !modifiers.contains(.command), bounds.contains(point),
+              closeButton.isHidden || !closeButton.frame.contains(point) else { return nil }
+        return ScreenshotPinGeometry.handle(at: point, in: imageRect)
+    }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         guard bounds.contains(local), !isHidden else { return nil }
         if !closeButton.isHidden, closeButton.frame.contains(local) { return closeButton }
-        guard allowsTextSelection, !isEditing, textOverlay.analysis != nil else { return self }
+        guard allowsTextSelection, !isEditing, textOverlay.analysis != nil,
+              ScreenshotPinGeometry.handle(at: local, in: imageRect) == nil else { return self }
         if let event = NSApp.currentEvent {
             switch event.type {
             case .scrollWheel, .magnify, .rightMouseDown, .rightMouseUp, .mouseMoved:
@@ -502,10 +548,13 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
     }
     override func setFrameSize(_ newSize:NSSize) {
         super.setFrameSize(newSize)
-        imageRect=CGRect(origin:.zero,size:newSize).insetBy(dx:Design.ScreenshotPin.drawingInset,dy:Design.ScreenshotPin.drawingInset)
+        imageRect=CGRect(origin:.zero,size:newSize).insetBy(dx:ScreenshotPinGeometry.resizeInset,dy:ScreenshotPinGeometry.resizeInset)
     }
-    private var didStartWindowDrag = false
-    private var lastMouseDownEvent: NSEvent?
+    private enum Drag {
+        case move(NSEvent)
+        case resize(ScreenshotPinGeometry.ResizeDrag)
+    }
+    private var drag: Drag?
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -532,16 +581,22 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
         addCursorRect(bounds, cursor: .arrow)
     }
     override func mouseEntered(with event:NSEvent) {
-        closeButton.isHidden = false
-        hasHoveredForAnalysis = true
-        beginTextAnalysisIfNeeded()
-        updatePointerCursor(at: event.locationInWindow, modifiers: event.modifierFlags)
+        mouseMoved(with: event)
     }
     override func mouseMoved(with event: NSEvent) {
+        let inside = !isEditing && imageRect.contains(convert(event.locationInWindow, from: nil))
+        if inside && closeButton.isHidden {
+            closeButton.isHidden = false
+            hasHoveredForAnalysis = true
+            beginTextAnalysisIfNeeded()
+        } else if !inside {
+            closeButton.isHidden = true
+        }
         updatePointerCursor(at: event.locationInWindow, modifiers: event.modifierFlags)
     }
     override func mouseExited(with event:NSEvent) {
         closeButton.isHidden = true
+        if case .resize = drag { return }
         NSCursor.arrow.set()
     }
     override func cursorUpdate(with event: NSEvent) {
@@ -557,17 +612,20 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
         }
     }
     private func updatePointerCursor(at windowPoint: CGPoint, modifiers: NSEvent.ModifierFlags) {
-        guard allowsTextSelection, !isEditing, textOverlay.analysis != nil,
-              !modifiers.contains(.command) else {
-            NSCursor.arrow.set()
+        if case .resize(let resize) = drag {
+            resize.handle.pinCursor.set()
             return
         }
         let local = convert(windowPoint, from: nil)
-        if (!closeButton.isHidden && closeButton.frame.contains(local)) || !imageRect.contains(local) {
+        if let handle = resizeHandle(at: local, modifiers: modifiers) {
+            handle.pinCursor.set()
+        } else if allowsTextSelection, !isEditing, !modifiers.contains(.command), imageRect.contains(local),
+                  closeButton.isHidden || !closeButton.frame.contains(local),
+                  textOverlay.analysis != nil, textOverlay.hasText(at: analysisPoint(from: local)) {
+            NSCursor.iBeam.set()
+        } else {
             NSCursor.arrow.set()
-            return
         }
-        (textOverlay.hasText(at: analysisPoint(from: local)) ? NSCursor.iBeam : NSCursor.arrow).set()
     }
     override func scrollWheel(with event: NSEvent) {
         let delta = Float(event.deltaY)
@@ -579,32 +637,46 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
             displayOpacity = min(1,max(Design.ScreenshotEditor.minimumPinOpacity,displayOpacity+CGFloat(sign*step)/100))
             needsDisplay = true; window.invalidateShadow(); return
         }
-        guard preferences.zoomWheel.matches(event.modifierFlags) else { return }
+        guard !isEditing, drag == nil, preferences.zoomWheel.matches(event.modifierFlags) else { return }
         let step = ScreenshotPinGeometry.scaleStep(magnitude:magnitude)
         let old=window.convertToScreen(convert(imageRect,to:nil))
-        let resized = ScreenshotPinGeometry.resized(base:baseSize,old:old,mouse:NSEvent.mouseLocation,requestedScale:scalePercent+sign*step)
-        scalePercent = resized.scale;onFrameChange?(resized.frame)
+        let resized = ScreenshotPinGeometry.resized(base: baseSize, old: old, mouse: NSEvent.mouseLocation,
+            requestedScale: scalePercent + CGFloat(sign * step), minimumScale: minimumScale)
+        onFrameChange?(resized)
     }
     override func accessibilityChildren() -> [Any]? { closeButton.isHidden ? [] : [closeButton] }
     override func mouseDown(with event:NSEvent) {
+        guard !isEditing, let window else { return }
+        window.makeKey()
+        drag = nil
+        let local = convert(event.locationInWindow, from: nil)
+        if let handle = resizeHandle(at: local, modifiers: event.modifierFlags) {
+            drag = .resize(.init(handle: handle, frame: window.convertToScreen(convert(imageRect, to: nil)),
+                                 start: window.convertPoint(toScreen: event.locationInWindow)))
+            return
+        }
         let hadSelection = clearTextSelectionIfActive()
-        window?.makeKey();closeButton.isHidden = false
-        didStartWindowDrag = false
-        lastMouseDownEvent = event
         if !hadSelection, event.clickCount == 2, !event.modifierFlags.contains(.command) {
-            lastMouseDownEvent = nil
             onClose?()
+        } else {
+            drag = .move(event)
         }
     }
     override func mouseDragged(with event: NSEvent) {
-        guard !didStartWindowDrag, let startEvent = lastMouseDownEvent else { return }
-        didStartWindowDrag = true
-        lastMouseDownEvent = nil
-        window?.performDrag(with: startEvent)
+        guard let window, let drag else { return }
+        switch drag {
+        case .move(let start):
+            self.drag = nil
+            window.performDrag(with: start)
+        case .resize(let resize):
+            let point = window.convertPoint(toScreen: event.locationInWindow)
+            onFrameChange?(resize.resized(to: point, base: baseSize, minimumScale: minimumScale))
+            resize.handle.pinCursor.set()
+        }
     }
     override func mouseUp(with event: NSEvent) {
-        didStartWindowDrag = false
-        lastMouseDownEvent = nil
+        drag = nil
+        mouseMoved(with: event)
     }
     override func menu(for event:NSEvent)->NSMenu? {
         let menu=NSMenu();menu.autoenablesItems=false;menu.delegate=self
