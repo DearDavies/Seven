@@ -434,6 +434,9 @@ enum Design {
         static let confirmCardWidth: CGFloat = 232
         static let confirmButtonHeight: CGFloat = 26
         static let confirmButtonRadius: CGFloat = 7
+        static let popoverArrowWidth: CGFloat = 14
+        static let popoverArrowHeight: CGFloat = 7
+        static let popoverAnchorGap: CGFloat = 2
         static let confirmTitleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
         static let confirmButtonFont = NSFont.systemFont(ofSize: 12, weight: .medium)
         static let confirmSecondaryButtonFill = NSColor(srgbRed: 0.48, green: 0.48, blue: 0.52, alpha: 0.16)

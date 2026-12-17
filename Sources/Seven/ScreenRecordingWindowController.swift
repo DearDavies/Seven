@@ -685,28 +685,34 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private func positionOptionsPanel(card: ScreenRecordingOptionsCardView) {
         let size = card.preferredSize()
-        let gap = Design.Space.s
-        let area = visibleScreenFrame.insetBy(dx: gap, dy: gap)
+        let gap = Design.ScreenRecording.popoverAnchorGap
+        let edgeInset = Design.Space.s
+        let area = visibleScreenFrame.insetBy(dx: edgeInset, dy: edgeInset)
         let buttonScreenRect = toolbarPanel.convertToScreen(optionsButton.convert(optionsButton.bounds, to: nil))
         let preferredX = buttonScreenRect.midX - size.width / 2
-        let x = min(max(preferredX, area.minX), max(area.minX, area.maxX - size.width))
+        let x = min(max(preferredX, area.minX), max(area.minX, area.maxX - size.width)).rounded()
         let aboveY = toolbarPanel.frame.maxY + gap
         let belowY = toolbarPanel.frame.minY - gap - size.height
         let y: CGFloat
+        let arrowEdge: ScreenRecordingPopoverSurface.ArrowEdge
         if aboveY + size.height <= area.maxY {
             y = aboveY
+            arrowEdge = .bottom
         } else if belowY >= area.minY {
             y = belowY
+            arrowEdge = .top
         } else {
             y = min(max(aboveY, area.minY), max(area.minY, area.maxY - size.height))
+            arrowEdge = .bottom
         }
-        optionsPanel.setFrame(CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size), display: true)
+        card.updateArrow(edge: arrowEdge, centerX: buttonScreenRect.midX - x)
+        optionsPanel.setFrame(CGRect(origin: CGPoint(x: x, y: y.rounded()), size: size), display: true)
     }
 
     private func updateOptionsPanelShadow() {
-        guard isOptionsCardVisible, let content = optionsPanel.contentView else { return }
+        guard isOptionsCardVisible, let card = optionsCardView else { return }
         let bar = ScreenshotToolbarShadowBar(
-            frame: content.convert(content.bounds, to: nil),
+            frame: card.convert(card.shadowBodyFrame, to: nil),
             cornerRadius: Design.ScreenshotEditor.toolbarRadius
         )
         optionsPanel.updateToolbarShadow(bars: [bar])
@@ -1033,28 +1039,34 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
 
     private func positionConfirmPanel(card: ScreenRecordingConfirmCardView, anchor: NSView) {
         let size = card.preferredSize()
-        let gap = Design.Space.s
-        let area = visibleScreenFrame.insetBy(dx: gap, dy: gap)
+        let gap = Design.ScreenRecording.popoverAnchorGap
+        let edgeInset = Design.Space.s
+        let area = visibleScreenFrame.insetBy(dx: edgeInset, dy: edgeInset)
         let anchorScreenRect = toolbarPanel.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         let preferredX = anchorScreenRect.midX - size.width / 2
-        let x = min(max(preferredX, area.minX), max(area.minX, area.maxX - size.width))
+        let x = min(max(preferredX, area.minX), max(area.minX, area.maxX - size.width)).rounded()
         let aboveY = toolbarPanel.frame.maxY + gap
         let belowY = toolbarPanel.frame.minY - gap - size.height
         let y: CGFloat
+        let arrowEdge: ScreenRecordingPopoverSurface.ArrowEdge
         if aboveY + size.height <= area.maxY {
             y = aboveY
+            arrowEdge = .bottom
         } else if belowY >= area.minY {
             y = belowY
+            arrowEdge = .top
         } else {
             y = min(max(aboveY, area.minY), max(area.minY, area.maxY - size.height))
+            arrowEdge = .bottom
         }
-        confirmPanel.setFrame(CGRect(origin: CGPoint(x: x.rounded(), y: y.rounded()), size: size), display: true)
+        card.updateArrow(edge: arrowEdge, centerX: anchorScreenRect.midX - x)
+        confirmPanel.setFrame(CGRect(origin: CGPoint(x: x, y: y.rounded()), size: size), display: true)
     }
 
     private func updateConfirmPanelShadow() {
-        guard isConfirmCardVisible, let content = confirmPanel.contentView else { return }
+        guard isConfirmCardVisible, let card = confirmCardView else { return }
         let bar = ScreenshotToolbarShadowBar(
-            frame: content.convert(content.bounds, to: nil),
+            frame: card.convert(card.shadowBodyFrame, to: nil),
             cornerRadius: Design.ScreenshotEditor.toolbarRadius
         )
         confirmPanel.updateToolbarShadow(bars: [bar])

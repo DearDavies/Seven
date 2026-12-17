@@ -126,7 +126,138 @@ final class ScreenRecordingOptionSwitch: NSControl, ThemeApplying {
     }
 }
 
-/// Floating pre-record options card styled identically to ScreenshotToolbarSurface (same radius, fill, and soft shadow).
+/// Unified popover surface matching ScreenshotToolbarSurface fill & hairline border with a seamless pointer arrow.
+@MainActor
+final class ScreenRecordingPopoverSurface: ThemedDrawingView {
+    enum ArrowEdge {
+        case bottom
+        case top
+    }
+
+    let cornerRadius: CGFloat
+    var arrowEdge: ArrowEdge = .bottom { didSet { if arrowEdge != oldValue { needsDisplay = true } } }
+    var arrowCenterX: CGFloat = 0 { didSet { if abs(arrowCenterX - oldValue) > 0.25 { needsDisplay = true } } }
+
+    var bodyRect: CGRect {
+        let h = Design.ScreenRecording.popoverArrowHeight
+        switch arrowEdge {
+        case .bottom:
+            return CGRect(x: 0, y: h, width: bounds.width, height: max(0, bounds.height - h))
+        case .top:
+            return CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - h))
+        }
+    }
+
+    init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let fillPath = makePopoverPath(inset: 0)
+        theme.surfaceRaised.setFill()
+        fillPath.fill()
+
+        let strokeWidth = 1 / (window?.backingScaleFactor ?? 1)
+        let strokePath = makePopoverPath(inset: strokeWidth / 2)
+        theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
+        strokePath.lineWidth = strokeWidth
+        strokePath.lineJoinStyle = .round
+        strokePath.stroke()
+    }
+
+    private func makePopoverPath(inset: CGFloat) -> NSBezierPath {
+        let halfArrowW = Design.ScreenRecording.popoverArrowWidth / 2
+        let body = bodyRect.insetBy(dx: inset, dy: inset)
+        let r = min(max(0, cornerRadius - inset), min(body.width, body.height) / 2)
+        let minTipX = body.minX + r + halfArrowW + 2
+        let maxTipX = body.maxX - r - halfArrowW - 2
+        let fallbackX = body.midX
+        let tipX = maxTipX >= minTipX ? min(max(arrowCenterX, minTipX), maxTipX) : fallbackX
+        let leftBaseX = tipX - halfArrowW
+        let rightBaseX = tipX + halfArrowW
+
+        let path = NSBezierPath()
+        // Start at top-left after corner radius, trace clockwise in unflipped AppKit coords (y up).
+        path.move(to: CGPoint(x: body.minX + r, y: body.maxY))
+
+        if arrowEdge == .top {
+            let tipY = bounds.maxY - inset
+            path.line(to: CGPoint(x: leftBaseX, y: body.maxY))
+            path.curve(
+                to: CGPoint(x: tipX, y: tipY),
+                controlPoint1: CGPoint(x: leftBaseX + halfArrowW * 0.42, y: body.maxY),
+                controlPoint2: CGPoint(x: tipX - 2, y: tipY)
+            )
+            path.curve(
+                to: CGPoint(x: rightBaseX, y: body.maxY),
+                controlPoint1: CGPoint(x: tipX + 2, y: tipY),
+                controlPoint2: CGPoint(x: rightBaseX - halfArrowW * 0.42, y: body.maxY)
+            )
+        }
+
+        // Top edge to top-right corner.
+        path.line(to: CGPoint(x: body.maxX - r, y: body.maxY))
+        path.appendArc(
+            withCenter: CGPoint(x: body.maxX - r, y: body.maxY - r),
+            radius: r,
+            startAngle: 90,
+            endAngle: 0,
+            clockwise: true
+        )
+
+        // Right edge to bottom-right corner.
+        path.line(to: CGPoint(x: body.maxX, y: body.minY + r))
+        path.appendArc(
+            withCenter: CGPoint(x: body.maxX - r, y: body.minY + r),
+            radius: r,
+            startAngle: 0,
+            endAngle: 270,
+            clockwise: true
+        )
+
+        if arrowEdge == .bottom {
+            let tipY = bounds.minY + inset
+            path.line(to: CGPoint(x: rightBaseX, y: body.minY))
+            path.curve(
+                to: CGPoint(x: tipX, y: tipY),
+                controlPoint1: CGPoint(x: rightBaseX - halfArrowW * 0.42, y: body.minY),
+                controlPoint2: CGPoint(x: tipX + 2, y: tipY)
+            )
+            path.curve(
+                to: CGPoint(x: leftBaseX, y: body.minY),
+                controlPoint1: CGPoint(x: tipX - 2, y: tipY),
+                controlPoint2: CGPoint(x: leftBaseX + halfArrowW * 0.42, y: body.minY)
+            )
+        }
+
+        // Bottom edge to bottom-left corner.
+        path.line(to: CGPoint(x: body.minX + r, y: body.minY))
+        path.appendArc(
+            withCenter: CGPoint(x: body.minX + r, y: body.minY + r),
+            radius: r,
+            startAngle: 270,
+            endAngle: 180,
+            clockwise: true
+        )
+
+        // Left edge back to top-left corner.
+        path.line(to: CGPoint(x: body.minX, y: body.maxY - r))
+        path.appendArc(
+            withCenter: CGPoint(x: body.minX + r, y: body.maxY - r),
+            radius: r,
+            startAngle: 180,
+            endAngle: 90,
+            clockwise: true
+        )
+        path.close()
+        return path
+    }
+}
+
+/// Floating pre-record options card styled identically to ScreenshotToolbarSurface with a seamless pointer arrow.
 @MainActor
 final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
     struct State: Equatable {
@@ -147,8 +278,12 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
     private var state: State
     private var palette = ThemePalette.system
 
-    private let surface = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
+    private let surface = ScreenRecordingPopoverSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
     private let stack = NSStackView()
+    private var topStackConstraint: NSLayoutConstraint?
+    private var bottomStackConstraint: NSLayoutConstraint?
+
+    var shadowBodyFrame: CGRect { surface.bodyRect }
 
     private let audioHeader = NSTextField(labelWithString: "")
     private let systemAudioLabel = NSTextField(labelWithString: "")
@@ -252,17 +387,31 @@ final class ScreenRecordingOptionsCardView: NSView, ThemeApplying {
         stack.addArrangedSubview(countdownSection)
 
         let inset = Design.ScreenRecording.optionsCardInset
+        let arrowH = Design.ScreenRecording.popoverArrowHeight
+        let top = stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: inset)
+        let bottom = stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -(inset + arrowH))
+        topStackConstraint = top
+        bottomStackConstraint = bottom
         NSLayoutConstraint.activate([
             surface.topAnchor.constraint(equalTo: topAnchor),
             surface.bottomAnchor.constraint(equalTo: bottomAnchor),
             surface.leadingAnchor.constraint(equalTo: leadingAnchor),
             surface.trailingAnchor.constraint(equalTo: trailingAnchor),
             surface.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.optionsCardWidth),
-            stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: inset),
-            stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -inset),
+            top,
+            bottom,
             stack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: inset),
             stack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset)
         ])
+    }
+
+    func updateArrow(edge: ScreenRecordingPopoverSurface.ArrowEdge, centerX: CGFloat) {
+        let inset = Design.ScreenRecording.optionsCardInset
+        let arrowH = Design.ScreenRecording.popoverArrowHeight
+        surface.arrowEdge = edge
+        surface.arrowCenterX = centerX
+        topStackConstraint?.constant = edge == .top ? inset + arrowH : inset
+        bottomStackConstraint?.constant = edge == .bottom ? -(inset + arrowH) : -inset
     }
 
     func update(state: State) {
@@ -377,11 +526,15 @@ final class ScreenRecordingConfirmCardView: NSView, ThemeApplying {
     var onConfirm: (() -> Void)?
 
     private var palette = ThemePalette.system
-    private let surface = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
+    private let surface = ScreenRecordingPopoverSurface(cornerRadius: Design.ScreenshotEditor.toolbarRadius)
     private let titleLabel = NSTextField(wrappingLabelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     private let continueButton = ScreenRecordingConfirmActionButton(destructive: false)
     private let confirmButton = ScreenRecordingConfirmActionButton(destructive: true)
+    private var topStackConstraint: NSLayoutConstraint?
+    private var bottomStackConstraint: NSLayoutConstraint?
+
+    var shadowBodyFrame: CGRect { surface.bodyRect }
 
     private let contentWidth: CGFloat
 
@@ -445,19 +598,33 @@ final class ScreenRecordingConfirmCardView: NSView, ThemeApplying {
         surface.addSubview(stack)
 
         let inset = Design.ScreenRecording.optionsCardInset
+        let arrowH = Design.ScreenRecording.popoverArrowHeight
+        let top = stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: inset)
+        let bottom = stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -(inset + arrowH))
+        topStackConstraint = top
+        bottomStackConstraint = bottom
         NSLayoutConstraint.activate([
             surface.topAnchor.constraint(equalTo: topAnchor),
             surface.bottomAnchor.constraint(equalTo: bottomAnchor),
             surface.leadingAnchor.constraint(equalTo: leadingAnchor),
             surface.trailingAnchor.constraint(equalTo: trailingAnchor),
             surface.widthAnchor.constraint(equalToConstant: Design.ScreenRecording.confirmCardWidth),
-            stack.topAnchor.constraint(equalTo: surface.topAnchor, constant: inset),
-            stack.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -inset),
+            top,
+            bottom,
             stack.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: inset),
             stack.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -inset),
             titleLabel.widthAnchor.constraint(equalToConstant: contentWidth),
             messageLabel.widthAnchor.constraint(equalToConstant: contentWidth)
         ])
+    }
+
+    func updateArrow(edge: ScreenRecordingPopoverSurface.ArrowEdge, centerX: CGFloat) {
+        let inset = Design.ScreenRecording.optionsCardInset
+        let arrowH = Design.ScreenRecording.popoverArrowHeight
+        surface.arrowEdge = edge
+        surface.arrowCenterX = centerX
+        topStackConstraint?.constant = edge == .top ? inset + arrowH : inset
+        bottomStackConstraint?.constant = edge == .bottom ? -(inset + arrowH) : -inset
     }
 }
 
