@@ -229,8 +229,8 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
         return preferred.compactMap { $0 }.first(where: windows.contains) ?? windows.first
     }
 
-    nonisolated private static func minimizedWindow(of pid: pid_t, within budget: Duration) -> ScreenshotRestorableWindow? {
-        let end = ContinuousClock.now + budget
+    nonisolated private static func minimizedWindow(of pid: pid_t,
+                                                    until end: ContinuousClock.Instant) -> ScreenshotRestorableWindow? {
         let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, 0.15)
         func element(_ value: CFTypeRef?) -> ScreenshotRestorableWindow? {
@@ -238,15 +238,14 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
             return ScreenshotRestorableWindow(element: unsafeBitCast(value, to: AXUIElement.self))
         }
         func attribute(_ name: String) -> CFTypeRef? {
+            guard ContinuousClock.now < end else { return nil }
             var value: CFTypeRef?
             return AXUIElementCopyAttributeValue(application, name as CFString, &value) == .success ? value : nil
         }
-        var windows: [ScreenshotRestorableWindow]?
-        if let list = attribute(kAXWindowsAttribute), CFGetTypeID(list) == CFArrayGetTypeID() {
-            let items = (list as? [AnyObject]) ?? []
-            let elements = items.compactMap { element($0) }
-            windows = elements.count == items.count ? elements : nil
-        }
+        guard let list = attribute(kAXWindowsAttribute), CFGetTypeID(list) == CFArrayGetTypeID() else { return nil }
+        let items = (list as? [AnyObject]) ?? []
+        let windows = items.compactMap { element($0) }
+        guard !windows.isEmpty, windows.count == items.count else { return nil }
         return minimizedWindowToRestore(
             preferred: [element(attribute(kAXFocusedWindowAttribute)), element(attribute(kAXMainWindowAttribute))],
             windows: windows
@@ -290,8 +289,9 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
              },
              sendPaste: { NativeCommandEvent.post(keyCode: UInt16(kVK_ANSI_V), to: $0) },
              findMinimizedWindow: { pid, budget in
+                 let end = ContinuousClock.now + budget
                  guard NSRunningApplication(processIdentifier: pid)?.isHidden == false else { return nil }
-                 return await Task.detached(priority: .userInitiated) { minimizedWindow(of: pid, within: budget) }.value
+                 return await Task.detached(priority: .userInitiated) { minimizedWindow(of: pid, until: end) }.value
              },
              restoreWindow: { window in
                  await Task.detached(priority: .userInitiated) { restore(window) }.value
