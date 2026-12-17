@@ -108,6 +108,8 @@ private extension FrozenSelectionHandle {
         window.hasShadow = false; window.level = NSWindow.Level(rawValue: 25)
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.isMovableByWindowBackground = false
+        // Explicitly include fully transparent pixels in window-server hit testing for the resize margin.
+        window.ignoresMouseEvents = false
         window.acceptsMouseMovedEvents = true
         let view = ScreenshotPinnedImageView(image: image, preferences: preferences, toolbarPreferences:self.toolbarPreferences,closeShortcut:self.closeShortcut,closeAllShortcut:self.closeAllShortcut, analyzer: imageAnalyzer, textClipboardWriter: textClipboardWriter)
         view.autoresizingMask = [.width, .height]; window.contentView = view
@@ -129,7 +131,7 @@ private extension FrozenSelectionHandle {
         }
         view.onCopy = { [weak self] in self?.copyImage() }
         view.onSave = { [weak self] in self?.saveImage() }
-        view.onFrameChange = { [weak self] frame in self?.setContentFrame(frame) }
+        view.onFrameChange = { [weak self] frame in self?.setZoomedFrame(frame) }
         view.onShadowChanged = { [weak self] in self?.updateShadow() }
         view.onOCR = { [weak self] in guard let self else{return};self.onOCR?(self.currentImage) }
         view.onClose = { [weak self] in self?.close() }
@@ -200,6 +202,16 @@ private extension FrozenSelectionHandle {
     var contentFrame:CGRect {
         guard let window,let view=window.contentView as? ScreenshotPinnedImageView else{return .zero}
         return window.convertToScreen(view.convert(view.imageRect,to:nil))
+    }
+    private func setZoomedFrame(_ frame: CGRect) {
+        // Only snap at actual size. Fractional zoom steps must retain their size and anchor.
+        let base = originalImage.size
+        guard abs(ScreenshotPinGeometry.scalePercent(frame.size, base: base) - 100) < 1e-8 else {
+            setContentFrame(frame)
+            return
+        }
+        let aligned = ScreenshotPinGeometry.aligned(frame, scale: window?.backingScaleFactor ?? 1)
+        setContentFrame(CGRect(origin: aligned.origin, size: base))
     }
     private func setContentFrame(_ frame:CGRect) {
         guard let window,let view=window.contentView as? ScreenshotPinnedImageView else{return}
@@ -292,6 +304,7 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
     var isEditing=false {
         didSet {
             closeButton.isHidden=true
+            window?.ignoresMouseEvents = isEditing
             if isEditing {
                 drag = nil
                 cancelTextAnalysis(clearingResult: false)
@@ -584,7 +597,9 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
         mouseMoved(with: event)
     }
     override func mouseMoved(with event: NSEvent) {
-        let inside = !isEditing && imageRect.contains(convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        let overButton = !closeButton.isHidden && closeButton.frame.contains(point)
+        let inside = !isEditing && (imageRect.contains(point) || overButton)
         if inside && closeButton.isHidden {
             closeButton.isHidden = false
             hasHoveredForAnalysis = true

@@ -97,6 +97,80 @@ final class ScreenshotPinTests: XCTestCase {
         XCTAssertEqual(controller.contentFrame, resized)
     }
 
+    @MainActor func testTransparentResizeBandReceivesWindowServerHits() async throws {
+        let controller = ScreenshotPinWindowController(image: image(), preferences: .init(allowsTextSelection: false))
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        window.orderFrontRegardless()
+        window.displayIfNeeded()
+        let rect = controller.contentFrame
+        func hitsPin(_ point: CGPoint) -> Bool {
+            NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == window.windowNumber
+        }
+        // Let the window server receive the rendered surface before probing its transparent margin.
+        try await Task.sleep(for: .milliseconds(100))
+        guard hitsPin(CGPoint(x: rect.midX, y: rect.midY)) else {
+            throw XCTSkip("The test pin is not frontmost on this display.")
+        }
+        XCTAssertTrue(hitsPin(CGPoint(x: rect.maxX + 2, y: rect.midY)))
+        XCTAssertTrue(hitsPin(CGPoint(x: rect.minX - 2, y: rect.minY - 2)))
+        XCTAssertFalse(hitsPin(CGPoint(x: rect.maxX + 6, y: rect.midY)))
+
+        let view = try XCTUnwrap(window.contentView as? ScreenshotPinnedImageView)
+        view.isEditing = true
+        window.displayIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(hitsPin(CGPoint(x: rect.midX, y: rect.midY)))
+        view.isEditing = false
+        view.onFrameChange?(rect.insetBy(dx: -20, dy: -15))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(hitsPin(CGPoint(x: controller.contentFrame.maxX + 2, y: rect.midY)))
+    }
+
+    @MainActor func testZoomBackToActualSizeAlignsOriginAfterAnchorChange() throws {
+        let controller = ScreenshotPinWindowController(image: image(), preferences: .init(allowsTextSelection: false))
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let view = try XCTUnwrap(window.contentView as? ScreenshotPinnedImageView)
+        let original = controller.contentFrame
+        let zoom = try XCTUnwrap(view.onFrameChange)
+        func apply(_ percent: CGFloat, offset: CGFloat) {
+            zoom(ScreenshotPinGeometry.resized(base: original.size, old: controller.contentFrame,
+                mouse: CGPoint(x: original.minX + offset, y: original.minY + offset),
+                requestedScale: percent, minimumScale: 50))
+        }
+        apply(101, offset: 20)
+        XCTAssertEqual(controller.contentFrame.width, 121.2, accuracy: 0.0001)
+        apply(100, offset: 40)
+        XCTAssertEqual(controller.contentFrame.size, original.size)
+        for origin in [controller.contentFrame.minX, controller.contentFrame.minY] {
+            let pixel = origin * window.backingScaleFactor
+            XCTAssertEqual(pixel, pixel.rounded(), accuracy: 0.0001)
+        }
+    }
+
+    @MainActor func testSmallPinKeepsVisibleCloseButtonHittableBeyondImage() throws {
+        let small = image()
+        small.size = CGSize(width: 20, height: 15)
+        let controller = ScreenshotPinWindowController(image: small, preferences: .init(allowsTextSelection: false))
+        defer { controller.close() }
+        let view = try XCTUnwrap(controller.window?.contentView as? ScreenshotPinnedImageView)
+        let rect = view.imageRect
+        let inside = CGPoint(x: rect.midX, y: rect.midY)
+        let overhang = CGPoint(x: rect.maxX + 1, y: rect.maxY - 14)
+        func hover(_ point: CGPoint) throws {
+            view.mouseMoved(with: try event(.mouseMoved, at: view.convert(point, to: nil)))
+        }
+        try hover(overhang)
+        XCTAssertNotNil(view.resizeHandle(at: overhang, modifiers: []))
+        try hover(inside)
+        view.layoutSubtreeIfNeeded()
+        try hover(overhang)
+        let target = try XCTUnwrap(view.hitTest(view.convert(overhang, to: view.superview)) as? NSButton)
+        target.performClick(nil)
+        XCTAssertTrue(controller.isClosed)
+    }
+
     @MainActor private func image() -> NSImage {
         let source = NSImage(size:NSSize(width:120,height:90));source.lockFocus()
         ThemePalette.system.accent.setFill();CGRect(x:0,y:0,width:120,height:90).fill();source.unlockFocus()
