@@ -118,7 +118,7 @@ enum ScreenRecordingSparseGIF {
                 return nil
             }
 
-            let clampedDelay = max(0.02, min(4.0, frame.delaySeconds))
+            let clampedDelay = max(0.02, frame.delaySeconds)
             let frameProps: [CFString: Any] = [
                 kCGImagePropertyGIFDictionary: [
                     kCGImagePropertyGIFDelayTime: clampedDelay,

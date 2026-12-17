@@ -174,6 +174,35 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertLessThanOrEqual(max(firstFrame.width, firstFrame.height), ScreenRecordingGIFQuality.light.maxLongSidePixels)
     }
 
+    func testGIFPreservesOneMinuteOfMotionAndStaticHolds() async throws {
+        let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let size = CGSize(width: 48, height: 32)
+        for still in [false, true] {
+            let url = workspace.appending(path: still ? "still.mp4" : "motion.mp4")
+            let fps = 15
+            try await Self.writeSyntheticMP4(to: url, width: 48, height: 32, frameCount: still ? 2 : fps * 60,
+                                             fps: Int32(fps), frameStep: still ? 450 : 1)
+            let clip = ScreenRecordingClip(
+                fileURL: url, workspaceDirectory: workspace, pixelSize: size, seconds: 60,
+                hasAudio: false, targetFormat: .gif, captureRect: CGRect(origin: .zero, size: size),
+                screenFrame: CGRect(origin: .zero, size: size)
+            )
+            let request = ScreenRecordingExportRequest(format: .gif, trim: .full(seconds: 60), gifQuality: .standard)
+            let artifact = try await ScreenRecordingExporter.export(clip: clip, request: request)
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(artifact.url as CFURL, nil))
+            let count = CGImageSourceGetCount(source)
+            XCTAssertLessThanOrEqual(count, ScreenRecordingSparseGIF.maximumFrameCount)
+            var duration = 0.0
+            for index in 0..<count {
+                let props = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any])
+                let gif = try XCTUnwrap(props[kCGImagePropertyGIFDictionary] as? [CFString: Any])
+                duration += try XCTUnwrap(gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+            }
+            XCTAssertEqual(duration, 60, accuracy: 0.01, still ? "Static hold" : "Motion")
+        }
+    }
+
     func testUniqueFileURLAppendsNumericSuffixWhenFileExists() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "SevenTests-Save-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -944,7 +973,7 @@ final class ScreenRecordingTests: XCTestCase {
         )
     }
 
-    private static func writeSyntheticMP4(to url: URL, width: Int, height: Int, frameCount: Int, fps: Int32) async throws {
+    private static func writeSyntheticMP4(to url: URL, width: Int, height: Int, frameCount: Int, fps: Int32, frameStep: Int = 1) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -977,7 +1006,7 @@ final class ScreenRecordingTests: XCTestCase {
                 memset(base, Int32(shade), bytesPerRow * height)
             }
             CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
-            let pts = CMTime(value: CMTimeValue(index), timescale: fps)
+            let pts = CMTime(value: CMTimeValue(index * frameStep), timescale: fps)
             XCTAssertTrue(adaptor.append(pixelBuffer, withPresentationTime: pts))
         }
 

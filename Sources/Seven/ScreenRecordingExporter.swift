@@ -372,10 +372,12 @@ enum ScreenRecordingExporter {
         let targetHeight = max(2, Int(targetSize.height.rounded()))
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let ciContext = CIContext(options: [.workingColorSpace: colorSpace, .useSoftwareRenderer: false])
-        let minStep = 1.0 / max(1, fps)
-
+        let start = CMTimeGetSeconds(timeRange.start)
+        // Round absolute boundaries to GIF centiseconds so fractional frame delays cannot accumulate drift.
+        let totalTicks = Int((CMTimeGetSeconds(timeRange.duration) * 100).rounded())
         var frames: [ScreenRecordingSparseGIF.RasterFrame] = []
-        var lastTimestamp: Double?
+        var lastSlot = -1
+        var frameStart = 0
 
         while reader.status == .reading && frames.count < ScreenRecordingSparseGIF.maximumFrameCount {
             if Task.isCancelled {
@@ -385,9 +387,10 @@ enum ScreenRecordingExporter {
             guard let sample = trackOutput.copyNextSampleBuffer() else { break }
             let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
             guard pts.isFinite else { continue }
-            if let last = lastTimestamp, (pts - last) < (minStep * 0.85) {
-                continue
-            }
+            let offset = max(0, pts - start)
+            let slot = Int((offset * fps + 0.000001).rounded(.down))
+            let tick = Int((offset * 100).rounded())
+            guard slot > lastSlot, frames.isEmpty || (tick >= frameStart + 2 && tick <= totalTicks - 2) else { continue }
             guard let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else { continue }
             let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
             guard let sourceImage = ciContext.createCGImage(ciImage, from: ciImage.extent),
@@ -395,27 +398,22 @@ enum ScreenRecordingExporter {
                       sourceImage, width: targetWidth, height: targetHeight, colorSpace: colorSpace
                   ) else { continue }
 
-            let delta = lastTimestamp.map { max(minStep, pts - $0) } ?? minStep
-            if var previous = frames.last {
-                previous.delaySeconds = delta
-                // Merge consecutive identical frames into one longer frame to save GIF bytes.
-                if ScreenRecordingSparseGIF.changedRect(
+            lastSlot = slot
+            if let previous = frames.last {
+                // A repeated sample extends the same hold. Only a visual change starts a new delay.
+                guard ScreenRecordingSparseGIF.changedRect(
                     current: rgba, previous: previous.rgba, width: targetWidth, height: targetHeight
-                ) == nil {
-                    frames[frames.count - 1].delaySeconds += minStep
-                    lastTimestamp = pts
-                    continue
-                }
-                frames[frames.count - 1] = previous
+                ) != nil else { continue }
+                frames[frames.count - 1].delaySeconds = Double(tick - frameStart) / 100
+                frameStart = tick
             }
             frames.append(ScreenRecordingSparseGIF.RasterFrame(
                 image: scaled,
                 rgba: rgba,
                 width: targetWidth,
                 height: targetHeight,
-                delaySeconds: minStep
+                delaySeconds: Double(totalTicks - frameStart) / 100
             ))
-            lastTimestamp = pts
         }
 
         if Task.isCancelled {
@@ -423,13 +421,6 @@ enum ScreenRecordingExporter {
             throw CancellationError()
         }
         guard !frames.isEmpty else { throw ScreenRecordingError.exportFailed }
-
-        if let tailTime = lastTimestamp {
-            let clipEnd = CMTimeGetSeconds(CMTimeRangeGetEnd(timeRange))
-            if clipEnd.isFinite && clipEnd > tailTime {
-                frames[frames.count - 1].delaySeconds = max(minStep, clipEnd - tailTime)
-            }
-        }
 
         // Prefer differential-rectangle GIF encoding; fall back to full-frame ImageIO if needed.
         if let sparseData = ScreenRecordingSparseGIF.encode(frames) {
@@ -450,7 +441,7 @@ enum ScreenRecordingExporter {
                 try? FileManager.default.removeItem(at: outputURL)
                 throw CancellationError()
             }
-            let delay = max(0.02, min(4.0, frame.delaySeconds))
+            let delay = max(0.02, frame.delaySeconds)
             let props: [CFString: Any] = [
                 kCGImagePropertyGIFDictionary: [
                     kCGImagePropertyGIFDelayTime: delay,
