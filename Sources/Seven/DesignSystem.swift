@@ -465,12 +465,13 @@ enum Design {
         static let previewHeaderHeight: CGFloat = 30
         static let previewConsolePaddingTop: CGFloat = 6
         static let previewConsolePaddingBottom: CGFloat = 8
-        static let previewConsoleSpacing: CGFloat = 8
+        static let previewConsoleSpacing: CGFloat = 6
         static let previewActionBarHeight: CGFloat = 30
         static let previewQualityButtonHeight: CGFloat = 26
-        static let previewQualityButtonInset: CGFloat = 8
-        static let previewPlayButtonLightFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.05)
-        static let previewPlayButtonDarkFill = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.08)
+        static let previewMenuInset = Space.s
+        static let trimSurfaceRadius: CGFloat = 10
+        static let trimSurfaceHeight: CGFloat = 42
+        static let trimSurfaceGap = Space.xxs
         static let trimBarHeight: CGFloat = 38
         static let trimTrackHeight: CGFloat = 34
         static let trimHandleWidth: CGFloat = 12

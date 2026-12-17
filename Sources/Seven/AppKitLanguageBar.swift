@@ -168,6 +168,7 @@ private final class ClosureMenuItem: NSMenuItem {
 final class LanguageMenuButton: NSButton, ThemeApplying {
     enum NoteStyle { case secondary, matchingTitle }
     private let noteStyle: NoteStyle
+    private let isSecondary: Bool
     private var palette = ThemePalette.system
     var menuProvider: (() -> NSMenu)?
     var showsChevron = true { didSet { if oldValue != showsChevron { updateTitle() } } }
@@ -182,7 +183,8 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     private var isPressed = false { didSet { updateFill(animated: true) } }
     private var hoverArea: NSTrackingArea?
 
-    init(accessibilityLabel: String, noteStyle: NoteStyle = .secondary) {
+    init(accessibilityLabel: String, noteStyle: NoteStyle = .secondary, isSecondary: Bool = false) {
+        self.isSecondary = isSecondary
         self.noteStyle = noteStyle
         super.init(frame: .zero)
         wantsLayer = true
@@ -220,9 +222,10 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     }
 
     private func updateTitle() {
-        let ink = isEnabled ? palette.ink : palette.disabledInk
+        let titleFont = isSecondary ? Design.Text.body.nsFont : Design.Text.title.nsFont
+        let ink = isEnabled ? (isSecondary ? palette.inkSecondary : palette.ink) : palette.disabledInk
         let title = NSMutableAttributedString(string: label.name, attributes: [
-            .font: Design.Text.title.nsFont, .foregroundColor: ink
+            .font: titleFont, .foregroundColor: ink
         ])
         if let note = label.note {
             let matchesTitle = noteStyle == .matchingTitle
@@ -233,7 +236,7 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
         }
         if showsChevron {
             title.append(NSAttributedString(string: " "))
-            title.append(Self.chevron(alignedTo: Design.Text.title.nsFont, ink: ink))
+            title.append(Self.chevron(alignedTo: titleFont, ink: ink))
         }
         attributedTitle = title
         setAccessibilityValue(label.note.map { "\(label.name)，\($0)" } ?? label.name)

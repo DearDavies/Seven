@@ -47,7 +47,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let consoleSurface = NSView()
     private let cardOutline = ScreenRecordingPreviewCardOutlineView()
 
-    private let speedButton = LanguageMenuButton(accessibilityLabel: "")
+    private let speedButton = LanguageMenuButton(accessibilityLabel: "", isSecondary: true)
     private let fileSizeLabel = NSTextField(labelWithString: "")
     private let sizeSpinner = NSProgressIndicator()
     private let trimInfoLabel = NSTextField(labelWithString: "")
@@ -211,8 +211,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let visible = screen?.visibleFrame ?? clip.screenFrame
         let nonVideoHeight = Design.ScreenRecording.previewHeaderHeight + Design.ScreenRecording.previewConsolePaddingTop
             + Design.ScreenRecording.trimMetaRowHeight
-            + Design.Space.xs
-            + Design.ScreenRecording.trimBarHeight
+            + Design.ScreenRecording.trimSurfaceGap
+            + Design.ScreenRecording.trimSurfaceHeight
             + Design.ScreenRecording.previewConsoleSpacing
             + Design.ScreenRecording.previewActionBarHeight
             + Design.ScreenRecording.previewConsolePaddingBottom
@@ -287,7 +287,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let padBottom = Design.ScreenRecording.previewConsolePaddingBottom
 
         // The speed menu remains available while the size estimate changes.
-        speedButton.horizontalContentInset = Design.Space.xs
+        speedButton.horizontalContentInset = Design.ScreenRecording.previewMenuInset
         speedButton.menuProvider = { [weak self] in self?.buildSpeedMenu() ?? NSMenu() }
         let metaSpacer = NSView()
         metaSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -321,14 +321,13 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             self?.seek(to: seconds)
         }
 
-        let trimRow = NSStackView(views: [playButton, trimBar])
-        trimRow.orientation = .horizontal
-        trimRow.alignment = .centerY
-        trimRow.spacing = Design.Space.s
+        let trimRow = ScreenRecordingTrimSurface()
         trimRow.translatesAutoresizingMaskIntoConstraints = false
+        trimRow.addSubview(playButton)
+        trimRow.addSubview(trimBar)
 
         // Row 3: A single quality menu for the recorded format, followed by delivery actions.
-        qualityButton.horizontalContentInset = Design.ScreenRecording.previewQualityButtonInset
+        qualityButton.horizontalContentInset = Design.ScreenRecording.previewMenuInset
         qualityButton.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewQualityButtonHeight).isActive = true
         qualityButton.menuProvider = { [weak self] in self?.buildQualityMenu() ?? NSMenu() }
 
@@ -370,13 +369,18 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             speedButton.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimMetaRowHeight),
             metaRow.topAnchor.constraint(equalTo: consoleSurface.topAnchor, constant: padTop),
             metaRow.leadingAnchor.constraint(equalTo: consoleSurface.leadingAnchor, constant: padH),
-            metaRow.trailingAnchor.constraint(equalTo: consoleSurface.trailingAnchor, constant: -padH),
+            metaRow.trailingAnchor.constraint(equalTo: consoleSurface.trailingAnchor, constant: -padH - Design.ScreenRecording.previewMenuInset),
             metaRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimMetaRowHeight),
 
-            trimRow.topAnchor.constraint(equalTo: metaRow.bottomAnchor, constant: Design.Space.xs),
+            trimRow.topAnchor.constraint(equalTo: metaRow.bottomAnchor, constant: Design.ScreenRecording.trimSurfaceGap),
             trimRow.leadingAnchor.constraint(equalTo: consoleSurface.leadingAnchor, constant: padH),
             trimRow.trailingAnchor.constraint(equalTo: consoleSurface.trailingAnchor, constant: -padH),
-            trimRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight),
+            trimRow.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimSurfaceHeight),
+            playButton.leadingAnchor.constraint(equalTo: trimRow.leadingAnchor),
+            playButton.centerYAnchor.constraint(equalTo: trimRow.centerYAnchor),
+            trimBar.leadingAnchor.constraint(equalTo: playButton.trailingAnchor, constant: Design.Space.xs),
+            trimBar.trailingAnchor.constraint(equalTo: trimRow.trailingAnchor, constant: -Design.Space.xs),
+            trimBar.centerYAnchor.constraint(equalTo: trimRow.centerYAnchor),
             trimBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight),
 
             actionBar.topAnchor.constraint(equalTo: trimRow.bottomAnchor, constant: Design.ScreenRecording.previewConsoleSpacing),
@@ -615,7 +619,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     private func updateMetadataDisplay(artifact: ScreenRecordingExportArtifact?, loading: Bool) {
-        trimInfoLabel.stringValue = ScreenRecordingFormatting.preciseClockText(seconds: trim.length)
+        trimInfoLabel.stringValue = ScreenRecordingFormatting.previewDurationText(seconds: trim.length)
         if !loading, let artifact, artifact.request == currentRequest {
             let pixels = artifact.pixelSize
             fileSizeLabel.stringValue = L10n.format(
@@ -903,7 +907,17 @@ private final class ScreenRecordingPreviewCardOutlineView: ThemedDrawingView {
     }
 }
 
-/// Play/pause control with subtle rounded backing and macOS 14+ SF Symbol `.replace` morph transitions.
+/// Shared background behind both controls, outside the video viewport.
+@MainActor
+private final class ScreenRecordingTrimSurface: ThemedDrawingView {
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = Design.ScreenRecording.trimSurfaceRadius
+        theme.segmentFill.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+    }
+}
+
+/// Play/pause control with a momentary highlight and SF Symbol transitions.
 @MainActor
 private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
     var onToggle: (() -> Void)?
@@ -992,12 +1006,8 @@ private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard isEnabled else { return }
-        let baseFill = palette.variant == .dark
-            ? Design.ScreenRecording.previewPlayButtonDarkFill
-            : Design.ScreenRecording.previewPlayButtonLightFill
-        let fill: NSColor = isPressed ? palette.toolbarPressedFill : (isHovering ? palette.toolbarHoverFill : baseFill)
-        fill.setFill()
+        guard isEnabled, isPressed || isHovering else { return }
+        (isPressed ? palette.toolbarPressedFill : palette.toolbarHoverFill).setFill()
         NSBezierPath(
             roundedRect: bounds,
             xRadius: Design.ScreenshotEditor.toolbarButtonRadius,

@@ -812,6 +812,7 @@
 "screenRecording.speedValue" = "速度 %@";
 "screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
 "screenRecording.playbackSpeed" = "播放速度";
+"screenRecording.underOneSecond" = "< 1秒";
 "screenRecording.selectedDuration" = "所选时长";
 "screenRecording.previewTitle" = "录屏预览";
 "screenRecording.start" = "开始录制";

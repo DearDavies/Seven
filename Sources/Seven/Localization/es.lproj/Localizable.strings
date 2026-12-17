@@ -812,6 +812,7 @@
 "screenRecording.speedValue" = "Velocidad %@";
 "screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
 "screenRecording.playbackSpeed" = "Velocidad de reproducción";
+"screenRecording.underOneSecond" = "< 1 s";
 "screenRecording.selectedDuration" = "Duración de la selección";
 "screenRecording.previewTitle" = "Vista previa de grabación";
 "screenRecording.start" = "Iniciar grabación";

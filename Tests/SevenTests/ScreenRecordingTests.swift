@@ -1006,18 +1006,29 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(snapshot.videoFrame.minY, snapshot.consoleFrame.maxY)
     }
 
+    func testPreviewDurationRoundsAtSecondAndMinuteBoundaries() {
+        XCTAssertEqual(ScreenRecordingFormatting.previewDurationText(seconds: 0.25), L10n.text("screenRecording.underOneSecond"))
+        XCTAssertEqual(ScreenRecordingFormatting.previewDurationText(seconds: 0.99), L10n.text("screenRecording.underOneSecond"))
+        XCTAssertEqual(ScreenRecordingFormatting.previewDurationText(seconds: 1), "00:01")
+        XCTAssertEqual(ScreenRecordingFormatting.previewDurationText(seconds: 2.8), "00:03")
+        XCTAssertEqual(ScreenRecordingFormatting.previewDurationText(seconds: 15.3), "00:15")
+        XCTAssertEqual(ScreenRecordingFormatting.previewDurationText(seconds: 59.5), "01:00")
+        XCTAssertEqual(ScreenRecordingFormatting.previewDurationText(seconds: 3599.9), "1:00:00")
+    }
+
     @MainActor
     func testPreviewTracksSelectedDurationWhileTrimmingAndScrubbing() async throws {
         let controller = try await makePreviewController()
         defer { controller.close() }
         let window = try XCTUnwrap(controller.window)
         let initial = controller.layoutSnapshotForTesting()
-        XCTAssertEqual(initial.trimInfo, "00:00.5")
+        let subsecond = L10n.text("screenRecording.underOneSecond")
+        XCTAssertEqual(initial.trimInfo, subsecond)
 
         let bar = initial.trimFrameInWindow
         let handle = Design.ScreenRecording.trimHandleWidth
         let track = bar.insetBy(dx: handle, dy: 0)
-        func drag(from start: CGFloat, to end: CGFloat, expected: String) throws {
+        func drag(from start: CGFloat, to end: CGFloat, expected: Double) throws {
             func event(_ type: NSEvent.EventType, at x: CGFloat) throws -> NSEvent {
                 try XCTUnwrap(NSEvent.mouseEvent(
                     with: type, location: CGPoint(x: x, y: bar.midY), modifierFlags: [], timestamp: 0,
@@ -1028,14 +1039,16 @@ final class ScreenRecordingTests: XCTestCase {
             let target = try XCTUnwrap(window.contentView?.hitTest(down.locationInWindow))
             target.mouseDown(with: down)
             target.mouseDragged(with: try event(.leftMouseDragged, at: end))
-            XCTAssertEqual(controller.layoutSnapshotForTesting().trimInfo, expected)
+            XCTAssertEqual(controller.layoutSnapshotForTesting().trimInfo, subsecond)
+            XCTAssertEqual(controller.currentRequest.trim.length, expected, accuracy: 0.001)
             target.mouseUp(with: try event(.leftMouseUp, at: end))
-            XCTAssertEqual(controller.layoutSnapshotForTesting().trimInfo, expected)
+            XCTAssertEqual(controller.layoutSnapshotForTesting().trimInfo, subsecond)
+            XCTAssertEqual(controller.currentRequest.trim.length, expected, accuracy: 0.001)
         }
 
-        try drag(from: bar.minX + handle / 2, to: track.minX + track.width * 0.2, expected: "00:00.4")
-        try drag(from: bar.maxX - handle / 2, to: track.minX + track.width * 0.8, expected: "00:00.3")
-        try drag(from: track.midX, to: track.midX + 5, expected: "00:00.3")
+        try drag(from: bar.minX + handle / 2, to: track.minX + track.width * 0.2, expected: 0.4)
+        try drag(from: bar.maxX - handle / 2, to: track.minX + track.width * 0.8, expected: 0.3)
+        try drag(from: track.midX, to: track.midX + 5, expected: 0.3)
     }
 
     @MainActor
