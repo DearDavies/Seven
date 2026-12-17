@@ -49,6 +49,7 @@ struct ScreenRecordingExportRequest: Hashable, Sendable {
 struct ScreenRecordingExportArtifact: Equatable, Sendable {
     let url: URL
     let byteSize: Int64
+    let pixelSize: CGSize
     let format: ScreenRecordingExportFormat
     let request: ScreenRecordingExportRequest
 }
@@ -71,7 +72,7 @@ enum ScreenRecordingExporter {
         if request.mp4Quality == .high && !request.trim.isTrimmed {
             let size = fileSize(at: clip.fileURL)
             guard size > 0 else { throw ScreenRecordingError.exportFailed }
-            return ScreenRecordingExportArtifact(url: clip.fileURL, byteSize: size, format: .mp4, request: request)
+            return ScreenRecordingExportArtifact(url: clip.fileURL, byteSize: size, pixelSize: clip.pixelSize, format: .mp4, request: request)
         }
 
         let outputURL = clip.workspaceDirectory.appending(path: "export-\(UUID().uuidString).mp4")
@@ -83,7 +84,7 @@ enum ScreenRecordingExporter {
             if await runExportSession(asset: asset, preset: AVAssetExportPresetPassthrough, timeRange: timeRange, to: outputURL) {
                 let size = fileSize(at: outputURL)
                 if size > 0 {
-                    return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, format: .mp4, request: request)
+                    return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, pixelSize: clip.pixelSize, format: .mp4, request: request)
                 }
             }
             try? FileManager.default.removeItem(at: outputURL)
@@ -97,23 +98,31 @@ enum ScreenRecordingExporter {
                 try? FileManager.default.removeItem(at: outputURL)
                 throw ScreenRecordingError.exportFailed
             }
-            return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, format: .mp4, request: request)
+            let pixels = await encodedSize(at: outputURL) ?? clip.pixelSize
+            return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, pixelSize: pixels, format: .mp4, request: request)
         }
 
         // Standard / Light tiers re-encode video with bounded dimensions and bitrate while passing audio through.
-        let transcoded = try await transcodeMP4(
+        let targetSize = try await transcodeMP4(
             asset: asset,
             timeRange: timeRange,
             quality: request.mp4Quality,
             to: outputURL
         )
         try Task.checkCancellation()
-        let size = fileSize(at: transcoded)
+        let size = fileSize(at: outputURL)
         guard size > 0 else {
-            try? FileManager.default.removeItem(at: transcoded)
+            try? FileManager.default.removeItem(at: outputURL)
             throw ScreenRecordingError.exportFailed
         }
-        return ScreenRecordingExportArtifact(url: transcoded, byteSize: size, format: .mp4, request: request)
+        return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, pixelSize: targetSize, format: .mp4, request: request)
+    }
+
+    /// Only the fallback export preset chooses its own output dimensions.
+    private static func encodedSize(at url: URL) async -> CGSize? {
+        let asset = AVURLAsset(url: url)
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first else { return nil }
+        return try? await track.load(.naturalSize)
     }
 
     private struct SendableSessionBox: @unchecked Sendable {
@@ -157,7 +166,7 @@ enum ScreenRecordingExporter {
         timeRange: CMTimeRange,
         quality: ScreenRecordingMP4Quality,
         to outputURL: URL
-    ) async throws -> URL {
+    ) async throws -> CGSize {
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
         guard let videoTrack = videoTracks.first else { throw ScreenRecordingError.exportFailed }
         let naturalSize = try await videoTrack.load(.naturalSize)
@@ -308,7 +317,7 @@ enum ScreenRecordingExporter {
                 if Task.isCancelled { throw CancellationError() }
                 throw ScreenRecordingError.exportFailed
             }
-            return outputURL
+            return CGSize(width: target.width, height: target.height)
         }.value
     }
 
@@ -346,7 +355,7 @@ enum ScreenRecordingExporter {
             try? FileManager.default.removeItem(at: outcome)
             throw ScreenRecordingError.exportFailed
         }
-        return ScreenRecordingExportArtifact(url: outcome, byteSize: size, format: .gif, request: request)
+        return ScreenRecordingExportArtifact(url: outcome, byteSize: size, pixelSize: targetSize, format: .gif, request: request)
     }
 
     private static func encodeGIF(

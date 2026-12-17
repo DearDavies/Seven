@@ -146,6 +146,7 @@ final class ScreenRecordingTests: XCTestCase {
         )
         let fullArtifact = try await ScreenRecordingExporter.export(clip: clip, request: fullRequest)
         XCTAssertEqual(fullArtifact.url, rawURL)
+        XCTAssertEqual(fullArtifact.pixelSize, clip.pixelSize)
         XCTAssertGreaterThan(fullArtifact.byteSize, 0)
 
         // Trimmed MP4 outputs a shorter file in the workspace.
@@ -157,6 +158,7 @@ final class ScreenRecordingTests: XCTestCase {
         let trimmedArtifact = try await ScreenRecordingExporter.export(clip: clip, request: trimRequest)
         XCTAssertNotEqual(trimmedArtifact.url, rawURL)
         XCTAssertGreaterThan(trimmedArtifact.byteSize, 0)
+        XCTAssertEqual(trimmedArtifact.pixelSize, clip.pixelSize)
 
         // GIF export produces a valid multi-frame GIF within the requested quality bounds.
         let gifRequest = ScreenRecordingExportRequest(
@@ -171,6 +173,7 @@ final class ScreenRecordingTests: XCTestCase {
         let source = try XCTUnwrap(CGImageSourceCreateWithURL(gifArtifact.url as CFURL, nil))
         XCTAssertGreaterThanOrEqual(CGImageSourceGetCount(source), 2)
         let firstFrame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(gifArtifact.pixelSize, CGSize(width: firstFrame.width, height: firstFrame.height))
         XCTAssertLessThanOrEqual(max(firstFrame.width, firstFrame.height), ScreenRecordingGIFQuality.light.maxLongSidePixels)
     }
 
@@ -247,7 +250,7 @@ final class ScreenRecordingTests: XCTestCase {
         let source = root.appending(path: "clip.mp4")
         try Data("sample-mp4".utf8).write(to: source)
         let request = ScreenRecordingExportRequest(format: .mp4, trim: .full(seconds: 1), gifQuality: .standard)
-        let artifact = ScreenRecordingExportArtifact(url: source, byteSize: 10, format: .mp4, request: request)
+        let artifact = ScreenRecordingExportArtifact(url: source, byteSize: 10, pixelSize: CGSize(width: 320, height: 180), format: .mp4, request: request)
 
         let suite = "SevenTests.SavePrefs.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -418,12 +421,12 @@ final class ScreenRecordingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: workspace) }
 
         let rawURL = workspace.appending(path: "raw.mp4")
-        try await Self.writeSyntheticMP4(to: rawURL, width: 320, height: 180, frameCount: 20, fps: 30)
+        try await Self.writeSyntheticMP4(to: rawURL, width: 1600, height: 900, frameCount: 6, fps: 30)
         let clip = ScreenRecordingClip(
             fileURL: rawURL,
             workspaceDirectory: workspace,
-            pixelSize: CGSize(width: 320, height: 180),
-            seconds: 20.0 / 30.0,
+            pixelSize: CGSize(width: 1600, height: 900),
+            seconds: 6.0 / 30.0,
             hasAudio: false,
             targetFormat: .mp4,
             captureRect: CGRect(x: 0, y: 0, width: 320, height: 180),
@@ -439,6 +442,18 @@ final class ScreenRecordingTests: XCTestCase {
         let lightArtifact = try await ScreenRecordingExporter.export(clip: clip, request: lightRequest)
         XCTAssertNotEqual(lightArtifact.url, rawURL)
         XCTAssertGreaterThan(lightArtifact.byteSize, 0)
+        let tracks = try await AVURLAsset(url: lightArtifact.url).loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let encodedSize = try await track.load(.naturalSize)
+        XCTAssertEqual(encodedSize, CGSize(width: 1280, height: 720))
+        XCTAssertEqual(lightArtifact.pixelSize, encodedSize)
+
+        let gifRequest = ScreenRecordingExportRequest(format: .gif, trim: .full(seconds: clip.seconds), gifQuality: .light)
+        let gif = try await ScreenRecordingExporter.export(clip: clip, request: gifRequest)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(gif.url as CFURL, nil))
+        let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(gif.pixelSize, CGSize(width: frame.width, height: frame.height))
+        XCTAssertEqual(gif.pixelSize, CGSize(width: 720, height: 405))
     }
 
     func testRecordingPhasePauseHelpers() {

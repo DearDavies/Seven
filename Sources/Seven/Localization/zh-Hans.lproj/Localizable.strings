@@ -809,6 +809,8 @@
 "screenRecording.selectionTitle" = "录屏区域";
 "screenRecording.toolbar" = "录屏工具条";
 "screenRecording.status" = "录屏状态";
+"screenRecording.speedValue" = "速度 %@";
+"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
 "screenRecording.playbackSpeed" = "播放速度";
 "screenRecording.selectedDuration" = "所选时长";
 "screenRecording.previewTitle" = "录屏预览";

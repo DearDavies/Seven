@@ -809,6 +809,8 @@
 "screenRecording.selectionTitle" = "収録範囲";
 "screenRecording.toolbar" = "画面収録ツールバー";
 "screenRecording.status" = "収録ステータス";
+"screenRecording.speedValue" = "速度 %@";
+"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
 "screenRecording.playbackSpeed" = "再生速度";
 "screenRecording.selectedDuration" = "選択区間の長さ";
 "screenRecording.previewTitle" = "収録プレビュー";

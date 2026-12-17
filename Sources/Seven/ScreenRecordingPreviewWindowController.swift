@@ -429,7 +429,10 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private func updateSpeedButton() {
         let help = L10n.text("screenRecording.playbackSpeed")
         speedButton.setAccessibilityLabel(help)
-        speedButton.apply(LanguageBarLabel(name: Self.speedTitle(player.defaultRate), note: nil), help: help)
+        let rate = Self.speedTitle(player.defaultRate)
+        let title = L10n.format("screenRecording.speedValue", rate)
+        speedButton.apply(LanguageBarLabel(name: title, note: nil), help: help)
+        speedButton.setAccessibilityValue(rate)
     }
 
     private func buildSpeedMenu() -> NSMenu {
@@ -613,7 +616,15 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     private func updateMetadataDisplay(artifact: ScreenRecordingExportArtifact?, loading: Bool) {
         trimInfoLabel.stringValue = ScreenRecordingFormatting.preciseClockText(seconds: trim.length)
-        fileSizeLabel.stringValue = loading ? "" : artifact.map { ScreenRecordingFormatting.byteSizeText($0.byteSize) } ?? ""
+        if !loading, let artifact, artifact.request == currentRequest {
+            let pixels = artifact.pixelSize
+            fileSizeLabel.stringValue = L10n.format(
+                "screenRecording.outputDetails", String(Int(pixels.width)), String(Int(pixels.height)),
+                ScreenRecordingFormatting.byteSizeText(artifact.byteSize)
+            )
+        } else {
+            fileSizeLabel.stringValue = ""
+        }
         sizeSpinner.isHidden = !loading
         if loading {
             sizeSpinner.startAnimation(nil)

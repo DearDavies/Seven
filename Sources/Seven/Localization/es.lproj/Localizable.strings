@@ -809,6 +809,8 @@
 "screenRecording.selectionTitle" = "Área de grabación";
 "screenRecording.toolbar" = "Barra de grabación de pantalla";
 "screenRecording.status" = "Estado de grabación";
+"screenRecording.speedValue" = "Velocidad %@";
+"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
 "screenRecording.playbackSpeed" = "Velocidad de reproducción";
 "screenRecording.selectedDuration" = "Duración de la selección";
 "screenRecording.previewTitle" = "Vista previa de grabación";

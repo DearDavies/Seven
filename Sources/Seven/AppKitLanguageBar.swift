@@ -225,13 +225,10 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
             .font: Design.Text.title.nsFont, .foregroundColor: ink
         ])
         if let note = label.note {
-            let secondaryInk = isEnabled ? palette.inkSecondary : ink
-            let font = noteStyle == .matchingTitle ? Design.Text.title.nsFont : Design.Text.body.nsFont
-            title.append(NSAttributedString(string: " · ", attributes: [
-                .font: font, .foregroundColor: secondaryInk
-            ]))
-            title.append(NSAttributedString(string: note, attributes: [
-                .font: font, .foregroundColor: noteStyle == .matchingTitle ? ink : secondaryInk
+            let matchesTitle = noteStyle == .matchingTitle
+            title.append(NSAttributedString(string: " · \(note)", attributes: [
+                .font: matchesTitle ? Design.Text.title.nsFont : Design.Text.body.nsFont,
+                .foregroundColor: matchesTitle || !isEnabled ? ink : palette.inkSecondary
             ]))
         }
         if showsChevron {

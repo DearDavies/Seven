@@ -809,6 +809,8 @@
 "screenRecording.selectionTitle" = "녹화 영역";
 "screenRecording.toolbar" = "화면 녹화 도구 막대";
 "screenRecording.status" = "녹화 상태";
+"screenRecording.speedValue" = "속도 %@";
+"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
 "screenRecording.playbackSpeed" = "재생 속도";
 "screenRecording.selectedDuration" = "선택 구간 길이";
 "screenRecording.previewTitle" = "녹화 미리보기";

@@ -809,6 +809,8 @@
 "screenRecording.selectionTitle" = "Recording Area";
 "screenRecording.toolbar" = "Screen Recording Toolbar";
 "screenRecording.status" = "Recording Status";
+"screenRecording.speedValue" = "Speed %@";
+"screenRecording.outputDetails" = "%1$@ × %2$@ px · %3$@";
 "screenRecording.playbackSpeed" = "Playback Speed";
 "screenRecording.selectedDuration" = "Selected Duration";
 "screenRecording.previewTitle" = "Recording Preview";
