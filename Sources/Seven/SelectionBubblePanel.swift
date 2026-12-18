@@ -13,6 +13,7 @@ final class SelectionBubblePanel: NSObject, ThemeApplying {
 
     private var panel: NonActivatingSelectionBubblePanel?
     private var badgeView: SelectionBubbleView?
+    private var tileScreenFrame: NSRect = .zero
     private var palette = ThemePalette.system
     private var actions: Actions?
     private var sourceAppName: String?
@@ -25,6 +26,11 @@ final class SelectionBubblePanel: NSObject, ThemeApplying {
     func containsWindow(_ window: NSWindow?) -> Bool {
         guard let window, let panel else { return false }
         return window === panel
+    }
+
+    func containsTilePoint(_ screenPoint: NSPoint) -> Bool {
+        guard isVisible else { return false }
+        return tileScreenFrame.contains(screenPoint)
     }
 
     func show(
@@ -43,17 +49,24 @@ final class SelectionBubblePanel: NSObject, ThemeApplying {
             ?? NSScreen.main ?? NSScreen.screens.first
         let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let size = NSSize(width: Design.SelectionBubble.size, height: Design.SelectionBubble.size)
-        let frame = SelectionBubblePolicy.placementFrame(near: pointer, within: visibleFrame, bubbleSize: size)
+        let tileFrame = SelectionBubblePolicy.placementFrame(near: pointer, within: visibleFrame, bubbleSize: size)
+        let gutter = Design.SelectionBubble.shadowGutter
+        let panelFrame = tileFrame.insetBy(dx: -gutter, dy: -gutter)
+        tileScreenFrame = tileFrame
 
-        let panel = NonActivatingSelectionBubblePanel(contentRect: frame)
-        let view = SelectionBubbleView(frame: NSRect(origin: .zero, size: size))
+        let panel = NonActivatingSelectionBubblePanel(contentRect: panelFrame)
+        let view = SelectionBubbleView(frame: NSRect(x: gutter, y: gutter, width: size.width, height: size.height))
         view.triggerMode = triggerMode
         view.onTrigger = { [weak self] in self?.actions?.onTrigger() }
         view.onContextMenu = { [weak self, weak view] event in
             guard let self, let view else { return }
             self.presentContextMenu(for: view, event: event)
         }
-        panel.contentView = view
+        let container = SelectionBubbleContainerView(
+            frame: NSRect(origin: .zero, size: panelFrame.size),
+            badgeView: view
+        )
+        panel.contentView = container
         self.panel = panel
         self.badgeView = view
         ThemeManager.shared.register(self)
@@ -94,6 +107,7 @@ final class SelectionBubblePanel: NSObject, ThemeApplying {
         }
         panel = nil
         badgeView = nil
+        tileScreenFrame = .zero
         actions = nil
         sourceAppName = nil
         canDisableSourceApp = false
@@ -175,12 +189,34 @@ private final class NonActivatingSelectionBubblePanel: NSPanel {
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = ThemePalette.clear
-        hasShadow = true
+        // Disable the system window shadow so macOS does not draw a dark-mode window bezel; SelectionBubbleView renders its own CALayer drop shadow in the transparent gutter.
+        hasShadow = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
     }
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+}
+
+/// Transparent shadow-gutter host that confines hit-testing to the visible tile bounds while keeping the tile's AXButton exposed.
+@MainActor
+private final class SelectionBubbleContainerView: NSView {
+    private let badgeView: SelectionBubbleView
+
+    init(frame frameRect: NSRect, badgeView: SelectionBubbleView) {
+        self.badgeView = badgeView
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        addSubview(badgeView)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard badgeView.frame.contains(point) else { return nil }
+        return badgeView
+    }
 }
 
 @MainActor
@@ -316,7 +352,17 @@ private final class SelectionBubbleView: ThemedDrawingView {
         layer?.borderWidth = 0
         layer?.cornerCurve = .continuous
         layer?.cornerRadius = Design.SelectionBubble.cornerRadius
-        layer?.masksToBounds = true
+        layer?.masksToBounds = false
+        layer?.shadowColor = Design.SelectionBubble.shadowColor.cgColor
+        layer?.shadowOpacity = Design.SelectionBubble.shadowOpacity
+        layer?.shadowRadius = Design.SelectionBubble.shadowRadius
+        layer?.shadowOffset = Design.SelectionBubble.shadowOffset
+        layer?.shadowPath = CGPath(
+            roundedRect: bounds,
+            cornerWidth: Design.SelectionBubble.cornerRadius,
+            cornerHeight: Design.SelectionBubble.cornerRadius,
+            transform: nil
+        )
 
         guard let layer else { return }
         let tileScale: CGFloat = (!Design.Motion.reduced && isPressed) ? Design.SelectionBubble.pressedScale : 1

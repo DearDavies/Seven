@@ -146,9 +146,21 @@ enum SelectionBubblePolicy {
         "com.jetbrains."
     ]
 
+    /// Electron Monaco editors focus a hidden proxy AXTextArea that reports a zero-length selection range even when text is visibly highlighted.
+    private static let unreliableCaretTextAreaBundleIDs: Set<String> = [
+        "com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.vscodium",
+        "com.todesktop.230313mzl4w4u92", "com.exafunction.windsurf",
+        "com.trae.app", "com.bytedance.trae", "com.google.antigravity"
+    ]
+
     static func isIgnoredChromeRole(_ role: String?) -> Bool {
         guard let role, !role.isEmpty else { return false }
         return ignoredChromeRoles.contains(role)
+    }
+
+    static func hasUnreliableCaretTextArea(bundleID: String?) -> Bool {
+        guard let lower = normalizedLower(bundleID) else { return false }
+        return unreliableCaretTextAreaBundleIDs.contains(lower)
     }
 
     static func isSensitiveBundleID(_ bundleID: String?) -> Bool {

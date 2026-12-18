@@ -107,6 +107,9 @@ final class SelectionBubbleController {
         downProbe = nil
         inspectTask?.cancel()
         inspectTask = nil
+        if !badgePanel.isVisible {
+            removeDismissMonitors()
+        }
     }
 
     private func handleGlobalMouseEvent(_ event: NSEvent) {
@@ -156,13 +159,17 @@ final class SelectionBubbleController {
                 modifiers: event.modifierFlags
             )
             mouseDown = start
+            // Install dismiss monitors as soon as a gesture starts so a scroll wheel immediately after leftMouseUp cannot outrun monitor registration.
+            installDismissMonitors()
             let reader = selectionReader
+            let treatsEmptyTextAreaAsUnavailable = SelectionBubblePolicy.hasUnreliableCaretTextArea(bundleID: start.bundleID)
             downProbe = Task.detached(priority: .userInitiated) {
                 let windowFrame = reader.focusedWindowFrame(applicationPID: pid)
                 var result = reader.probeBubbleAccessibility(
                     applicationPID: pid,
                     at: quartzPoint,
-                    isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole
+                    isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole,
+                    treatsEmptyTextAreaAsUnavailable: treatsEmptyTextAreaAsUnavailable
                 )
                 // If the pointer already moved or released before the probe finished, treat it as unavailable so new text is not filtered as stale.
                 if case .text = result {
@@ -205,6 +212,17 @@ final class SelectionBubbleController {
 
             let isShiftClick = clicks == 1 && combinedModifiers.contains(.shift)
             let allowOption = SelectionBubblePolicy.allowsOptionSelectionDrag(forBundleID: start.bundleID)
+            let treatsEmptyTextAreaAsUnavailable = SelectionBubblePolicy.hasUnreliableCaretTextArea(bundleID: start.bundleID)
+            let fallbackPoints: [CGPoint]
+            if dragDistance >= SelectionBubblePolicy.minimumDragDistance {
+                let midpoint = CGPoint(
+                    x: (start.quartzPoint.x + quartzPoint.x) / 2,
+                    y: (start.quartzPoint.y + quartzPoint.y) / 2
+                )
+                fallbackPoints = [midpoint, start.quartzPoint]
+            } else {
+                fallbackPoints = []
+            }
             let anchor = flipY(quartzPoint)
             installDismissMonitors()
 
@@ -236,7 +254,9 @@ final class SelectionBubbleController {
                         let axResult = reader.probeBubbleAccessibility(
                             applicationPID: start.pid,
                             at: quartzPoint,
-                            isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole
+                            fallbackPoints: fallbackPoints,
+                            isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole,
+                            treatsEmptyTextAreaAsUnavailable: treatsEmptyTextAreaAsUnavailable
                         )
                         guard !Task.isCancelled else { return (SelectionReader.BubbleAccessibilityResult.blocked, CGRect?.none) }
                         let frame = reader.focusedWindowFrame(applicationPID: start.pid)
@@ -388,8 +408,19 @@ final class SelectionBubbleController {
                 forName: NSWorkspace.didActivateApplicationNotification,
                 object: nil,
                 queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.dismissImmediate() }
+            ) { [weak self] notification in
+                let activatedPID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                    .processIdentifier
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    // Allow a click on an inactive external window to activate its own app without cancelling the drag.
+                    if !self.badgePanel.isVisible,
+                       let pendingPID = self.mouseDown?.pid,
+                       activatedPID == pendingPID {
+                        return
+                    }
+                    self.dismissImmediate()
+                }
             }
         }
     }
@@ -435,7 +466,8 @@ final class SelectionBubbleController {
     }
 
     private func isPointerOverBadge(_ appKitPoint: NSPoint) -> Bool {
-        guard let badgeNumber = badgePanel.windowNumber, badgePanel.isVisible else { return false }
+        guard let badgeNumber = badgePanel.windowNumber,
+              badgePanel.containsTilePoint(appKitPoint) else { return false }
         return NSWindow.windowNumber(at: appKitPoint, belowWindowWithWindowNumber: 0) == badgeNumber
     }
 

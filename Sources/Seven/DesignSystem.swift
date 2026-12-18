@@ -678,6 +678,11 @@ enum Design {
         static let size: CGFloat = 26
         static let cornerRadius: CGFloat = (size * Radius.brandTileRatio).rounded()
         static let symbolPointSize: CGFloat = 13
+        static let shadowGutter: CGFloat = 8
+        static let shadowColor = NSColor.black
+        static let shadowOpacity: Float = 0.24
+        static let shadowRadius: CGFloat = 4
+        static let shadowOffset = CGSize(width: 0, height: -2)
         static let screenMargin: CGFloat = 8
         static let pointerOffsetX: CGFloat = 8
         static let pointerOffsetYAbove: CGFloat = 6

@@ -606,4 +606,218 @@ final class SelectionBubbleTests: XCTestCase {
         defer { controller.stop() }
         XCTAssertFalse(controller.isMonitoring)
     }
+
+    func testPasteboardRestoreToleratesLegacyNonUTIFlavorByDefaultAndEnforcesStrictModeWhenRequested() {
+        let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Temporary replacement text", forType: .string))
+        let countBeforeRestore = pasteboard.changeCount
+
+        let snapshot = PasteboardSnapshot(items: [
+            .init(values: [
+                (.string, Data("Original clipboard text".utf8)),
+                (NSPasteboard.PasteboardType("NSStringPboardType"), Data("Original clipboard text".utf8))
+            ])
+        ])
+
+        // Strict mode refuses to clear when a non-UTI flavor fails setData.
+        XCTAssertFalse(snapshot.restore(to: pasteboard, ifUnchangedSince: countBeforeRestore, requireAllTypes: true))
+        XCTAssertEqual(pasteboard.changeCount, countBeforeRestore)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Temporary replacement text")
+
+        // Default mode (used by InputReplacement and hotkey selection) restores all valid UTIs instead of losing the clipboard.
+        XCTAssertTrue(snapshot.restore(to: pasteboard, ifUnchangedSince: countBeforeRestore))
+        XCTAssertEqual(pasteboard.string(forType: .string), "Original clipboard text")
+    }
+
+    func testBubbleAccessibilityReadsPDFGroupAndFallbackLineHitsWhileBlockingChrome() {
+        let marginGroup = AXUIElementCreateApplication(30)
+        let pdfGroupWithText = AXUIElementCreateApplication(31)
+        let lineStaticText = AXUIElementCreateApplication(32)
+        let scrollBar = AXUIElementCreateApplication(33)
+
+        // Direct AXGroup exposing AXSelectedText without AXSelectedTextRange (PDFKit PDFView).
+        let groupReader = SelectionReader(attribute: { element, name in
+            guard CFEqual(element, pdfGroupWithText) else { return nil }
+            switch name {
+            case kAXRoleAttribute: return kAXGroupRole as CFString
+            case kAXSelectedTextAttribute: return "The blue bird flies over the lake." as CFString
+            default: return nil
+            }
+        })
+        XCTAssertEqual(
+            groupReader.probeBubbleAccessibility(hit: pdfGroupWithText, focused: pdfGroupWithText),
+            .text(SelectedText(text: "The blue bird flies over the lake.", appKitBounds: nil))
+        )
+
+        // Margin AXGroup without selected text falls back to midpoint/origin AXStaticText hit.
+        let fallbackReader = SelectionReader(attribute: { element, name in
+            if CFEqual(element, marginGroup) {
+                return name == kAXRoleAttribute ? kAXGroupRole as CFString : nil
+            }
+            if CFEqual(element, lineStaticText) {
+                switch name {
+                case kAXRoleAttribute: return kAXStaticTextRole as CFString
+                case kAXSelectedTextAttribute: return "The blue bird flies over the lake." as CFString
+                default: return nil
+                }
+            }
+            if CFEqual(element, scrollBar) {
+                return name == kAXRoleAttribute ? kAXScrollBarRole as CFString : nil
+            }
+            return nil
+        })
+        XCTAssertEqual(
+            fallbackReader.probeBubbleAccessibility(
+                hit: marginGroup,
+                focused: marginGroup,
+                fallbackHits: [{ lineStaticText }],
+                isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole
+            ),
+            .text(SelectedText(text: "The blue bird flies over the lake.", appKitBounds: nil))
+        )
+
+        // Ignored chrome role at release point must block immediately without consulting fallback hits.
+        var consultedFallback = false
+        XCTAssertEqual(
+            fallbackReader.probeBubbleAccessibility(
+                hit: scrollBar,
+                focused: marginGroup,
+                fallbackHits: [{
+                    consultedFallback = true
+                    return lineStaticText
+                }],
+                isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole
+            ),
+            .blocked
+        )
+        XCTAssertFalse(consultedFallback)
+    }
+
+    @MainActor
+    func testElectronMonacoZeroLengthTextAreaFallsBackWhileStillRejectingEmptySelectionLineCopies() async throws {
+        XCTAssertTrue(SelectionBubblePolicy.hasUnreliableCaretTextArea(bundleID: "com.microsoft.VSCode"))
+        XCTAssertTrue(SelectionBubblePolicy.hasUnreliableCaretTextArea(bundleID: "com.todesktop.230313mzl4w4u92"))
+        XCTAssertFalse(SelectionBubblePolicy.hasUnreliableCaretTextArea(bundleID: "com.apple.Safari"))
+
+        var caret = CFRange(location: 0, length: 0)
+        let caretValue = try XCTUnwrap(AXValueCreate(.cfRange, &caret))
+        let node = AXUIElementCreateSystemWide()
+        let reader = SelectionReader(attribute: { _, name in
+            switch name {
+            case kAXRoleAttribute: return kAXTextAreaRole as CFString
+            case kAXSelectedTextRangeAttribute: return caretValue
+            default: return nil
+            }
+        })
+
+        // Native text area returns .none; Electron Monaco proxy text area returns .unavailable so compatibility fallback runs.
+        XCTAssertEqual(reader.probeBubbleAccessibility(hit: node, focused: node, treatsEmptyTextAreaAsUnavailable: false), .none)
+        XCTAssertEqual(reader.probeBubbleAccessibility(hit: node, focused: node, treatsEmptyTextAreaAsUnavailable: true), .unavailable)
+
+        // Hotkey readSelection also falls back to copy for Electron Monaco proxy text areas.
+        let hotkeyResult = try await reader.readSelection(
+            focused: node,
+            applicationPID: nil,
+            treatsEmptyTextAreaAsUnavailable: true
+        ) { _ in "Selected in VS Code" }
+        XCTAssertEqual(hotkeyResult, SelectedText(text: "Selected in VS Code", appKitBounds: nil, route: .copy))
+
+        // Verify Chromium org.chromium.web-custom-data pickle parsing for empty-selection whole-line copies.
+        let emptyLinePickle = makeChromiumCustomDataPickle([
+            ("vscode-editor-data", #"{"version":1,"isFromEmptySelection":true,"mode":"plaintext"}"#)
+        ])
+        let realSelectionPickle = makeChromiumCustomDataPickle([
+            ("vscode-editor-data", #"{"version":1,"isFromEmptySelection":false,"mode":"plaintext"}"#)
+        ])
+        XCTAssertEqual(
+            SelectionTextDecoder.chromiumCustomDataValue(forKey: "vscode-editor-data", in: emptyLinePickle),
+            #"{"version":1,"isFromEmptySelection":true,"mode":"plaintext"}"#
+        )
+
+        let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let customDataType = NSPasteboard.PasteboardType("org.chromium.web-custom-data")
+
+        // Real selection containing literal text `"isFromEmptySelection":true` is accepted when metadata says false.
+        pasteboard.clearContents()
+        let realItem = NSPasteboardItem()
+        XCTAssertTrue(realItem.setString(#""isFromEmptySelection":true"#, forType: .string))
+        XCTAssertTrue(realItem.setData(realSelectionPickle, forType: customDataType))
+        XCTAssertTrue(pasteboard.writeObjects([realItem]))
+        XCTAssertFalse(SelectionTextDecoder.isEmptySelectionEditorCopy(pasteboard))
+
+        // Bubble fallback rejects VS Code empty-selection whole-line copy and restores original clipboard.
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Original clipboard", forType: .string))
+        let bubbleResult = await reader.readBubbleUsingClipboardFallback(
+            applicationPID: 1,
+            command: .init(plan: .menuPress, menuItem: node),
+            waitModifiers: false,
+            pasteboard: pasteboard,
+            targetIsFrontmost: { true },
+            pressMenu: { _ in
+                let copiedLine = NSPasteboardItem()
+                _ = copiedLine.setString("Whole line copied accidentally\n", forType: .string)
+                _ = copiedLine.setData(emptyLinePickle, forType: customDataType)
+                pasteboard.clearContents()
+                return pasteboard.writeObjects([copiedLine])
+            }
+        )
+        XCTAssertNil(bubbleResult)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Original clipboard")
+
+        // Hotkey readUsingCopyFallback also rejects VS Code empty-selection whole-line copies and restores original clipboard.
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Original hotkey clipboard", forType: .string))
+        do {
+            _ = try await reader.readUsingCopyFallback(
+                pasteboard: pasteboard,
+                mode: .unknownSelection,
+                targetIsFrontmost: { true },
+                sendCopyShortcut: {
+                    let copiedLine = NSPasteboardItem()
+                    _ = copiedLine.setString("Whole line copied accidentally\n", forType: .string)
+                    _ = copiedLine.setData(emptyLinePickle, forType: customDataType)
+                    pasteboard.clearContents()
+                    return pasteboard.writeObjects([copiedLine])
+                }
+            )
+            XCTFail("Empty-selection editor line copy must not be translated")
+        } catch {
+            XCTAssertEqual(error as? SelectionReadError, .noSelection)
+        }
+        XCTAssertEqual(pasteboard.string(forType: .string), "Original hotkey clipboard")
+    }
+
+    private func makeChromiumCustomDataPickle(_ entries: [(String, String)]) -> Data {
+        func appendUInt32(_ value: UInt32, to data: inout Data) {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendUTF16String(_ text: String, to data: inout Data) {
+            let utf16 = Array(text.utf16)
+            appendUInt32(UInt32(utf16.count), to: &data)
+            for unit in utf16 {
+                var le = unit.littleEndian
+                withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+            }
+            let remainder = (utf16.count * 2) % 4
+            if remainder != 0 {
+                data.append(Data(repeating: 0, count: 4 - remainder))
+            }
+        }
+        var payload = Data()
+        appendUInt32(UInt32(entries.count), to: &payload)
+        for (key, value) in entries {
+            appendUTF16String(key, to: &payload)
+            appendUTF16String(value, to: &payload)
+        }
+        var packet = Data()
+        appendUInt32(UInt32(payload.count), to: &packet)
+        packet.append(payload)
+        return packet
+    }
 }
