@@ -884,7 +884,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             systemAudioEnabled: sysAudioActive,
             showsCursor: preferences.showsCursor,
             targetFormat: selectedFormat,
-            framesPerSecond: preferences.captureFramesPerSecond(for: selectedFormat)
+            framesPerSecond: preferences.captureFramesPerSecond(for: selectedFormat),
+            quality: preferences.recordingQuality
         )
         overlayCompositor.clearAll()
         activeAnnotationTool = nil
@@ -1201,7 +1202,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         if action == .copy || action == .save {
             let request = ScreenRecordingExportRequest(
                 format: clip.targetFormat, trim: .full(seconds: clip.seconds),
-                gifQuality: preferences.gifQuality, mp4Quality: preferences.mp4Quality
+                gifQuality: clip.quality.gif
             )
             do {
                 let artifact = try await ScreenRecordingExporter.export(clip: clip, request: request)

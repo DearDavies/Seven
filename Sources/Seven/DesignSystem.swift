@@ -467,7 +467,6 @@ enum Design {
         static let previewConsolePaddingBottom: CGFloat = 8
         static let previewConsoleSpacing: CGFloat = 6
         static let previewActionBarHeight: CGFloat = 30
-        static let previewQualityButtonHeight: CGFloat = 26
         static let previewMenuInset = Space.s
         static let trimSurfaceRadius: CGFloat = 10
         static let trimSurfaceHeight: CGFloat = 42

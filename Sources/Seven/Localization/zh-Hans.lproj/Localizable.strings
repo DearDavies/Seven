@@ -834,7 +834,8 @@
 "screenRecording.gifQuality.light" = "轻量";
 "screenRecording.gifQuality.standard" = "标准";
 "screenRecording.gifQuality.high" = "高清";
-"screenRecording.gifMutedNotice" = "GIF 不包含声音，切回 MP4 可保留原音轨。";
+"screenRecording.processing" = "正在处理…";
+"screenRecording.formatQuality" = "%1$@ · %2$@";
 "screenRecording.error.permissionDenied" = "缺少屏幕录制权限，无法开始录屏。";
 "screenRecording.error.displayUnavailable" = "未能获取所选屏幕，请重新框选区域。";
 "screenRecording.error.emptyRecording" = "本次录屏没有可保存的画面。";

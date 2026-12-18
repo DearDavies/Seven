@@ -834,7 +834,8 @@
 "screenRecording.gifQuality.light" = "軽量";
 "screenRecording.gifQuality.standard" = "標準";
 "screenRecording.gifQuality.high" = "高画質";
-"screenRecording.gifMutedNotice" = "GIF には音声が含まれません。MP4 に戻すと元の音声を保持します。";
+"screenRecording.processing" = "処理中…";
+"screenRecording.formatQuality" = "%1$@ · %2$@";
 "screenRecording.error.permissionDenied" = "画面収録の権限がないため開始できません。";
 "screenRecording.error.displayUnavailable" = "選択したディスプレイを取得できませんでした。範囲を選び直してください。";
 "screenRecording.error.emptyRecording" = "保存できる映像フレームがありませんでした。";

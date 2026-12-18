@@ -166,8 +166,6 @@ private final class ClosureMenuItem: NSMenuItem {
 
 /// Language button: shows "Language · Tag" with chevron, fades in background on hover, and pops up a native menu on click.
 final class LanguageMenuButton: NSButton, ThemeApplying {
-    enum NoteStyle { case secondary, matchingTitle }
-    private let noteStyle: NoteStyle
     private let isSecondary: Bool
     private var palette = ThemePalette.system
     var menuProvider: (() -> NSMenu)?
@@ -183,9 +181,8 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     private var isPressed = false { didSet { updateFill(animated: true) } }
     private var hoverArea: NSTrackingArea?
 
-    init(accessibilityLabel: String, noteStyle: NoteStyle = .secondary, isSecondary: Bool = false) {
+    init(accessibilityLabel: String, isSecondary: Bool = false) {
         self.isSecondary = isSecondary
-        self.noteStyle = noteStyle
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Design.Radius.control
@@ -228,10 +225,9 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
             .font: titleFont, .foregroundColor: ink
         ])
         if let note = label.note {
-            let matchesTitle = noteStyle == .matchingTitle
             title.append(NSAttributedString(string: " · \(note)", attributes: [
-                .font: matchesTitle ? Design.Text.title.nsFont : Design.Text.body.nsFont,
-                .foregroundColor: matchesTitle || !isEnabled ? ink : palette.inkSecondary
+                .font: Design.Text.body.nsFont,
+                .foregroundColor: isEnabled ? palette.inkSecondary : ink
             ]))
         }
         if showsChevron {

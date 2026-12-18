@@ -834,7 +834,8 @@
 "screenRecording.gifQuality.light" = "가벼움";
 "screenRecording.gifQuality.standard" = "표준";
 "screenRecording.gifQuality.high" = "고화질";
-"screenRecording.gifMutedNotice" = "GIF에는 소리가 포함되지 않습니다. MP4로 전환하면 원본 오디오가 유지됩니다.";
+"screenRecording.processing" = "처리 중…";
+"screenRecording.formatQuality" = "%1$@ · %2$@";
 "screenRecording.error.permissionDenied" = "화면 녹화 권한이 없어 녹화를 시작할 수 없습니다.";
 "screenRecording.error.displayUnavailable" = "선택한 디스플레이를 가져올 수 없습니다. 영역을 다시 선택하세요.";
 "screenRecording.error.emptyRecording" = "저장할 영상 프레임이 없습니다.";

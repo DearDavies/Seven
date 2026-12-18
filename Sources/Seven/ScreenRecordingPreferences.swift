@@ -125,14 +125,15 @@ enum ScreenRecordingMP4Quality: String, CaseIterable, Identifiable, Sendable {
         let evenH = max(2, rawH - (rawH % 2))
         return (evenW, evenH)
     }
+}
 
-    func needsTranscode(for source: CGSize) -> Bool {
-        switch self {
-        case .high:
-            return false
-        case .standard, .light:
-            return true
-        }
+/// The recording owns this snapshot even if Settings changes during capture or preview.
+struct ScreenRecordingQuality: Equatable, Sendable {
+    var mp4: ScreenRecordingMP4Quality = .standard
+    var gif: ScreenRecordingGIFQuality = .standard
+
+    func title(for format: ScreenRecordingExportFormat) -> String {
+        format == .gif ? gif.title : mp4.title
     }
 }
 
@@ -213,7 +214,7 @@ struct ScreenRecordingTrimRange: Equatable, Sendable {
     var length: Double { max(0, end - start) }
 
     var isTrimmed: Bool {
-        totalSeconds > 0 && (start > 0.02 || (totalSeconds - end) > 0.02)
+        totalSeconds > 0 && (start > 0 || end < totalSeconds)
     }
 
     func updatingStart(_ candidate: Double) -> Self {
@@ -291,6 +292,10 @@ struct ScreenRecordingPreferences {
         nonmutating set {
             defaults.set(newValue.rawValue, forKey: Self.mp4QualityKey)
         }
+    }
+
+    var recordingQuality: ScreenRecordingQuality {
+        ScreenRecordingQuality(mp4: mp4Quality, gif: gifQuality)
     }
 
     func captureFramesPerSecond(for format: ScreenRecordingExportFormat) -> Int32 {

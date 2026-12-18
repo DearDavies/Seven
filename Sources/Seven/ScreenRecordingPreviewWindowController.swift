@@ -20,12 +20,9 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     let clip: ScreenRecordingClip
-    private let preferences: ScreenRecordingPreferences
     private let onFinished: () -> Void
 
     private let format: ScreenRecordingExportFormat
-    private var gifQuality: ScreenRecordingGIFQuality
-    private var mp4Quality: ScreenRecordingMP4Quality
     private var trim: ScreenRecordingTrimRange
     private var currentTime: Double = 0
     private var isPlaying = false
@@ -36,8 +33,24 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private var endObserver: NSObjectProtocol?
     private var localKeyMonitor: Any?
 
-    private var exportCache: [ScreenRecordingExportRequest: ScreenRecordingExportArtifact] = [:]
-    private var exportTask: Task<ScreenRecordingExportArtifact, Error>?
+    typealias Export = @Sendable (ScreenRecordingClip, ScreenRecordingExportRequest) async throws -> ScreenRecordingExportArtifact
+    private let export: Export
+    private var artifact: ScreenRecordingExportArtifact?
+    private var exportTask: Task<Void, Never>?
+    private enum Output {
+        case copy, save, share, paste(ScreenshotDeliveryRequest)
+
+        @MainActor func cancelPaste() {
+            if case .paste(let request) = self { request.cancel() }
+        }
+    }
+    private var pendingOutput: Output?
+    private var processingDelay: Task<Void, Never>?
+    private var generation = 0
+    private var trimming = false
+    private(set) var showsProcessing = false
+    private var delivering = false
+    var canDeliver: Bool { !cleanedUp && !delivering && !trimming && exportTask == nil }
     private var thumbnailTask: Task<Void, Never>?
     private var deliveryTargets: [ScreenshotDeliveryTarget] = []
     private weak var deliveryCoordinator: ScreenshotDeliveryCoordinator?
@@ -55,7 +68,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private let trimBar = ScreenRecordingTrimBar()
 
     private let actionBar = NSStackView()
-    private let qualityButton = LanguageMenuButton(accessibilityLabel: "", noteStyle: .matchingTitle)
+    private let qualityLabel = NSTextField(labelWithString: "")
     private let deliveryButtons = ScreenshotDeliveryButtons()
     private let deliveryDivider = ScreenshotToolbarDivider()
     private let shareButton: ScreenshotToolbarButton
@@ -66,16 +79,14 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     init(
         clip: ScreenRecordingClip,
-        preferences: ScreenRecordingPreferences = ScreenRecordingPreferences(),
+        export: @escaping Export = { try await ScreenRecordingExporter.export(clip: $0, request: $1) },
         onFinished: @escaping () -> Void = {}
     ) {
         self.clip = clip
-        self.preferences = preferences
+        self.export = export
         self.onFinished = onFinished
 
         self.format = clip.targetFormat
-        self.gifQuality = preferences.gifQuality
-        self.mp4Quality = preferences.mp4Quality
         self.trim = ScreenRecordingTrimRange.full(seconds: clip.seconds)
 
         let item = AVPlayerItem(url: clip.fileURL)
@@ -146,6 +157,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let hasTargets = !targets.isEmpty
         deliveryButtons.isHidden = !hasTargets
         deliveryDivider.isHidden = !hasTargets
+        deliveryButtons.setBusy(!canDeliver)
     }
 
     override func showWindow(_ sender: Any?) {
@@ -162,6 +174,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     func applyTheme(_ palette: ThemePalette) {
         self.palette = palette
+        qualityLabel.textColor = palette.ink
         dimensionsLabel.textColor = palette.inkSecondary
         trimInfoLabel.textColor = palette.inkSecondary
         playButton.applyTheme(palette)
@@ -176,8 +189,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         updateSpeedButton()
         playButton.refreshAccessibility(isPlaying: isPlaying)
         deliveryButtons.refresh()
-        updateQualityButton()
-        updateMetadataDisplay(artifact: exportCache[currentRequest], loading: exportTask != nil)
+        qualityLabel.stringValue = L10n.format("screenRecording.formatQuality", format.title, clip.quality.title(for: format))
+        updateMetadataDisplay()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -322,10 +335,9 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         trimRow.addSubview(playButton)
         trimRow.addSubview(trimBar)
 
-        // Row 3: A single quality menu for the recorded format, followed by delivery actions.
-        qualityButton.horizontalContentInset = Design.ScreenRecording.previewMenuInset
-        qualityButton.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewQualityButtonHeight).isActive = true
-        qualityButton.menuProvider = { [weak self] in self?.buildQualityMenu() ?? NSMenu() }
+        // A read-only description of the settings captured when recording began.
+        qualityLabel.font = Design.Text.title.nsFont
+        qualityLabel.lineBreakMode = .byTruncatingTail
 
         shareButton.target = self
         shareButton.action = #selector(shareClicked)
@@ -349,7 +361,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         actionBar.translatesAutoresizingMaskIntoConstraints = false
 
         for view in [
-            qualityButton,
+            qualityLabel,
             spacer,
             deliveryButtons, deliveryDivider,
             shareButton, saveButton, copyButton
@@ -382,41 +394,11 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             trimBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.trimBarHeight),
 
             actionBar.topAnchor.constraint(equalTo: trimRow.bottomAnchor, constant: Design.ScreenRecording.previewConsoleSpacing),
-            actionBar.leadingAnchor.constraint(equalTo: consoleSurface.leadingAnchor, constant: padH),
+            actionBar.leadingAnchor.constraint(equalTo: consoleSurface.leadingAnchor, constant: padH + Design.ScreenRecording.previewMenuInset + Design.Space.xxs),
             actionBar.trailingAnchor.constraint(equalTo: consoleSurface.trailingAnchor, constant: -padH),
             actionBar.heightAnchor.constraint(equalToConstant: Design.ScreenRecording.previewActionBarHeight),
             actionBar.bottomAnchor.constraint(equalTo: consoleSurface.bottomAnchor, constant: -padBottom)
         ])
-    }
-
-    private func updateQualityButton() {
-        let labelText = format == .gif ? gifQuality.title : mp4Quality.title
-        let help = format == .gif ? L10n.text("screenRecording.gifQuality") : L10n.text("screenRecording.mp4Quality")
-        qualityButton.setAccessibilityLabel(help)
-        qualityButton.apply(LanguageBarLabel(name: format.title, note: labelText), help: help)
-    }
-
-    private func buildQualityMenu() -> NSMenu {
-        let menu = NSMenu()
-        switch format {
-        case .gif:
-            for tier in ScreenRecordingGIFQuality.allCases {
-                let item = NSMenuItem(title: tier.title, action: #selector(selectQualityMenuItem(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = tier.rawValue
-                item.state = tier == gifQuality ? .on : .off
-                menu.addItem(item)
-            }
-        case .mp4:
-            for tier in ScreenRecordingMP4Quality.allCases {
-                let item = NSMenuItem(title: tier.title, action: #selector(selectQualityMenuItem(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = tier.rawValue
-                item.state = tier == mp4Quality ? .on : .off
-                menu.addItem(item)
-            }
-        }
-        return menu
     }
 
     // MARK: - Playback & Trimming
@@ -497,6 +479,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     }
 
     func togglePlayPause() {
+        guard !delivering, !cleanedUp else { return }
         if isPlaying {
             player.pause()
             isPlaying = false
@@ -523,14 +506,20 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         trim = updated
         trimBar.trim = updated
         if let handle {
+            if !trimming {
+                trimming = true
+                invalidateExport()
+                refreshOutputControls()
+            }
             if isPlaying {
                 player.pause()
                 isPlaying = false
                 playButton.setPlaying(false, animated: true)
             }
             seek(to: handle == .start ? updated.start : updated.end)
-            updateMetadataDisplay(artifact: exportCache[currentRequest], loading: false)
+            updateMetadataDisplay()
         } else {
+            trimming = false
             if currentTime < trim.start || currentTime > trim.end {
                 seek(to: trim.start)
             }
@@ -553,243 +542,181 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
     }
 
-    // MARK: - Export & Caching
+    // MARK: - Export and delivery
 
     var currentRequest: ScreenRecordingExportRequest {
-        ScreenRecordingExportRequest(format: format, trim: trim, gifQuality: gifQuality, mp4Quality: mp4Quality)
+        ScreenRecordingExportRequest(format: format, trim: trim, gifQuality: clip.quality.gif)
     }
 
-    private func scheduleExport() {
+    private func invalidateExport() {
+        generation += 1
+        exportTask?.cancel()
+        pendingOutput?.cancelPaste()
+        pendingOutput = nil
+        endProcessing()
+    }
+
+    private func beginProcessing() {
+        endProcessing()
+        processingDelay = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            guard let self, !self.cleanedUp, !Task.isCancelled else { return }
+            self.showsProcessing = true
+            self.updateMetadataDisplay()
+        }
+    }
+
+    private func endProcessing() {
+        processingDelay?.cancel()
+        processingDelay = nil
+        showsProcessing = false
+        sizeSpinner.stopAnimation(nil)
+        sizeSpinner.isHidden = true
+    }
+
+    private func scheduleExport(then output: Output? = nil) {
+        invalidateExport()
         let request = currentRequest
-        if let cached = exportCache[request] {
-            exportTask?.cancel()
-            exportTask = nil
-            updateMetadataDisplay(artifact: cached, loading: false)
+        let ticket = generation
+        pendingOutput = output
+        let previous = exportTask
+        if output == nil, artifact?.request == request, previous == nil {
+            refreshOutputControls()
+            updateMetadataDisplay()
             return
         }
-        exportTask?.cancel()
-        updateMetadataDisplay(artifact: nil, loading: true)
+        if let old = artifact, old.url != clip.fileURL { try? FileManager.default.removeItem(at: old.url) }
+        artifact = nil
+        beginProcessing()
         let clip = self.clip
-        let task = Task<ScreenRecordingExportArtifact, Error> {
-            try await ScreenRecordingExporter.export(clip: clip, request: request)
-        }
-        exportTask = task
-        Task { @MainActor [weak self] in
-            do {
-                let artifact = try await task.value
-                guard let self, !self.cleanedUp else { return }
-                self.exportCache[request] = artifact
-                if self.currentRequest == request {
-                    self.exportTask = nil
-                    self.updateMetadataDisplay(artifact: artifact, loading: false)
+        let export = self.export
+        exportTask = Task { @MainActor [weak self] in
+            // Wait for cancellation to finish before starting another reader or encoder.
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            let result: Result<ScreenRecordingExportArtifact, Error>
+            do { result = .success(try await export(clip, request)) }
+            catch { result = .failure(error) }
+            guard let self, self.generation == ticket, !self.cleanedUp, !Task.isCancelled else {
+                if case .success(let file) = result, file.url != clip.fileURL {
+                    try? FileManager.default.removeItem(at: file.url)
                 }
-            } catch is CancellationError {
                 return
-            } catch {
-                guard let self, !self.cleanedUp, self.currentRequest == request else { return }
-                self.exportTask = nil
-                self.updateMetadataDisplay(artifact: nil, loading: false)
+            }
+            let pending = self.pendingOutput
+            self.pendingOutput = nil
+            self.exportTask = nil
+            self.endProcessing()
+            self.artifact = try? result.get()
+            self.updateMetadataDisplay()
+            self.refreshOutputControls()
+            guard let pending else { return }
+            switch result {
+            case .success(let file): self.performOutput(pending, with: file)
+            case .failure(let error):
+                pending.cancelPaste()
+                if !(error is CancellationError) { self.showError(error) }
             }
         }
+        refreshOutputControls()
+        updateMetadataDisplay()
     }
 
-    private func resolveCurrentArtifact() async throws -> ScreenRecordingExportArtifact {
-        let request = currentRequest
-        if let cached = exportCache[request] {
-            return cached
-        }
-        if let existing = exportTask {
-            do {
-                let artifact = try await existing.value
-                if artifact.request == request {
-                    exportCache[request] = artifact
-                    return artifact
-                }
-            } catch is CancellationError {
-                // Fall through and run a fresh export for the active request.
-            }
-        }
-        updateMetadataDisplay(artifact: nil, loading: true)
-        let artifact = try await ScreenRecordingExporter.export(clip: clip, request: request)
-        exportCache[request] = artifact
-        updateMetadataDisplay(artifact: artifact, loading: false)
-        return artifact
-    }
-
-    private var selectedPixelSize: CGSize {
-        switch format {
-        case .gif:
-            return gifQuality.outputPixelSize(for: clip.pixelSize)
-        case .mp4:
-            let size = mp4Quality.outputPixelSize(for: clip.pixelSize)
-            return CGSize(width: size.width, height: size.height)
-        }
-    }
-
-    private func updateMetadataDisplay(artifact: ScreenRecordingExportArtifact?, loading: Bool) {
-        let current = !loading && artifact?.request == currentRequest ? artifact : nil
-        let pixels = current?.pixelSize ?? selectedPixelSize
+    private func updateMetadataDisplay() {
+        let current = artifact?.request == currentRequest ? artifact : nil
+        let pixels = current?.pixelSize ?? clip.pixelSize
         dimensionsLabel.stringValue = L10n.format(
             "screenRecording.outputDimensions", String(Int(pixels.width)), String(Int(pixels.height))
         )
         let duration = ScreenRecordingFormatting.previewDurationText(seconds: trim.length)
-        if let current {
-            trimInfoLabel.stringValue = L10n.format(
-                "screenRecording.durationAndSize", duration, ScreenRecordingFormatting.byteSizeText(current.byteSize)
-            )
-            trimInfoLabel.setAccessibilityLabel(L10n.text("screenRecording.selectedDurationAndSize"))
+        let detail = showsProcessing ? L10n.text("screenRecording.processing") : current.map {
+            ScreenRecordingFormatting.byteSizeText($0.byteSize)
+        }
+        if let detail {
+            trimInfoLabel.stringValue = L10n.format("screenRecording.durationAndSize", duration, detail)
         } else {
             trimInfoLabel.stringValue = duration
-            trimInfoLabel.setAccessibilityLabel(L10n.text("screenRecording.selectedDuration"))
         }
-        sizeSpinner.isHidden = !loading
-        if loading {
-            sizeSpinner.startAnimation(nil)
-        } else {
-            sizeSpinner.stopAnimation(nil)
-        }
+        trimInfoLabel.setAccessibilityLabel(L10n.text(current == nil ? "screenRecording.selectedDuration" : "screenRecording.selectedDurationAndSize"))
+        sizeSpinner.isHidden = !showsProcessing
+        if showsProcessing { sizeSpinner.startAnimation(nil) }
     }
 
-    // MARK: - Actions
-
-    @objc private func selectQualityMenuItem(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String else { return }
-        switch format {
-        case .gif:
-            guard let next = ScreenRecordingGIFQuality(rawValue: raw), next != gifQuality else { return }
-            gifQuality = next
-            preferences.gifQuality = next
-            updateQualityButton()
-            scheduleExport()
-        case .mp4:
-            guard let next = ScreenRecordingMP4Quality(rawValue: raw), next != mp4Quality else { return }
-            mp4Quality = next
-            preferences.mp4Quality = next
-            updateQualityButton()
-            scheduleExport()
-        }
+    private func refreshOutputControls() {
+        shareButton.isEnabled = canDeliver
+        saveButton.isEnabled = canDeliver
+        copyButton.isEnabled = canDeliver
+        deliveryButtons.setBusy(!canDeliver)
     }
 
-    @objc private func shareClicked() {
-        if isPlaying {
-            player.pause()
-            isPlaying = false
-            playButton.setPlaying(false, animated: true)
+    @objc private func shareClicked() { requestOutput(.share) }
+    @objc func copyClicked() { requestOutput(.copy) }
+    @objc private func saveClicked() { requestOutput(.save) }
+
+    private func deliver(to target: ScreenshotDeliveryTarget, from button: NSView) {
+        guard canDeliver, let coordinator = deliveryCoordinator else { return }
+        requestOutput(.paste(coordinator.begin(target, from: button)))
+    }
+
+    private func requestOutput(_ output: Output) {
+        guard canDeliver else { output.cancelPaste(); return }
+        guard let artifact, artifact.request == currentRequest else {
+            // A failed preview export can be retried without locking playback or editing.
+            scheduleExport(then: output)
+            return
         }
+        performOutput(output, with: artifact)
+    }
+
+    private func performOutput(_ output: Output, with file: ScreenRecordingExportArtifact) {
+        guard canDeliver, file.request == currentRequest else { output.cancelPaste(); return }
+        if isPlaying { togglePlayPause() }
         setControlsEnabled(false)
-        Task { @MainActor [weak self] in
-            guard let self, !self.cleanedUp else { return }
-            do {
-                let artifact = try await self.resolveCurrentArtifact()
-                guard !self.cleanedUp else { return }
-                let session = try ScreenRecordingShareSession(
-                    artifact: artifact,
-                    onChosen: { [weak self] in
-                        guard let self, !self.cleanedUp else { return }
-                        self.close()
-                    },
-                    onDismissed: { [weak self] in
-                        guard let self, !self.cleanedUp else { return }
-                        self.setControlsEnabled(true)
-                    }
-                )
-                session.show(relativeTo: self.shareButton)
-            } catch is CancellationError {
-                self.setControlsEnabled(true)
-            } catch {
-                self.setControlsEnabled(true)
-                self.showError(error)
-            }
-        }
-    }
-
-    @objc private func copyClicked() {
-        setControlsEnabled(false)
-        Task { @MainActor [weak self] in
-            guard let self, !self.cleanedUp else { return }
-            do {
-                let artifact = try await self.resolveCurrentArtifact()
-                _ = try ScreenRecordingDelivery.copyToPasteboard(artifact: artifact)
+        do {
+            switch output {
+            case .copy, .paste:
+                let copied = try ScreenRecordingDelivery.copyToPasteboard(artifact: file)
                 ScreenRecordingDelivery.playCompletionSoundIfEnabled()
-                self.close()
-            } catch is CancellationError {
-                self.setControlsEnabled(true)
-            } catch {
-                self.setControlsEnabled(true)
-                self.showError(error)
-            }
-        }
-    }
-
-    @objc private func saveClicked() {
-        if isPlaying {
-            player.pause()
-            isPlaying = false
-            playButton.setPlaying(false, animated: true)
-        }
-        setControlsEnabled(false)
-        Task { @MainActor [weak self] in
-            guard let self, !self.cleanedUp else { return }
-            do {
-                let artifact = try await self.resolveCurrentArtifact()
-                guard !self.cleanedUp else { return }
-                ScreenRecordingDelivery.save(artifact: artifact, presentingWindow: self.window) { [weak self] result in
+                let preview = window
+                close()
+                if case .paste(let request) = output {
+                    request.copied(clipboardLease: copied.lease, editorWindow: preview)
+                }
+            case .share:
+                let session = try ScreenRecordingShareSession(
+                    artifact: file,
+                    onChosen: { [weak self] in self?.close() },
+                    onDismissed: { [weak self] in self?.setControlsEnabled(true) }
+                )
+                session.show(relativeTo: shareButton)
+            case .save:
+                ScreenRecordingDelivery.save(artifact: file, presentingWindow: window) { [weak self] result in
                     guard let self, !self.cleanedUp else { return }
                     switch result {
-                    case .success(let savedURL):
-                        if savedURL != nil {
-                            ScreenRecordingDelivery.playCompletionSoundIfEnabled()
-                            self.close()
-                        } else {
-                            self.setControlsEnabled(true)
-                        }
+                    case .success(.some):
+                        ScreenRecordingDelivery.playCompletionSoundIfEnabled()
+                        self.close()
+                    case .success(nil):
+                        self.setControlsEnabled(true)
                     case .failure(let error):
                         self.setControlsEnabled(true)
                         self.showError(error)
                     }
                 }
-            } catch is CancellationError {
-                self.setControlsEnabled(true)
-            } catch {
-                self.setControlsEnabled(true)
-                self.showError(error)
             }
-        }
-    }
-
-    private func deliver(to target: ScreenshotDeliveryTarget, from button: NSView) {
-        guard let coordinator = deliveryCoordinator else { return }
-        let request = coordinator.begin(target, from: button)
-        setControlsEnabled(false)
-        Task { @MainActor [weak self] in
-            guard let self, !self.cleanedUp else {
-                request.cancel()
-                return
-            }
-            do {
-                let artifact = try await self.resolveCurrentArtifact()
-                let copied = try ScreenRecordingDelivery.copyToPasteboard(artifact: artifact)
-                _ = copied.staged
-                ScreenRecordingDelivery.playCompletionSoundIfEnabled()
-                let previewWindow = self.window
-                self.close()
-                request.copied(clipboardLease: copied.lease, editorWindow: previewWindow)
-            } catch {
-                request.cancel()
-                self.setControlsEnabled(true)
-                if !(error is CancellationError) {
-                    self.showError(error)
-                }
-            }
+        } catch {
+            output.cancelPaste()
+            setControlsEnabled(true)
+            showError(error)
         }
     }
 
     private func setControlsEnabled(_ enabled: Bool) {
+        guard !cleanedUp else { return }
+        delivering = !enabled
+        refreshOutputControls()
         playButton.isEnabled = enabled
-        qualityButton.isEnabled = enabled
-        shareButton.isEnabled = enabled
-        saveButton.isEnabled = enabled
-        copyButton.isEnabled = enabled
+        trimBar.isInteractive = enabled
         speedButton.isEnabled = enabled
         window?.standardWindowButton(.closeButton)?.isEnabled = enabled
     }
@@ -813,6 +740,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         guard localKeyMonitor == nil else { return }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.window, !self.cleanedUp else { return event }
+            guard !self.delivering, self.window?.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if flags.isEmpty {
                 switch event.keyCode {
@@ -852,13 +780,15 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             NSEvent.removeMonitor(localKeyMonitor)
             self.localKeyMonitor = nil
         }
-        exportTask?.cancel()
-        exportTask = nil
+        invalidateExport()
         thumbnailTask?.cancel()
-        thumbnailTask = nil
         player.replaceCurrentItem(with: nil)
-        // Staged clipboard/share exports live in separate 24-hour directories, so removing the session workspace is safe.
-        try? FileManager.default.removeItem(at: clip.workspaceDirectory)
+        let directory = clip.workspaceDirectory
+        let tasks = [exportTask, thumbnailTask].compactMap { $0 }
+        Task {
+            for task in tasks { await task.value }
+            try? FileManager.default.removeItem(at: directory)
+        }
     }
 }
 
@@ -987,6 +917,12 @@ private final class ScreenRecordingPlayPauseButton: NSControl, ThemeApplying {
         setAccessibilityLabel(label)
     }
 
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, let onToggle else { return false }
+        onToggle()
+        return true
+    }
+
     // Handle the click on release without NSControl's default press tracking.
     override func mouseDown(with event: NSEvent) {}
 
@@ -1101,6 +1037,9 @@ private final class ScreenRecordingTrimBar: NSView {
     var onScrub: ((Double) -> Void)?
 
     private var palette = ThemePalette.system
+    var isInteractive = true {
+        didSet { if !isInteractive { dragTarget = nil } }
+    }
     private var dragTarget: DragTarget?
 
     func applyTheme(_ palette: ThemePalette) {
@@ -1263,6 +1202,7 @@ private final class ScreenRecordingTrimBar: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
+        guard isInteractive else { return }
         let point = convert(event.locationInWindow, from: nil)
         let leftZone = leftHandleRect.insetBy(dx: -5, dy: 0)
         let rightZone = rightHandleRect.insetBy(dx: -5, dy: 0)

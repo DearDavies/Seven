@@ -38,6 +38,7 @@ struct ScreenRecordingClip: Equatable, Sendable {
     let targetFormat: ScreenRecordingExportFormat
     let captureRect: CGRect
     let screenFrame: CGRect
+    var quality = ScreenRecordingQuality()
 }
 
 struct ScreenRecordingConfiguration: Sendable {
@@ -49,6 +50,7 @@ struct ScreenRecordingConfiguration: Sendable {
     let showsCursor: Bool
     let targetFormat: ScreenRecordingExportFormat
     let framesPerSecond: Int32
+    let quality: ScreenRecordingQuality
 
     init(
         region: ScreenshotScrollCaptureRegion,
@@ -58,7 +60,8 @@ struct ScreenRecordingConfiguration: Sendable {
         systemAudioEnabled: Bool = false,
         showsCursor: Bool = true,
         targetFormat: ScreenRecordingExportFormat = .mp4,
-        framesPerSecond: Int32 = 30
+        framesPerSecond: Int32 = 30,
+        quality: ScreenRecordingQuality = ScreenRecordingQuality()
     ) {
         self.region = region
         self.excludedWindows = excludedWindows
@@ -67,7 +70,17 @@ struct ScreenRecordingConfiguration: Sendable {
         self.systemAudioEnabled = targetFormat == .mp4 && systemAudioEnabled
         self.showsCursor = showsCursor
         self.targetFormat = targetFormat
-        self.framesPerSecond = framesPerSecond
+        self.framesPerSecond = targetFormat == .gif ? Int32(quality.gif.framesPerSecond) : framesPerSecond
+        self.quality = quality
+    }
+
+    func captureSize(sourceSize: CGSize, pixelScale: CGFloat) -> (width: Int, height: Int) {
+        let native = Self.encodedPixelSize(sourceSize: sourceSize, pixelScale: pixelScale)
+        let pixels = CGSize(width: native.width, height: native.height)
+        if targetFormat == .mp4 { return quality.mp4.outputPixelSize(for: pixels) }
+        let gif = quality.gif.outputPixelSize(for: pixels)
+        // The intermediate H.264 stream needs even dimensions.
+        return Self.encodedPixelSize(sourceSize: gif, pixelScale: 1)
     }
 
     /// Video encoders require even dimensions; clamp down to the nearest even pixel size >= 2.
@@ -271,7 +284,7 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         let scale = CGFloat(filter.pointPixelScale)
         guard scale > 0 else { throw ScreenRecordingError.displayUnavailable }
         let sourceRect = configuration.region.sourceRect(pixelScale: scale)
-        let dimensions = ScreenRecordingConfiguration.encodedPixelSize(sourceSize: sourceRect.size, pixelScale: scale)
+        let dimensions = configuration.captureSize(sourceSize: sourceRect.size, pixelScale: scale)
         let fileURL = workspace.appending(path: "raw.mp4")
 
         var micCapture: MicrophoneCapture?
@@ -297,6 +310,7 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
                 width: dimensions.width,
                 height: dimensions.height,
                 pixelScale: CGFloat(dimensions.width) / max(1, sourceRect.width),
+                bitrateFactor: configuration.targetFormat == .mp4 ? configuration.quality.mp4.bitsPerPixelFactor : 0.14,
                 fps: configuration.framesPerSecond,
                 includeMicAudio: wantsMic,
                 includeSystemAudio: wantsSystemAudio,
@@ -504,7 +518,8 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
             hasAudio: (audioActive || systemAudioActive) && !audioTracks.isEmpty && (result.micSamples > 0 || result.systemAudioSamples > 0),
             targetFormat: configuration.targetFormat,
             captureRect: configuration.region.viewport,
-            screenFrame: configuration.region.displayFrame
+            screenFrame: configuration.region.displayFrame,
+            quality: configuration.quality
         )
         return clip
     }
@@ -824,6 +839,7 @@ private final class RecordingWriter: @unchecked Sendable {
         width: Int,
         height: Int,
         pixelScale: CGFloat,
+        bitrateFactor: Double,
         fps: Int32,
         includeMicAudio: Bool,
         includeSystemAudio: Bool,
@@ -838,7 +854,7 @@ private final class RecordingWriter: @unchecked Sendable {
         // Write playable 5-second movie fragments so crashes or power loss preserve captured footage.
         writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
 
-        let bitRate = ScreenRecordingConfiguration.targetBitRate(width: width, height: height, fps: fps)
+        let bitRate = ScreenRecordingConfiguration.targetBitRate(width: width, height: height, fps: fps, factor: bitrateFactor)
         let videoSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: width,

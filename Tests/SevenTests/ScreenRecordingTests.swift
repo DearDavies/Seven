@@ -587,7 +587,7 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(CGImageSourceGetCount(source), 2)
     }
 
-    func testMP4QualityCapsDimensionsAndTranscodesLightTier() async throws {
+    func testMP4QualityCapsCaptureDimensionsAndReusesRecording() async throws {
         let lightSize = ScreenRecordingMP4Quality.light.outputPixelSize(for: CGSize(width: 2561, height: 1441))
         XCTAssertEqual(lightSize.width % 2, 0)
         XCTAssertEqual(lightSize.height % 2, 0)
@@ -596,33 +596,26 @@ final class ScreenRecordingTests: XCTestCase {
         let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
         defer { try? FileManager.default.removeItem(at: workspace) }
 
+        let rect = CGRect(x: 0, y: 0, width: 800, height: 450)
+        let region = ScreenshotScrollCaptureRegion(displayID: 1, viewport: rect, displayFrame: rect)
+        let quality = ScreenRecordingQuality(mp4: .light, gif: .light)
+        let configuration = ScreenRecordingConfiguration(
+            region: region, excludedWindows: [], microphoneEnabled: false, targetFormat: .mp4, quality: quality
+        )
+        let target = configuration.captureSize(sourceSize: rect.size, pixelScale: 2)
+        let size = CGSize(width: target.width, height: target.height)
+        XCTAssertEqual(size, CGSize(width: 1280, height: 720))
         let rawURL = workspace.appending(path: "raw.mp4")
-        try await Self.writeSyntheticMP4(to: rawURL, width: 1600, height: 900, frameCount: 6, fps: 30)
+        try await Self.writeSyntheticMP4(to: rawURL, width: target.width, height: target.height, frameCount: 6, fps: 30)
         let clip = ScreenRecordingClip(
-            fileURL: rawURL,
-            workspaceDirectory: workspace,
-            pixelSize: CGSize(width: 1600, height: 900),
-            seconds: 6.0 / 30.0,
-            hasAudio: false,
-            targetFormat: .mp4,
-            captureRect: CGRect(x: 0, y: 0, width: 320, height: 180),
-            screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
+            fileURL: rawURL, workspaceDirectory: workspace, pixelSize: size, seconds: 6.0 / 30.0, hasAudio: false,
+            targetFormat: .mp4, captureRect: rect, screenFrame: rect, quality: quality
         )
-
-        let lightRequest = ScreenRecordingExportRequest(
-            format: .mp4,
-            trim: .full(seconds: clip.seconds),
-            gifQuality: .standard,
-            mp4Quality: .light
-        )
+        let lightRequest = ScreenRecordingExportRequest(format: .mp4, trim: .full(seconds: clip.seconds), gifQuality: .light)
         let lightArtifact = try await ScreenRecordingExporter.export(clip: clip, request: lightRequest)
-        XCTAssertNotEqual(lightArtifact.url, rawURL)
+        XCTAssertEqual(lightArtifact.url, rawURL)
+        XCTAssertEqual(lightArtifact.pixelSize, size)
         XCTAssertGreaterThan(lightArtifact.byteSize, 0)
-        let tracks = try await AVURLAsset(url: lightArtifact.url).loadTracks(withMediaType: .video)
-        let track = try XCTUnwrap(tracks.first)
-        let encodedSize = try await track.load(.naturalSize)
-        XCTAssertEqual(encodedSize, CGSize(width: 1280, height: 720))
-        XCTAssertEqual(lightArtifact.pixelSize, encodedSize)
 
         let gifRequest = ScreenRecordingExportRequest(format: .gif, trim: .full(seconds: clip.seconds), gifQuality: .light)
         let gif = try await ScreenRecordingExporter.export(clip: clip, request: gifRequest)
@@ -1124,7 +1117,9 @@ final class ScreenRecordingTests: XCTestCase {
     }
 
     @MainActor
-    private func makePreviewController() async throws -> ScreenRecordingPreviewWindowController {
+    private func makePreviewController(
+        export: @escaping ScreenRecordingPreviewWindowController.Export = { try await ScreenRecordingExporter.export(clip: $0, request: $1) }
+    ) async throws -> ScreenRecordingPreviewWindowController {
         let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
         addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
 
@@ -1141,7 +1136,96 @@ final class ScreenRecordingTests: XCTestCase {
             screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
         )
 
-        return ScreenRecordingPreviewWindowController(clip: clip)
+        return ScreenRecordingPreviewWindowController(clip: clip, export: export)
+    }
+
+    @MainActor
+    func testProcessingDelaysFeedbackAndDisablesOnlyDeliveryUntilReady() async throws {
+        let controller = try await makePreviewController { clip, request in
+            try await Task.sleep(for: .milliseconds(900))
+            return try await ScreenRecordingExporter.export(clip: clip, request: request)
+        }
+        defer { controller.close() }
+        XCTAssertFalse(controller.canDeliver)
+        XCTAssertFalse(controller.showsProcessing)
+        controller.setPlaybackSpeed(2)
+        controller.togglePlayPause()
+        XCTAssertEqual(controller.playbackRate, 2)
+        controller.togglePlayPause()
+        try await Task.sleep(for: .milliseconds(520))
+        XCTAssertTrue(controller.showsProcessing)
+        XCTAssertFalse(controller.canDeliver)
+        for _ in 0..<100 where !controller.canDeliver { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(controller.canDeliver)
+        XCTAssertFalse(controller.showsProcessing)
+    }
+
+    @MainActor
+    func testProcessingFailureAndCloseClearWaitingState() async throws {
+        let controller = try await makePreviewController { _, _ in
+            try await Task.sleep(for: .milliseconds(620))
+            throw ScreenRecordingError.exportFailed
+        }
+        defer { controller.close() }
+        for _ in 0..<100 where !controller.canDeliver { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(controller.canDeliver)
+        XCTAssertFalse(controller.showsProcessing)
+        let pending = try await makePreviewController { _, _ in
+            try await Task.sleep(for: .seconds(5))
+            throw ScreenRecordingError.exportFailed
+        }
+        pending.close()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(pending.canDeliver)
+        XCTAssertFalse(pending.showsProcessing)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pending.clip.workspaceDirectory.fileSystemPath))
+    }
+
+    @MainActor
+    func testExportRetryIsExclusiveAndCloseCancelsThePendingAction() async throws {
+        actor Attempts {
+            var count = 0
+            func run() async throws -> ScreenRecordingExportArtifact {
+                count += 1
+                if count > 1 { try await Task.sleep(for: .seconds(10)) }
+                throw ScreenRecordingError.exportFailed
+            }
+        }
+        let attempts = Attempts()
+        let controller = try await makePreviewController { _, _ in try await attempts.run() }
+        for _ in 0..<100 where !controller.canDeliver { try await Task.sleep(for: .milliseconds(20)) }
+        controller.copyClicked()
+        controller.copyClicked()
+        XCTAssertFalse(controller.canDeliver)
+        try await Task.sleep(for: .milliseconds(550))
+        let count = await attempts.count
+        XCTAssertEqual(count, 2)
+        XCTAssertTrue(controller.showsProcessing)
+        controller.close()
+        XCTAssertFalse(controller.showsProcessing)
+        for _ in 0..<100 where FileManager.default.fileExists(atPath: controller.clip.workspaceDirectory.fileSystemPath) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: controller.clip.workspaceDirectory.fileSystemPath))
+    }
+
+    @MainActor
+    func testPreviewPlayButtonSupportsAccessibilityPress() async throws {
+        let controller = try await makePreviewController()
+        defer { controller.close() }
+        let root = try XCTUnwrap(controller.window?.contentView)
+        func playButton(in view: NSView) -> NSControl? {
+            if let control = view as? NSControl, control.toolTip == L10n.text("screenRecording.play") { return control }
+            for child in view.subviews {
+                if let button = playButton(in: child) { return button }
+            }
+            return nil
+        }
+        let button = try XCTUnwrap(playButton(in: root))
+        XCTAssertTrue(button.accessibilityPerformPress())
+        XCTAssertEqual(controller.playbackRate, 1)
+        XCTAssertTrue(button.accessibilityPerformPress())
+        XCTAssertEqual(controller.playbackRate, 0)
     }
 
     @MainActor

@@ -6,44 +6,10 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-struct ScreenRecordingExportRequest: Hashable, Sendable {
+struct ScreenRecordingExportRequest: Equatable, Sendable {
     let format: ScreenRecordingExportFormat
     let trim: ScreenRecordingTrimRange
     let gifQuality: ScreenRecordingGIFQuality
-    let mp4Quality: ScreenRecordingMP4Quality
-
-    init(
-        format: ScreenRecordingExportFormat,
-        trim: ScreenRecordingTrimRange,
-        gifQuality: ScreenRecordingGIFQuality,
-        mp4Quality: ScreenRecordingMP4Quality = .high
-    ) {
-        self.format = format
-        self.trim = trim
-        self.gifQuality = gifQuality
-        self.mp4Quality = mp4Quality
-    }
-
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(format)
-        hasher.combine(Int((trim.start * 1000).rounded()))
-        hasher.combine(Int((trim.end * 1000).rounded()))
-        hasher.combine(Int((trim.totalSeconds * 1000).rounded()))
-        if format == .gif {
-            hasher.combine(gifQuality)
-        } else {
-            hasher.combine(mp4Quality)
-        }
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.format == rhs.format
-            && abs(lhs.trim.start - rhs.trim.start) < 0.005
-            && abs(lhs.trim.end - rhs.trim.end) < 0.005
-            && abs(lhs.trim.totalSeconds - rhs.trim.totalSeconds) < 0.005
-            && (lhs.format != .gif || lhs.gifQuality == rhs.gifQuality)
-            && (lhs.format != .mp4 || lhs.mp4Quality == rhs.mp4Quality)
-    }
 }
 
 struct ScreenRecordingExportArtifact: Equatable, Sendable {
@@ -54,8 +20,7 @@ struct ScreenRecordingExportArtifact: Equatable, Sendable {
     let request: ScreenRecordingExportRequest
 }
 
-/// Handles non-destructive MP4 trimming & quality re-encoding, differential GIF transcoding with a 600-frame safety cap,
-/// and trim-bar filmstrip thumbnails.
+/// Exports an already sized recording, applying only the requested time range and container.
 enum ScreenRecordingExporter {
     static func export(clip: ScreenRecordingClip, request: ScreenRecordingExportRequest) async throws -> ScreenRecordingExportArtifact {
         try Task.checkCancellation()
@@ -68,57 +33,36 @@ enum ScreenRecordingExporter {
     }
 
     private static func exportMP4(clip: ScreenRecordingClip, request: ScreenRecordingExportRequest) async throws -> ScreenRecordingExportArtifact {
-        // High quality without trimming returns the captured file directly at zero cost.
-        if request.mp4Quality == .high && !request.trim.isTrimmed {
+        if !request.trim.isTrimmed {
             let size = fileSize(at: clip.fileURL)
             guard size > 0 else { throw ScreenRecordingError.exportFailed }
-            return ScreenRecordingExportArtifact(url: clip.fileURL, byteSize: size, pixelSize: clip.pixelSize, format: .mp4, request: request)
+            return ScreenRecordingExportArtifact(url: clip.fileURL, byteSize: size, pixelSize: clip.pixelSize,
+                                                 format: .mp4, request: request)
         }
-
         let outputURL = clip.workspaceDirectory.appending(path: "export-\(UUID().uuidString).mp4")
+        var keep = false
+        defer { if !keep { try? FileManager.default.removeItem(at: outputURL) } }
         let asset = AVURLAsset(url: clip.fileURL)
         let timeRange = makeTimeRange(for: request.trim)
-
-        if request.mp4Quality == .high {
-            // Fast lossless trim first; fall back to quality re-encode if keyframe boundaries fail.
-            if await runExportSession(asset: asset, preset: AVAssetExportPresetPassthrough, timeRange: timeRange, to: outputURL) {
+        for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetHighestQuality] {
+            try Task.checkCancellation()
+            if await runExportSession(asset: asset, preset: preset, timeRange: timeRange, to: outputURL) {
                 let size = fileSize(at: outputURL)
                 if size > 0 {
-                    return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, pixelSize: clip.pixelSize, format: .mp4, request: request)
+                    let pixels = await encodedSize(at: outputURL) ?? clip.pixelSize
+                    try Task.checkCancellation()
+                    keep = true
+                    return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, pixelSize: pixels,
+                                                         format: .mp4, request: request)
                 }
             }
             try? FileManager.default.removeItem(at: outputURL)
-            guard await runExportSession(asset: asset, preset: AVAssetExportPresetHighestQuality, timeRange: timeRange, to: outputURL) else {
-                try? FileManager.default.removeItem(at: outputURL)
-                throw ScreenRecordingError.exportFailed
-            }
-            try Task.checkCancellation()
-            let size = fileSize(at: outputURL)
-            guard size > 0 else {
-                try? FileManager.default.removeItem(at: outputURL)
-                throw ScreenRecordingError.exportFailed
-            }
-            let pixels = await encodedSize(at: outputURL) ?? clip.pixelSize
-            return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, pixelSize: pixels, format: .mp4, request: request)
         }
-
-        // Standard / Light tiers re-encode video with bounded dimensions and bitrate while passing audio through.
-        let targetSize = try await transcodeMP4(
-            asset: asset,
-            timeRange: timeRange,
-            quality: request.mp4Quality,
-            to: outputURL
-        )
         try Task.checkCancellation()
-        let size = fileSize(at: outputURL)
-        guard size > 0 else {
-            try? FileManager.default.removeItem(at: outputURL)
-            throw ScreenRecordingError.exportFailed
-        }
-        return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, pixelSize: targetSize, format: .mp4, request: request)
+        throw ScreenRecordingError.exportFailed
     }
 
-    /// Only the fallback export preset chooses its own output dimensions.
+    /// Read back dimensions after the system export session completes.
     private static func encodedSize(at url: URL) async -> CGSize? {
         let asset = AVURLAsset(url: url)
         guard let track = try? await asset.loadTracks(withMediaType: .video).first else { return nil }
@@ -127,15 +71,6 @@ enum ScreenRecordingExporter {
 
     private struct SendableSessionBox: @unchecked Sendable {
         let session: AVAssetExportSession
-    }
-
-    private struct SendableBox<Value>: @unchecked Sendable {
-        let value: Value
-        init(_ value: Value) { self.value = value }
-    }
-
-    private final class UncheckedFlagBox: @unchecked Sendable {
-        var value = false
     }
 
     private static func runExportSession(
@@ -159,166 +94,6 @@ enum ScreenRecordingExporter {
         } onCancel: {
             box.session.cancelExport()
         }
-    }
-
-    private static func transcodeMP4(
-        asset: AVURLAsset,
-        timeRange: CMTimeRange,
-        quality: ScreenRecordingMP4Quality,
-        to outputURL: URL
-    ) async throws -> CGSize {
-        let videoTracks = try await asset.loadTracks(withMediaType: .video)
-        guard let videoTrack = videoTracks.first else { throw ScreenRecordingError.exportFailed }
-        let naturalSize = try await videoTrack.load(.naturalSize)
-        let preferredTransform = try await videoTrack.load(.preferredTransform)
-        let oriented = naturalSize.applying(preferredTransform)
-        let sourceSize = CGSize(width: abs(oriented.width), height: abs(oriented.height))
-        let target = quality.outputPixelSize(for: sourceSize)
-        let nominalFPS = max(15, Int32((try? await videoTrack.load(.nominalFrameRate)) ?? 30))
-        let bitRate = ScreenRecordingConfiguration.targetBitRate(
-            width: target.width, height: target.height, fps: nominalFPS, factor: quality.bitsPerPixelFactor
-        )
-        let audioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
-
-        return try await Task.detached(priority: .userInitiated) {
-            let reader = try AVAssetReader(asset: asset)
-            reader.timeRange = timeRange
-
-            let videoOutput = AVAssetReaderTrackOutput(
-                track: videoTrack,
-                outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-            )
-            videoOutput.alwaysCopiesSampleData = false
-            guard reader.canAdd(videoOutput) else { throw ScreenRecordingError.exportFailed }
-            reader.add(videoOutput)
-
-            var audioOutput: AVAssetReaderTrackOutput?
-            if let audioTrack = audioTracks.first {
-                let output = AVAssetReaderTrackOutput(track: audioTrack, outputSettings: nil)
-                output.alwaysCopiesSampleData = false
-                if reader.canAdd(output) {
-                    reader.add(output)
-                    audioOutput = output
-                }
-            }
-
-            let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
-            writer.shouldOptimizeForNetworkUse = true
-            let videoInput = AVAssetWriterInput(
-                mediaType: .video,
-                outputSettings: [
-                    AVVideoCodecKey: AVVideoCodecType.h264,
-                    AVVideoWidthKey: target.width,
-                    AVVideoHeightKey: target.height,
-                    AVVideoCompressionPropertiesKey: [
-                        AVVideoAverageBitRateKey: bitRate,
-                        AVVideoMaxKeyFrameIntervalKey: Int(nominalFPS) * 2,
-                        AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
-                    ]
-                ]
-            )
-            videoInput.expectsMediaDataInRealTime = false
-            guard writer.canAdd(videoInput) else { throw ScreenRecordingError.exportFailed }
-            writer.add(videoInput)
-
-            var audioInput: AVAssetWriterInput?
-            if let audioTrack = audioTracks.first, audioOutput != nil {
-                let formatDescriptions = try? await audioTrack.load(.formatDescriptions)
-                let input = AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: formatDescriptions?.first)
-                input.expectsMediaDataInRealTime = false
-                if writer.canAdd(input) {
-                    writer.add(input)
-                    audioInput = input
-                }
-            }
-
-            guard reader.startReading(), writer.startWriting() else {
-                try? FileManager.default.removeItem(at: outputURL)
-                throw ScreenRecordingError.exportFailed
-            }
-            writer.startSession(atSourceTime: timeRange.start)
-
-            let group = DispatchGroup()
-            let videoQueue = DispatchQueue(label: "Seven.ScreenRecording.TranscodeVideo")
-            let audioQueue = DispatchQueue(label: "Seven.ScreenRecording.TranscodeAudio")
-            let videoPump = SendableBox((reader, videoInput, videoOutput))
-            let writerBox = SendableBox(writer)
-            let videoFinished = UncheckedFlagBox()
-
-            group.enter()
-            videoInput.requestMediaDataWhenReady(on: videoQueue) {
-                guard !videoFinished.value else { return }
-                let (readerRef, input, output) = videoPump.value
-                while input.isReadyForMoreMediaData {
-                    if Task.isCancelled {
-                        readerRef.cancelReading()
-                        input.markAsFinished()
-                        videoFinished.value = true
-                        group.leave()
-                        return
-                    }
-                    if let sample = output.copyNextSampleBuffer() {
-                        if !input.append(sample) {
-                            input.markAsFinished()
-                            videoFinished.value = true
-                            group.leave()
-                            return
-                        }
-                    } else {
-                        input.markAsFinished()
-                        videoFinished.value = true
-                        group.leave()
-                        return
-                    }
-                }
-            }
-
-            if let audioInput, let audioOutput {
-                let audioPump = SendableBox((audioInput, audioOutput))
-                let audioFinished = UncheckedFlagBox()
-                group.enter()
-                audioInput.requestMediaDataWhenReady(on: audioQueue) {
-                    guard !audioFinished.value else { return }
-                    let (input, output) = audioPump.value
-                    while input.isReadyForMoreMediaData {
-                        if Task.isCancelled {
-                            input.markAsFinished()
-                            audioFinished.value = true
-                            group.leave()
-                            return
-                        }
-                        if let sample = output.copyNextSampleBuffer() {
-                            if !input.append(sample) {
-                                input.markAsFinished()
-                                audioFinished.value = true
-                                group.leave()
-                                return
-                            }
-                        } else {
-                            input.markAsFinished()
-                            audioFinished.value = true
-                            group.leave()
-                            return
-                        }
-                    }
-                }
-            }
-
-            await withCheckedContinuation { continuation in
-                group.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
-                    writerBox.value.finishWriting {
-                        continuation.resume()
-                    }
-                }
-            }
-
-            if Task.isCancelled || writer.status != .completed {
-                try? FileManager.default.removeItem(at: outputURL)
-                if Task.isCancelled { throw CancellationError() }
-                throw ScreenRecordingError.exportFailed
-            }
-            return CGSize(width: target.width, height: target.height)
-        }.value
     }
 
     private static func exportGIF(clip: ScreenRecordingClip, request: ScreenRecordingExportRequest) async throws -> ScreenRecordingExportArtifact {

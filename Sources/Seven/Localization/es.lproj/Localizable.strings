@@ -834,7 +834,8 @@
 "screenRecording.gifQuality.light" = "Ligera";
 "screenRecording.gifQuality.standard" = "Estándar";
 "screenRecording.gifQuality.high" = "Alta";
-"screenRecording.gifMutedNotice" = "GIF se exporta sin audio. Cambia de nuevo a MP4 para conservar la pista original.";
+"screenRecording.processing" = "Procesando…";
+"screenRecording.formatQuality" = "%1$@ · %2$@";
 "screenRecording.error.permissionDenied" = "Se requiere permiso de grabación de pantalla para empezar.";
 "screenRecording.error.displayUnavailable" = "No se pudo acceder a la pantalla seleccionada. Vuelve a seleccionar el área.";
 "screenRecording.error.emptyRecording" = "No se capturaron fotogramas de video.";
