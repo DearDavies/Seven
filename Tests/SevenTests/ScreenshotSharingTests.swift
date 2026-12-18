@@ -22,14 +22,19 @@ import XCTest
         session.hostDidExit()
         XCTAssertTrue(session.isFinished);XCTAssertFalse(FileManager.default.fileExists(atPath:session.fileURL.deletingLastPathComponent().path))
     }
+    func testShareCopyOffersOneImageWithoutSeparateURLItems() throws {
+        let session = try ScreenshotSharingSession(image: image())
+        defer { session.hostDidExit() }
+        let item = ScreenshotShareHost.shareItem(for: session.fileURL)
+        XCTAssertEqual(item.registeredTypeIdentifiers, [UTType.png.identifier])
+    }
+
     func testShareItemProvidesOriginalPNGAsImageDataAndFile() async throws {
         let session = try ScreenshotSharingSession(image: image())
         let png = try Data(contentsOf: session.fileURL)
         let item = ScreenshotShareHost.shareItem(for: session.fileURL)
         XCTAssertEqual(item.suggestedName, session.fileURL.lastPathComponent)
         XCTAssertTrue(item.hasItemConformingToTypeIdentifier(UTType.image.identifier))
-        XCTAssertTrue(item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
-        XCTAssertTrue(item.canLoadObject(ofClass: URL.self))
 
         let imageLoaded = expectation(description: "PNG image data delivered")
         item.loadDataRepresentation(forTypeIdentifier: UTType.png.identifier) { data, error in
