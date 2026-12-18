@@ -630,6 +630,26 @@ final class SelectionBubbleTests: XCTestCase {
         // Default mode (used by InputReplacement and hotkey selection) restores all valid UTIs instead of losing the clipboard.
         XCTAssertTrue(snapshot.restore(to: pasteboard, ifUnchangedSince: countBeforeRestore))
         XCTAssertEqual(pasteboard.string(forType: .string), "Original clipboard text")
+
+        // Strict capture rejects an item with an unwritable unique custom flavor so automated copy never drops data.
+        let uniqueCustomFlavor = NSPasteboard.PasteboardType("CustomNonUTIFlavor")
+        let legacyStringAlias = NSPasteboard.PasteboardType("NSStringPboardType")
+        let utf8Data = Data("Original clipboard text".utf8)
+        XCTAssertNil(PasteboardSnapshot.capture(rawItems: [[
+            (.string, utf8Data),
+            (uniqueCustomFlavor, Data("unique-binary-payload".utf8))
+        ]], maxBytes: 1024))
+        // A known legacy alias with mismatched bytes is also rejected.
+        XCTAssertNil(PasteboardSnapshot.capture(rawItems: [[
+            (.string, utf8Data),
+            (legacyStringAlias, Data("different-bytes".utf8))
+        ]], maxBytes: 1024))
+        // Only a known legacy alias whose canonical UTI is present, writable, and byte-identical is safely skipped.
+        let strictAliasCapture = PasteboardSnapshot.capture(rawItems: [[
+            (.string, utf8Data),
+            (legacyStringAlias, utf8Data)
+        ]], maxBytes: 1024)
+        XCTAssertEqual(strictAliasCapture?.items.first?.values.map(\.0), [.string])
     }
 
     func testBubbleAccessibilityReadsPDFGroupAndFallbackLineHitsWhileBlockingChrome() {
@@ -694,6 +714,37 @@ final class SelectionBubbleTests: XCTestCase {
             .blocked
         )
         XCTAssertFalse(consultedFallback)
+
+        // Fallback hit landing on ignored chrome (scrollbar) must also block instead of reading its parent AXGroup.
+        let scrollBarWithParentReader = SelectionReader(attribute: { element, name in
+            if CFEqual(element, marginGroup) {
+                return name == kAXRoleAttribute ? kAXGroupRole as CFString : nil
+            }
+            if CFEqual(element, scrollBar) {
+                switch name {
+                case kAXRoleAttribute: return kAXScrollBarRole as CFString
+                case kAXParentAttribute: return pdfGroupWithText
+                default: return nil
+                }
+            }
+            if CFEqual(element, pdfGroupWithText) {
+                switch name {
+                case kAXRoleAttribute: return kAXGroupRole as CFString
+                case kAXSelectedTextAttribute: return "Stale parent text" as CFString
+                default: return nil
+                }
+            }
+            return nil
+        })
+        XCTAssertEqual(
+            scrollBarWithParentReader.probeBubbleAccessibility(
+                hit: marginGroup,
+                focused: marginGroup,
+                fallbackHits: [{ scrollBar }],
+                isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole
+            ),
+            .blocked
+        )
     }
 
     @MainActor
@@ -766,6 +817,26 @@ final class SelectionBubbleTests: XCTestCase {
         ) { _ in "Selected in VS Code" }
         XCTAssertEqual(hotkeyResult, SelectedText(text: "Selected in VS Code", appKitBounds: nil, route: .copy))
 
+        // Monaco proxy AXTextArea with zero-length range, nil marker, and stale AXSelectedText must NOT return stale text.
+        let staleProxyReader = SelectionReader(attribute: { _, name in
+            switch name {
+            case kAXRoleAttribute: return kAXTextAreaRole as CFString
+            case kAXSelectedTextRangeAttribute: return caretValue
+            case kAXSelectedTextAttribute: return "Stale proxy selection" as CFString
+            default: return nil
+            }
+        })
+        XCTAssertEqual(
+            staleProxyReader.probeBubbleAccessibility(hit: textArea, focused: textArea, treatsEmptyTextAreaAsUnavailable: true),
+            .unavailable
+        )
+        let staleHotkeyResult = try await staleProxyReader.readSelection(
+            focused: textArea,
+            applicationPID: nil,
+            treatsEmptyTextAreaAsUnavailable: true
+        ) { _ in "Freshly copied text" }
+        XCTAssertEqual(staleHotkeyResult, SelectedText(text: "Freshly copied text", appKitBounds: nil, route: .copy))
+
         // Verify Chromium org.chromium.web-custom-data pickle parsing for empty-selection whole-line copies.
         let emptyLinePickle = makeChromiumCustomDataPickle([
             ("vscode-editor-data", #"{"version":1,"isFromEmptySelection":true,"mode":"plaintext"}"#)
@@ -773,9 +844,15 @@ final class SelectionBubbleTests: XCTestCase {
         let realSelectionPickle = makeChromiumCustomDataPickle([
             ("vscode-editor-data", #"{"version":1,"isFromEmptySelection":false,"mode":"plaintext"}"#)
         ])
+        let oversizedEntries = (0..<65).map { ("k\($0)", "v\($0)") }
+        let oversizedPickle = makeChromiumCustomDataPickle(oversizedEntries)
         XCTAssertEqual(
-            SelectionTextDecoder.chromiumCustomDataValue(forKey: "vscode-editor-data", in: emptyLinePickle),
-            #"{"version":1,"isFromEmptySelection":true,"mode":"plaintext"}"#
+            SelectionTextDecoder.chromiumCustomDataEntry(forKey: "vscode-editor-data", in: emptyLinePickle),
+            .found(#"{"version":1,"isFromEmptySelection":true,"mode":"plaintext"}"#)
+        )
+        XCTAssertEqual(
+            SelectionTextDecoder.chromiumCustomDataEntry(forKey: "vscode-editor-data", in: oversizedPickle),
+            .unverifiable
         )
 
         let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
@@ -788,7 +865,29 @@ final class SelectionBubbleTests: XCTestCase {
         XCTAssertTrue(realItem.setString(#""isFromEmptySelection":true"#, forType: .string))
         XCTAssertTrue(realItem.setData(realSelectionPickle, forType: customDataType))
         XCTAssertTrue(pasteboard.writeObjects([realItem]))
-        XCTAssertFalse(SelectionTextDecoder.isEmptySelectionEditorCopy(pasteboard))
+        XCTAssertEqual(SelectionTextDecoder.editorCopyMetadata(in: pasteboard), .realSelection)
+        XCTAssertFalse(SelectionTextDecoder.shouldRejectEditorCopy(pasteboard, rejectUnverifiable: true))
+
+        // Unverifiable (>64 pairs) Chromium custom data is rejected on Monaco hosts and restores original clipboard.
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Original before unverifiable", forType: .string))
+        let unverifiableResult = await reader.readBubbleUsingClipboardFallback(
+            applicationPID: 1,
+            command: .init(plan: .menuPress, menuItem: textArea),
+            waitModifiers: false,
+            rejectUnverifiableEditorMetadata: true,
+            pasteboard: pasteboard,
+            targetIsFrontmost: { true },
+            pressMenu: { _ in
+                let item = NSPasteboardItem()
+                _ = item.setString("Ambiguous line\n", forType: .string)
+                _ = item.setData(oversizedPickle, forType: customDataType)
+                pasteboard.clearContents()
+                return pasteboard.writeObjects([item])
+            }
+        )
+        XCTAssertNil(unverifiableResult)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Original before unverifiable")
 
         // Bubble fallback rejects VS Code empty-selection whole-line copy and restores original clipboard.
         pasteboard.clearContents()
@@ -797,6 +896,7 @@ final class SelectionBubbleTests: XCTestCase {
             applicationPID: 1,
             command: .init(plan: .menuPress, menuItem: textArea),
             waitModifiers: false,
+            rejectUnverifiableEditorMetadata: true,
             pasteboard: pasteboard,
             targetIsFrontmost: { true },
             pressMenu: { _ in

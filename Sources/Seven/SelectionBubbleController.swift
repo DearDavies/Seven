@@ -314,6 +314,7 @@ final class SelectionBubbleController {
                     applicationPID: start.pid,
                     command: command,
                     waitModifiers: start.modifiers.contains(.option) || allowOption,
+                    rejectUnverifiableEditorMetadata: treatsEmptyTextAreaAsUnavailable,
                     targetIsFrontmost: { [weak self] in
                         self?.isTargetFrontmostProcess(expectedPID: start.pid) == true
                     }
@@ -395,8 +396,11 @@ final class SelectionBubbleController {
             ) { [weak self] event in
                 MainActor.assumeIsolated {
                     guard let self, !self.badgePanel.isContextMenuOpen else { return }
-                    if event.type == .scrollWheel || event.type == .otherMouseDown || event.type == .keyDown
-                        || !self.badgePanel.containsWindow(event.window) {
+                    let screenPoint = event.window.map { $0.convertPoint(toScreen: event.locationInWindow) } ?? NSEvent.mouseLocation
+                    let isClickInsideTile = (event.type == .leftMouseDown || event.type == .rightMouseDown)
+                        && self.badgePanel.containsWindow(event.window)
+                        && self.badgePanel.containsTilePoint(screenPoint)
+                    if !isClickInsideTile {
                         self.dismissImmediate()
                     }
                 }

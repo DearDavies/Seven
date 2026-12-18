@@ -63,33 +63,83 @@ enum SelectionTextDecoder {
         return pasteboard.string(forType: .URL).flatMap(URL.init(string:))?.isFileURL == true
     }
 
-    /// Detects Monaco / VS Code whole-line copies triggered with no active text selection (`editor.emptySelectionClipboard`).
-    static func isEmptySelectionEditorCopy(_ pasteboard: NSPasteboard) -> Bool {
+    enum EditorCopyMetadataResult: Equatable {
+        case notPresent
+        case realSelection
+        case emptySelection
+        case unverifiable
+    }
+
+    enum ChromiumCustomDataLookup: Equatable {
+        case found(String)
+        case notFound
+        case unverifiable
+    }
+
+    static let maximumChromiumCustomDataBytes = 256 * 1024
+    static let maximumChromiumCustomDataPairs: UInt32 = 64
+
+    /// Inspects Monaco / VS Code clipboard metadata to distinguish real selections, empty-selection line copies, and unverifiable payloads.
+    static func editorCopyMetadata(in pasteboard: NSPasteboard) -> EditorCopyMetadataResult {
         let chromiumCustomData = NSPasteboard.PasteboardType("org.chromium.web-custom-data")
         let vscodeEditorData = NSPasteboard.PasteboardType("vscode-editor-data")
+        var sawUnverifiable = false
+        var sawRealSelection = false
         for item in pasteboard.pasteboardItems ?? [] {
-            if let data = item.data(forType: vscodeEditorData),
-               isEmptySelectionEditorMetadataJSON(data) {
-                return true
+            if item.types.contains(vscodeEditorData) {
+                guard let data = item.data(forType: vscodeEditorData),
+                      let isEmpty = parseEmptySelectionFlag(fromJSON: data) else {
+                    sawUnverifiable = true
+                    continue
+                }
+                if isEmpty { return .emptySelection }
+                sawRealSelection = true
             }
-            if let data = item.data(forType: chromiumCustomData),
-               let jsonString = chromiumCustomDataValue(forKey: "vscode-editor-data", in: data),
-               let jsonData = jsonString.data(using: .utf8),
-               isEmptySelectionEditorMetadataJSON(jsonData) {
-                return true
+            if item.types.contains(chromiumCustomData) {
+                guard let data = item.data(forType: chromiumCustomData) else {
+                    sawUnverifiable = true
+                    continue
+                }
+                switch chromiumCustomDataEntry(forKey: "vscode-editor-data", in: data) {
+                case .found(let jsonString):
+                    guard let jsonData = jsonString.data(using: .utf8),
+                          let isEmpty = parseEmptySelectionFlag(fromJSON: jsonData) else {
+                        sawUnverifiable = true
+                        continue
+                    }
+                    if isEmpty { return .emptySelection }
+                    sawRealSelection = true
+                case .notFound:
+                    break
+                case .unverifiable:
+                    sawUnverifiable = true
+                }
             }
         }
+        if sawUnverifiable { return .unverifiable }
+        return sawRealSelection ? .realSelection : .notPresent
+    }
+
+    static func shouldRejectEditorCopy(_ pasteboard: NSPasteboard, rejectUnverifiable: Bool) -> Bool {
+        switch editorCopyMetadata(in: pasteboard) {
+        case .emptySelection:
+            return true
+        case .unverifiable:
+            return rejectUnverifiable
+        case .notPresent, .realSelection:
+            return false
+        }
+    }
+
+    private static func parseEmptySelectionFlag(fromJSON data: Data) -> Bool? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let flag = object["isFromEmptySelection"] as? Bool { return flag }
         return false
     }
 
-    private static func isEmptySelectionEditorMetadataJSON(_ data: Data) -> Bool {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return (object["isFromEmptySelection"] as? Bool) == true
-    }
-
     /// Parses Chromium's `Pickle` layout for `org.chromium.web-custom-data`: uint32 payloadSize, uint32 pairCount, then 4-byte aligned UTF-16LE (key, value) pairs.
-    static func chromiumCustomDataValue(forKey targetKey: String, in data: Data) -> String? {
-        guard data.count >= 8 else { return nil }
+    static func chromiumCustomDataEntry(forKey targetKey: String, in data: Data) -> ChromiumCustomDataLookup {
+        guard data.count >= 8, data.count <= maximumChromiumCustomDataBytes else { return .unverifiable }
         func readUInt32(at offset: Int) -> UInt32? {
             guard offset >= 0, offset + 4 <= data.count else { return nil }
             let base = data.startIndex + offset
@@ -98,14 +148,15 @@ enum SelectionTextDecoder {
                 | (UInt32(data[base + 2]) << 16)
                 | (UInt32(data[base + 3]) << 24)
         }
-        func readUTF16String(offset: inout Int) -> String? {
+        func readUTF16String(offset: inout Int, limit: Int) -> String? {
             guard let charCount = readUInt32(at: offset) else { return nil }
             offset += 4
+            let maxChars = UInt32((limit - offset) / 2)
+            guard charCount <= maxChars else { return nil }
             let byteCount = Int(charCount) * 2
-            guard charCount <= 1_048_576, offset + byteCount <= data.count else { return nil }
-            let slice = data[(data.startIndex + offset)..<(data.startIndex + offset + byteCount)]
             let padded = (byteCount + 3) & ~3
-            guard offset + padded <= data.count else { return nil }
+            guard offset + padded <= limit else { return nil }
+            let slice = data[(data.startIndex + offset)..<(data.startIndex + offset + byteCount)]
             offset += padded
             return String(data: slice, encoding: .utf16LittleEndian)
         }
@@ -113,17 +164,17 @@ enum SelectionTextDecoder {
         guard let payloadSize = readUInt32(at: 0),
               Int(payloadSize) <= data.count - 4,
               let pairCount = readUInt32(at: 4),
-              pairCount <= 64 else { return nil }
+              pairCount <= maximumChromiumCustomDataPairs else { return .unverifiable }
         let limit = 4 + Int(payloadSize)
         var offset = 8
         for _ in 0..<pairCount {
             guard offset < limit,
-                  let key = readUTF16String(offset: &offset),
-                  let value = readUTF16String(offset: &offset),
-                  offset <= limit else { return nil }
-            if key == targetKey { return value }
+                  let key = readUTF16String(offset: &offset, limit: limit),
+                  let value = readUTF16String(offset: &offset, limit: limit),
+                  offset <= limit else { return .unverifiable }
+            if key == targetKey { return .found(value) }
         }
-        return nil
+        return .notFound
     }
 
     static func normalized(_ value: String) -> String? {
@@ -208,26 +259,56 @@ struct PasteboardSnapshot {
         return PasteboardSnapshot(items: items)
     }
 
-    /// Strict lossless capture for automated fallback: returns nil if any writable type cannot be read, a non-empty item has no writable UTI, or total bytes exceed `maxBytes`.
+    private static let legacyAliasCanonicalTypes: [NSPasteboard.PasteboardType: NSPasteboard.PasteboardType] = [
+        NSPasteboard.PasteboardType("NSStringPboardType"): .string,
+        NSPasteboard.PasteboardType("NSRTFPboardType"): .rtf,
+        NSPasteboard.PasteboardType("NSRTFDPboardType"): .rtfd,
+        NSPasteboard.PasteboardType("NSHTMLPboardType"): .html,
+        NSPasteboard.PasteboardType("NSTIFFPboardType"): .tiff,
+        NSPasteboard.PasteboardType("NSPDFPboardType"): .pdf,
+        NSPasteboard.PasteboardType("NSURLPboardType"): .URL,
+        NSPasteboard.PasteboardType("NSFilenamesPboardType"): .fileURL
+    ]
+
+    /// Strict lossless capture for automated fallback: returns nil if any type cannot be read, any non-equivalent type cannot be written back, or total bytes exceed `maxBytes`.
     static func capture(from pasteboard: NSPasteboard, maxBytes: Int) -> PasteboardSnapshot? {
         guard let sourceItems = pasteboard.pasteboardItems, !sourceItems.isEmpty else {
             return PasteboardSnapshot(items: [])
         }
+        let entries = sourceItems.map { item in
+            item.types.map { type in (type, item.data(forType: type)) }
+        }
+        return capture(rawItems: entries, maxBytes: maxBytes)
+    }
+
+    static func capture(rawItems: [[(NSPasteboard.PasteboardType, Data?)]], maxBytes: Int) -> PasteboardSnapshot? {
         var totalBytes = 0
         var items: [Item] = []
-        for item in sourceItems {
+        for rawEntries in rawItems {
             let probeItem = NSPasteboardItem()
             var values: [(NSPasteboard.PasteboardType, Data)] = []
+            var writableByType: [NSPasteboard.PasteboardType: Data] = [:]
+            var unwritable: [(NSPasteboard.PasteboardType, Data)] = []
             var hadNonTransientType = false
-            for type in item.types {
+            for (type, maybeData) in rawEntries {
                 if type == transientType || type == autoGeneratedType { continue }
                 hadNonTransientType = true
-                guard let data = item.data(forType: type) else { return nil }
-                // Legacy non-UTI flavor aliases cannot be written back via NSPasteboardItem.setData; skip them only if the item retains writable canonical UTIs.
-                guard probeItem.setData(data, forType: type) else { continue }
-                if totalBytes + data.count > maxBytes { return nil }
-                totalBytes += data.count
-                values.append((type, data))
+                guard let data = maybeData else { return nil }
+                if probeItem.setData(data, forType: type) {
+                    if totalBytes + data.count > maxBytes { return nil }
+                    totalBytes += data.count
+                    values.append((type, data))
+                    writableByType[type] = data
+                } else {
+                    unwritable.append((type, data))
+                }
+            }
+            // Only skip an unwritable legacy alias when its canonical UTI is also present, writable, and byte-for-byte identical.
+            for (type, data) in unwritable {
+                guard let canonical = legacyAliasCanonicalTypes[type],
+                      writableByType[canonical] == data else {
+                    return nil
+                }
             }
             if hadNonTransientType && values.isEmpty { return nil }
             if !values.isEmpty { items.append(Item(values: values)) }
@@ -376,13 +457,18 @@ final class SelectionReader: @unchecked Sendable {
             throw SelectionReadError.noSelection
         }
         let bundleID = NSRunningApplication(processIdentifier: targetPID)?.bundleIdentifier
+        let isMonacoHost = SelectionBubblePolicy.hasUnreliableCaretTextArea(bundleID: bundleID)
         return try await readSelection(
             focused: focusedElement(applicationPID: targetPID),
             applicationPID: targetPID,
-            treatsEmptyTextAreaAsUnavailable: SelectionBubblePolicy.hasUnreliableCaretTextArea(bundleID: bundleID),
+            treatsEmptyTextAreaAsUnavailable: isMonacoHost,
             copyMenuState: { self.copyMenuState(application: AXUIElementCreateApplication(targetPID)) },
             copyFallback: { mode in
-                try await self.readUsingCopyFallback(applicationPID: targetPID, mode: mode)
+                try await self.readUsingCopyFallback(
+                    applicationPID: targetPID,
+                    mode: mode,
+                    rejectUnverifiableEditorMetadata: isMonacoHost
+                )
             }
         )
     }
@@ -472,8 +558,10 @@ final class SelectionReader: @unchecked Sendable {
             }
             let isCaret = !isUnreliableEmptySelection && Self.textInputRoles.contains(role) && range?.length == 0 && marker == nil
             if depth == 0, !reportsText, isCaret || (!isUnreliableEmptySelection && length == 0) { return .none }
+            let skipUnreliableZeroLengthText = isUnreliableEmptySelection && !reportsText && (range?.length == 0 || length == 0)
 
-            if (Self.textSelectionRoles.contains(role) || reportsText || marker != nil || role == kAXGroupRole || role == kAXScrollAreaRole),
+            if !skipUnreliableZeroLengthText,
+               (Self.textSelectionRoles.contains(role) || reportsText || marker != nil || role == kAXGroupRole || role == kAXScrollAreaRole),
                (length != 0 || reportsText),
                let text = selectedText(
                    from: element,
@@ -617,10 +705,15 @@ final class SelectionReader: @unchecked Sendable {
         return nil
     }
 
-    private func readUsingCopyFallback(applicationPID: pid_t, mode: CopyMode) async throws -> String {
+    private func readUsingCopyFallback(
+        applicationPID: pid_t,
+        mode: CopyMode,
+        rejectUnverifiableEditorMetadata: Bool = false
+    ) async throws -> String {
         try await readUsingCopyFallback(
             pasteboard: .general,
             mode: mode,
+            rejectUnverifiableEditorMetadata: rejectUnverifiableEditorMetadata,
             targetIsFrontmost: { NSWorkspace.shared.frontmostApplication?.processIdentifier == applicationPID },
             sendCopyShortcut: { await self.postShortcut(keyCode: UInt16(kVK_ANSI_C), to: applicationPID) }
         )
@@ -629,6 +722,7 @@ final class SelectionReader: @unchecked Sendable {
     func readUsingCopyFallback(
         pasteboard: NSPasteboard,
         mode: CopyMode = .confirmedSelection,
+        rejectUnverifiableEditorMetadata: Bool = false,
         targetIsFrontmost: () -> Bool,
         sendCopyShortcut: () async -> Bool
     ) async throws -> String {
@@ -668,10 +762,13 @@ final class SelectionReader: @unchecked Sendable {
                 sawPasteboardChange = true
                 restoreChangeCount = changeCount
                 let containsFile = SelectionTextDecoder.containsFilePayload(pasteboard)
-                let isEmptyEditorLineCopy = SelectionTextDecoder.isEmptySelectionEditorCopy(pasteboard)
-                let text = (containsFile || isEmptyEditorLineCopy) ? nil : SelectionTextDecoder.text(from: pasteboard)
+                let rejectedEditorCopy = SelectionTextDecoder.shouldRejectEditorCopy(
+                    pasteboard,
+                    rejectUnverifiable: rejectUnverifiableEditorMetadata
+                )
+                let text = (containsFile || rejectedEditorCopy) ? nil : SelectionTextDecoder.text(from: pasteboard)
                 guard pasteboard.changeCount == changeCount else { continue }
-                if containsFile || isEmptyEditorLineCopy { throw SelectionReadError.noSelection }
+                if containsFile || rejectedEditorCopy { throw SelectionReadError.noSelection }
                 if let text {
                     try Task.checkCancellation()
                     guard targetIsFrontmost() else { throw SelectionReadError.noSelection }
@@ -798,7 +895,7 @@ final class SelectionReader: @unchecked Sendable {
             let fallback = probeBubbleAccessibilityCandidates(
                 hit: fallbackHit,
                 focused: nil,
-                isIgnoredChromeRole: { _ in false },
+                isIgnoredChromeRole: isIgnoredChromeRole,
                 treatsEmptyTextAreaAsUnavailable: treatsEmptyTextAreaAsUnavailable
             )
             switch fallback {
@@ -860,11 +957,13 @@ final class SelectionReader: @unchecked Sendable {
                (Self.textInputRoles.contains(candidate.role) && range?.length == 0 && marker == nil) || markerCount == 0 {
                 return .none
             }
-            let canQuerySelectedText = Self.textSelectionRoles.contains(candidate.role)
-                || reportsText
-                || marker != nil
-                || candidate.role == kAXGroupRole
-                || candidate.role == kAXScrollAreaRole
+            let skipUnreliableZeroLengthText = isUnreliableEmptySelection && !reportsText && (range?.length == 0 || markerCount == 0)
+            let canQuerySelectedText = !skipUnreliableZeroLengthText
+                && (Self.textSelectionRoles.contains(candidate.role)
+                    || reportsText
+                    || marker != nil
+                    || candidate.role == kAXGroupRole
+                    || candidate.role == kAXScrollAreaRole)
             if canQuerySelectedText,
                (markerCount != 0 || reportsText),
                let text = selectedText(
@@ -1026,6 +1125,7 @@ final class SelectionReader: @unchecked Sendable {
         applicationPID: pid_t,
         command: BubbleCopyCommand,
         waitModifiers: Bool,
+        rejectUnverifiableEditorMetadata: Bool = false,
         pasteboard: NSPasteboard = .general,
         maxSnapshotBytes: Int = PasteboardSnapshot.defaultBubbleSnapshotByteLimit,
         menuWait: Duration = .milliseconds(120),
@@ -1052,6 +1152,7 @@ final class SelectionReader: @unchecked Sendable {
                 applicationPID: applicationPID,
                 command: command,
                 waitModifiers: waitModifiers,
+                rejectUnverifiableEditorMetadata: rejectUnverifiableEditorMetadata,
                 pasteboard: pasteboard,
                 snapshot: snapshot,
                 beforeCount: beforeCount,
@@ -1074,6 +1175,7 @@ final class SelectionReader: @unchecked Sendable {
         applicationPID: pid_t,
         command: BubbleCopyCommand,
         waitModifiers: Bool,
+        rejectUnverifiableEditorMetadata: Bool,
         pasteboard: NSPasteboard,
         snapshot: PasteboardSnapshot,
         beforeCount: Int,
@@ -1095,9 +1197,12 @@ final class SelectionReader: @unchecked Sendable {
             guard copiedCount != beforeCount, pasteboard.changeCount == copiedCount else { return nil }
             let isSensitiveOrTransient = PasteboardSnapshot.containsSensitiveOrTransientPayload(pasteboard)
             let containsFile = SelectionTextDecoder.containsFilePayload(pasteboard)
-            let isEmptyEditorLineCopy = SelectionTextDecoder.isEmptySelectionEditorCopy(pasteboard)
+            let rejectedEditorCopy = SelectionTextDecoder.shouldRejectEditorCopy(
+                pasteboard,
+                rejectUnverifiable: rejectUnverifiableEditorMetadata
+            )
             let text: String?
-            if deliverText && !Task.isCancelled && targetIsFrontmost() && !isSensitiveOrTransient && !containsFile && !isEmptyEditorLineCopy {
+            if deliverText && !Task.isCancelled && targetIsFrontmost() && !isSensitiveOrTransient && !containsFile && !rejectedEditorCopy {
                 text = SelectionTextDecoder.text(from: pasteboard)
             } else {
                 text = nil
