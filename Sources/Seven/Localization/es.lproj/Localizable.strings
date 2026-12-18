@@ -402,7 +402,7 @@
 "pinWindow2" = "Fijar ventana";
 "pinWindowP" = "Fijar ventana (⌘P)";
 "pinned" = "Fijada";
-"pinnedImageDragToMoveItOr" = "Imagen fijada. Arrástrala para moverla o haz clic con el botón derecho para ver las acciones.";
+"pinnedImageDragToMoveItOr" = "Imagen fijada. Arrástrala para moverla, arrastra un borde para cambiar el tamaño o haz clic con el botón derecho para ver las acciones.";
 "pinnedImages" = "Imágenes fijadas";
 "pinnedScreenshot" = "Captura fijada";
 "pixelMagnifier" = "Lupa de píxeles";

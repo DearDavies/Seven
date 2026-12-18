@@ -402,7 +402,7 @@
 "pinWindow2" = "ウィンドウを固定";
 "pinWindowP" = "ウィンドウを固定（⌘P）";
 "pinned" = "固定済み";
-"pinnedImageDragToMoveItOr" = "固定画像。ドラッグで移動し、右クリックで操作のメニューを開けます。";
+"pinnedImageDragToMoveItOr" = "固定画像。ドラッグで移動、端をドラッグして拡大縮小、右クリックで操作メニューを開けます。";
 "pinnedImages" = "固定画像";
 "pinnedScreenshot" = "固定したスクリーンショット";
 "pixelMagnifier" = "ピクセル拡大鏡";

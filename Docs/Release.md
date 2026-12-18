@@ -76,7 +76,7 @@ export SEVEN_SENTRY_DSN="https://<public-key>@<host>/<project-id>"
 
 ### 冒烟验收（必须）
 
-每次发布 GitHub Release 前，使用待发布的 ZIP 包完整执行[冒烟清单](冒烟清单.md)中的 38 项实机验收，记录每项结果并恢复测试现场。有失败项时不发布。
+每次发布 GitHub Release 前，使用待发布的 ZIP 包完整执行[冒烟清单](冒烟清单.md)中的 39 项实机验收，记录每项结果并恢复测试现场。有失败项时不发布。
 
 ## 4. 发布 GitHub Release 和更新源
 

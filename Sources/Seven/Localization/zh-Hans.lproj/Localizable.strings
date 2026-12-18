@@ -402,7 +402,7 @@
 "pinWindow2" = "钉住";
 "pinWindowP" = "钉住窗口（⌘P）";
 "pinned" = "已钉住";
-"pinnedImageDragToMoveItOr" = "钉图，可拖动并通过右键菜单操作";
+"pinnedImageDragToMoveItOr" = "钉图，可拖动移动、拖拽边缘缩放，或右键操作";
 "pinnedImages" = "钉图";
 "pinnedScreenshot" = "截图钉图";
 "pixelMagnifier" = "像素放大镜";

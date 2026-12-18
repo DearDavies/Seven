@@ -580,12 +580,12 @@ final class FrozenSelectionView: ThemedDrawingView {
             }
         }
     }
-    private func updateMagnifier(at point: CGPoint) {
+    private func updateMagnifier(at point: CGPoint, avoiding selection: CGRect = .zero) {
         if purpose == .record || purpose.isTextSelection {
             magnifier.isHidden = true
             return
         }
-        magnifier.update(image: sourceImage, point: point, screenSize: bounds.size)
+        magnifier.update(image: sourceImage, point: point, screenSize: bounds.size, avoiding: selection)
         if usesTextSelectionGuides || !capturePreferences.magnifier { magnifier.isHidden = true }
     }
     override func scrollWheel(with event:NSEvent) {
@@ -610,7 +610,9 @@ final class FrozenSelectionView: ThemedDrawingView {
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) {
         guard !awaitingWindowCapture, anchor == nil else { return }
-        hovered = nil; smartTarget = nil; manualHierarchyPoint=nil;lastSmartPoint = nil; pointer = nil; selection = .zero; magnifier.isHidden = true; guides.updatePointer(nil); updateSelectionAppearance()
+        hovered = nil; smartTarget = nil; manualHierarchyPoint=nil;lastSmartPoint = nil; pointer = nil; selection = .zero
+        magnifier.pointerExited()
+        guides.updatePointer(nil); updateSelectionAppearance()
     }
 
     override func viewDidMoveToSuperview() {
@@ -680,14 +682,14 @@ final class FrozenSelectionView: ThemedDrawingView {
         dragged = true
         smartTarget = nil
         hovered = nil
-        updateDraggedSelection(from: anchor, to: point, modifiers: event.modifierFlags)
         pointer = point; guides.updatePointer(point)
-        updateMagnifier(at:point)
+        updateDraggedSelection(from: anchor, to: point, modifiers: event.modifierFlags)
     }
     private func updateDraggedSelection(from anchor: CGPoint, to point: CGPoint, modifiers: NSEvent.ModifierFlags) {
         selection = FrozenSquareSelection.rect(from: anchor, to: point, within: bounds,
             square: !purpose.isTextSelection && modifiers.contains(.shift))
         guides.draggedSelection = selection
+        updateMagnifier(at: point, avoiding: selection)
         updateSelectionAppearance()
     }
     override func mouseUp(with event: NSEvent) {
