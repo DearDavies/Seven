@@ -57,7 +57,6 @@ final class SelectionBubblePanel: NSObject, ThemeApplying {
         self.panel = panel
         self.badgeView = view
         ThemeManager.shared.register(self)
-        view.refreshIcon()
         view.refreshInterfaceLanguage()
 
         if Design.Motion.reduced {
@@ -99,10 +98,6 @@ final class SelectionBubblePanel: NSObject, ThemeApplying {
         sourceAppName = nil
         canDisableSourceApp = false
         isContextMenuOpen = false
-    }
-
-    func refreshIcon() {
-        badgeView?.refreshIcon()
     }
 
     func refreshInterfaceLanguage() {
@@ -197,21 +192,17 @@ private final class SelectionBubbleView: ThemedDrawingView {
     private let iconView = NSImageView()
     private var trackingArea: NSTrackingArea?
     private var hoverTask: Task<Void, Never>?
-    private var isHovered = false { didSet { needsDisplay = true; updateLayerAppearance() } }
-    private var isPressed = false { didSet { needsDisplay = true; updateLayerAppearance() } }
+    private var isHovered = false { didSet { updateLayerAppearance(animated: true) } }
+    private var isPressed = false { didSet { updateLayerAppearance(animated: true) } }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        iconView.imageScaling = .scaleProportionallyDown
+        iconView.wantsLayer = true
+        iconView.imageScaling = .scaleNone
         iconView.imageAlignment = .alignCenter
-        let iconSize = Design.SelectionBubble.iconSize
-        iconView.frame = NSRect(
-            x: (frameRect.width - iconSize) / 2,
-            y: (frameRect.height - iconSize) / 2,
-            width: iconSize,
-            height: iconSize
-        )
+        iconView.frame = bounds
+        iconView.autoresizingMask = [.width, .height]
         addSubview(iconView)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -241,25 +232,23 @@ private final class SelectionBubbleView: ThemedDrawingView {
     }
 
     override func updateLayer() {
-        updateLayerAppearance()
+        updateLayerAppearance(animated: false)
     }
 
     override func applyTheme(_ palette: ThemePalette) {
         super.applyTheme(palette)
-        updateLayerAppearance()
-    }
-
-    func refreshIcon() {
-        let saved = UserDefaults.standard.string(forKey: MenuBarIcon.storageKey)
-        let icon = saved.flatMap(MenuBarIcon.init(rawValue:)) ?? .standard
-        iconView.image = icon.image
-        updateLayerAppearance()
+        updateLayerAppearance(animated: false)
     }
 
     func refreshInterfaceLanguage() {
         let label = L10n.text("selectionBubble.accessibilityLabel")
         setAccessibilityLabel(label)
         toolTip = L10n.text("selectionBubble.tooltip")
+        let config = NSImage.SymbolConfiguration(pointSize: Design.SelectionBubble.symbolPointSize, weight: .medium)
+        let symbol = Design.Icon.symbol("translate", description: label)?.withSymbolConfiguration(config)
+        symbol?.isTemplate = true
+        iconView.image = symbol
+        updateLayerAppearance(animated: false)
     }
 
     func cancelPendingHover() {
@@ -318,15 +307,45 @@ private final class SelectionBubbleView: ThemedDrawingView {
         }
     }
 
-    private func updateLayerAppearance() {
+    private func updateLayerAppearance(animated: Bool) {
         let highlighted = isHovered || isPressed
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = (highlighted ? theme.surfaceRaised : theme.hudBackground).cgColor
-            layer?.borderColor = (highlighted ? theme.accent : theme.hudBorder).cgColor
-            iconView.contentTintColor = highlighted ? theme.accent : theme.hudText
+            layer?.backgroundColor = (highlighted ? theme.accent : theme.accentFill).cgColor
+            iconView.contentTintColor = theme.onAccent
         }
-        layer?.borderWidth = Design.SelectionBubble.borderWidth
-        layer?.cornerRadius = bounds.height / 2
+        layer?.borderWidth = 0
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = Design.SelectionBubble.cornerRadius
         layer?.masksToBounds = true
+
+        guard let layer else { return }
+        let tileScale: CGFloat = (!Design.Motion.reduced && isPressed) ? Design.SelectionBubble.pressedScale : 1
+        let glyphScale: CGFloat = (!Design.Motion.reduced && isHovered && !isPressed) ? Design.SelectionBubble.hoverScale : 1
+        let tileTransform = centeredScaleTransform(tileScale, in: bounds)
+        let glyphTransform = centeredScaleTransform(glyphScale, in: iconView.bounds)
+        if animated && !Design.Motion.reduced {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(Design.Motion.fast)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+            layer.transform = tileTransform
+            iconView.layer?.transform = glyphTransform
+            CATransaction.commit()
+        } else {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.transform = tileTransform
+            iconView.layer?.transform = glyphTransform
+            CATransaction.commit()
+        }
+    }
+
+    private func centeredScaleTransform(_ scale: CGFloat, in rect: CGRect) -> CATransform3D {
+        guard scale != 1 else { return CATransform3DIdentity }
+        let cx = rect.midX
+        let cy = rect.midY
+        var transform = CATransform3DMakeTranslation(cx, cy, 0)
+        transform = CATransform3DScale(transform, scale, scale, 1)
+        transform = CATransform3DTranslate(transform, -cx, -cy, 0)
+        return transform
     }
 }

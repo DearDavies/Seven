@@ -18,7 +18,6 @@ extension AppDelegate {
 
     func updateStatusItemIcon(_ icon: MenuBarIcon) {
         item?.button?.image = icon.image
-        selectionBubbleController.refreshIcon()
     }
 
     private func refreshStatusMenu() {

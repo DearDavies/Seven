@@ -73,10 +73,6 @@ final class SelectionBubbleController {
         hideBadge()
     }
 
-    func refreshIcon() {
-        badgePanel.refreshIcon()
-    }
-
     func refreshInterfaceLanguage() {
         badgePanel.refreshInterfaceLanguage()
     }
