@@ -182,6 +182,7 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
         var active: Stroke?
         var ripples: [Ripple] = []
         var keystroke: KeystrokePill?
+        var cursor: ScreenRecordingCursorFrame?
         var revision: UInt64 = 0
     }
 
@@ -234,7 +235,15 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
             state.committed.removeAll()
             state.active = nil
             state.ripples.removeAll()
+            state.cursor = nil
             state.keystroke = nil
+            state.revision &+= 1
+        }
+    }
+
+    func setRecordingCursor(_ cursor: ScreenRecordingCursorFrame?) {
+        lock.withLock { state in
+            state.cursor = cursor
             state.revision &+= 1
         }
     }
@@ -256,10 +265,11 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
         }
     }
 
-    func hasVisibleContent(at now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+    func hasVisibleContent(at now: TimeInterval = ProcessInfo.processInfo.systemUptime, recording: Bool = false) -> Bool {
         lock.withLock { state in
             pruneExpired(&state, at: now)
             return state.active != nil || !state.committed.isEmpty || !state.ripples.isEmpty || state.keystroke != nil
+                || (recording && state.cursor != nil)
         }
     }
 
@@ -273,20 +283,22 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
         }
     }
 
-    /// Draws all live annotations, ripples, and keystroke HUD into `context` for the given `canvasRect` and `scale`.
+    /// The desktop and encoder share overlays. Only encoded frames include the sampled cursor.
     /// When `flippedToTopOrigin` is true, coordinates are flipped for top-left-origin CVPixelBuffer contexts.
     func draw(
         in context: CGContext,
         canvasRect: CGRect,
         scale: CGFloat,
         now: TimeInterval = ProcessInfo.processInfo.systemUptime,
+        recording: Bool = false,
         flippedToTopOrigin: Bool = false
     ) {
-        let snapshot: (committed: [Stroke], active: Stroke?, ripples: [Ripple], keystroke: KeystrokePill?) = lock.withLock { state in
+        let snapshot = lock.withLock { state in
             pruneExpired(&state, at: now)
-            return (state.committed, state.active, state.ripples, state.keystroke)
+            return state
         }
-        guard snapshot.active != nil || !snapshot.committed.isEmpty || !snapshot.ripples.isEmpty || snapshot.keystroke != nil else {
+        guard snapshot.active != nil || !snapshot.committed.isEmpty || !snapshot.ripples.isEmpty || snapshot.keystroke != nil
+                || (recording && snapshot.cursor != nil) else {
             return
         }
 
@@ -316,6 +328,9 @@ final class ScreenRecordingOverlayCompositor: @unchecked Sendable {
             drawKeystrokePill(pill.label, alpha: alpha, in: context, canvasRect: canvasRect, scale: scale)
         }
 
+        if recording, let cursor = snapshot.cursor {
+            context.draw(cursor.image, in: cursor.rect(in: canvasRect, scale: scale))
+        }
         context.restoreGState()
     }
 

@@ -495,6 +495,11 @@ enum Design {
         static let clickRippleRight = NSColor(srgbRed: 0.99, green: 0.65, blue: 0.12, alpha: 0.92)
         static let clickRippleLifetime: TimeInterval = 0.45
         static let clickRippleMaxRadius: CGFloat = 24
+        static let cursorPressedScale: CGFloat = 0.85
+        static let cursorReboundScale: CGFloat = 1.04
+        static let cursorPressDuration: TimeInterval = 0.085
+        static let cursorMinimumPress: TimeInterval = 0.095
+        static let cursorReleaseDuration: TimeInterval = 0.19
         static let keystrokeFill = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.12, alpha: 0.84)
         static let keystrokeBorder = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
         static let keystrokeText = NSColor.white

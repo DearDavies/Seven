@@ -53,6 +53,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let onCancel: () -> Void
 
     private let overlayCompositor = ScreenRecordingOverlayCompositor()
+    private var cursorSampler: ScreenRecordingCursorSampler?
     private var engine: (any ScreenRecordingEngineProtocol)?
     private(set) var phase: ScreenRecordingPhase = .ready
     private var selectedFormat: ScreenRecordingExportFormat
@@ -570,7 +571,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             x: min(max(0, (screenPoint.x - captureRect.minX) / captureRect.width), 1),
             y: min(max(0, (screenPoint.y - captureRect.minY) / captureRect.height), 1)
         )
-        overlayCompositor.addClickRipple(at: normalized, isRightClick: event.type == .rightMouseDown)
+        let right = event.type == .rightMouseDown
+        cursorSampler?.mouseDown(right: right)
+        overlayCompositor.addClickRipple(at: normalized, isRightClick: right)
         borderView.needsDisplay = true
         ensureOverlayDisplayTimer()
     }
@@ -876,15 +879,20 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         let excludedWindows = collectExcludedWindows(primary: window)
         let micActive = selectedFormat == .mp4 && microphoneEnabled
         let sysAudioActive = selectedFormat == .mp4 && systemAudioEnabled
+        let fps = preferences.captureFramesPerSecond(for: selectedFormat)
+        let showsCursor = preferences.showsCursor
+        let sampler = showsCursor && preferences.showsClickRipple && !Design.Motion.reduced
+            ? ScreenRecordingCursorSampler(region: captureRegion.viewport, fps: fps, compositor: overlayCompositor)
+            : nil
         let config = ScreenRecordingConfiguration(
             region: captureRegion,
             excludedWindows: excludedWindows,
             microphoneEnabled: micActive,
             microphoneDeviceID: preferences.microphoneDeviceID,
             systemAudioEnabled: sysAudioActive,
-            showsCursor: preferences.showsCursor,
+            showsCursor: showsCursor && sampler == nil,
             targetFormat: selectedFormat,
-            framesPerSecond: preferences.captureFramesPerSecond(for: selectedFormat),
+            framesPerSecond: fps,
             quality: preferences.recordingQuality
         )
         overlayCompositor.clearAll()
@@ -910,6 +918,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         phase = .recording(microphoneEnabled: micActive, systemAudioEnabled: sysAudioActive, paused: false)
         applyPhaseUI()
         startElapsedTimer()
+        cursorSampler = sampler
+        sampler?.start()
 
         startTask?.cancel()
         startTask = Task { @MainActor [weak self] in
@@ -949,6 +959,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         if currentlyPaused {
             segmentStartedUptime = recordingUptime()
             isPaused = false
+            cursorSampler?.start()
             engine?.resume()
             phase = .recording(microphoneEnabled: mic, systemAudioEnabled: sys, paused: false)
         } else {
@@ -959,6 +970,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             statusSystemAudioBadge.stopAnimation()
             statusMicBadge.stopAnimation()
             engine?.pause()
+            cursorSampler?.stop()
             phase = .recording(microphoneEnabled: mic, systemAudioEnabled: sys, paused: true)
         }
         applyPhaseUI()
@@ -1020,6 +1032,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             confirmPausedRecording = true
             updateRecordingLimit()
             engine?.pause()
+            cursorSampler?.stop()
             statusSystemAudioBadge.stopAnimation()
             statusMicBadge.stopAnimation()
         }
@@ -1065,6 +1078,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         confirmPanel.orderOut(nil)
         if shouldResume {
             segmentStartedUptime = recordingUptime()
+            cursorSampler?.start()
             engine?.resume()
             updateRecordingLimit()
         }
@@ -1601,6 +1615,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func stopElapsedTimer() {
+        cursorSampler?.stop()
+        cursorSampler = nil
         limitTimer?.invalidate()
         limitTimer = nil
         elapsedTimer?.invalidate()

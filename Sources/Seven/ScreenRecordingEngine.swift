@@ -863,6 +863,7 @@ private final class RecordingWriter: @unchecked Sendable {
     private var accumulatedPauseOffset = CMTime.zero
     private var lastCompositedRevision: UInt64 = 0
     private var replayTimer: DispatchSourceTimer?
+    private let replayInterval: TimeInterval
     private var lastSystemAudioLevel: Float = 0
     private var lastMicAudioLevel: Float = 0
     private var lastSystemAudioLevelTime: TimeInterval = 0
@@ -890,6 +891,7 @@ private final class RecordingWriter: @unchecked Sendable {
         self.height = height
         self.pixelScale = pixelScale
         self.compositor = compositor
+        self.replayInterval = 1 / Double(max(30, fps))
 
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
         // Write playable 5-second movie fragments so crashes or power loss preserve captured footage.
@@ -968,7 +970,7 @@ private final class RecordingWriter: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self, self.compositor != nil, self.replayTimer == nil else { return }
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
-            timer.schedule(deadline: .now() + .milliseconds(40), repeating: .milliseconds(33))
+            timer.schedule(deadline: .now() + .milliseconds(40), repeating: self.replayInterval)
             timer.setEventHandler { [weak self] in
                 self?.replayStaticFrameIfNeeded()
             }
@@ -1027,7 +1029,7 @@ private final class RecordingWriter: @unchecked Sendable {
 
         if let compositor {
             lastCompositedRevision = compositor.currentRevision
-            if compositor.hasVisibleContent(),
+            if compositor.hasVisibleContent(recording: true),
                let composited = renderCompositedBuffer(from: imageBuffer, compositor: compositor) {
                 if pixelBufferAdaptor.append(composited, withPresentationTime: adjustedPTS) {
                     videoFrames += 1
@@ -1048,6 +1050,9 @@ private final class RecordingWriter: @unchecked Sendable {
         guard !finished, !paused, assetWriter.status == .writing, let compositor, sessionStartTime != nil,
               let raw = lastRawBuffer, videoInput.isReadyForMoreMediaData else { return }
         let nowWall = ProcessInfo.processInfo.systemUptime
+        // A moving cursor can change every tick. Let active screen frames carry those
+        // changes instead of inserting a second stream of frames between them.
+        guard nowWall - lastFrameWallTime >= replayInterval * 0.8 else { return }
         let revision = compositor.currentRevision
         let overlayChanged = revision != lastCompositedRevision
         guard overlayChanged || (nowWall - lastFrameWallTime >= 0.04 && compositor.hasAnimatedContent(at: nowWall)) else {
@@ -1058,7 +1063,7 @@ private final class RecordingWriter: @unchecked Sendable {
         let adjustedPTS = CMTimeSubtract(rawPTS, accumulatedPauseOffset)
         if let lastAdjustedVideoPTS, adjustedPTS <= lastAdjustedVideoPTS { return }
         let bufferToWrite: CVPixelBuffer
-        if compositor.hasVisibleContent(at: nowWall), let composited = renderCompositedBuffer(from: raw, compositor: compositor) {
+        if compositor.hasVisibleContent(at: nowWall, recording: true), let composited = renderCompositedBuffer(from: raw, compositor: compositor) {
             bufferToWrite = composited
         } else {
             bufferToWrite = raw
@@ -1182,6 +1187,7 @@ private final class RecordingWriter: @unchecked Sendable {
             in: context,
             canvasRect: CGRect(x: 0, y: 0, width: w, height: h),
             scale: pixelScale,
+            recording: true,
             flippedToTopOrigin: false
         )
         return target

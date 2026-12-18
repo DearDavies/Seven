@@ -606,6 +606,64 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(ScreenRecordingKeystrokeFormatter.format(keyCode: UInt16(kVK_F5), modifiers: [], charactersIgnoringModifiers: nil), "F5")
     }
 
+    func testCursorPressHoldsUntilLastAcceptedButtonIsReleased() {
+        var press = ScreenRecordingCursorPress()
+        // A click on a recorder control was never accepted by the overlay.
+        XCTAssertEqual(press.sample(pressedButtons: 1, at: 0), 1)
+        press.press(right: false, at: 1)
+        XCTAssertEqual(press.sample(pressedButtons: 1, at: 2), 0.85, accuracy: 0.001)
+        press.press(right: true, at: 2)
+        XCTAssertEqual(press.sample(pressedButtons: 2, at: 3), 0.85, accuracy: 0.001)
+        XCTAssertEqual(press.sample(pressedButtons: 0, at: 4), 0.85, accuracy: 0.001)
+        XCTAssertGreaterThan(press.sample(pressedButtons: 0, at: 4.07), 1)
+        XCTAssertEqual(press.sample(pressedButtons: 0, at: 5), 1)
+    }
+
+    func testCursorShortClickAndRapidRepressStayContinuous() {
+        var press = ScreenRecordingCursorPress()
+        press.press(right: true, at: 0)
+        _ = press.sample(pressedButtons: 0, at: 0.01)
+        XCTAssertEqual(press.sample(pressedButtons: 0, at: 0.09), 0.85, accuracy: 0.001)
+        let rebound = press.sample(pressedButtons: 0, at: 0.16)
+        XCTAssertGreaterThan(rebound, 1)
+        press.press(right: false, at: 0.16)
+        XCTAssertEqual(press.sample(pressedButtons: 1, at: 0.16), rebound, accuracy: 0.001)
+        XCTAssertEqual(press.sample(pressedButtons: 1, at: 0.5), 0.85, accuracy: 0.001)
+    }
+
+    func testCursorZoomPreservesOffCenterHotSpotAndOnlyDrawsInRecording() throws {
+        let canvas = CGRect(x: 0, y: 0, width: 120, height: 80)
+        let image = try Self.makeRasterFrame(width: 20, height: 30, r: 255, g: 0, b: 0).image
+        let compositor = ScreenRecordingOverlayCompositor()
+        for zoom in [CGFloat(1), 0.85, 1.04] {
+            let frame = ScreenRecordingCursorFrame(
+                image: image, normalizedPoint: CGPoint(x: 0.25, y: 0.75), size: CGSize(width: 10, height: 15),
+                hotSpot: CGPoint(x: 2, y: 3), zoom: zoom
+            )
+            let rect = frame.rect(in: canvas, scale: 2)
+            XCTAssertEqual(rect.minX + 4 * zoom, 30, accuracy: 0.001)
+            XCTAssertEqual(rect.maxY - 6 * zoom, 60, accuracy: 0.001)
+            compositor.setRecordingCursor(frame)
+            XCTAssertTrue(compositor.hasVisibleContent(recording: true))
+            XCTAssertFalse(compositor.hasVisibleContent())
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: 120, height: 80, bitsPerComponent: 8, bytesPerRow: 120 * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.clear(canvas)
+            let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            let alpha = ((79 - 60) * 120 + 30) * 4 + 3
+            compositor.draw(in: context, canvasRect: canvas, scale: 2)
+            XCTAssertEqual(pixels[alpha], 0)
+            compositor.draw(in: context, canvasRect: canvas, scale: 2, recording: true)
+            XCTAssertEqual(pixels[alpha], 255)
+        }
+        let lastRevision = compositor.currentRevision
+        compositor.setRecordingCursor(nil)
+        XCTAssertGreaterThan(compositor.currentRevision, lastRevision)
+        XCTAssertFalse(compositor.hasVisibleContent(recording: true))
+    }
+
     func testOverlayCompositorAutoFadesAllAnnotationTools() {
         let compositor = ScreenRecordingOverlayCompositor()
         let t0: TimeInterval = 100.0
