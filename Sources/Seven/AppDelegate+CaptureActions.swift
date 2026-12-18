@@ -3,6 +3,7 @@ import AppKit
 extension AppDelegate {
     @objc func selectionTranslate() { handleSelectionHotKey() }
     @objc func translateAndReplace() {
+        selectionBubbleController.dismissImmediate()
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               pid != ProcessInfo.processInfo.processIdentifier else { return }
         cancelSelectionWork(); cancelScreenshotWork()
@@ -98,7 +99,41 @@ extension AppDelegate {
         }
     }
 
+    internal func startSelectionBubble() {
+        selectionBubbleController.isSuppressed = { [weak self] in
+            guard let self else { return true }
+            return !self.canOpenScreenshotShelf || self.panel?.isKeyWindow == true
+        }
+        selectionBubbleController.onTranslate = { [weak self] selection, anchor in
+            self?.translateFromSelectionBubble(selection, near: anchor)
+        }
+        selectionBubbleController.onOpenSettings = { [weak self] in
+            self?.showTranslationSettings()
+        }
+        selectionBubbleController.start()
+    }
+
+    private func translateFromSelectionBubble(_ selection: SelectedText, near anchor: NSPoint) {
+        inputReplacement.cancel()
+        cancelScreenshotWork()
+        cancelSelectionWork()
+        model.cancel()
+        crashAnalytics.recordCoreFeatureUsage()
+        let logger = self.logger
+        Task {
+            await logger.record(.info, "selection_read_succeeded", metadata: [
+                "characters": String(selection.text.count),
+                "has_bounds": String(selection.appKitBounds != nil),
+                "route": selection.route.rawValue
+            ])
+        }
+        model.prepareSelectedText(selection.text)
+        presentPanel(near: anchor, avoiding: selection.appKitBounds)
+        model.translate()
+    }
+
     internal func handleSelectionHotKey() {
+        selectionBubbleController.dismissImmediate()
         inputReplacement.cancel()
         let anchor = NSEvent.mouseLocation
         let targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -146,6 +181,7 @@ extension AppDelegate {
 
     internal func startScreenshotTranslation() {
         guard canOpenImageEntry else { return }
+        selectionBubbleController.dismissImmediate()
         inputReplacement.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()

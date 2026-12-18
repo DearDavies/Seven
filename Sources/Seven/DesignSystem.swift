@@ -673,6 +673,19 @@ enum Design {
         static let borderWidth: CGFloat = 0.5
     }
 
+    /// Floating selection badge shown next to the pointer after highlighting text in another app.
+    enum SelectionBubble {
+        static let size: CGFloat = 24
+        static let iconSize: CGFloat = 14
+        static let borderWidth: CGFloat = 0.75
+        static let screenMargin: CGFloat = 8
+        static let pointerOffsetX: CGFloat = 8
+        static let pointerOffsetYAbove: CGFloat = 6
+        static let pointerOffsetYBelow: CGFloat = 8
+        static let hoverTriggerDelay: Duration = .milliseconds(150)
+        static let appearScale: CGFloat = 0.88
+    }
+
     // MARK: Motion
 
     enum Motion {

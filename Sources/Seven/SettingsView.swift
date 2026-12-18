@@ -160,6 +160,7 @@ struct SettingsView: View {
     @ObservedObject var toolbarPreferences:ScreenshotToolbarPreferences
     let screenshotShelfPreferences: ScreenshotShelfPreferences?
     let screenshotShelfHotKey: HotKeyManager?
+    let selectionBubblePreferences: SelectionBubblePreferences?
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @ObservedObject var history: HistoryStore
     @ObservedObject var dictionaryManager: ECDictionaryManager

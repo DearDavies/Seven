@@ -53,6 +53,7 @@ extension AppDelegate {
     }
 
     @objc func showPanel() {
+        selectionBubbleController.dismissImmediate()
         inputReplacement.cancel()
         setupTranslationPanel().prepareForInputPresentation()
         presentPanel(near: NSEvent.mouseLocation)

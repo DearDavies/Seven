@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             regionCaptureHotKeyManager: regionCaptureHotKeyManager, fullCaptureHotKeyManager: fullCaptureHotKeyManager,
             previousCaptureHotKeyManager: previousCaptureHotKeyManager,
             screenshotShelfPreferences: screenshotShelfPreferences, screenshotShelfHotKey: screenshotShelfHotKey,
+            selectionBubblePreferences: selectionBubblePreferences,
             launchAtLogin: launchAtLogin,
             history: historyStore,
             dictionaryManager: dictionaryManager,
@@ -126,6 +127,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var replacementMenuItem: NSMenuItem!
     internal var inputMenuItem: NSMenuItem!
     internal lazy var selectionReader = SelectionReader()
+    internal let selectionBubblePreferences = SelectionBubblePreferences()
+    internal private(set) lazy var selectionBubbleController = SelectionBubbleController(
+        preferences: selectionBubblePreferences,
+        selectionReader: selectionReader
+    )
     let screenshotRecentApplications = ScreenshotRecentApplications()
     let screenshotDelivery = ScreenshotDeliveryCoordinator()
     internal let frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator
@@ -145,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.frozenScreenshotCapture = frozenScreenshotCapture ?? FrozenScreenshotCaptureCoordinator()
         super.init()
         self.frozenScreenshotCapture.willCapture = { [weak self] in
+            self?.selectionBubbleController.dismissImmediate()
             self?.hideScreenshotShelf()
             self?.screenshotShelfEdgeWatcher.pauseWhileBusy()
         }
@@ -157,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         setupMenu()
         setupStatusItem()
         setupHotKeys()
+        startSelectionBubble()
         startScreenshotShelf()
         screenshotRecentApplications.start()
         let launchTime = Date()
@@ -205,6 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         crashAnalytics.endSessionIfActive()
+        selectionBubbleController.stop()
         screenshotShelfEdgeWatcher.stop()
         screenshotRecentApplications.stop()
         screenshotDelivery.cancel()

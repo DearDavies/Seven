@@ -18,6 +18,7 @@ extension AppDelegate {
 
     func updateStatusItemIcon(_ icon: MenuBarIcon) {
         item?.button?.image = icon.image
+        selectionBubbleController.refreshIcon()
     }
 
     private func refreshStatusMenu() {
@@ -144,6 +145,7 @@ extension AppDelegate {
         ocrWindowController?.refreshInterfaceLanguage()
         ScreenshotAuxiliaryWindows.refreshPinLanguage()
         inputReplacement.refreshInterfaceLanguage()
+        selectionBubbleController.refreshInterfaceLanguage()
         PermissionGuide.shared.refreshInterfaceLanguage()
     }
 
@@ -173,6 +175,7 @@ extension AppDelegate {
     }
     @objc func quitSeven() { NSApp.terminate(nil) }
     @objc func showSettings() { presentSettings() }
+    func showTranslationSettings() { presentSettings(section: .translation) }
     func showOCRServiceSettings() { presentSettings(section: .ocrService) }
     func showImageTranslationServiceSettings() -> NSWindow? {
         presentSettings(section: .service)
@@ -182,6 +185,7 @@ extension AppDelegate {
     @objc func checkForSevenUpdates() { updater.installAvailableUpdate() }
 
     private func presentSettings(section: SettingsSection? = nil) {
+        selectionBubbleController.dismissImmediate()
         inputReplacement.cancel()
         if modelStorage?.pinned != true { panel?.dismiss() }
         settingsWindowController.show(section: section)

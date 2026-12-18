@@ -1,0 +1,332 @@
+import AppKit
+import QuartzCore
+
+/// Non-activating borderless floating badge rendered purely with AppKit layers (zero SwiftUI hosting overhead).
+@MainActor
+final class SelectionBubblePanel: NSObject, ThemeApplying {
+    struct Actions {
+        let onTrigger: () -> Void
+        let onOpenSettings: () -> Void
+        let onDisableInApp: () -> Void
+        let onDisableFeature: () -> Void
+    }
+
+    private var panel: NonActivatingSelectionBubblePanel?
+    private var badgeView: SelectionBubbleView?
+    private var palette = ThemePalette.system
+    private var actions: Actions?
+    private var sourceAppName: String?
+    private var canDisableSourceApp = false
+    private(set) var isContextMenuOpen = false
+
+    var isVisible: Bool { panel?.isVisible == true }
+    var windowNumber: Int? { panel?.windowNumber }
+
+    func containsWindow(_ window: NSWindow?) -> Bool {
+        guard let window, let panel else { return false }
+        return window === panel
+    }
+
+    func show(
+        near pointer: NSPoint,
+        triggerMode: SelectionBubbleTriggerMode,
+        sourceAppName: String?,
+        canDisableSourceApp: Bool,
+        actions: Actions
+    ) {
+        hide()
+        self.actions = actions
+        self.sourceAppName = sourceAppName
+        self.canDisableSourceApp = canDisableSourceApp
+
+        let screen = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
+            ?? NSScreen.main ?? NSScreen.screens.first
+        let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let size = NSSize(width: Design.SelectionBubble.size, height: Design.SelectionBubble.size)
+        let frame = SelectionBubblePolicy.placementFrame(near: pointer, within: visibleFrame, bubbleSize: size)
+
+        let panel = NonActivatingSelectionBubblePanel(contentRect: frame)
+        let view = SelectionBubbleView(frame: NSRect(origin: .zero, size: size))
+        view.triggerMode = triggerMode
+        view.onTrigger = { [weak self] in self?.actions?.onTrigger() }
+        view.onContextMenu = { [weak self, weak view] event in
+            guard let self, let view else { return }
+            self.presentContextMenu(for: view, event: event)
+        }
+        panel.contentView = view
+        self.panel = panel
+        self.badgeView = view
+        ThemeManager.shared.register(self)
+        view.refreshIcon()
+        view.refreshInterfaceLanguage()
+
+        if Design.Motion.reduced {
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+        } else {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            if let layer = view.layer {
+                let cx = view.bounds.midX
+                let cy = view.bounds.midY
+                let scale = Design.SelectionBubble.appearScale
+                var startTransform = CATransform3DMakeTranslation(cx, cy, 0)
+                startTransform = CATransform3DScale(startTransform, scale, scale, 1)
+                startTransform = CATransform3DTranslate(startTransform, -cx, -cy, 0)
+                let animation = CABasicAnimation(keyPath: "transform")
+                animation.fromValue = NSValue(caTransform3D: startTransform)
+                animation.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+                animation.duration = Design.Motion.fast
+                animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                layer.add(animation, forKey: "selectionBubbleAppear")
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Design.Motion.fast
+                panel.animator().alphaValue = 1
+            }
+        }
+    }
+
+    func hide() {
+        badgeView?.cancelPendingHover()
+        if let panel {
+            panel.orderOut(nil)
+            panel.contentView = nil
+        }
+        panel = nil
+        badgeView = nil
+        actions = nil
+        sourceAppName = nil
+        canDisableSourceApp = false
+        isContextMenuOpen = false
+    }
+
+    func refreshIcon() {
+        badgeView?.refreshIcon()
+    }
+
+    func refreshInterfaceLanguage() {
+        badgeView?.refreshInterfaceLanguage()
+    }
+
+    func applyTheme(_ palette: ThemePalette) {
+        self.palette = palette
+        badgeView?.applyTheme(palette)
+    }
+
+    private func presentContextMenu(for view: NSView, event: NSEvent) {
+        badgeView?.cancelPendingHover()
+        isContextMenuOpen = true
+        let menu = NSMenu()
+
+        let translateItem = NSMenuItem(
+            title: L10n.text("selectionBubble.menu.translate"),
+            action: #selector(handleMenuTranslate),
+            keyEquivalent: ""
+        )
+        translateItem.target = self
+        menu.addItem(translateItem)
+
+        let settingsItem = NSMenuItem(
+            title: L10n.text("selectionBubble.menu.settings"),
+            action: #selector(handleMenuSettings),
+            keyEquivalent: ""
+        )
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        if canDisableSourceApp, let appName = sourceAppName, !appName.isEmpty {
+            let excludeItem = NSMenuItem(
+                title: L10n.format("selectionBubble.menu.disableInApp", appName),
+                action: #selector(handleMenuDisableInApp),
+                keyEquivalent: ""
+            )
+            excludeItem.target = self
+            menu.addItem(excludeItem)
+        }
+
+        menu.addItem(.separator())
+
+        let disableItem = NSMenuItem(
+            title: L10n.text("selectionBubble.menu.disable"),
+            action: #selector(handleMenuDisableFeature),
+            keyEquivalent: ""
+        )
+        disableItem.target = self
+        menu.addItem(disableItem)
+
+        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        isContextMenuOpen = false
+    }
+
+    @objc private func handleMenuTranslate() { actions?.onTrigger() }
+    @objc private func handleMenuSettings() { actions?.onOpenSettings() }
+    @objc private func handleMenuDisableInApp() { actions?.onDisableInApp() }
+    @objc private func handleMenuDisableFeature() { actions?.onDisableFeature() }
+}
+
+@MainActor
+private final class NonActivatingSelectionBubblePanel: NSPanel {
+    init(contentRect: NSRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        level = .statusBar
+        isFloatingPanel = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        isOpaque = false
+        backgroundColor = ThemePalette.clear
+        hasShadow = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+@MainActor
+private final class SelectionBubbleView: ThemedDrawingView {
+    var triggerMode: SelectionBubbleTriggerMode = .click
+    var onTrigger: (() -> Void)?
+    var onContextMenu: ((NSEvent) -> Void)?
+
+    private let iconView = NSImageView()
+    private var trackingArea: NSTrackingArea?
+    private var hoverTask: Task<Void, Never>?
+    private var isHovered = false { didSet { needsDisplay = true; updateLayerAppearance() } }
+    private var isPressed = false { didSet { needsDisplay = true; updateLayerAppearance() } }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.imageAlignment = .alignCenter
+        let iconSize = Design.SelectionBubble.iconSize
+        iconView.frame = NSRect(
+            x: (frameRect.width - iconSize) / 2,
+            y: (frameRect.height - iconSize) / 2,
+            width: iconSize,
+            height: iconSize
+        )
+        addSubview(iconView)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func updateLayer() {
+        updateLayerAppearance()
+    }
+
+    override func applyTheme(_ palette: ThemePalette) {
+        super.applyTheme(palette)
+        updateLayerAppearance()
+    }
+
+    func refreshIcon() {
+        let saved = UserDefaults.standard.string(forKey: MenuBarIcon.storageKey)
+        let icon = saved.flatMap(MenuBarIcon.init(rawValue:)) ?? .standard
+        iconView.image = icon.image
+        updateLayerAppearance()
+    }
+
+    func refreshInterfaceLanguage() {
+        let label = L10n.text("selectionBubble.accessibilityLabel")
+        setAccessibilityLabel(label)
+        toolTip = L10n.text("selectionBubble.tooltip")
+    }
+
+    func cancelPendingHover() {
+        hoverTask?.cancel()
+        hoverTask = nil
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        guard triggerMode == .hover else { return }
+        cancelPendingHover()
+        hoverTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: Design.SelectionBubble.hoverTriggerDelay)
+            } catch {
+                return
+            }
+            guard let self, self.isHovered, self.window?.isVisible == true else { return }
+            self.onTrigger?()
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        isPressed = false
+        cancelPendingHover()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        cancelPendingHover()
+        isPressed = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        isPressed = false
+        if inside { onTrigger?() }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        cancelPendingHover()
+        onContextMenu?(event)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onTrigger?()
+        return true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            isHovered = false
+            isPressed = false
+            cancelPendingHover()
+        }
+    }
+
+    private func updateLayerAppearance() {
+        let highlighted = isHovered || isPressed
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = (highlighted ? theme.surfaceRaised : theme.hudBackground).cgColor
+            layer?.borderColor = (highlighted ? theme.accent : theme.hudBorder).cgColor
+            iconView.contentTintColor = highlighted ? theme.accent : theme.hudText
+        }
+        layer?.borderWidth = Design.SelectionBubble.borderWidth
+        layer?.cornerRadius = bounds.height / 2
+        layer?.masksToBounds = true
+    }
+}
