@@ -875,12 +875,17 @@ final class SelectionBubbleTests: XCTestCase {
             SelectionTextDecoder.chromiumCustomDataEntry(forKey: "vscode-editor-data", in: truncatedValueHeader),
             .unverifiable
         )
-        // Valid matching first pair followed by a corrupt second pair must still return .unverifiable.
+        // Valid matching first pair followed by a corrupt second pair (valid payloadSize, oversized second pair key length) must still return .unverifiable.
         var trailingCorruptPickle = makeChromiumCustomDataPickle([
             ("vscode-editor-data", #"{"version":1,"isFromEmptySelection":false}"#),
             ("other", "ok")
         ])
-        trailingCorruptPickle.removeLast(2)
+        // Corrupt the second pair's value charCount in place while preserving payloadSize so the parser must traverse past pair 1 to detect it.
+        let corruptOffset = trailingCorruptPickle.count - 8
+        trailingCorruptPickle[corruptOffset] = 0xFF
+        trailingCorruptPickle[corruptOffset + 1] = 0x00
+        trailingCorruptPickle[corruptOffset + 2] = 0x00
+        trailingCorruptPickle[corruptOffset + 3] = 0x00
         XCTAssertEqual(
             SelectionTextDecoder.chromiumCustomDataEntry(forKey: "vscode-editor-data", in: trailingCorruptPickle),
             .unverifiable
@@ -889,6 +894,22 @@ final class SelectionBubbleTests: XCTestCase {
         let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         let customDataType = NSPasteboard.PasteboardType("org.chromium.web-custom-data")
+
+        // Plain pasteboard with no editor metadata reports .notPresent (distinct from missing flag inside vscode-editor-data).
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Plain text without metadata", forType: .string))
+        XCTAssertEqual(SelectionTextDecoder.editorCopyMetadata(in: pasteboard), .notPresent)
+        XCTAssertFalse(SelectionTextDecoder.shouldRejectEditorCopy(pasteboard, rejectUnverifiable: true))
+
+        // Present vscode-editor-data object missing isFromEmptySelection (e.g. `{}`) must be .unverifiable, never .realSelection.
+        let missingFlagPickle = makeChromiumCustomDataPickle([("vscode-editor-data", "{}")])
+        pasteboard.clearContents()
+        let missingFlagItem = NSPasteboardItem()
+        XCTAssertTrue(missingFlagItem.setString("Some line", forType: .string))
+        XCTAssertTrue(missingFlagItem.setData(missingFlagPickle, forType: customDataType))
+        XCTAssertTrue(pasteboard.writeObjects([missingFlagItem]))
+        XCTAssertEqual(SelectionTextDecoder.editorCopyMetadata(in: pasteboard), .unverifiable)
+        XCTAssertTrue(SelectionTextDecoder.shouldRejectEditorCopy(pasteboard, rejectUnverifiable: true))
 
         // Wrong-typed isFromEmptySelection (string instead of Bool) must be treated as .unverifiable, never .realSelection.
         let wrongTypeFlagPickle = makeChromiumCustomDataPickle([

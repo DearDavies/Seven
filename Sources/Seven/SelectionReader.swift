@@ -132,8 +132,8 @@ enum SelectionTextDecoder {
     }
 
     private static func parseEmptySelectionFlag(fromJSON data: Data) -> Bool? {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        guard let raw = object["isFromEmptySelection"] else { return false }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let raw = object["isFromEmptySelection"] else { return nil }
         let ref = raw as AnyObject
         guard CFGetTypeID(ref) == CFBooleanGetTypeID(), let flag = raw as? Bool else { return nil }
         return flag
