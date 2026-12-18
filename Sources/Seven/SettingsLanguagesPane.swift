@@ -13,6 +13,9 @@ extension SettingsView {
                 SettingsShortcutRow(title: L10n.text("translateScreenshot"), manager: screenshotHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingScreenshotShortcut)
                 SettingsShortcutRow(title: L10n.text("imageTranslation.action"), manager: imageTranslationHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingImageTranslationShortcut)
             }
+            if let selectionBubblePreferences {
+                SelectionBubbleSettingsSection(preferences: selectionBubblePreferences)
+            }
             SettingsGroup(L10n.text("automaticTargetLanguage"), description: L10n.text("whenTheTargetIsSetToChoose")) {
                 SettingsLanguagePickerRow(title: L10n.text("firstLanguage"), model: model, selection: Binding(get: { model.primaryLanguage }, set: model.setPrimaryLanguage))
                 SettingsLanguagePickerRow(title: L10n.text("secondLanguage"), model: model, selection: Binding(get: { model.secondaryLanguage }, set: model.setSecondaryLanguage))

@@ -35,7 +35,7 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 
 ### Traduce y reescribe en cualquier app
 
-- **Traducción de selección, entrada y captura** — Resalta texto en cualquier app, abre el panel de entrada o captura texto de imágenes y subtítulos, alternando automáticamente entre tus dos idiomas preferidos.
+- **Traducción de selección, entrada y captura** — Resalta texto en cualquier app mediante un atajo o la selección con el ratón opcional (muestra un icono de traducción al seleccionar, con clic o cursor encima, compatibilidad con más apps y apps excluidas), abre el panel de entrada o captura texto de imágenes y subtítulos, alternando automáticamente entre tus dos idiomas preferidos.
 - **Traducción sobre la imagen** — Selecciona un área directamente o desde la barra de captura para superponer la traducción sobre la imagen; alterna entre el original y el resultado, copia, guarda o sigue editando.
 - **Traducir y reemplazar** — Redacta en tu idioma dentro de un chat o campo editable y reemplázalo en el mismo sitio por la traducción.
 - **Varios servicios, prompts de IA e historial** — Incluye Apple Translation, Youdao, Google y un diccionario offline inglés–chino descargable, además de OpenAI, Claude, Gemini, DeepSeek o endpoints compatibles con prompts personalizados, Markdown, lectura en voz alta y exportación a JSON/Markdown.
