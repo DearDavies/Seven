@@ -445,6 +445,7 @@ final class SelectionReader: @unchecked Sendable {
         var element = focused
         var hasTextRange = false
         var hasCollapsedMarker = false
+        var startedAtUnreliableEmptySelection = false
         // Web pages may report the selection on a focused document ancestor. Windows, applications, and object-selection controls act as traversal boundaries.
         for depth in 0...8 {
             let role = attribute(kAXRoleAttribute, from: element) as? String ?? ""
@@ -466,6 +467,9 @@ final class SelectionReader: @unchecked Sendable {
             let reportsText = hasReportedTextRange(in: element, primary: range) || (length ?? 0) > 0
             let isUnreliableEmptySelection = treatsEmptyTextAreaAsUnavailable
                 && (role == kAXTextAreaRole || role == "AXWebArea")
+            if depth == 0, isUnreliableEmptySelection {
+                startedAtUnreliableEmptySelection = true
+            }
             let isCaret = !isUnreliableEmptySelection && Self.textInputRoles.contains(role) && range?.length == 0 && marker == nil
             if depth == 0, !reportsText, isCaret || (!isUnreliableEmptySelection && length == 0) { return .none }
 
@@ -486,7 +490,8 @@ final class SelectionReader: @unchecked Sendable {
                 ))
             }
             hasTextRange = hasTextRange || reportsText
-            hasCollapsedMarker = hasCollapsedMarker || (!isUnreliableEmptySelection && length == 0)
+            // Ancestor AXGroup nodes above a Monaco proxy AXTextArea also report zero-length markers while text is highlighted.
+            hasCollapsedMarker = hasCollapsedMarker || (!startedAtUnreliableEmptySelection && !isUnreliableEmptySelection && length == 0)
             guard let parent = attribute(kAXParentAttribute, from: element),
                   CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
             element = unsafeBitCast(parent, to: AXUIElement.self)

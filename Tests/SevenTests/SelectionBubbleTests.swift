@@ -708,6 +708,7 @@ final class SelectionBubbleTests: XCTestCase {
         let endMarker: [UInt8] = [2]
         let collapsedMarker = AXTextMarkerRangeCreateWithBytes(nil, startMarker, startMarker.count, endMarker, endMarker.count)
         let textArea = AXUIElementCreateApplication(40)
+        let editorGroup = AXUIElementCreateApplication(43)
         let webArea = AXUIElementCreateApplication(41)
         let searchField = AXUIElementCreateApplication(42)
         let reader = SelectionReader(
@@ -719,6 +720,14 @@ final class SelectionBubbleTests: XCTestCase {
                     switch name {
                     case kAXRoleAttribute: return kAXTextAreaRole as CFString
                     case kAXSelectedTextRangeAttribute: return caretValue
+                    case "AXSelectedTextMarkerRange": return collapsedMarker
+                    case kAXParentAttribute: return editorGroup
+                    default: return nil
+                    }
+                }
+                if CFEqual(element, editorGroup) {
+                    switch name {
+                    case kAXRoleAttribute: return kAXGroupRole as CFString
                     case "AXSelectedTextMarkerRange": return collapsedMarker
                     case kAXParentAttribute: return webArea
                     default: return nil
