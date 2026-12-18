@@ -894,14 +894,53 @@ final class SelectionReader: @unchecked Sendable {
             return nil
         }
         let beforeCount = beforeSnapshotCount
+        let cancelState = BubbleCopyCancelState(pasteboard: pasteboard)
+        return await withTaskCancellationHandler {
+            await executeBubbleClipboardFallback(
+                applicationPID: applicationPID,
+                command: command,
+                waitModifiers: waitModifiers,
+                pasteboard: pasteboard,
+                snapshot: snapshot,
+                beforeCount: beforeCount,
+                cancelState: cancelState,
+                menuWait: menuWait,
+                keyWait: keyWait,
+                targetIsFrontmost: targetIsFrontmost,
+                pressMenu: pressMenu,
+                sendCopyShortcut: sendCopyShortcut,
+                beforeRestore: beforeRestore
+            )
+        } onCancel: {
+            // Capture pasteboard changeCount synchronously at cancellation so post-cancel writes are never claimed.
+            cancelState.recordCancellation()
+        }
+    }
+
+    @MainActor
+    private func executeBubbleClipboardFallback(
+        applicationPID: pid_t,
+        command: BubbleCopyCommand,
+        waitModifiers: Bool,
+        pasteboard: NSPasteboard,
+        snapshot: PasteboardSnapshot,
+        beforeCount: Int,
+        cancelState: BubbleCopyCancelState,
+        menuWait: Duration,
+        keyWait: Duration,
+        targetIsFrontmost: @escaping @MainActor () -> Bool,
+        pressMenu: @escaping (AXUIElement) -> Bool,
+        sendCopyShortcut: (() async -> Bool)?,
+        beforeRestore: (@MainActor () -> Void)?
+    ) async -> String? {
         var copyDispatched = false
         var attemptedRestore = false
 
-        func restoreCapturedWrite(deliverText: Bool) -> String? {
+        func restoreCapturedWrite(deliverText: Bool, expectedCopiedCount: Int? = nil) -> String? {
             guard !attemptedRestore else { return nil }
             attemptedRestore = true
-            let copiedCount = pasteboard.changeCount
-            guard copiedCount != beforeCount else { return nil }
+            let copiedCount = expectedCopiedCount ?? pasteboard.changeCount
+            guard copiedCount != beforeCount, pasteboard.changeCount == copiedCount else { return nil }
             let isSensitiveOrTransient = PasteboardSnapshot.containsSensitiveOrTransientPayload(pasteboard)
             let containsFile = SelectionTextDecoder.containsFilePayload(pasteboard)
             let text: String?
@@ -919,10 +958,25 @@ final class SelectionReader: @unchecked Sendable {
             return text
         }
 
+        func finishWait(result: PasteboardWaitResult) -> String? {
+            switch result {
+            case .changedBeforeCancel(let count):
+                return restoreCapturedWrite(deliverText: !Task.isCancelled, expectedCopiedCount: count)
+            case .cancelledWithoutPriorWrite, .timedOutOrLostFocus:
+                return nil
+            }
+        }
+
         defer {
-            // If UI was cancelled after a dispatched copy already landed, restore once without retrying on version conflict.
-            if copyDispatched && !attemptedRestore && pasteboard.changeCount != beforeCount {
-                _ = restoreCapturedWrite(deliverText: false)
+            // Only clean up a write already observed at or before cancellation, never a post-cancel write.
+            if copyDispatched && !attemptedRestore {
+                if let cancelledCount = cancelState.cancelledChangeCount {
+                    if cancelledCount != beforeCount {
+                        _ = restoreCapturedWrite(deliverText: false, expectedCopiedCount: cancelledCount)
+                    }
+                } else if !Task.isCancelled && pasteboard.changeCount != beforeCount {
+                    _ = restoreCapturedWrite(deliverText: false)
+                }
             }
         }
 
@@ -934,42 +988,100 @@ final class SelectionReader: @unchecked Sendable {
                 // Failed menu press accompanied by a pasteboard change belongs to another writer; abort without touching it.
                 guard pasteboard.changeCount == beforeCount else { return nil }
                 if !allowsKeystroke { return nil }
-                // Unchanged pasteboard after failed menu press can still fall through to keystroke if planned.
                 return await fallbackToKeystroke()
             }
             copyDispatched = true
+            if let cancelledCount = cancelState.cancelledChangeCount {
+                if cancelledCount != beforeCount {
+                    return restoreCapturedWrite(deliverText: false, expectedCopiedCount: cancelledCount)
+                }
+                return nil
+            }
             if pasteboard.changeCount != beforeCount {
                 return restoreCapturedWrite(deliverText: !Task.isCancelled)
             }
             let wait = allowsKeystroke ? menuWait : keyWait
-            if await waitForPasteboardChange(pasteboard, from: beforeCount, timeout: wait, targetIsFrontmost: targetIsFrontmost) {
-                return restoreCapturedWrite(deliverText: !Task.isCancelled)
-            }
+            let waitResult = await waitForPasteboardChange(
+                pasteboard,
+                from: beforeCount,
+                timeout: wait,
+                cancelState: cancelState,
+                targetIsFrontmost: targetIsFrontmost
+            )
+            if let text = finishWait(result: waitResult) { return text }
+            if attemptedRestore || cancelState.cancelledChangeCount != nil || Task.isCancelled { return nil }
+            // Menu press wait expired without a write; end its restore eligibility before any keystroke fallback.
+            copyDispatched = false
         }
 
         return await fallbackToKeystroke()
 
         func fallbackToKeystroke() async -> String? {
-            guard allowsKeystroke, !Task.isCancelled, targetIsFrontmost(), pasteboard.changeCount == beforeCount else {
+            guard allowsKeystroke, !Task.isCancelled, cancelState.cancelledChangeCount == nil,
+                  targetIsFrontmost(), pasteboard.changeCount == beforeCount else {
                 return nil
             }
             if waitModifiers {
                 await waitForPhysicalModifiersRelease()
             }
-            guard !Task.isCancelled, targetIsFrontmost(), pasteboard.changeCount == beforeCount else { return nil }
+            guard !Task.isCancelled, cancelState.cancelledChangeCount == nil,
+                  targetIsFrontmost(), pasteboard.changeCount == beforeCount else { return nil }
             let sendKey: () async -> Bool = sendCopyShortcut ?? {
                 await self.postShortcut(keyCode: UInt16(kVK_ANSI_C), to: applicationPID)
             }
             let sent = await sendKey()
             guard sent else { return nil }
             copyDispatched = true
+            if let cancelledCount = cancelState.cancelledChangeCount {
+                if cancelledCount != beforeCount {
+                    return restoreCapturedWrite(deliverText: false, expectedCopiedCount: cancelledCount)
+                }
+                return nil
+            }
             if pasteboard.changeCount != beforeCount {
                 return restoreCapturedWrite(deliverText: !Task.isCancelled)
             }
-            if await waitForPasteboardChange(pasteboard, from: beforeCount, timeout: keyWait, targetIsFrontmost: targetIsFrontmost) {
-                return restoreCapturedWrite(deliverText: !Task.isCancelled)
+            let waitResult = await waitForPasteboardChange(
+                pasteboard,
+                from: beforeCount,
+                timeout: keyWait,
+                cancelState: cancelState,
+                targetIsFrontmost: targetIsFrontmost
+            )
+            let text = finishWait(result: waitResult)
+            if !attemptedRestore && cancelState.cancelledChangeCount == nil && !Task.isCancelled {
+                copyDispatched = false
             }
-            return nil
+            return text
+        }
+    }
+
+    private enum PasteboardWaitResult {
+        case changedBeforeCancel(Int)
+        case cancelledWithoutPriorWrite
+        case timedOutOrLostFocus
+    }
+
+    private final class BubbleCopyCancelState: @unchecked Sendable {
+        private let lock = NSLock()
+        private let pasteboard: NSPasteboard
+        private var storedChangeCount: Int?
+
+        init(pasteboard: NSPasteboard) {
+            self.pasteboard = pasteboard
+        }
+
+        var cancelledChangeCount: Int? {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedChangeCount
+        }
+
+        func recordCancellation() {
+            let count = pasteboard.changeCount
+            lock.lock()
+            defer { lock.unlock() }
+            if storedChangeCount == nil { storedChangeCount = count }
         }
     }
 
@@ -978,17 +1090,29 @@ final class SelectionReader: @unchecked Sendable {
         _ pasteboard: NSPasteboard,
         from initialCount: Int,
         timeout: Duration,
+        cancelState: BubbleCopyCancelState,
         targetIsFrontmost: @MainActor () -> Bool
-    ) async -> Bool {
+    ) async -> PasteboardWaitResult {
+        func checkState() -> PasteboardWaitResult? {
+            if let cancelledCount = cancelState.cancelledChangeCount {
+                return cancelledCount != initialCount
+                    ? .changedBeforeCancel(cancelledCount)
+                    : .cancelledWithoutPriorWrite
+            }
+            if Task.isCancelled { return .cancelledWithoutPriorWrite }
+            let current = pasteboard.changeCount
+            if current != initialCount { return .changedBeforeCancel(current) }
+            if !targetIsFrontmost() { return .timedOutOrLostFocus }
+            return nil
+        }
+
         let deadline = ContinuousClock.now.advanced(by: timeout)
         while ContinuousClock.now < deadline {
-            if pasteboard.changeCount != initialCount { return true }
-            if Task.isCancelled || !targetIsFrontmost() { return false }
+            if let resolved = checkState() { return resolved }
             try? await Task.sleep(for: .milliseconds(15))
-            if pasteboard.changeCount != initialCount { return true }
-            if Task.isCancelled || !targetIsFrontmost() { return false }
+            if let resolved = checkState() { return resolved }
         }
-        return pasteboard.changeCount != initialCount
+        return checkState() ?? .timedOutOrLostFocus
     }
 
     @MainActor

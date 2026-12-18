@@ -439,13 +439,41 @@ final class SelectionBubbleTests: XCTestCase {
 
         try await Task.sleep(for: .milliseconds(25))
         fallbackTask.cancel()
+        // Write B immediately after cancel and BEFORE awaiting the task (same MainActor turn).
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("User copied B right after cancel", forType: .string))
         let result = await fallbackTask.value
         XCTAssertNil(result)
+        XCTAssertEqual(pasteboard.string(forType: .string), "User copied B right after cancel")
+    }
 
+    @MainActor
+    func testBubbleClipboardFallbackMenuTimeoutClearsEligibilityBeforeFailedKeystrokeExternalWrite() async {
+        let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
-        XCTAssertTrue(pasteboard.setString("User copied B after cancel", forType: .string))
-        try await Task.sleep(for: .milliseconds(120))
-        XCTAssertEqual(pasteboard.string(forType: .string), "User copied B after cancel")
+        XCTAssertTrue(pasteboard.setString("Original A", forType: .string))
+
+        let reader = SelectionReader()
+        let menuItem = AXUIElementCreateSystemWide()
+        let result = await reader.readBubbleUsingClipboardFallback(
+            applicationPID: 1,
+            command: .init(plan: .menuPressThenKey, menuItem: menuItem),
+            waitModifiers: false,
+            pasteboard: pasteboard,
+            menuWait: .zero,
+            keyWait: .milliseconds(100),
+            targetIsFrontmost: { true },
+            pressMenu: { _ in true },
+            sendCopyShortcut: {
+                pasteboard.clearContents()
+                _ = pasteboard.setString("External B during failed key", forType: .string)
+                return false
+            }
+        )
+
+        XCTAssertNil(result)
+        XCTAssertEqual(pasteboard.string(forType: .string), "External B during failed key")
     }
 
     func testBubbleAccessibilityProbePreservesFocusedIdentityWhenHitEqualsFocusedAndBlocksProtectedNodes() throws {
