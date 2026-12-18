@@ -1024,7 +1024,9 @@ private final class RecordingWriter: @unchecked Sendable {
         if let lastAdjustedVideoPTS, adjustedPTS <= lastAdjustedVideoPTS { return }
         guard videoInput.isReadyForMoreMediaData else { return }
 
-        lastRawBuffer = copyPixelBuffer(imageBuffer)
+        // Retain only the latest complete frame for static-screen replay. It stays
+        // read-only; rendering an overlay always writes into a separate pool buffer.
+        lastRawBuffer = compositor == nil ? nil : imageBuffer
         lastFrameWallTime = ProcessInfo.processInfo.systemUptime
 
         if let compositor {
