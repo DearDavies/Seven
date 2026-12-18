@@ -118,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         startScreenshotShelf()
         screenshotRecentApplications.start()
         let launchTime = Date()
-        Task.detached(priority: .utility) { ScreenRecordingTemporaryStore.removeStaleFiles(now: launchTime) }
+        Task.detached(priority: .utility) { ScreenshotTemporaryDirectory.removeExpired(now: launchTime) }
         NotificationCenter.default.addObserver(
             self, selector: #selector(interfaceLanguageDidChange(_:)),
             name: InterfaceLanguageState.didChange, object: InterfaceLanguageState.shared

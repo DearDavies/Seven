@@ -168,6 +168,38 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(retina.height, 450)
     }
 
+    func testLaunchCleanupOnlyDeletesExpiredOwnedDirectories() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let now = Date()
+        func folder(_ name: String, age: TimeInterval) throws -> URL {
+            let url = root.appending(path: name, directoryHint: .isDirectory)
+            try files.createDirectory(at: url, withIntermediateDirectories: false)
+            try files.setAttributes([.modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: url.fileSystemPath)
+            return url
+        }
+        let share = try folder(ScreenshotSharingSession.prefix + UUID().uuidString, age: 301)
+        let drag = try folder(ScreenshotShelfDragExport.prefix + UUID().uuidString, age: 301)
+        let active = try ScreenRecordingTemporaryStore.makeSessionDirectory(in: root)
+        let later = try folder(ScreenRecordingTemporaryStore.workspacePrefix + "2147483647-" + UUID().uuidString, age: -5)
+        let malformed = try folder(ScreenRecordingTemporaryStore.workspacePrefix + "2147483647-not-a-uuid", age: 100_000)
+        let unrelated = try folder("Seven-Other-" + UUID().uuidString, age: 100_000)
+        let link = root.appending(path: ScreenRecordingTemporaryStore.workspacePrefix + "2147483647-" + UUID().uuidString)
+        try files.createSymbolicLink(at: link, withDestinationURL: unrelated)
+        let ordinary = root.appending(path: ScreenshotSharingSession.prefix + UUID().uuidString)
+        try Data([1]).write(to: ordinary)
+        try files.setAttributes([.modificationDate: now.addingTimeInterval(-3600)], ofItemAtPath: ordinary.fileSystemPath)
+
+        ScreenshotTemporaryDirectory.removeExpired(from: root, now: now)
+        XCTAssertFalse(files.fileExists(atPath: share.fileSystemPath))
+        for url in [drag, active, later, malformed, unrelated, link, ordinary] {
+            XCTAssertTrue(files.fileExists(atPath: url.fileSystemPath))
+        }
+        XCTAssertEqual(try files.destinationOfSymbolicLink(atPath: link.fileSystemPath), unrelated.fileSystemPath)
+    }
+
     func testCleanupKeepsActiveRecordingEvenWhenOld() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -175,7 +207,7 @@ final class ScreenRecordingTests: XCTestCase {
         let active = try ScreenRecordingTemporaryStore.makeSessionDirectory(in: root)
         let abandoned = root.appending(path: ScreenRecordingTemporaryStore.workspacePrefix + "2147483647-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: true)
-        ScreenRecordingTemporaryStore.removeStaleFiles(from: root, now: Date().addingTimeInterval(100_000))
+        ScreenshotTemporaryDirectory.removeExpired(from: root, now: Date().addingTimeInterval(100_000))
         XCTAssertTrue(FileManager.default.fileExists(atPath: active.fileSystemPath))
         XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.fileSystemPath))
     }
@@ -251,7 +283,7 @@ final class ScreenRecordingTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: expiredDir.fileSystemPath)
         try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: abandoned.fileSystemPath)
 
-        ScreenRecordingTemporaryStore.removeStaleFiles(from: root, now: Date())
+        ScreenshotTemporaryDirectory.removeExpired(from: root, now: Date())
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.fileSystemPath))
         XCTAssertFalse(FileManager.default.fileExists(atPath: expiredDir.fileSystemPath))

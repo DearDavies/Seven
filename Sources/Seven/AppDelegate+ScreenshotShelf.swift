@@ -2,10 +2,6 @@ import AppKit
 
 extension AppDelegate {
     func startScreenshotShelf() {
-        Task.detached(priority: .utility) {
-            ScreenshotShelfDragExport.removeExpired()
-            ScreenshotSharingSession.removeExpired()
-        }
         screenshotShelfEdgeWatcher.canOpen = { [weak self] in
             guard let self else { return false }
             return self.screenshotShelfPreferences.isEnabled && self.canOpenScreenshotShelf

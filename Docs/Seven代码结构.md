@@ -6,6 +6,8 @@
 
 [ExternalCommand](../Sources/Seven/ExternalCommand.swift) 定义外部动作并独立解析包内注册的 URL scheme。[AppDelegate+ExternalCommands](../Sources/Seven/AppDelegate+ExternalCommands.swift) 在主 actor 将已验证的命令交给现有交互入口。无效 URL 静默忽略，动作和参数的公开约定见 [README](../README.zh-CN.md)。
 
+启动时后台遍历一次临时目录，仅对符合 Seven 暂存命名规则的条目读取目录属性。截图共享、拖放、录屏交付和录屏工作区沿用各自的过期条件，跳过符号链接和仍在使用的工作区。
+
 ## 共享数据与系统边界
 
 - [AppUpdater](../Sources/Seven/AppUpdater.swift) 管理更新资格、「自动下载并安装」偏好（含旧版设置迁移）及可用版本状态，使用协议隔离 Sparkle。设置窗与状态菜单读取同一状态。

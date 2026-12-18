@@ -919,9 +919,9 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(store.delete(id))
         XCTAssertEqual(try Data(contentsOf: file), bytes)
 
-        ScreenshotShelfDragExport.removeExpired(from: root, now: Date().addingTimeInterval(23 * 60 * 60))
+        ScreenshotTemporaryDirectory.removeExpired(from: root, now: Date().addingTimeInterval(23 * 60 * 60))
         XCTAssertEqual(try Data(contentsOf: file), bytes)
-        ScreenshotShelfDragExport.removeExpired(from: root, now: Date().addingTimeInterval(25 * 60 * 60))
+        ScreenshotTemporaryDirectory.removeExpired(from: root, now: Date().addingTimeInterval(25 * 60 * 60))
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.fileSystemPath))
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "History").fileSystemPath))
     }

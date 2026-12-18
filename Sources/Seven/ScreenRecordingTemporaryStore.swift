@@ -41,32 +41,14 @@ enum ScreenRecordingTemporaryStore {
         return ScreenRecordingStagedFile(directory: directory, fileURL: destination)
     }
 
-    /// Removes expired delivery exports and any abandoned session workspaces left by an unclean exit.
-    nonisolated static func removeStaleFiles(
-        from temporaryDirectory: URL = FileManager.default.temporaryDirectory,
-        now: Date = Date()
-    ) {
-        ScreenshotTemporaryDirectory.removeExpired(
-            prefix: deliveryPrefix,
-            from: temporaryDirectory,
-            now: now,
-            retentionSeconds: deliveryRetentionSeconds
-        )
-        // Older builds used bare UUIDs. Give those directories a full retention period.
-        ScreenshotTemporaryDirectory.removeExpired(
-            prefix: workspacePrefix, from: temporaryDirectory, now: now, retentionSeconds: deliveryRetentionSeconds
-        )
-        let files = FileManager.default
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
-        guard let entries = try? files.contentsOfDirectory(at: temporaryDirectory, includingPropertiesForKeys: Array(keys)) else { return }
-        for entry in entries where entry.lastPathComponent.hasPrefix(workspacePrefix) {
-            let parts = entry.lastPathComponent.dropFirst(workspacePrefix.count).split(separator: "-", maxSplits: 1)
-            guard parts.count == 2, let pid = pid_t(parts[0]), pid > 0, UUID(uuidString: String(parts[1])) != nil,
-                  let props = try? entry.resourceValues(forKeys: keys), props.isSymbolicLink != true, props.isDirectory == true,
-                  let modified = props.contentModificationDate, modified <= now,
-                  Darwin.kill(pid, 0) == -1, errno == ESRCH else { continue }
-            try? files.removeItem(at: entry)
-        }
+    /// Legacy bare UUIDs get the full retention window. Never expire a live process's session.
+    nonisolated static func workspaceRetention(for name: String) -> TimeInterval? {
+        let suffix = name.dropFirst(workspacePrefix.count)
+        if UUID(uuidString: String(suffix)) != nil { return deliveryRetentionSeconds }
+        let parts = suffix.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, let pid = pid_t(parts[0]), pid > 0, UUID(uuidString: String(parts[1])) != nil,
+              Darwin.kill(pid, 0) == -1, errno == ESRCH else { return nil }
+        return 0
     }
 }
 
