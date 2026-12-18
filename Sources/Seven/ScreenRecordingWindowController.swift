@@ -320,6 +320,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         case .countdown:
             skipCountdownAndRecord()
         case .recording:
+            guard !isConfirmCardVisible else { return }
             finishAndCopy()
         case .finishing:
             break
@@ -559,7 +560,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             }
             return
         }
-        guard preferences.showsClickRipple,
+        guard !isEngineStarting, !confirmPausedRecording, preferences.showsClickRipple,
               case .recording(_, _, paused: false) = phase,
               !isAnnotating else { return }
         // Ignore clicks on the recording toolbar itself when it overlaps the region.
@@ -578,7 +579,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         guard !cleanedUp, phase != .finishing, event.type == .keyDown,
               NSApp.modalWindow == nil, window?.attachedSheet == nil, toolbarPanel.attachedSheet == nil else { return false }
 
-        if case .recording(_, _, paused: false) = phase, preferences.showsKeystrokes, event.keyCode != 53 {
+        if !isEngineStarting, !confirmPausedRecording, case .recording(_, _, paused: false) = phase,
+           preferences.showsKeystrokes, event.keyCode != 53 {
             if let label = ScreenRecordingKeystrokeFormatter.format(
                 keyCode: event.keyCode,
                 modifiers: event.modifierFlags,
@@ -913,7 +915,11 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
             guard let self, !self.cleanedUp else { return }
             do {
                 try await newEngine.start(configuration: config)
-                guard !self.cleanedUp, self.engine === newEngine else { return }
+                guard !self.cleanedUp, self.engine === newEngine, !Task.isCancelled else {
+                    await newEngine.cancel()
+                    return
+                }
+                if self.confirmPausedRecording || self.isPaused { newEngine.pause() }
                 self.isEngineStarting = false
                 self.startTask = nil
                 self.segmentStartedUptime = self.recordingUptime()
@@ -923,6 +929,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                 guard !self.cleanedUp, self.engine === newEngine else { return }
                 self.isEngineStarting = false
                 self.startTask = nil
+                self.dismissConfirmCard(resumeIfNeeded: false)
                 self.stopElapsedTimer()
                 self.stopOverlayDisplayTimer()
                 self.engine = nil
@@ -1231,7 +1238,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         if action == .lowDisk { showRecordingError(ScreenRecordingError.lowDiskSpace) }
     }
 
-    @objc private func cancelSession() {
+    @objc func cancelSession() {
         if phase.isRecordingActive {
             presentConfirmCard(for: .discard)
             return
@@ -1661,8 +1668,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func collectExcludedWindows(primary: NSWindow) -> Set<CGWindowID> {
-        let windows = [primary, toolbarPanel, statusPanel, optionsPanel, confirmPanel]
-            + [toolbarPanel, statusPanel, optionsPanel, confirmPanel].flatMap { $0.childWindows ?? [] }
+        let panels = [primary, toolbarPanel, statusPanel, optionsPanel, confirmPanel, NSColorPanel.shared]
+        let windows = panels + panels.flatMap { $0.childWindows ?? [] }
         return Set(windows.compactMap { $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil })
     }
 }

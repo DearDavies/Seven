@@ -117,6 +117,34 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: preview.clip.fileURL.fileSystemPath))
     }
 
+    @MainActor
+    func testRecordingStartCancelledBeforeItReturnsDoesNotLeaveCaptureRunning() async throws {
+        let dir = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let rect = CGRect(x: 100, y: 100, width: 320, height: 180)
+        let clip = ScreenRecordingClip(fileURL: dir.appending(path: "raw.mp4"), workspaceDirectory: dir,
+                                       pixelSize: rect.size, seconds: 1, hasAudio: false, targetFormat: .mp4,
+                                       captureRect: rect, screenFrame: rect)
+        let engine = ClipEngine(clip)
+        let started = expectation(description: "Start pending")
+        let cancelled = expectation(description: "Cancellation requested")
+        var pending: CheckedContinuation<Void, Never>?
+        engine.startBarrier = {
+            await withCheckedContinuation { pending = $0; started.fulfill() }
+        }
+        engine.onCancel = { cancelled.fulfill() }
+        let controller = ScreenRecordingWindowController(rect: rect, makeEngine: { engine }, onFinished: { _ in })
+        controller.handleGlobalShortcut()
+        await fulfillment(of: [started], timeout: 2)
+        controller.cancelAndClose()
+        await fulfillment(of: [cancelled], timeout: 2)
+        let cleaned = expectation(description: "Late start cleaned up")
+        engine.onCancel = { cleaned.fulfill() }
+        pending?.resume()
+        await fulfillment(of: [cleaned], timeout: 2)
+        XCTAssertFalse(engine.running)
+    }
+
     func testTemporaryStoreStagesIndependentCopyAndCleansOnlyStaleFolders() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "SevenTests-RecTemp-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -205,6 +233,19 @@ final class ScreenRecordingTests: XCTestCase {
         let firstFrame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         XCTAssertEqual(gifArtifact.pixelSize, CGSize(width: firstFrame.width, height: firstFrame.height))
         XCTAssertLessThanOrEqual(max(firstFrame.width, firstFrame.height), ScreenRecordingGIFQuality.light.maxLongSidePixels)
+    }
+
+    func testFailedAudioMixRejectsUnreadableSourceWithoutRemovingIt() async throws {
+        let folder = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appending(path: "damaged.mp4")
+        let bytes = Data("broken movie".utf8)
+        try bytes.write(to: source)
+        let success = await ScreenRecordingEngine.mixAudioTracksIntoSingleTrack(
+            sourceURL: source, destinationURL: folder.appending(path: "mix.mp4")
+        )
+        XCTAssertFalse(success)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
     }
 
     func testGIFPreservesOneMinuteOfMotionAndStaticHolds() async throws {
@@ -582,11 +623,44 @@ final class ScreenRecordingTests: XCTestCase {
         let clip: ScreenRecordingClip
         init(_ clip: ScreenRecordingClip) { self.clip = clip }
         var onStart: (() -> Void)?
-        func start(configuration: ScreenRecordingConfiguration) async throws { onStart?() }
-        func pause() {}
+        var running = false
+        var onPause: (() -> Void)?
+        var startBarrier: (() async -> Void)?
+        var onCancel: (() -> Void)?
+        func start(configuration: ScreenRecordingConfiguration) async throws {
+            await startBarrier?()
+            running = true
+            onStart?()
+        }
+        func pause() { if running { onPause?() } }
         func resume() {}
         func stop() async throws -> ScreenRecordingClip { clip }
-        func cancel() async {}
+        func cancel() async { running = false; onCancel?() }
+    }
+
+    @MainActor
+    func testRecordingConfirmationDuringStartupPausesLateEngine() async throws {
+        let dir = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let rect = CGRect(x: 100, y: 100, width: 320, height: 180)
+        let clip = ScreenRecordingClip(fileURL: dir.appending(path: "raw.mp4"), workspaceDirectory: dir,
+                                       pixelSize: rect.size, seconds: 1, hasAudio: false, targetFormat: .mp4,
+                                       captureRect: rect, screenFrame: rect)
+        let engine = ClipEngine(clip)
+        let started = expectation(description: "Start suspended")
+        let paused = expectation(description: "Paused after startup")
+        var pending: CheckedContinuation<Void, Never>?
+        engine.startBarrier = {
+            await withCheckedContinuation { pending = $0; started.fulfill() }
+        }
+        engine.onPause = { paused.fulfill() }
+        let controller = ScreenRecordingWindowController(rect: rect, makeEngine: { engine }, onFinished: { _ in })
+        defer { controller.cancelAndClose() }
+        controller.handleGlobalShortcut()
+        await fulfillment(of: [started], timeout: 2)
+        controller.cancelSession()
+        pending?.resume()
+        await fulfillment(of: [paused], timeout: 2)
     }
 
     @MainActor

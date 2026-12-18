@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import CoreGraphics
 import CoreMedia
@@ -239,56 +240,54 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
     private var audioActive = false
     private var systemAudioActive = false
     private var isStopping = false
+    private var isStarting = false
+    private var filterUpdates: Task<Void, Never>?
+    private var startingMic: MicrophoneCapture?
+    private var startingWriter: RecordingWriter?
+    private var pauseRequested = false
 
     func start(configuration: ScreenRecordingConfiguration) async throws {
-        guard stream == nil else { return }
-        let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
-        guard Self.hasSufficientDiskSpace(at: workspace) else {
-            try? FileManager.default.removeItem(at: workspace)
-            throw ScreenRecordingError.lowDiskSpace
-        }
-
-        let content: SCShareableContent
-        do {
-            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        } catch {
-            try? FileManager.default.removeItem(at: workspace)
-            throw error
-        }
+        guard stream == nil, !isStarting else { throw ScreenRecordingError.writerFailed }
         try Task.checkCancellation()
+        isStarting = true
+        isStopping = false
+        pauseRequested = false
+        defer { isStarting = false }
+        let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        var installed = false
+        defer {
+            startingMic = nil
+            startingWriter = nil
+            if !installed { try? FileManager.default.removeItem(at: workspace) }
+        }
+        guard Self.hasSufficientDiskSpace(at: workspace) else { throw ScreenRecordingError.lowDiskSpace }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        guard !Task.isCancelled, !isStopping else { throw CancellationError() }
         guard let display = content.displays.first(where: { $0.displayID == configuration.region.displayID }) else {
-            try? FileManager.default.removeItem(at: workspace)
             throw ScreenRecordingError.displayUnavailable
         }
-        let excluded = content.windows.filter { configuration.excludedWindows.contains($0.windowID) }
-        let filter: SCContentFilter
-        if excluded.count == configuration.excludedWindows.count {
-            filter = SCContentFilter(display: display, excludingWindows: excluded)
-        } else if let ownApp = content.applications.first(where: { $0.processID == ProcessInfo.processInfo.processIdentifier }) {
-            filter = SCContentFilter(display: display, excludingApplications: [ownApp], exceptingWindows: [])
-        } else {
-            try? FileManager.default.removeItem(at: workspace)
-            throw ScreenRecordingError.displayUnavailable
-        }
-
+        let visibleIDs = Self.contentWindowIDs(in: NSApp.windows, excluding: configuration.excludedWindows)
+        let filter = try Self.captureFilter(content, display: display, including: visibleIDs)
         let scale = CGFloat(filter.pointPixelScale)
-        guard scale > 0 else {
-            try? FileManager.default.removeItem(at: workspace)
-            throw ScreenRecordingError.displayUnavailable
-        }
+        guard scale > 0 else { throw ScreenRecordingError.displayUnavailable }
         let sourceRect = configuration.region.sourceRect(pixelScale: scale)
         let dimensions = ScreenRecordingConfiguration.encodedPixelSize(sourceSize: sourceRect.size, pixelScale: scale)
         let fileURL = workspace.appending(path: "raw.mp4")
 
-        var wantsMic = configuration.microphoneEnabled && ScreenRecordingMicrophonePermission.isAuthorized
-        let micCapture: MicrophoneCapture?
-        if wantsMic, let device = ScreenRecordingMicrophoneDevice.resolveDevice(preferredID: configuration.microphoneDeviceID) {
-            micCapture = MicrophoneCapture(device: device)
-        } else {
-            wantsMic = false
-            micCapture = nil
+        var micCapture: MicrophoneCapture?
+        if configuration.microphoneEnabled, ScreenRecordingMicrophonePermission.isAuthorized,
+           let device = ScreenRecordingMicrophoneDevice.resolveDevice(preferredID: configuration.microphoneDeviceID) {
+            let candidate = MicrophoneCapture(device: device)
+            do {
+                try candidate.start()
+                micCapture = candidate
+                startingMic = candidate
+            } catch {
+                candidate.stop()
+            }
         }
-
+        defer { if !installed { micCapture?.stop() } }
+        let wantsMic = micCapture != nil
         let wantsSystemAudio = configuration.systemAudioEnabled
 
         let writer: RecordingWriter
@@ -297,14 +296,13 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
                 outputURL: fileURL,
                 width: dimensions.width,
                 height: dimensions.height,
-                pixelScale: scale,
+                pixelScale: CGFloat(dimensions.width) / max(1, sourceRect.width),
                 fps: configuration.framesPerSecond,
                 includeMicAudio: wantsMic,
                 includeSystemAudio: wantsSystemAudio,
                 compositor: overlayCompositor
             )
         } catch {
-            try? FileManager.default.removeItem(at: workspace)
             throw ScreenRecordingError.writerFailed
         }
 
@@ -337,26 +335,26 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
             if wantsSystemAudio {
                 try scStream.addStreamOutput(output, type: .audio, sampleHandlerQueue: writer.queue)
             }
-            if let micCapture {
-                do {
-                    try micCapture.start(deliveringTo: writer)
-                } catch {
-                    wantsMic = false
-                    micCapture.stop()
-                    writer.disableMicAudio()
-                }
-            }
+            startingWriter = writer
+            if pauseRequested { writer.pause() }
+            micCapture?.deliver(to: writer)
+            try Task.checkCancellation()
             try await scStream.startCapture()
+            if isStopping || Task.isCancelled {
+                micCapture?.stop()
+                try? await scStream.stopCapture()
+                throw CancellationError()
+            }
         } catch {
-            micCapture?.stop()
             await writer.cancel()
-            try? FileManager.default.removeItem(at: workspace)
             throw error
         }
 
+        installed = true
+        if pauseRequested { writer.pause() }
         self.stream = scStream
         self.streamOutput = output
-        self.audioCapture = wantsMic ? micCapture : nil
+        self.audioCapture = micCapture
         self.writer = writer
         self.activeConfiguration = configuration
         self.workspaceDirectory = workspace
@@ -364,23 +362,77 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         self.encodedSize = CGSize(width: dimensions.width, height: dimensions.height)
         self.audioActive = wantsMic
         self.systemAudioActive = wantsSystemAudio
-        self.isStopping = false
         writer.onAudioLevels = { [weak self] levels in
             Task { @MainActor [weak self] in
                 guard let self, !self.isStopping else { return }
                 self.onAudioLevels?(levels)
             }
         }
+        let matchedIDs = Set(content.windows.map(\.windowID)).intersection(visibleIDs)
+        monitorContentWindows(initial: matchedIDs, excluding: configuration.excludedWindows)
         writer.startOverlayReplayTimer()
         startDiskSpaceMonitor(directory: workspace)
     }
 
+    /// Include Seven content windows while leaving newly created recorder panels and swatches out by default.
+    static func contentWindowIDs(in windows: [NSWindow], excluding excluded: Set<CGWindowID>) -> Set<CGWindowID> {
+        Set(windows.compactMap { window in
+            guard window.isVisible, window.windowNumber > 0, !(window is NSColorPanel),
+                  window is ContentFontPanel || window.windowController is ScreenshotPinWindowController
+                    || window.styleMask.contains(.titled) || !(window is NSPanel)
+            else { return nil }
+            var ancestor: NSWindow? = window
+            while let current = ancestor {
+                if current is NSColorPanel || (current.windowNumber > 0 && excluded.contains(CGWindowID(current.windowNumber))) {
+                    return nil
+                }
+                ancestor = current.parent
+            }
+            return CGWindowID(window.windowNumber)
+        })
+    }
+
+    private static func captureFilter(_ content: SCShareableContent, display: SCDisplay,
+                                      including ids: Set<CGWindowID>) throws -> SCContentFilter {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        guard let app = content.applications.first(where: { $0.processID == pid }) else {
+            throw ScreenRecordingError.displayUnavailable
+        }
+        let exceptions = content.windows.filter { ids.contains($0.windowID) && $0.owningApplication?.processID == pid }
+        return SCContentFilter(display: display, excludingApplications: [app], exceptingWindows: exceptions)
+    }
+
+    private func monitorContentWindows(initial: Set<CGWindowID>, excluding excluded: Set<CGWindowID>) {
+        filterUpdates = Task { @MainActor [weak self] in
+            var previous = initial
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .milliseconds(350))
+                    guard self?.stream != nil else { return }
+                    let ids = Self.contentWindowIDs(in: NSApp.windows, excluding: excluded)
+                    guard ids != previous else { continue }
+                    guard let stream = self?.stream, let displayID = self?.activeConfiguration?.region.displayID else { return }
+                    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                    guard !Task.isCancelled, self?.stream === stream,
+                          let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
+                    let filter = try Self.captureFilter(content, display: display, including: ids)
+                    try await stream.updateContentFilter(filter)
+                    previous = Set(content.windows.map(\.windowID)).intersection(ids)
+                } catch {
+                    if Task.isCancelled { return }
+                }
+            }
+        }
+    }
+
     func pause() {
-        writer?.pause()
+        pauseRequested = true
+        (writer ?? startingWriter)?.pause()
     }
 
     func resume() {
-        writer?.resume()
+        pauseRequested = false
+        (writer ?? startingWriter)?.resume()
     }
 
     func stop() async throws -> ScreenRecordingClip {
@@ -388,6 +440,9 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
             throw ScreenRecordingError.emptyRecording
         }
         isStopping = true
+        filterUpdates?.cancel()
+        filterUpdates = nil
+        startingMic?.stop()
         stopDiskSpaceMonitor()
         let activeStream = stream
         let activeMic = audioCapture
@@ -395,12 +450,14 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         streamOutput = nil
         audioCapture = nil
         self.writer = nil
+        workspaceDirectory = nil
+        self.outputURL = nil
         activeConfiguration = nil
 
+        activeMic?.stop()
         if let activeStream {
             try? await activeStream.stopCapture()
         }
-        activeMic?.stop()
 
         let result = await writer.finish()
         guard result.videoFrames > 0 else {
@@ -420,6 +477,7 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
                 try? FileManager.default.removeItem(at: outputURL)
                 finalURL = mixedURL
             } else {
+                try? FileManager.default.removeItem(at: mixedURL)
                 finalURL = outputURL
             }
         } else {
@@ -448,17 +506,18 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
             captureRect: configuration.region.viewport,
             screenFrame: configuration.region.displayFrame
         )
-        workspaceDirectory = nil
-        self.outputURL = nil
         return clip
     }
 
     func cancel() async {
         isStopping = true
+        filterUpdates?.cancel()
+        filterUpdates = nil
+        startingMic?.stop()
         stopDiskSpaceMonitor()
         let activeStream = stream
         let activeMic = audioCapture
-        let activeWriter = writer
+        let activeWriter = writer ?? startingWriter
         let workspace = workspaceDirectory
         stream = nil
         streamOutput = nil
@@ -468,10 +527,10 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         workspaceDirectory = nil
         outputURL = nil
 
+        activeMic?.stop()
         if let activeStream {
             try? await activeStream.stopCapture()
         }
-        activeMic?.stop()
         if let activeWriter {
             await activeWriter.cancel()
         }
@@ -509,126 +568,129 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
     }
 
     /// Merges multi-track audio (system + microphone) into a single AAC track while passing video samples through untouched.
-    private static func mixAudioTracksIntoSingleTrack(sourceURL: URL, destinationURL: URL) async -> Bool {
-        await Task.detached(priority: .userInitiated) {
-            do {
-                let asset = AVURLAsset(url: sourceURL)
-                let videoTracks = try await asset.loadTracks(withMediaType: .video)
-                let audioTracks = try await asset.loadTracks(withMediaType: .audio)
-                guard let videoTrack = videoTracks.first, audioTracks.count >= 2 else { return false }
+    nonisolated static func mixAudioTracksIntoSingleTrack(sourceURL: URL, destinationURL: URL) async -> Bool {
+        do {
+            let asset = AVURLAsset(url: sourceURL)
+            let videoTracks = try await asset.loadTracks(withMediaType: .video)
+            let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+            guard let videoTrack = videoTracks.first, audioTracks.count >= 2 else { return false }
 
-                let reader = try AVAssetReader(asset: asset)
-                let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
-                videoOutput.alwaysCopiesSampleData = false
-                guard reader.canAdd(videoOutput) else { return false }
-                reader.add(videoOutput)
+            let reader = try AVAssetReader(asset: asset)
+            let videoOutput = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
+            videoOutput.alwaysCopiesSampleData = false
+            guard reader.canAdd(videoOutput) else { return false }
+            reader.add(videoOutput)
 
-                let audioOutput = AVAssetReaderAudioMixOutput(
-                    audioTracks: audioTracks,
-                    audioSettings: [
-                        AVFormatIDKey: kAudioFormatLinearPCM,
-                        AVSampleRateKey: 48_000,
-                        AVNumberOfChannelsKey: 2,
-                        AVLinearPCMBitDepthKey: 32,
-                        AVLinearPCMIsFloatKey: true,
-                        AVLinearPCMIsBigEndianKey: false,
-                        AVLinearPCMIsNonInterleaved: false
-                    ]
-                )
-                audioOutput.alwaysCopiesSampleData = false
-                guard reader.canAdd(audioOutput) else { return false }
-                reader.add(audioOutput)
+            let audioOutput = AVAssetReaderAudioMixOutput(
+                audioTracks: audioTracks,
+                audioSettings: [
+                    AVFormatIDKey: kAudioFormatLinearPCM,
+                    AVSampleRateKey: 48_000,
+                    AVNumberOfChannelsKey: 2,
+                    AVLinearPCMBitDepthKey: 32,
+                    AVLinearPCMIsFloatKey: true,
+                    AVLinearPCMIsBigEndianKey: false,
+                    AVLinearPCMIsNonInterleaved: false
+                ]
+            )
+            audioOutput.alwaysCopiesSampleData = false
+            guard reader.canAdd(audioOutput) else { return false }
+            reader.add(audioOutput)
 
-                let writer = try AVAssetWriter(outputURL: destinationURL, fileType: .mp4)
-                let formatHints = try await videoTrack.load(.formatDescriptions)
-                let videoInput = AVAssetWriterInput(
-                    mediaType: .video,
-                    outputSettings: nil,
-                    sourceFormatHint: formatHints.first
-                )
-                videoInput.expectsMediaDataInRealTime = false
-                guard writer.canAdd(videoInput) else { return false }
-                writer.add(videoInput)
+            let writer = try AVAssetWriter(outputURL: destinationURL, fileType: .mp4)
+            let formatHints = try await videoTrack.load(.formatDescriptions)
+            let videoInput = AVAssetWriterInput(
+                mediaType: .video,
+                outputSettings: nil,
+                sourceFormatHint: formatHints.first
+            )
+            videoInput.expectsMediaDataInRealTime = false
+            guard writer.canAdd(videoInput) else { return false }
+            writer.add(videoInput)
 
-                let audioInput = AVAssetWriterInput(
-                    mediaType: .audio,
-                    outputSettings: [
-                        AVFormatIDKey: kAudioFormatMPEG4AAC,
-                        AVSampleRateKey: 48_000,
-                        AVNumberOfChannelsKey: 2,
-                        AVEncoderBitRateKey: 192_000
-                    ]
-                )
-                audioInput.expectsMediaDataInRealTime = false
-                guard writer.canAdd(audioInput) else { return false }
-                writer.add(audioInput)
+            let audioInput = AVAssetWriterInput(
+                mediaType: .audio,
+                outputSettings: [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: 48_000,
+                    AVNumberOfChannelsKey: 2,
+                    AVEncoderBitRateKey: 192_000
+                ]
+            )
+            audioInput.expectsMediaDataInRealTime = false
+            guard writer.canAdd(audioInput) else { return false }
+            writer.add(audioInput)
 
-                guard reader.startReading(), writer.startWriting() else { return false }
-                writer.startSession(atSourceTime: .zero)
+            guard reader.startReading(), writer.startWriting() else { return false }
+            writer.startSession(atSourceTime: .zero)
 
-                let group = DispatchGroup()
-                let videoQueue = DispatchQueue(label: "Seven.ScreenRecording.MixVideo")
-                let audioQueue = DispatchQueue(label: "Seven.ScreenRecording.MixAudio")
-                let videoPump = UncheckedAVBox((videoInput, videoOutput))
-                let audioPump = UncheckedAVBox((audioInput, audioOutput))
-                let writerBox = UncheckedAVBox(writer)
-                let videoFinished = UncheckedFlagBox()
-                let audioFinished = UncheckedFlagBox()
+            let group = DispatchGroup()
+            let videoQueue = DispatchQueue(label: "Seven.ScreenRecording.MixVideo")
+            let audioQueue = DispatchQueue(label: "Seven.ScreenRecording.MixAudio")
+            let videoPump = UncheckedAVBox((videoInput, videoOutput))
+            let audioPump = UncheckedAVBox((audioInput, audioOutput))
+            let writerBox = UncheckedAVBox(writer)
+            let readerBox = UncheckedAVBox(reader)
+            let videoFinished = UncheckedFlagBox()
+            let audioFinished = UncheckedFlagBox()
 
-                group.enter()
-                videoInput.requestMediaDataWhenReady(on: videoQueue) {
-                    guard !videoFinished.value else { return }
-                    let (input, output) = videoPump.value
-                    while input.isReadyForMoreMediaData {
-                        if let sample = output.copyNextSampleBuffer() {
-                            if !input.append(sample) {
-                                input.markAsFinished()
-                                videoFinished.value = true
-                                group.leave()
-                                return
-                            }
-                        } else {
+            group.enter()
+            videoInput.requestMediaDataWhenReady(on: videoQueue) {
+                guard !videoFinished.value else { return }
+                let (input, output) = videoPump.value
+                while input.isReadyForMoreMediaData {
+                    if let sample = output.copyNextSampleBuffer() {
+                        if !input.append(sample) {
+                            readerBox.value.cancelReading()
                             input.markAsFinished()
                             videoFinished.value = true
                             group.leave()
                             return
                         }
+                    } else {
+                        input.markAsFinished()
+                        videoFinished.value = true
+                        group.leave()
+                        return
                     }
                 }
+            }
 
-                group.enter()
-                audioInput.requestMediaDataWhenReady(on: audioQueue) {
-                    guard !audioFinished.value else { return }
-                    let (input, output) = audioPump.value
-                    while input.isReadyForMoreMediaData {
-                        if let sample = output.copyNextSampleBuffer() {
-                            if !input.append(sample) {
-                                input.markAsFinished()
-                                audioFinished.value = true
-                                group.leave()
-                                return
-                            }
-                        } else {
+            group.enter()
+            audioInput.requestMediaDataWhenReady(on: audioQueue) {
+                guard !audioFinished.value else { return }
+                let (input, output) = audioPump.value
+                while input.isReadyForMoreMediaData {
+                    if let sample = output.copyNextSampleBuffer() {
+                        if !input.append(sample) {
+                            readerBox.value.cancelReading()
                             input.markAsFinished()
                             audioFinished.value = true
                             group.leave()
                             return
                         }
+                    } else {
+                        input.markAsFinished()
+                        audioFinished.value = true
+                        group.leave()
+                        return
                     }
                 }
+            }
 
+            await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
                     group.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
-                        writerBox.value.finishWriting {
-                            continuation.resume()
-                        }
+                        writerBox.value.finishWriting { continuation.resume() }
                     }
                 }
-                return writer.status == .completed
-            } catch {
-                return false
+            } onCancel: {
+                readerBox.value.cancelReading()
             }
-        }.value
+            return !Task.isCancelled && reader.status == .completed && writer.status == .completed
+        } catch {
+            return false
+        }
     }
 }
 
@@ -673,18 +735,17 @@ private final class MicrophoneCapture: NSObject, AVCaptureAudioDataOutputSampleB
         super.init()
     }
 
-    func start(deliveringTo writer: RecordingWriter) throws {
-        self.writer = writer
-        session.beginConfiguration()
+    private let output = AVCaptureAudioDataOutput()
+
+    func start() throws {
         let input = try AVCaptureDeviceInput(device: device)
+        session.beginConfiguration()
         guard session.canAddInput(input) else {
             session.commitConfiguration()
             throw ScreenRecordingError.writerFailed
         }
         session.addInput(input)
 
-        let output = AVCaptureAudioDataOutput()
-        output.setSampleBufferDelegate(self, queue: writer.queue)
         guard session.canAddOutput(output) else {
             session.commitConfiguration()
             throw ScreenRecordingError.writerFailed
@@ -692,13 +753,19 @@ private final class MicrophoneCapture: NSObject, AVCaptureAudioDataOutputSampleB
         session.addOutput(output)
         session.commitConfiguration()
         session.startRunning()
+        guard session.isRunning else { throw ScreenRecordingError.writerFailed }
+    }
+
+    func deliver(to writer: RecordingWriter) {
+        self.writer = writer
+        output.setSampleBufferDelegate(self, queue: writer.queue)
     }
 
     func stop() {
+        output.setSampleBufferDelegate(nil, queue: nil)
         if session.isRunning {
             session.stopRunning()
         }
-        writer = nil
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -721,7 +788,7 @@ private final class RecordingWriter: @unchecked Sendable {
     private let assetWriter: AVAssetWriter
     private let videoInput: AVAssetWriterInput
     private let pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor
-    private var micAudioInput: AVAssetWriterInput?
+    private let micAudioInput: AVAssetWriterInput?
     private var systemAudioInput: AVAssetWriterInput?
     private let compositor: ScreenRecordingOverlayCompositor?
     private let width: Int
@@ -850,12 +917,6 @@ private final class RecordingWriter: @unchecked Sendable {
             }
             timer.resume()
             self.replayTimer = timer
-        }
-    }
-
-    func disableMicAudio() {
-        queue.sync {
-            micAudioInput = nil
         }
     }
 
