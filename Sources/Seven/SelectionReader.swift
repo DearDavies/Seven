@@ -880,7 +880,8 @@ final class SelectionReader: @unchecked Sendable {
         keyWait: Duration = .milliseconds(160),
         targetIsFrontmost: @escaping @MainActor () -> Bool = { false },
         pressMenu: @escaping (AXUIElement) -> Bool = { SelectionReader.pressMenuItem($0) },
-        sendCopyShortcut: (() async -> Bool)? = nil
+        sendCopyShortcut: (() async -> Bool)? = nil,
+        beforeRestore: (@MainActor () -> Void)? = nil
     ) async -> String? {
         guard command.plan != .skip, !isCopyBusy else { return nil }
         isCopyBusy = true
@@ -894,9 +895,11 @@ final class SelectionReader: @unchecked Sendable {
         }
         let beforeCount = beforeSnapshotCount
         var copyDispatched = false
-        var didRestore = false
+        var attemptedRestore = false
 
         func restoreCapturedWrite(deliverText: Bool) -> String? {
+            guard !attemptedRestore else { return nil }
+            attemptedRestore = true
             let copiedCount = pasteboard.changeCount
             guard copiedCount != beforeCount else { return nil }
             let isSensitiveOrTransient = PasteboardSnapshot.containsSensitiveOrTransientPayload(pasteboard)
@@ -907,18 +910,18 @@ final class SelectionReader: @unchecked Sendable {
             } else {
                 text = nil
             }
+            beforeRestore?()
+            // Abort without retrying if another write arrived while reading or building restore items.
             guard pasteboard.changeCount == copiedCount else { return nil }
-            // Only restore when the pasteboard still holds the exact single write from this target app.
             guard !isSensitiveOrTransient, targetIsFrontmost() else { return nil }
             let restored = snapshot.restore(to: pasteboard, ifUnchangedSince: copiedCount, markTransient: true)
-            if restored { didRestore = true }
             guard restored, deliverText, !Task.isCancelled, targetIsFrontmost() else { return nil }
             return text
         }
 
         defer {
-            // If UI was cancelled after the copy had already landed on the pasteboard, still restore the original snapshot.
-            if copyDispatched && !didRestore && pasteboard.changeCount != beforeCount {
+            // If UI was cancelled after a dispatched copy already landed, restore once without retrying on version conflict.
+            if copyDispatched && !attemptedRestore && pasteboard.changeCount != beforeCount {
                 _ = restoreCapturedWrite(deliverText: false)
             }
         }
@@ -927,19 +930,29 @@ final class SelectionReader: @unchecked Sendable {
         if let menuItem = command.menuItem, command.plan == .menuPress || command.plan == .menuPressThenKey {
             guard !Task.isCancelled, targetIsFrontmost(), pasteboard.changeCount == beforeCount else { return nil }
             let pressed = pressMenu(menuItem)
-            if pressed || pasteboard.changeCount != beforeCount { copyDispatched = true }
-            if pasteboard.changeCount != beforeCount {
-                return restoreCapturedWrite(deliverText: true)
+            guard pressed else {
+                // Failed menu press accompanied by a pasteboard change belongs to another writer; abort without touching it.
+                guard pasteboard.changeCount == beforeCount else { return nil }
+                if !allowsKeystroke { return nil }
+                // Unchanged pasteboard after failed menu press can still fall through to keystroke if planned.
+                return await fallbackToKeystroke()
             }
-            if pressed {
-                let wait = allowsKeystroke ? menuWait : keyWait
-                if await waitForPasteboardChange(pasteboard, from: beforeCount, timeout: wait, targetIsFrontmost: targetIsFrontmost) {
-                    return restoreCapturedWrite(deliverText: !Task.isCancelled)
-                }
+            copyDispatched = true
+            if pasteboard.changeCount != beforeCount {
+                return restoreCapturedWrite(deliverText: !Task.isCancelled)
+            }
+            let wait = allowsKeystroke ? menuWait : keyWait
+            if await waitForPasteboardChange(pasteboard, from: beforeCount, timeout: wait, targetIsFrontmost: targetIsFrontmost) {
+                return restoreCapturedWrite(deliverText: !Task.isCancelled)
             }
         }
 
-        if allowsKeystroke, !Task.isCancelled, targetIsFrontmost(), pasteboard.changeCount == beforeCount {
+        return await fallbackToKeystroke()
+
+        func fallbackToKeystroke() async -> String? {
+            guard allowsKeystroke, !Task.isCancelled, targetIsFrontmost(), pasteboard.changeCount == beforeCount else {
+                return nil
+            }
             if waitModifiers {
                 await waitForPhysicalModifiersRelease()
             }
@@ -948,16 +961,16 @@ final class SelectionReader: @unchecked Sendable {
                 await self.postShortcut(keyCode: UInt16(kVK_ANSI_C), to: applicationPID)
             }
             let sent = await sendKey()
-            if sent || pasteboard.changeCount != beforeCount { copyDispatched = true }
+            guard sent else { return nil }
+            copyDispatched = true
             if pasteboard.changeCount != beforeCount {
-                return restoreCapturedWrite(deliverText: true)
-            }
-            if sent, await waitForPasteboardChange(pasteboard, from: beforeCount, timeout: keyWait, targetIsFrontmost: targetIsFrontmost) {
                 return restoreCapturedWrite(deliverText: !Task.isCancelled)
             }
+            if await waitForPasteboardChange(pasteboard, from: beforeCount, timeout: keyWait, targetIsFrontmost: targetIsFrontmost) {
+                return restoreCapturedWrite(deliverText: !Task.isCancelled)
+            }
+            return nil
         }
-
-        return nil
     }
 
     @MainActor

@@ -295,7 +295,7 @@ final class SelectionBubbleController {
                     command: command,
                     waitModifiers: start.modifiers.contains(.option) || allowOption,
                     targetIsFrontmost: { [weak self] in
-                        self?.activeSourceApp(expectedPID: start.pid, allowOptionHeld: true) != nil
+                        self?.isTargetFrontmostProcess(expectedPID: start.pid) == true
                     }
                 )
                 if let grabbed,
@@ -413,6 +413,11 @@ final class SelectionBubbleController {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
         return app
+    }
+
+    /// Checks only whether `expectedPID` is still the frontmost external process, independent of UI task cancellation.
+    internal func isTargetFrontmostProcess(expectedPID: pid_t) -> Bool {
+        externalFrontmostApp()?.processIdentifier == expectedPID
     }
 
     private func activeSourceApp(expectedPID: pid_t, allowOptionHeld: Bool) -> NSRunningApplication? {

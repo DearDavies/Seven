@@ -295,23 +295,26 @@ final class SelectionBubbleTests: XCTestCase {
     }
 
     @MainActor
-    func testBubbleClipboardFallbackRestoresWriteThatLandedBeforeCancellationWithoutDeliveringText() async throws {
+    func testBubbleClipboardFallbackRestoresWriteThatLandedBeforeCancellationUsingFrontmostProcessCheck() async throws {
         let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
         XCTAssertTrue(pasteboard.setString("Original clipboard", forType: .string))
 
+        // Match production separation: frontmost-process check does NOT fail when the UI task is cancelled.
+        var frontmostPID: pid_t = 42
+        let expectedPID: pid_t = 42
         let reader = SelectionReader()
         let menuItem = AXUIElementCreateSystemWide()
         let fallbackTask = Task { @MainActor in
             await reader.readBubbleUsingClipboardFallback(
-                applicationPID: 1,
+                applicationPID: expectedPID,
                 command: .init(plan: .menuPress, menuItem: menuItem),
                 waitModifiers: false,
                 pasteboard: pasteboard,
                 menuWait: .milliseconds(300),
                 keyWait: .milliseconds(300),
-                targetIsFrontmost: { true },
+                targetIsFrontmost: { frontmostPID == expectedPID },
                 pressMenu: { _ in
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(5))
@@ -329,6 +332,87 @@ final class SelectionBubbleTests: XCTestCase {
         let result = await fallbackTask.value
         XCTAssertNil(result)
         XCTAssertEqual(pasteboard.string(forType: .string), "Original clipboard")
+        frontmostPID = 0
+        XCTAssertEqual(frontmostPID, 0)
+    }
+
+    @MainActor
+    func testBubbleClipboardFallbackAbortsWithoutDeferRetryWhenNewWriteArrivesDuringRestore() async {
+        let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Original A", forType: .string))
+
+        let reader = SelectionReader()
+        let menuItem = AXUIElementCreateSystemWide()
+        let result = await reader.readBubbleUsingClipboardFallback(
+            applicationPID: 1,
+            command: .init(plan: .menuPress, menuItem: menuItem),
+            waitModifiers: false,
+            pasteboard: pasteboard,
+            targetIsFrontmost: { true },
+            pressMenu: { _ in
+                pasteboard.clearContents()
+                return pasteboard.setString("Copied C", forType: .string)
+            },
+            beforeRestore: {
+                // Simulate a user or another app writing B right after C was read, before restore runs.
+                pasteboard.clearContents()
+                _ = pasteboard.setString("User B", forType: .string)
+            }
+        )
+
+        XCTAssertNil(result)
+        XCTAssertEqual(pasteboard.string(forType: .string), "User B")
+    }
+
+    @MainActor
+    func testBubbleClipboardFallbackAbortsWhenFailedPressOrKeyCoincidesWithExternalWrite() async {
+        let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Original A", forType: .string))
+
+        let reader = SelectionReader()
+        let menuItem = AXUIElementCreateSystemWide()
+        var sentKey = 0
+        let menuResult = await reader.readBubbleUsingClipboardFallback(
+            applicationPID: 1,
+            command: .init(plan: .menuPressThenKey, menuItem: menuItem),
+            waitModifiers: false,
+            pasteboard: pasteboard,
+            targetIsFrontmost: { true },
+            pressMenu: { _ in
+                // Another process writes B while pressMenu returns false.
+                pasteboard.clearContents()
+                _ = pasteboard.setString("External B", forType: .string)
+                return false
+            },
+            sendCopyShortcut: {
+                sentKey += 1
+                return true
+            }
+        )
+        XCTAssertNil(menuResult)
+        XCTAssertEqual(sentKey, 0)
+        XCTAssertEqual(pasteboard.string(forType: .string), "External B")
+
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Original A2", forType: .string))
+        let keyResult = await reader.readBubbleUsingClipboardFallback(
+            applicationPID: 1,
+            command: .init(plan: .keyOnly, menuItem: nil),
+            waitModifiers: false,
+            pasteboard: pasteboard,
+            targetIsFrontmost: { true },
+            sendCopyShortcut: {
+                pasteboard.clearContents()
+                _ = pasteboard.setString("External B2", forType: .string)
+                return false
+            }
+        )
+        XCTAssertNil(keyResult)
+        XCTAssertEqual(pasteboard.string(forType: .string), "External B2")
     }
 
     @MainActor
