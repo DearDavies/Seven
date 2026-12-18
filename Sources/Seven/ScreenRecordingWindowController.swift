@@ -574,7 +574,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         let right = event.type == .rightMouseDown
         cursorSampler?.mouseDown(right: right)
         overlayCompositor.addClickRipple(at: normalized, isRightClick: right)
-        borderView.needsDisplay = true
+        borderView.refreshLiveOverlay()
         ensureOverlayDisplayTimer()
     }
 
@@ -590,7 +590,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                 charactersIgnoringModifiers: event.charactersIgnoringModifiers
             ) {
                 overlayCompositor.showKeystroke(label)
-                borderView.needsDisplay = true
+                borderView.refreshLiveOverlay()
                 ensureOverlayDisplayTimer()
             }
         }
@@ -1633,7 +1633,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                     self.stopOverlayDisplayTimer()
                     return
                 }
-                self.borderView.needsDisplay = true
+                self.borderView.refreshLiveOverlay()
                 if !self.overlayCompositor.hasAnimatedContent() && !self.isAnnotating {
                     self.stopOverlayDisplayTimer()
                 }
@@ -1685,7 +1685,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func collectExcludedWindows(primary: NSWindow) -> Set<CGWindowID> {
-        let panels = [primary, toolbarPanel, statusPanel, optionsPanel, confirmPanel, NSColorPanel.shared]
+        var panels = [primary, toolbarPanel, statusPanel, optionsPanel, confirmPanel]
+        if NSColorPanel.sharedColorPanelExists { panels.append(NSColorPanel.shared) }
         let windows = panels + panels.flatMap { $0.childWindows ?? [] }
         return Set(windows.compactMap { $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil })
     }
@@ -1707,6 +1708,13 @@ private final class ScreenRecordingBorderView: NSView {
 
     private var rect: CGRect
     private let overlayCompositor: ScreenRecordingOverlayCompositor
+    private let shade = CAShapeLayer()
+    private let border = CAShapeLayer()
+    private let handles = CAShapeLayer()
+    private lazy var liveOverlay = ScreenshotEditorLayersOverlay { [weak self] in
+        guard let self, let context = NSGraphicsContext.current?.cgContext else { return }
+        overlayCompositor.draw(in: context, canvasRect: CGRect(origin: .zero, size: rect.size), scale: 1)
+    }
     private let countdownOverlay = ScreenRecordingCountdownOverlayView(frame: .zero)
     private var palette = ThemePalette.system
     private var phase: ScreenRecordingPhase = .ready
@@ -1724,6 +1732,12 @@ private final class ScreenRecordingBorderView: NSView {
         self.rect = rect
         self.overlayCompositor = overlayCompositor
         super.init(frame: frame)
+        wantsLayer = true
+        shade.fillRule = .evenOdd
+        border.fillColor = nil
+        border.lineDashPattern = Design.ScreenRecording.selectionDashPattern
+        handles.lineWidth = Design.ScreenshotCapture.borderWidth
+        for shape in [shade, border, handles] { layer?.addSublayer(shape) }
         addSubview(countdownOverlay)
     }
 
@@ -1758,7 +1772,7 @@ private final class ScreenRecordingBorderView: NSView {
             overlayCompositor.endStroke()
             isDrawingStroke = false
         }
-        needsDisplay = true
+        refreshLiveOverlay()
     }
 
     override func updateTrackingAreas() {
@@ -1798,7 +1812,7 @@ private final class ScreenRecordingBorderView: NSView {
         if annotating && phase.isRecordingActive && rect.contains(point) {
             isDrawingStroke = true
             overlayCompositor.beginStroke(tool: annotationTool, color: annotationColor, at: normalizedPoint(point))
-            needsDisplay = true
+            refreshLiveOverlay()
             onOverlayMutated?()
         }
     }
@@ -1818,7 +1832,7 @@ private final class ScreenRecordingBorderView: NSView {
         }
         if isDrawingStroke {
             overlayCompositor.appendPoint(normalizedPoint(point))
-            needsDisplay = true
+            refreshLiveOverlay()
             onOverlayMutated?()
         }
     }
@@ -1833,7 +1847,7 @@ private final class ScreenRecordingBorderView: NSView {
         if isDrawingStroke {
             overlayCompositor.endStroke()
             isDrawingStroke = false
-            needsDisplay = true
+            refreshLiveOverlay()
             onOverlayMutated?()
         }
     }
@@ -1925,51 +1939,56 @@ private final class ScreenRecordingBorderView: NSView {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let captureAccent = palette.captureAccent
-        let pattern = Design.ScreenRecording.selectionDashLengths
-        switch phase {
-        case .ready, .countdown:
-            FrozenCaptureMask.drawOverlay(in: bounds, revealing: rect)
-            captureAccent.setStroke()
-            let dashed = NSBezierPath(rect: rect)
-            dashed.lineWidth = Design.ScreenshotCapture.borderWidth
-            dashed.setLineDash(pattern, count: pattern.count, phase: 0)
-            dashed.stroke()
-
-            if phase == .ready {
-                drawResizeHandles()
+    // Keep the screen-size view vector-only. Allocate pixels just for the selected
+    // area while annotations, click ripples, or the shortcut HUD are visible.
+    func refreshLiveOverlay() {
+        guard (phase.isRecordingActive || phase == .finishing), overlayCompositor.hasVisibleContent() else {
+            if liveOverlay.superview != nil {
+                liveOverlay.layer?.contents = nil
+                liveOverlay.removeFromSuperview()
             }
-        case .recording, .finishing:
-            // Keep the area outside the recording region unmasked so the user can operate freely without a dark veil.
-            let half = Design.ScreenRecording.recordingBorderWidth / 2
-            let outerRect = rect.insetBy(dx: -half, dy: -half)
-            let borderColor = phase.isPaused ? Design.ScreenRecording.pausedIndicator : captureAccent
-            borderColor.setStroke()
-            let border = NSBezierPath(rect: outerRect)
-            border.lineWidth = Design.ScreenRecording.recordingBorderWidth
-            border.setLineDash(pattern, count: pattern.count, phase: 0)
-            border.stroke()
-
-            if let context = NSGraphicsContext.current?.cgContext, overlayCompositor.hasVisibleContent() {
-                context.saveGState()
-                context.clip(to: rect)
-                overlayCompositor.draw(in: context, canvasRect: rect, scale: 1, flippedToTopOrigin: false)
-                context.restoreGState()
-            }
+            return
         }
+        liveOverlay.frame = rect
+        if liveOverlay.superview == nil { addSubview(liveOverlay) }
+        liveOverlay.needsDisplay = true
     }
 
-    private func drawResizeHandles() {
-        let size = Design.ScreenRecording.selectionHandleSize
-        for (center, _) in handlePoints(for: rect) {
-            let handleRect = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
-            let oval = NSBezierPath(ovalIn: handleRect)
-            Design.ScreenRecording.selectionHandleFill.setFill()
-            oval.fill()
-            palette.captureAccent.setStroke()
-            oval.lineWidth = Design.ScreenshotCapture.borderWidth
-            oval.stroke()
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for shape in [shade, border, handles] {
+            shape.frame = bounds
+            shape.contentsScale = window?.backingScaleFactor ?? 1
+        }
+        let accent = palette.captureAccent.cgColor
+        handles.path = nil
+        switch phase {
+        case .ready, .countdown:
+            shade.fillColor = Design.ScreenshotCapture.maskFill.cgColor
+            shade.path = FrozenCaptureMask.shadePath(in: bounds, revealing: [rect], cornerRadii: .zero)
+            border.strokeColor = accent
+            border.lineWidth = Design.ScreenshotCapture.borderWidth
+            border.path = CGPath(rect: rect, transform: nil)
+            if phase == .ready {
+                let size = Design.ScreenRecording.selectionHandleSize
+                let marks = CGMutablePath()
+                for (center, _) in handlePoints(for: rect) {
+                    marks.addEllipse(in: CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size))
+                }
+                handles.fillColor = Design.ScreenRecording.selectionHandleFill.cgColor
+                handles.strokeColor = accent
+                handles.path = marks
+            }
+        case .recording, .finishing:
+            shade.path = nil
+            border.strokeColor = phase.isPaused ? Design.ScreenRecording.pausedIndicator.cgColor : accent
+            border.lineWidth = Design.ScreenRecording.recordingBorderWidth
+            let half = border.lineWidth / 2
+            border.path = CGPath(rect: rect.insetBy(dx: -half, dy: -half), transform: nil)
         }
     }
 }

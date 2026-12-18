@@ -392,7 +392,6 @@ enum Design {
         static let accent = NSColor.systemRed
         static let pausedIndicator = NSColor.systemOrange
         static let selectionDashPattern: [NSNumber] = [6, 4]
-        static let selectionDashLengths: [CGFloat] = [6, 4]
         static let selectionHandleSize: CGFloat = 10
         static let selectionHandleFill = NSColor.white
         static let recordingBorderWidth: CGFloat = 2
