@@ -10,6 +10,86 @@ import XCTest
 @testable import Seven
 
 final class ScreenRecordingTests: XCTestCase {
+    @MainActor
+    func testContentWindowFilterExcludesAuxiliaryWindowsButKeepsContent() throws {
+        let frame = CGRect(x: 50, y: 50, width: 90, height: 80)
+        func window(_ style: NSWindow.StyleMask) -> NSWindow {
+            NSWindow(contentRect: frame, styleMask: style, backing: .buffered, defer: false)
+        }
+        let auxiliary = window(.borderless)
+        auxiliary.level = .statusBar
+        let normal = window(.titled)
+        let recorder = window(.titled)
+        let child = window(.titled)
+        let content = ContentFontPanel(contentRect: frame, styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        content.level = .statusBar
+        let pin = ScreenshotPinWindowController(image: NSImage(size: frame.size), preferences: ScreenshotPinPreferences())
+        let pinned = try XCTUnwrap(pin.window)
+        let windows = [normal, auxiliary, recorder, child, content, pinned]
+        for panel in windows { panel.alphaValue = 0; panel.orderFrontRegardless() }
+        recorder.addChildWindow(child, ordered: .above)
+        defer {
+            recorder.removeChildWindow(child)
+            for panel in windows { panel.orderOut(nil) }
+        }
+        let ids = ScreenRecordingEngine.contentWindowIDs(in: windows, excluding: [CGWindowID(recorder.windowNumber)])
+        XCTAssertEqual(ids, Set([normal, content, pinned].map { CGWindowID($0.windowNumber) }))
+        normal.orderOut(nil)
+        XCTAssertFalse(ScreenRecordingEngine.contentWindowIDs(in: [normal], excluding: []).contains(CGWindowID(normal.windowNumber)))
+    }
+
+    func testFilterStopsQueryingPermanentlyMissingWindowWithoutReapplying() {
+        var state = ScreenRecordingWindowFilterState(requested: [1, 2], applied: [1])
+        var queries = 0
+        var updates = 0
+        for _ in 0..<30 where state.shouldQuery([1, 2]) {
+            queries += 1
+            if state.needsUpdate([1]) {
+                updates += 1
+                state.didApply([1])
+            }
+        }
+        XCTAssertGreaterThan(queries, 0)
+        XCTAssertLessThanOrEqual(queries, 3)
+        XCTAssertEqual(updates, 0)
+        XCTAssertFalse(state.shouldQuery([1]))
+        XCTAssertTrue(state.shouldQuery([1, 2]))
+    }
+
+    func testFilterRetriesWindowRegistrationAndUpdatesOnlyWhenMatchedSetChanges() {
+        var state = ScreenRecordingWindowFilterState(requested: [1], applied: [1])
+        XCTAssertFalse(state.shouldQuery([1]))
+        XCTAssertTrue(state.shouldQuery([1, 2, 3]))
+        XCTAssertTrue(state.needsUpdate([1, 2]))
+        state.didApply([1, 2])
+        XCTAssertTrue(state.shouldQuery([1, 2, 3]))
+        XCTAssertFalse(state.needsUpdate([1, 2]))
+        XCTAssertTrue(state.shouldQuery([1, 2, 3]))
+        XCTAssertTrue(state.needsUpdate([1, 2, 3]))
+        state.didApply([1, 2, 3])
+        XCTAssertFalse(state.shouldQuery([1, 2, 3]))
+        XCTAssertTrue(state.shouldQuery([]))
+        XCTAssertTrue(state.needsUpdate([]))
+        state.didApply([])
+        XCTAssertFalse(state.shouldQuery([]))
+    }
+
+    func testFilterBoundsFailedRefreshesAndRestartsOnNewRequest() {
+        var state = ScreenRecordingWindowFilterState(requested: [], applied: [])
+        var attempts = 0
+        for _ in 0..<30 where state.shouldQuery([1]) {
+            attempts += 1
+            // A failed lookup or update never commits a new applied set.
+            XCTAssertTrue(state.needsUpdate([1]))
+        }
+        XCTAssertGreaterThan(attempts, 1)
+        XCTAssertLessThanOrEqual(attempts, 3)
+        XCTAssertTrue(state.shouldQuery([2]))
+        XCTAssertTrue(state.needsUpdate([2]))
+        state.didApply([2])
+        XCTAssertFalse(state.shouldQuery([2]))
+    }
+
     func testTrimRangeClampsBoundsAndPreservesMinimumSpan() {
         let initial = ScreenRecordingTrimRange.full(seconds: 10)
         XCTAssertEqual(initial.start, 0)

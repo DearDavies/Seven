@@ -230,6 +230,37 @@ protocol ScreenRecordingEngineProtocol: AnyObject {
     func cancel() async
 }
 
+/// AppKit may show a window before ScreenCaptureKit lists it. Allow two more lookups
+/// after the initial snapshot, but never resubmit the same set of capture exceptions.
+struct ScreenRecordingWindowFilterState {
+    private static let retryLimit = 2
+    private var requested: Set<CGWindowID>
+    private var applied: Set<CGWindowID>
+    private var remainingLookups = retryLimit
+
+    init(requested: Set<CGWindowID>, applied: Set<CGWindowID>) {
+        self.requested = requested
+        self.applied = applied
+    }
+
+    mutating func shouldQuery(_ ids: Set<CGWindowID>) -> Bool {
+        if ids != requested {
+            requested = ids
+            remainingLookups = 1 + Self.retryLimit
+        }
+        guard requested != applied, remainingLookups > 0 else { return false }
+        // Charge the attempt before awaiting either system call, including failures.
+        remainingLookups -= 1
+        return true
+    }
+
+    func needsUpdate(_ matched: Set<CGWindowID>) -> Bool { matched != applied }
+
+    mutating func didApply(_ matched: Set<CGWindowID>) {
+        applied = matched
+    }
+}
+
 /// Captures a display region with ScreenCaptureKit and writes crash-resilient fragmented MP4 via AVAssetWriter (macOS 14+).
 /// Supports system audio, named microphone selection, virtual-clock pause/resume, live overlay compositing, and single-track audio mixing.
 @MainActor
@@ -280,7 +311,8 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
             throw ScreenRecordingError.displayUnavailable
         }
         let visibleIDs = Self.contentWindowIDs(in: NSApp.windows, excluding: configuration.excludedWindows)
-        let filter = try Self.captureFilter(content, display: display, including: visibleIDs)
+        let exceptions = Self.captureExceptions(in: content, including: visibleIDs)
+        let filter = try Self.captureFilter(content, display: display, exceptions: exceptions)
         let scale = CGFloat(filter.pointPixelScale)
         guard scale > 0 else { throw ScreenRecordingError.displayUnavailable }
         let sourceRect = configuration.region.sourceRect(pixelScale: scale)
@@ -382,8 +414,9 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
                 self.onAudioLevels?(levels)
             }
         }
-        let matchedIDs = Set(content.windows.map(\.windowID)).intersection(visibleIDs)
-        monitorContentWindows(initial: matchedIDs, excluding: configuration.excludedWindows)
+        let matchedIDs = Set(exceptions.map(\.windowID))
+        let initial = ScreenRecordingWindowFilterState(requested: visibleIDs, applied: matchedIDs)
+        monitorContentWindows(initial: initial, excluding: configuration.excludedWindows)
         writer.startOverlayReplayTimer()
         startDiskSpaceMonitor(directory: workspace)
     }
@@ -393,7 +426,7 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         Set(windows.compactMap { window in
             guard window.isVisible, window.windowNumber > 0, !(window is NSColorPanel),
                   window is ContentFontPanel || window.windowController is ScreenshotPinWindowController
-                    || window.styleMask.contains(.titled) || !(window is NSPanel)
+                    || (window.styleMask.contains(.titled) && window.level == .normal)
             else { return nil }
             var ancestor: NSWindow? = window
             while let current = ancestor {
@@ -406,32 +439,40 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
         })
     }
 
+    private static func captureExceptions(in content: SCShareableContent, including ids: Set<CGWindowID>) -> [SCWindow] {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        return content.windows.filter { ids.contains($0.windowID) && $0.owningApplication?.processID == pid }
+    }
+
     private static func captureFilter(_ content: SCShareableContent, display: SCDisplay,
-                                      including ids: Set<CGWindowID>) throws -> SCContentFilter {
+                                      exceptions: [SCWindow]) throws -> SCContentFilter {
         let pid = ProcessInfo.processInfo.processIdentifier
         guard let app = content.applications.first(where: { $0.processID == pid }) else {
             throw ScreenRecordingError.displayUnavailable
         }
-        let exceptions = content.windows.filter { ids.contains($0.windowID) && $0.owningApplication?.processID == pid }
         return SCContentFilter(display: display, excludingApplications: [app], exceptingWindows: exceptions)
     }
 
-    private func monitorContentWindows(initial: Set<CGWindowID>, excluding excluded: Set<CGWindowID>) {
+    private func monitorContentWindows(initial: ScreenRecordingWindowFilterState, excluding excluded: Set<CGWindowID>) {
         filterUpdates = Task { @MainActor [weak self] in
-            var previous = initial
+            var state = initial
             while !Task.isCancelled {
                 do {
                     try await Task.sleep(for: .milliseconds(350))
                     guard self?.stream != nil else { return }
                     let ids = Self.contentWindowIDs(in: NSApp.windows, excluding: excluded)
-                    guard ids != previous else { continue }
+                    guard state.shouldQuery(ids) else { continue }
                     guard let stream = self?.stream, let displayID = self?.activeConfiguration?.region.displayID else { return }
                     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-                    guard !Task.isCancelled, self?.stream === stream,
-                          let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
-                    let filter = try Self.captureFilter(content, display: display, including: ids)
+                    guard !Task.isCancelled, self?.stream === stream else { return }
+                    guard ids == Self.contentWindowIDs(in: NSApp.windows, excluding: excluded),
+                          let display = content.displays.first(where: { $0.displayID == displayID }) else { continue }
+                    let exceptions = Self.captureExceptions(in: content, including: ids)
+                    let matched = Set(exceptions.map(\.windowID))
+                    guard state.needsUpdate(matched) else { continue }
+                    let filter = try Self.captureFilter(content, display: display, exceptions: exceptions)
                     try await stream.updateContentFilter(filter)
-                    previous = Set(content.windows.map(\.windowID)).intersection(ids)
+                    state.didApply(matched)
                 } catch {
                     if Task.isCancelled { return }
                 }
