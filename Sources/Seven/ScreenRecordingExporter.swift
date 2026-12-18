@@ -165,16 +165,53 @@ enum ScreenRecordingExporter {
             try autoreleasepool {
                 guard let buffer = CMSampleBufferGetImageBuffer(sample) else { throw ScreenRecordingError.exportFailed }
                 let ciImage = CIImage(cvPixelBuffer: buffer)
-                guard let source = ciContext.createCGImage(ciImage, from: ciImage.extent),
-                      let (scaled, rgba) = scaleImageAndExtractRGBA(source, width: targetWidth, height: targetHeight, colorSpace: colorSpace)
-                else { throw ScreenRecordingError.exportFailed }
-                try stream.append(image: scaled, rgba: rgba, tick: tick)
+                if ciImage.extent == CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight) {
+                    let source = try renderFrame(ciImage, using: ciContext, colorSpace: colorSpace)
+                    try stream.append(image: source.image, rgba: source.rgba, tick: tick)
+                } else {
+                    guard let image = ciContext.createCGImage(ciImage, from: ciImage.extent),
+                          let (scaled, rgba) = scaleImageAndExtractRGBA(image, width: targetWidth, height: targetHeight, colorSpace: colorSpace)
+                    else { throw ScreenRecordingError.exportFailed }
+                    try stream.append(image: scaled, rgba: rgba, tick: tick)
+                }
             }
             lastSlot = slot
         }
         try Task.checkCancellation()
         guard reader.status == .completed else { throw ScreenRecordingError.exportFailed }
         try stream.finish(at: totalTicks)
+    }
+
+    /// Most recordings already match the GIF dimensions. Render directly into
+    /// the comparison raster, keeping row zero at the top for ImageIO patches.
+    private static func renderFrame(
+        _ frame: CIImage, using context: CIContext, colorSpace: CGColorSpace
+    ) throws -> (image: CGImage, rgba: Data) {
+        let width = Int(frame.extent.width)
+        let height = Int(frame.extent.height)
+        let stride = width * 4
+        var rgba = Data(count: height * stride)
+        try rgba.withUnsafeMutableBytes { buffer in
+            guard let base = buffer.baseAddress else { throw ScreenRecordingError.exportFailed }
+            let destination = CIRenderDestination(bitmapData: base, width: width, height: height, bytesPerRow: stride, format: .RGBA8)
+            destination.isFlipped = true
+            destination.colorSpace = colorSpace
+            destination.alphaMode = .premultiplied
+            do {
+                let task = try context.startTask(toRender: frame, to: destination)
+                _ = try task.waitUntilCompleted()
+            } catch {
+                throw ScreenRecordingError.exportFailed
+            }
+        }
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let provider = CGDataProvider(data: rgba as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 8,
+                                  bitsPerPixel: 32, bytesPerRow: stride, space: colorSpace,
+                                  bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider,
+                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { throw ScreenRecordingError.exportFailed }
+        return (image, rgba)
     }
 
     private static func scaleImageAndExtractRGBA(

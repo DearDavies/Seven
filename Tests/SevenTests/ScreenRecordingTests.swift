@@ -352,6 +352,29 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(files, ["source.mp4"])
     }
 
+    func testGIFPreservesRowOrientationAndChannelsAtNonAlignedWidth() async throws {
+        let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let url = workspace.appending(path: "bands.mp4")
+        let size = CGSize(width: 126, height: 64)
+        try await Self.writeSyntheticMP4(to: url, width: 126, height: 64, frameCount: 5, fps: 10, colorBands: true)
+        let rect = CGRect(origin: .zero, size: size)
+        let clip = ScreenRecordingClip(fileURL: url, workspaceDirectory: workspace, pixelSize: size,
+                                       seconds: 0.5, hasAudio: false, targetFormat: .gif, captureRect: rect, screenFrame: rect)
+        let request = ScreenRecordingExportRequest(format: .gif, trim: .full(seconds: 0.5), gifQuality: .high)
+        let artifact = try await ScreenRecordingExporter.export(clip: clip, request: request)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(artifact.url as CFURL, nil))
+        let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(frame.width, 126)
+        XCTAssertEqual(frame.height, 64)
+        let bitmap = NSBitmapImageRep(cgImage: frame)
+        let top = try XCTUnwrap(bitmap.colorAt(x: 120, y: 8)?.usingColorSpace(.sRGB))
+        let bottom = try XCTUnwrap(bitmap.colorAt(x: 120, y: 56)?.usingColorSpace(.sRGB))
+        // Compare dominant channels after H.264 decoding and GIF palette quantization.
+        XCTAssertGreaterThan(top.redComponent - max(top.greenComponent, top.blueComponent), 0.5)
+        XCTAssertGreaterThan(bottom.greenComponent - max(bottom.redComponent, bottom.blueComponent), 0.5)
+    }
+
     func testGIFPreservesOneMinuteOfMotionAndStaticHolds() async throws {
         let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
         defer { try? FileManager.default.removeItem(at: workspace) }
@@ -1488,7 +1511,7 @@ final class ScreenRecordingTests: XCTestCase {
         return (image, storage)
     }
 
-    private static func writeSyntheticMP4(to url: URL, width: Int, height: Int, frameCount: Int, fps: Int32, frameStep: Int = 1) async throws {
+    private static func writeSyntheticMP4(to url: URL, width: Int, height: Int, frameCount: Int, fps: Int32, frameStep: Int = 1, colorBands: Bool = false) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -1517,8 +1540,16 @@ final class ScreenRecordingTests: XCTestCase {
             CVPixelBufferLockBaseAddress(pixelBuffer, [])
             if let base = CVPixelBufferGetBaseAddress(pixelBuffer) {
                 let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
-                let shade = UInt8((index * 8) % 255)
-                memset(base, Int32(shade), bytesPerRow * height)
+                if colorBands {
+                    for y in 0..<height {
+                        let row = base.advanced(by: y * bytesPerRow).assumingMemoryBound(to: UInt32.self)
+                        // Opaque red above green, in native little-endian BGRA.
+                        for x in 0..<width { row[x] = y < height / 2 ? 0xffff0000 : 0xff00ff00 }
+                    }
+                } else {
+                    let shade = UInt8((index * 8) % 255)
+                    memset(base, Int32(shade), bytesPerRow * height)
+                }
             }
             CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
             let pts = CMTime(value: CMTimeValue(index * frameStep), timescale: fps)
