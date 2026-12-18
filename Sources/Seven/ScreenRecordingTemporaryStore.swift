@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Manages temporary workspaces for active recording sessions and 24-hour staged files for clipboard/drag delivery.
 enum ScreenRecordingTemporaryStore {
@@ -9,7 +10,8 @@ enum ScreenRecordingTemporaryStore {
     nonisolated static func makeSessionDirectory(
         in temporaryDirectory: URL = FileManager.default.temporaryDirectory
     ) throws -> URL {
-        let directory = temporaryDirectory.appending(path: workspacePrefix + UUID().uuidString, directoryHint: .isDirectory)
+        let name = workspacePrefix + String(ProcessInfo.processInfo.processIdentifier) + "-" + UUID().uuidString
+        let directory = temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]
         )
@@ -50,13 +52,21 @@ enum ScreenRecordingTemporaryStore {
             now: now,
             retentionSeconds: deliveryRetentionSeconds
         )
-        // Session workspaces belong to the current process only; clean up any leftovers at launch.
+        // Older builds used bare UUIDs. Give those directories a full retention period.
         ScreenshotTemporaryDirectory.removeExpired(
-            prefix: workspacePrefix,
-            from: temporaryDirectory,
-            now: now,
-            retentionSeconds: 0
+            prefix: workspacePrefix, from: temporaryDirectory, now: now, retentionSeconds: deliveryRetentionSeconds
         )
+        let files = FileManager.default
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        guard let entries = try? files.contentsOfDirectory(at: temporaryDirectory, includingPropertiesForKeys: Array(keys)) else { return }
+        for entry in entries where entry.lastPathComponent.hasPrefix(workspacePrefix) {
+            let parts = entry.lastPathComponent.dropFirst(workspacePrefix.count).split(separator: "-", maxSplits: 1)
+            guard parts.count == 2, let pid = pid_t(parts[0]), pid > 0, UUID(uuidString: String(parts[1])) != nil,
+                  let props = try? entry.resourceValues(forKeys: keys), props.isSymbolicLink != true, props.isDirectory == true,
+                  let modified = props.contentModificationDate, modified <= now,
+                  Darwin.kill(pid, 0) == -1, errno == ESRCH else { continue }
+            try? files.removeItem(at: entry)
+        }
     }
 }
 

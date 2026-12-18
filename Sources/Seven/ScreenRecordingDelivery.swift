@@ -29,14 +29,22 @@ enum ScreenRecordingDelivery {
         completed: @escaping @MainActor (Result<URL?, Error>) -> Void
     ) {
         let filename = ScreenRecordingFormatting.defaultFilename(format: artifact.format)
-        let sourceURL = artifact.url
-
-        if let directory = preferences.directory {
+        // Pin the source before either the save queue or a panel can outlive the preview.
+        let staged: ScreenRecordingStagedFile
+        do {
+            staged = try ScreenRecordingTemporaryStore.stageForDelivery(source: artifact.url, filename: filename)
+        } catch {
+            completed(.failure(error))
+            return
+        }
+        func enqueue(_ destination: ScreenshotSaveDestination) {
             ScreenshotSaveQueue.run({
-                let destination = uniqueFileURL(in: directory, filename: filename)
-                try copyArtifact(from: sourceURL, to: destination, overwrite: false)
-                return destination as URL?
+                defer { staged.cancel() }
+                return try place(staged.fileURL, at: destination, filename: filename) as URL?
             }, completion: completed)
+        }
+        if let directory = preferences.directory {
+            enqueue(.folder(directory))
             return
         }
 
@@ -52,10 +60,7 @@ enum ScreenRecordingDelivery {
                     completed(.success(nil))
                     return
                 }
-                ScreenshotSaveQueue.run({
-                    try copyArtifact(from: sourceURL, to: destination, overwrite: true)
-                    return destination as URL?
-                }, completion: completed)
+                enqueue(.file(destination))
             }
         }
     }
@@ -73,13 +78,18 @@ enum ScreenRecordingDelivery {
         return directory.appending(path: "\(stem)-\(UUID().uuidString.prefix(6)).\(ext)")
     }
 
-    nonisolated private static func copyArtifact(from source: URL, to destination: URL, overwrite: Bool) throws {
-        let files = FileManager.default
-        try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if overwrite, files.fileExists(atPath: destination.fileSystemPath) {
-            try files.removeItem(at: destination)
+    nonisolated static func place(_ source: URL, at destination: ScreenshotSaveDestination, filename: String) throws -> URL {
+        let directory: URL
+        switch destination {
+        case .folder(let folder): directory = folder
+        case .file(let file): directory = file.deletingLastPathComponent()
         }
-        try files.copyItem(at: source, to: destination)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Preserve the recording naming scheme. Exclusive placement also covers a race after this check.
+        let name = uniqueFileURL(in: directory, filename: filename).lastPathComponent
+        return try ScreenshotSaveFile.place(destination, name: name) { staging in
+            try FileManager.default.copyItem(at: source, to: staging)
+        }
     }
 
     static var completionSoundURL: URL? {

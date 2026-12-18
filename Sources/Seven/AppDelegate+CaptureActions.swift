@@ -249,6 +249,9 @@ extension AppDelegate {
         screenshotTask = nil
         frozenScreenshotCapture.cancel()
         scrollCapture?.close(); scrollCapture = nil
+    }
+
+    internal func cancelRecordingForTermination() {
         screenRecording?.cancelAndClose(); screenRecording = nil
         screenRecordingPreview?.close(); screenRecordingPreview = nil
     }

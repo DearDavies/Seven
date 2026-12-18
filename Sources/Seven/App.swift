@@ -117,7 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         setupHotKeys()
         startScreenshotShelf()
         screenshotRecentApplications.start()
-        Task.detached(priority: .utility) { ScreenRecordingTemporaryStore.removeStaleFiles() }
+        let launchTime = Date()
+        Task.detached(priority: .utility) { ScreenRecordingTemporaryStore.removeStaleFiles(now: launchTime) }
         NotificationCenter.default.addObserver(
             self, selector: #selector(interfaceLanguageDidChange(_:)),
             name: InterfaceLanguageState.didChange, object: InterfaceLanguageState.shared
@@ -155,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if self.openRequestsReady { await self.screenshotShelfPreferences.store.drain() }
         }) {
             cancelScreenshotWork()
+            cancelRecordingForTermination()
             inputReplacement.terminate()
         }
     }
@@ -170,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()
+        cancelRecordingForTermination()
         imageEntryShortcuts.managers.forEach { $0.stop() }
         ocrWindowController?.close()
         hotKeyManager.stop()

@@ -88,6 +88,35 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(retina.height, 450)
     }
 
+    func testCleanupKeepsActiveRecordingEvenWhenOld() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let active = try ScreenRecordingTemporaryStore.makeSessionDirectory(in: root)
+        let abandoned = root.appending(path: ScreenRecordingTemporaryStore.workspacePrefix + "2147483647-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: true)
+        ScreenRecordingTemporaryStore.removeStaleFiles(from: root, now: Date().addingTimeInterval(100_000))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: active.fileSystemPath))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.fileSystemPath))
+    }
+
+    @MainActor
+    func testOrdinaryCaptureCancellationPreservesRecordingAndPreview() async throws {
+        let app = AppDelegate()
+        let recording = ScreenRecordingWindowController(rect: CGRect(x: 40, y: 40, width: 250, height: 150), onFinished: { _ in })
+        app.screenRecording = recording
+        app.cancelScreenshotWork()
+        XCTAssertTrue(app.screenRecording === recording)
+        recording.cancelAndClose()
+        app.screenRecording = nil
+        let preview = try await makePreviewController()
+        defer { preview.close() }
+        app.screenRecordingPreview = preview
+        app.cancelScreenshotWork()
+        XCTAssertTrue(app.screenRecordingPreview === preview)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: preview.clip.fileURL.fileSystemPath))
+    }
+
     func testTemporaryStoreStagesIndependentCopyAndCleansOnlyStaleFolders() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "SevenTests-RecTemp-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -106,12 +135,13 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: staged.fileURL), Data("video-bytes".utf8))
 
         // Create an abandoned workspace and an expired export directory.
-        let abandoned = try ScreenRecordingTemporaryStore.makeSessionDirectory(in: root)
+        let abandoned = root.appending(path: ScreenRecordingTemporaryStore.workspacePrefix + UUID().uuidString)
+        try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: true)
         let expiredDir = root.appending(path: ScreenRecordingTemporaryStore.deliveryPrefix + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: expiredDir, withIntermediateDirectories: true)
         let oldDate = Date().addingTimeInterval(-(ScreenRecordingTemporaryStore.deliveryRetentionSeconds + 60))
         try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: expiredDir.fileSystemPath)
-        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-10)], ofItemAtPath: abandoned.fileSystemPath)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: abandoned.fileSystemPath)
 
         ScreenRecordingTemporaryStore.removeStaleFiles(from: root, now: Date())
 
@@ -231,6 +261,23 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertTrue(SettingsNavigationGroup.screenshot.sections.contains(.screenRecording))
     }
 
+    func testRecordingSaveDoesNotClobberExistingFilesOnFailureOrCollision() throws {
+        let dir = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = dir.appending(path: "existing.mp4")
+        let source = dir.appending(path: "source.mp4")
+        try Data("old".utf8).write(to: first)
+        XCTAssertThrowsError(try ScreenRecordingDelivery.place(source, at: .file(first), filename: first.lastPathComponent))
+        XCTAssertEqual(try Data(contentsOf: first), Data("old".utf8))
+        try Data("new".utf8).write(to: source)
+        let second = try ScreenRecordingDelivery.place(source, at: .folder(dir), filename: first.lastPathComponent)
+        XCTAssertEqual(second.lastPathComponent, "existing-2.mp4")
+        XCTAssertEqual(try Data(contentsOf: first), Data("old".utf8))
+        XCTAssertEqual(try Data(contentsOf: second), Data("new".utf8))
+        _ = try ScreenRecordingDelivery.place(source, at: .file(first), filename: first.lastPathComponent)
+        XCTAssertEqual(try Data(contentsOf: first), Data("new".utf8))
+    }
+
     func testSmallRecordingSelectionsExpandWithinTheSelectedDisplay() {
         let display = CGRect(x: -1280, y: -200, width: 1280, height: 800)
         func expand(_ rect: CGRect) -> CGRect {
@@ -312,10 +359,15 @@ final class ScreenRecordingTests: XCTestCase {
         defaults.set(destinationDir.fileSystemPath, forKey: ScreenshotSavePreferences.folderKey)
         let prefs = ScreenshotSavePreferences(defaults: defaults)
 
+        // Delay the file queue until the recording window has released its workspace.
+        let gate = DispatchSemaphore(value: 0)
+        ScreenshotSaveQueue.run({ _ = gate.wait(timeout: .now() + 2) }, completion: { _ in })
         let saved: URL? = try await withCheckedThrowingContinuation { continuation in
             ScreenRecordingDelivery.save(artifact: artifact, preferences: prefs) { result in
                 continuation.resume(with: result)
             }
+            try? FileManager.default.removeItem(at: source)
+            gate.signal()
         }
         let savedURL = try XCTUnwrap(saved)
         XCTAssertEqual(savedURL.deletingLastPathComponent().standardizedFileURL, destinationDir.standardizedFileURL)
