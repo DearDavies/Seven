@@ -54,12 +54,8 @@ import UniformTypeIdentifiers
     }
 
     static func shareItem(for fileURL: URL) -> NSItemProvider {
-        // NSItemProvider(contentsOf:) registers public.png, public.file-url, and public.url so Copy gets PNG data
-        // and Share Extensions like Notes and Freeform can load either inline image data or a file URL.
-        if let item = NSItemProvider(contentsOf: fileURL) {
-            item.suggestedName = fileURL.lastPathComponent
-            return item
-        }
+        // System Copy turns additional URL representations into separate pasteboard items.
+        // One file-backed PNG lets extensions load either the file or its bytes.
         let item = NSItemProvider()
         item.suggestedName = fileURL.lastPathComponent
         item.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all) { completion in
