@@ -581,12 +581,12 @@ final class FrozenSelectionView: ThemedDrawingView {
         }
     }
     private func updateMagnifier(at point: CGPoint) {
-        if usesTextSelectionGuides || purpose == .record {
+        if purpose == .record || purpose.isTextSelection {
             magnifier.isHidden = true
             return
         }
         magnifier.update(image: sourceImage, point: point, screenSize: bounds.size)
-        if !capturePreferences.magnifier { magnifier.isHidden = true }
+        if usesTextSelectionGuides || !capturePreferences.magnifier { magnifier.isHidden = true }
     }
     override func scrollWheel(with event:NSEvent) {
         guard !awaitingWindowCapture,smartSelectionEnabled,!commandHeld,anchor==nil,let point=pointer,let window=hovered,event.deltaY != 0 else{return}
