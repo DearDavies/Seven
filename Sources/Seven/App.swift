@@ -6,8 +6,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var panel: TranslationPanel?
     internal var selectionMenuItem: NSMenuItem!
     internal var screenshotMenuItem: NSMenuItem!
-    internal private(set) var settingsWindowController: SettingsWindowController!
-    internal private(set) var historyWindowController: HistoryWindowController!
+    internal var settingsWindowController: SettingsWindowController {
+        if let existing = settingsWindowControllerStorage { return existing }
+        let controller = SettingsWindowController(
+            model: model,
+            inputHotKeyManager: inputHotKeyManager,
+            replacementHotKeyManager: replacementHotKeyManager,
+            hotKeyManager: hotKeyManager,
+            screenshotHotKeyManager: screenshotHotKeyManager,
+            imageTranslationHotKeyManager: imageTranslationHotKeyManager,
+            pinVisibilityHotKeyManager: pinVisibilityHotKeyManager, clipboardPinHotKeyManager: clipboardPinHotKeyManager,
+            ocrShortcuts: ocrShortcuts, imageEntryShortcuts: imageEntryShortcuts,
+            closePinHotKeyManager: closePinHotKeyManager, closeAllPinsHotKeyManager: closeAllPinsHotKeyManager,
+            regionCaptureHotKeyManager: regionCaptureHotKeyManager, fullCaptureHotKeyManager: fullCaptureHotKeyManager,
+            previousCaptureHotKeyManager: previousCaptureHotKeyManager,
+            screenshotShelfPreferences: screenshotShelfPreferences, screenshotShelfHotKey: screenshotShelfHotKey,
+            launchAtLogin: launchAtLogin,
+            history: historyStore,
+            dictionaryManager: dictionaryManager,
+            diagnostics: logger,
+            updater: updater,
+            crashAnalytics: crashAnalytics,
+            onMenuBarVisibilityChange: { [weak self] in self?.updateStatusItemVisibility($0) },
+            onMenuBarIconChange: { [weak self] in self?.updateStatusItemIcon($0) }
+        )
+        settingsWindowControllerStorage = controller
+        return controller
+    }
+    internal var historyWindowController: HistoryWindowController {
+        if let existing = historyWindowControllerStorage { return existing }
+        let controller = HistoryWindowController(store: historyStore, speech: model.speech)
+        historyWindowControllerStorage = controller
+        return controller
+    }
+    internal private(set) var settingsWindowControllerStorage: SettingsWindowController?
+    internal private(set) var historyWindowControllerStorage: HistoryWindowController?
     internal var localKeyMonitor: Any?
     internal var selectionTask: Task<Void, Never>?
     internal var selectionGate = OperationGate()
@@ -20,9 +53,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var preferredPanelHeight: CGFloat = 440
     internal var preferredPanelWidth = TranslationPanelSize.defaultWidth
     internal let logger: DiagnosticLogging = FileDiagnosticLogger.shared
-    private let historyStore = HistoryStore()
-    private let dictionaryManager = ECDictionaryManager()
-    internal private(set) lazy var model = TranslationModel(logger: logger, history: historyStore)
+    private lazy var historyStore = HistoryStore()
+    private lazy var dictionaryManager = ECDictionaryManager()
+    internal private(set) var modelStorage: TranslationModel?
+    internal var model: TranslationModel {
+        if let existing = modelStorage { return existing }
+        let created = TranslationModel(logger: logger, history: historyStore)
+        created.onHide = { [weak self] in self?.panel?.dismiss() }
+        created.onOpenSettings = { [weak self] in self?.showSettings() }
+        created.onOpenHistory = { [weak self] in self?.showHistory() }
+        created.onStartScreenshot = { [weak self] in self?.startScreenshotTranslation() }
+        created.onUsage = { [weak self] in self?.crashAnalytics.recordCoreFeatureUsage() }
+        modelStorage = created
+        return created
+    }
     internal let hotKeyManager = HotKeyManager(defaultShortcut: .selectionDefault, allowsUnset: true)
     internal let screenshotHotKeyManager = HotKeyManager(
         storageKey: "screenshotHotKey.v1",
@@ -81,14 +125,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }()
     internal var replacementMenuItem: NSMenuItem!
     internal var inputMenuItem: NSMenuItem!
-    internal let selectionReader = SelectionReader()
+    internal lazy var selectionReader = SelectionReader()
     let screenshotRecentApplications = ScreenshotRecentApplications()
     let screenshotDelivery = ScreenshotDeliveryCoordinator()
     internal let frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator
     internal var scrollCapture: ScreenshotScrollWindowController?
+    internal var screenRecording: ScreenRecordingWindowController?
+    internal var screenRecordingPreview: ScreenRecordingPreviewWindowController?
     internal var screenshotEditors: [ScreenshotEditorWindowController] = []
-    internal let textRecognizer: TextRecognizing = VisionTextRecognizer()
-    private let launchAtLogin = LaunchAtLoginController()
+    internal lazy var textRecognizer: TextRecognizing = VisionTextRecognizer()
+    private lazy var launchAtLogin = LaunchAtLoginController()
     private let onboarding: OnboardingFlow?
     internal private(set) lazy var updater = AppUpdater.makeForCurrentApp(defaults: .standard)
     internal private(set) lazy var crashAnalytics = CrashAnalyticsController.makeForCurrentApp(defaults: .standard)
@@ -110,11 +156,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ThemeManager.shared.start(observing: NSApp)
         setupMenu()
         setupStatusItem()
-        setupAuxiliaryWindows()
-        connectModelActions()
         setupHotKeys()
         startScreenshotShelf()
         screenshotRecentApplications.start()
+        let launchTime = Date()
+        Task.detached(priority: .utility) { ScreenshotTemporaryDirectory.removeExpired(now: launchTime) }
         NotificationCenter.default.addObserver(
             self, selector: #selector(interfaceLanguageDidChange(_:)),
             name: InterfaceLanguageState.didChange, object: InterfaceLanguageState.shared
@@ -152,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if self.openRequestsReady { await self.screenshotShelfPreferences.store.drain() }
         }) {
             cancelScreenshotWork()
+            cancelRecordingForTermination()
             inputReplacement.terminate()
         }
     }
@@ -164,9 +211,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         screenshotShelfHotKey.stop()
         if openRequestsReady { screenshotShelfPreferences.store.stopPendingWrites() }
         ScreenshotPasteboard.finishOwnedCopy()
-        model.cancel()
+        modelStorage?.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()
+        cancelRecordingForTermination()
         imageEntryShortcuts.managers.forEach { $0.stop() }
         ocrWindowController?.close()
         hotKeyManager.stop()
@@ -180,31 +228,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         inputReplacement.terminate()
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         localKeyMonitor = nil
-    }
-
-    private func setupAuxiliaryWindows() {
-        settingsWindowController = SettingsWindowController(
-            model: model,
-            inputHotKeyManager: inputHotKeyManager,
-            replacementHotKeyManager: replacementHotKeyManager,
-            hotKeyManager: hotKeyManager,
-            screenshotHotKeyManager: screenshotHotKeyManager,
-            imageTranslationHotKeyManager: imageTranslationHotKeyManager,
-            pinVisibilityHotKeyManager: pinVisibilityHotKeyManager, clipboardPinHotKeyManager: clipboardPinHotKeyManager,
-            ocrShortcuts:ocrShortcuts, imageEntryShortcuts:imageEntryShortcuts,
-            closePinHotKeyManager:closePinHotKeyManager,closeAllPinsHotKeyManager:closeAllPinsHotKeyManager,
-            regionCaptureHotKeyManager:regionCaptureHotKeyManager,fullCaptureHotKeyManager:fullCaptureHotKeyManager,previousCaptureHotKeyManager:previousCaptureHotKeyManager,
-            screenshotShelfPreferences: screenshotShelfPreferences, screenshotShelfHotKey: screenshotShelfHotKey,
-            launchAtLogin: launchAtLogin,
-            history: historyStore,
-            dictionaryManager: dictionaryManager,
-            diagnostics: logger,
-            updater: updater,
-            crashAnalytics: crashAnalytics,
-            onMenuBarVisibilityChange: { [weak self] in self?.updateStatusItemVisibility($0) },
-            onMenuBarIconChange: { [weak self] in self?.updateStatusItemIcon($0) }
-        )
-        historyWindowController = HistoryWindowController(store: historyStore, speech: model.speech)
     }
 
     private func showOnboarding() {
@@ -221,14 +244,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         onboardingWindowController = controller
         controller.show()
-    }
-
-    private func connectModelActions() {
-        model.onHide = { [weak self] in self?.panel?.dismiss() }
-        model.onOpenSettings = { [weak self] in self?.showSettings() }
-        model.onOpenHistory = { [weak self] in self?.showHistory() }
-        model.onStartScreenshot = { [weak self] in self?.startScreenshotTranslation() }
-        model.onUsage = { [weak self] in self?.crashAnalytics.recordCoreFeatureUsage() }
     }
 
 }

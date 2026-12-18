@@ -37,6 +37,7 @@ extension AppDelegate {
                 inputMenuItem, replacementMenuItem, add(L10n.text("history.title"),#selector(showHistory))],
             screenshots: [add(L10n.text("screenshot"),#selector(captureScreenshot),regionCaptureHotKeyManager),
                 add(L10n.text("scrollingScreenshot"),#selector(captureLongScreenshot),imageEntryShortcuts.scroll),
+                add(L10n.text("screenRecording.title"),#selector(captureScreenRecording),imageEntryShortcuts.record),
                 add(L10n.text("screenshotShelf.title"), #selector(toggleScreenshotShelf), screenshotShelfHotKey),
                 add(L10n.text("openLocalImage"),#selector(openLocalImage),imageEntryShortcuts.file),
                 add(L10n.text("pinFromClipboard"),#selector(pinFromClipboard),clipboardPinHotKeyManager)],
@@ -61,6 +62,7 @@ extension AppDelegate {
         closeAllPinsHotKeyManager.onHotKey = {ScreenshotAuxiliaryWindows.closeAllPins()}
         clipboardPinHotKeyManager.onHotKey = { [weak self] in self?.pinFromClipboard() }
         imageEntryShortcuts.scroll.onHotKey = { [weak self] in self?.captureLongScreenshot() }
+        imageEntryShortcuts.record.onHotKey = { [weak self] in self?.captureScreenRecording() }
         imageEntryShortcuts.file.onHotKey = { [weak self] in self?.openLocalImage() }
         imageEntryShortcuts.clipboard.onHotKey = { [weak self] in self?.openClipboardImage() }
         ocrShortcuts.clipboard.onHotKey = { [weak self] in self?.clipboardOCR() }
@@ -101,6 +103,7 @@ extension AppDelegate {
             (ocrShortcuts.clipboard, .key("clipboardOCR")),
             (ocrShortcuts.file, .key("localImageOCR")),
             (imageEntryShortcuts.scroll, .key("scrollingScreenshot")),
+            (imageEntryShortcuts.record, .key("screenRecording.title")),
             (imageEntryShortcuts.file, .key("openLocalImage2")),
             (imageEntryShortcuts.clipboard, .key("openClipboardImage"))
         ]
@@ -123,12 +126,12 @@ extension AppDelegate {
         screenshotShelfPanel?.refreshLanguage()
         setupMenu()
         refreshStatusMenu()
-        model.refreshServicePresentation()
-        if settingsWindowController.isWindowLoaded {
-            settingsWindowController.window?.title = L10n.text("sevenSettings")
+        modelStorage?.refreshServicePresentation()
+        if let settings = settingsWindowControllerStorage, settings.isWindowLoaded {
+            settings.window?.title = L10n.text("sevenSettings")
         }
-        if historyWindowController.isWindowLoaded {
-            historyWindowController.window?.title = L10n.text("history.title")
+        if let history = historyWindowControllerStorage, history.isWindowLoaded {
+            history.window?.title = L10n.text("history.title")
         }
         onboardingWindowController?.refreshInterfaceLanguage()
         (panel?.contentViewController as? AppKitTranslationViewController)?.refreshInterfaceLanguage()
@@ -136,6 +139,8 @@ extension AppDelegate {
         frozenScreenshotCapture.refreshInterfaceLanguage()
         screenshotEditors.forEach { $0.refreshInterfaceLanguage() }
         scrollCapture?.refreshInterfaceLanguage()
+        screenRecording?.refreshInterfaceLanguage()
+        screenRecordingPreview?.refreshInterfaceLanguage()
         ocrWindowController?.refreshInterfaceLanguage()
         ScreenshotAuxiliaryWindows.refreshPinLanguage()
         inputReplacement.refreshInterfaceLanguage()
@@ -178,12 +183,12 @@ extension AppDelegate {
 
     private func presentSettings(section: SettingsSection? = nil) {
         inputReplacement.cancel()
-        if !model.pinned { panel?.dismiss() }
+        if modelStorage?.pinned != true { panel?.dismiss() }
         settingsWindowController.show(section: section)
     }
     @objc func showHistory() {
         inputReplacement.cancel()
-        if !model.pinned { panel?.dismiss() }
+        if modelStorage?.pinned != true { panel?.dismiss() }
         historyWindowController.show()
     }
 

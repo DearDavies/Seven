@@ -23,6 +23,7 @@ enum ScreenshotShelfExportAction {
     var onOpenImageTranslationSettings: (() -> NSWindow?)?
     var onEditTranslatedImage: ((NSImage, ScreenshotCenteredEditorContext, CGRect?) -> NSWindow?)?
     var onScroll: (() -> Void)? { didSet { updateControls() } }
+    var onRecord: (() -> Void)? { didSet { updateControls() } }
     var onExportSuccess: (()->Void)?
     var onDeliveryCopy: (() -> Void)?
     /// The URL is the file a save wrote, so the shelf can reveal it later.
@@ -108,6 +109,7 @@ enum ScreenshotShelfExportAction {
     private var appleImageTranslationHost: AnyObject?
     private let colorWell = ColorSelectionWell(frame: .zero)
     private let scrollButton = ScreenshotToolbarButton(symbol: "rectangle.arrowtriangle.2.outward", title: L10n.text("scrollingScreenshot"), target: nil, action: nil)
+    private let recordButton = ScreenshotToolbarButton(symbol: "record.circle", title: L10n.text("screenRecording.title"), target: nil, action: nil)
     private let shapeMode = SlidingSegmentedControl(frame: .zero)
     private let arrowStyle = SlidingSegmentedControl(frame: .zero)
     private let pencilMode = SlidingSegmentedControl(frame: .zero)
@@ -355,11 +357,17 @@ enum ScreenshotShelfExportAction {
         toolbarUI.addDivider()
         let operations: [(ScreenshotToolbarAction, Selector)] = [
             (.ocr, #selector(ocrImage)), (.imageTranslation, #selector(beginImageTranslation)),
-            (.scroll, #selector(scrollImage)), (.save, #selector(saveImage)), (.share, #selector(shareImage(_:))),
+            (.scroll, #selector(scrollImage)), (.record, #selector(recordScreen)),
+            (.save, #selector(saveImage)), (.share, #selector(shareImage(_:))),
             (.pin, #selector(pinImage)), (.cancel, #selector(cancelEditing)), (.copy, #selector(copyImage))
         ]
         for (kind, action) in operations {
-            let button = kind == .scroll ? scrollButton : ScreenshotToolbarButton(symbol: kind.symbol, title: kind.title, target: self, action: action)
+            let button: ScreenshotToolbarButton
+            switch kind {
+            case .scroll: button = scrollButton
+            case .record: button = recordButton
+            default: button = ScreenshotToolbarButton(symbol: kind.symbol, title: kind.title, target: self, action: action)
+            }
             button.target = self; button.action = action
             toolbar.addArrangedSubview(button)
             if kind == .copy && isPinEditing { button.action = #selector(updatePin) }
@@ -599,7 +607,7 @@ enum ScreenshotShelfExportAction {
         }
         if canvas.placingAnnotation { return false }
         guard let action=toolbarPreferences.action(for:event,context:isPinEditing ? .pinEdit:.screenshotEdit) else{return false}
-        if action == .scroll && onScroll == nil || action == .pin && isPinEditing {return false}
+        if (action == .scroll && onScroll == nil) || (action == .record && onRecord == nil) || (action == .pin && isPinEditing) {return false}
         guard actionButtons[action] != nil || (isPinEditing && action == .copy) else{return false}
         if event.isARepeat {return true}
         if let tool=action.tool,let button=toolButtons.first(where:{$0.tag==tool.rawValue}) {selectTool(button);return true}
@@ -609,6 +617,7 @@ enum ScreenshotShelfExportAction {
         case .ocr:ocrImage()
         case .imageTranslation:beginImageTranslation()
         case .scroll:scrollImage()
+        case .record:recordScreen()
         case .save:saveImage()
         case .pin:pinImage()
         case .copy:if isPinEditing {updatePin()}else{copyImage()}
@@ -676,7 +685,7 @@ enum ScreenshotShelfExportAction {
         }
         updateRedactionControl()
         for (action,button) in actionButtons {
-            button.isHidden = !toolbarPreferences.item(action).visible || (isPinEditing && (action == .pin || action == .scroll))
+            button.isHidden = !toolbarPreferences.item(action).visible || (isPinEditing && (action == .pin || action == .scroll || action == .record))
             let title: String
             if action == .copy && isPinEditing { title = L10n.text("capture.applyChanges") }
             else if action == .cancel { title = L10n.text("cancelScreenshot") }
@@ -696,6 +705,7 @@ enum ScreenshotShelfExportAction {
             $0.needsDisplay = true
         }
         scrollButton.isEnabled = onScroll != nil
+        recordButton.isEnabled = onRecord != nil
         annotationOptions.isHidden = canvas.tool == nil
         updateImageTranslationControls()
         toolbarUI.hasOptions = !annotationOptions.isHidden
@@ -1095,6 +1105,7 @@ enum ScreenshotShelfExportAction {
     @objc private func ocrImage(){if let onOCR {let image=flatOutput();onOCR(image);didExport(image)}}
     /// Long capture reads the screen again, so the editor only settles its pending input instead of rendering an export.
     @objc private func scrollImage(){dismissColorPanel();canvas.commitText();onScroll?()}
+    @objc private func recordScreen(){dismissColorPanel();canvas.commitText();onRecord?()}
 
     private func configureImageTranslationControls() {
         translationToolbarUI.hasOptions = false

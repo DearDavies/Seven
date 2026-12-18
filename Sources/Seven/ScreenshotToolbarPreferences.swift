@@ -3,11 +3,11 @@ import Combine
 
 enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
     case rectangle, ellipse, line, arrow, pencil, mosaic, text, highlight
-    case undo, redo, ocr, imageTranslation, scroll, save, share, pin, copy, cancel, drag
+    case undo, redo, ocr, imageTranslation, scroll, record, save, share, pin, copy, cancel, drag
     case edit, reset
     var id: Self { self }
     static let tools: [Self] = [.rectangle,.ellipse,.line,.arrow,.pencil,.mosaic,.text,.highlight]
-    static let editableOperations:[Self] = [.ocr,.imageTranslation,.scroll,.share,.pin]
+    static let editableOperations:[Self] = [.ocr,.imageTranslation,.scroll,.record,.share,.pin]
     static let builtInOperations:[Self] = [.undo,.redo,.save,.edit,.reset,.copy,.cancel]
     static let operations:[Self] = editableOperations+builtInOperations+[.drag]
     var tool: ScreenshotEditorTool? { ScreenshotEditorTool.toolbarCases.first { String(describing:$0) == rawValue } }
@@ -19,6 +19,7 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         case .ocr:return L10n.text("recognizeText")
         case .imageTranslation:return L10n.text("imageTranslation.action")
         case .scroll:return L10n.text("scrollingScreenshot")
+        case .record:return L10n.text("screenRecording.title")
         case .save:return L10n.text("saveScreenshot")
         case .pin:return L10n.text("pinImage")
         case .copy:return L10n.text("copy")
@@ -37,6 +38,7 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         case .ocr: return "o"
         case .imageTranslation: return "t"
         case .scroll: return "l"
+        case .record: return "v"
         case .share: return "h"
         case .pin: return "p"
         default: return nil
@@ -48,7 +50,7 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .edit:return [.longCapture,.pinIdle]
         case .reset:return [.longCapture]
-        case .scroll,.imageTranslation:return [.screenshotEdit]
+        case .scroll,.record,.imageTranslation:return [.screenshotEdit]
         case .undo,.redo:return [.screenshotEdit,.pinEdit]
         case .pin:return [.screenshotEdit,.longCapture]
         case .save,.share,.ocr:return [.screenshotEdit,.longCapture,.pinEdit,.pinIdle]
@@ -67,6 +69,7 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         // Localized symbol: its glyph follows the language macOS resolves for the app, not Seven's own interface language.
         case .imageTranslation:return "character.textbox"
         case .scroll:return "rectangle.arrowtriangle.2.outward"
+        case .record:return "record.circle"
         case .save:return "square.and.arrow.down"
         case .share:return "square.and.arrow.up"
         case .pin:return "pin"
@@ -121,7 +124,7 @@ enum ScreenshotToolbarAction: String, CaseIterable, Identifiable, Codable {
         var value = items[action.rawValue] ?? Item(visible: true, key: nil)
         if action.acceptsKey {
             let implicit = action.defaultKey
-            if action == .imageTranslation, value.key == nil,
+            if (action == .imageTranslation || action == .record), value.key == nil,
                ScreenshotToolbarAction.allCases.contains(where: {
                    $0 != action && !$0.contexts.isDisjoint(with: action.contexts) && items[$0.rawValue]?.key == implicit
                }) {

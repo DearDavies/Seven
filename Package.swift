@@ -21,7 +21,7 @@ let package = Package(
                 .product(name: "Markdown", package: "swift-markdown"),
                 .product(name: "Sentry", package: "sentry-cocoa")
             ],
-            resources: [.process("Localization"), .copy("Art/Shiba.usdz")],
+            resources: [.process("Localization"), .copy("Art/Shiba.usdz"), .copy("Art/RecordingComplete.wav")],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .testTarget(name: "SevenTests", dependencies: ["Seven"])

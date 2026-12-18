@@ -386,6 +386,130 @@ enum Design {
         static let editorInset: CGFloat = 96
     }
 
+    /// Screen recording selection, live status badge, trim bar, and in-place preview metrics.
+    enum ScreenRecording {
+        /// Fixed semantic recording red; preserves camera/REC meaning across light, dark, and custom themes.
+        static let accent = NSColor.systemRed
+        static let pausedIndicator = NSColor.systemOrange
+        static let selectionDashPattern: [NSNumber] = [6, 4]
+        static let selectionHandleSize: CGFloat = 10
+        static let selectionHandleFill = NSColor.white
+        static let recordingBorderWidth: CGFloat = 2
+        static let indicatorDotSize: CGFloat = 8
+        static let statusDotPulseInterval: TimeInterval = 0.75
+        static let countdownFont = NSFont.monospacedDigitSystemFont(ofSize: 46, weight: .bold)
+        static let countdownBadgeSize: CGFloat = 96
+        static let countdownBadgeMinimumSize: CGFloat = 56
+        static let countdownRingWidth: CGFloat = 3.5
+        static let countdownBadgeFill = NSColor(srgbRed: 0.08, green: 0.08, blue: 0.10, alpha: 0.78)
+        static let countdownRingTrack = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.18)
+        static let countdownShadowColor = NSColor.black
+        static let countdownText = NSColor.white
+        static let countdownStepDuration: TimeInterval = 1.0
+        static let countdownDigitPopDuration: TimeInterval = 0.22
+        static let countdownReducedFadeDuration: TimeInterval = 0.16
+        static func countdownDigitFont(forBadgeSize size: CGFloat) -> NSFont {
+            let pointSize = max(24, (size * 0.48).rounded())
+            let base = NSFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .bold)
+            if let descriptor = base.fontDescriptor.withDesign(.rounded),
+               let rounded = NSFont(descriptor: descriptor, size: pointSize) {
+                return rounded
+            }
+            return base
+        }
+        static let optionsCardWidth: CGFloat = 280
+        static let optionsSurfaceRadius: CGFloat = 20
+        static let optionsCardInset: CGFloat = 10
+        static let optionsGroupCardSpacing: CGFloat = 10
+        static let optionsGroupCardRadius: CGFloat = 10
+        static let optionsGroupCardPaddingH: CGFloat = 14
+        static let optionsGroupCardPaddingV: CGFloat = 10
+        static let optionsGroupCardBorderOpacity: CGFloat = 0.45
+        static let optionsGroupRowSpacing: CGFloat = 6
+        static let optionsRowSpacing: CGFloat = 10
+        static let optionsRowHeight: CGFloat = 30
+        static let optionsRowIconWidth: CGFloat = 18
+        static let optionsRowIconSize: CGFloat = 14
+        static let optionsSwitchWidth: CGFloat = 32
+        static let optionsSwitchHeight: CGFloat = 18
+        static let optionsSwitchKnobInset: CGFloat = 2
+        static let optionsSwitchOffTrack = NSColor(srgbRed: 0.48, green: 0.48, blue: 0.52, alpha: 0.34)
+        static let optionsSwitchOffTrackDark = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
+        static let optionsSwitchKnobFill = NSColor.white
+        static let optionsSectionFont = NSFont.systemFont(ofSize: 12.5, weight: .medium)
+        static let optionsCaptionFont = NSFont.systemFont(ofSize: 12, weight: .regular)
+        static let optionsRowFont = NSFont.systemFont(ofSize: 13, weight: .regular)
+        static let confirmCardWidth: CGFloat = 236
+        static let confirmCardInset: CGFloat = 14
+        static let confirmButtonHeight: CGFloat = 30
+        static let confirmButtonRadius: CGFloat = 8
+        static let popoverArrowWidth: CGFloat = 14
+        static let popoverArrowHeight: CGFloat = 7
+        static let popoverAnchorGap: CGFloat = 2
+        static let confirmMessageFont = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+        static let confirmButtonFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+        static let audioBadgeSize = NSSize(width: 16, height: 15)
+        static let timerFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        static let metadataFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        static let playBadgeSize: CGFloat = 48
+        static let playBadgeSymbolSize: CGFloat = 22
+        static let playBadgeFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.56)
+        static let playBadgeForeground = NSColor.white
+        static let previewVideoSize = CGSize(width: 640, height: 360)
+        static let previewVideoInset = Space.m
+        static let previewVideoRadius = Radius.block
+        static let previewEdgeInset: CGFloat = 20
+        static let previewCardRadius: CGFloat = ScreenshotEditor.toolbarRadius
+        static let previewConsolePaddingH: CGFloat = 12
+        static let previewHeaderHeight: CGFloat = 30
+        static let previewMetadataGap = Space.xs
+        static let previewConsolePaddingBottom: CGFloat = 8
+        static let previewConsoleSpacing: CGFloat = 6
+        static let previewActionBarHeight: CGFloat = 30
+        static let previewMenuInset = Space.s
+        static let trimSurfaceRadius: CGFloat = 10
+        static let trimSurfaceHeight: CGFloat = 42
+        static let trimBarHeight: CGFloat = 38
+        static let trimTrackHeight: CGFloat = 34
+        static let trimHandleWidth: CGFloat = 12
+        static let trimBorderWidth: CGFloat = 2.5
+        static let trimPlayheadWidth: CGFloat = 1.5
+        static let trimCornerRadius: CGFloat = 6
+        static let trimMetaRowHeight: CGFloat = 22
+        static let trimPlayButtonSize: CGFloat = 30
+        static let trimPlaySymbolSize: CGFloat = 14
+        /// Filmstrip background and dimmed excluded head/tail overlay; active frame uses theme accent.
+        static let trimTrackBackground = NSColor(srgbRed: 0.08, green: 0.08, blue: 0.09, alpha: 1.0)
+        static let trimDimFill = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.58)
+        /// Thin red playhead inside the filmstrip rails.
+        static let trimPlayheadFill = NSColor.systemRed
+        static let statusSpacing: CGFloat = 6
+        static let controlSpacing: CGFloat = 6
+        static let previewControlsHeight: CGFloat = 40
+        /// Auto-fading live recording annotations, click ripples, and keystroke HUD tokens.
+        static let annotationLineWidth: CGFloat = 3.5
+        static let annotationHoldSeconds: TimeInterval = 2.5
+        static let annotationFadeSeconds: TimeInterval = 0.6
+        static let clickRippleLeft = NSColor(srgbRed: 0.96, green: 0.26, blue: 0.24, alpha: 0.92)
+        static let clickRippleRight = NSColor(srgbRed: 0.99, green: 0.65, blue: 0.12, alpha: 0.92)
+        static let clickRippleLifetime: TimeInterval = 0.45
+        static let clickRippleMaxRadius: CGFloat = 24
+        static let cursorPressedScale: CGFloat = 0.85
+        static let cursorReboundScale: CGFloat = 1.04
+        static let cursorPressDuration: TimeInterval = 0.085
+        static let cursorMinimumPress: TimeInterval = 0.095
+        static let cursorReleaseDuration: TimeInterval = 0.19
+        static let keystrokeFill = NSColor(srgbRed: 0.10, green: 0.10, blue: 0.12, alpha: 0.84)
+        static let keystrokeBorder = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22)
+        static let keystrokeText = NSColor.white
+        static let keystrokeFont = NSFont.systemFont(ofSize: 16, weight: .semibold)
+        static let keystrokeLifetime: TimeInterval = 1.25
+        static let keystrokeBottomMargin: CGFloat = 24
+        static let keystrokeHorizontalPadding: CGFloat = 14
+        static let keystrokeVerticalPadding: CGFloat = 7
+        static let keystrokeCornerRadius: CGFloat = 9
+    }
+
     /// Local OCR result window: minimum usable dimensions for the language bar, source image comparison, and text editor.
     enum OCR {
         /// Time a failed task remains readable in the floating status overlay.

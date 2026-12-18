@@ -211,7 +211,7 @@ for localization in "$project_dir/Sources/Seven/Localization/"*.lproj; do
   cp -R "$localization" "$app/Contents/Resources/"
 done
 cp "$compiled_assets/Assets.car" "$compiled_assets/AppIcon.icns" "$app/Contents/Resources/"
-cp "$project_dir/Sources/Seven/Art/Shiba.usdz" "$app/Contents/Resources/"
+cp "$project_dir/Sources/Seven/Art/Shiba.usdz" "$project_dir/Sources/Seven/Art/RecordingComplete.wav" "$app/Contents/Resources/"
 # Distribute the statically linked Markdown parser's license and copyright notice with the app.
 licenses="$app/Contents/Resources/Licenses"
 mkdir -p "$licenses"
@@ -236,7 +236,7 @@ codesign "${signing_arguments[@]}" --preserve-metadata=entitlements "$sparkle_ve
 codesign "${signing_arguments[@]}" "$sparkle_version/Autoupdate"
 codesign "${signing_arguments[@]}" "$sparkle_version/Updater.app"
 codesign "${signing_arguments[@]}" "$framework"
-codesign "${signing_arguments[@]}" --identifier "$bundle_identifier" "$app"
+codesign "${signing_arguments[@]}" --entitlements "$project_dir/Seven.entitlements" --identifier "$bundle_identifier" "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
 if [[ -e "$output_app" || -L "$output_app" ]]; then

@@ -49,6 +49,54 @@ extension SettingsView {
         }
     }
 
+    var screenRecordingPane: some View {
+        let microphones = ScreenRecordingMicrophoneDevice.availableDevices()
+        let effectiveMicID = microphones.contains(where: { $0.id == screenRecordingMicrophoneDeviceID })
+            ? screenRecordingMicrophoneDeviceID
+            : ScreenRecordingMicrophoneDevice.systemDefaultID
+        let micBinding = Binding<String>(
+            get: { effectiveMicID },
+            set: { screenRecordingMicrophoneDeviceID = $0 }
+        )
+        return SettingsForm {
+            SettingsGroup(L10n.text("keyboardShortcuts")) {
+                SettingsShortcutRow(
+                    title: L10n.text("screenRecording.title"),
+                    manager: imageEntryShortcuts.record,
+                    allManagers: allHotKeyManagers,
+                    isRecording: $recordingScreenRecordingShortcut
+                )
+            }
+            SettingsGroup(L10n.text("screenRecording.recordingGroup")) {
+                SettingsPickerRow(L10n.text("screenRecording.microphoneDevice"), selection: micBinding) {
+                    Text(L10n.text("screenRecording.microphoneDevice.default"))
+                        .tag(ScreenRecordingMicrophoneDevice.systemDefaultID)
+                    ForEach(microphones) { device in
+                        Text(device.name).tag(device.id)
+                    }
+                }
+                SettingsToggleRow(L10n.text("screenRecording.showsCursor"), isOn: $screenRecordingShowsCursor)
+            }
+            SettingsGroup(L10n.text("screenRecording.exportGroup")) {
+                SettingsPickerRow(L10n.text("screenRecording.mp4Quality"), selection: $screenRecordingMP4Quality) {
+                    ForEach(ScreenRecordingMP4Quality.allCases) { tier in
+                        Text(tier.title).tag(tier)
+                    }
+                }
+                SettingsPickerRow(L10n.text("screenRecording.frameRate"), selection: $screenRecordingFrameRate) {
+                    ForEach(ScreenRecordingFrameRate.allCases) { rate in
+                        Text(rate.title).tag(rate)
+                    }
+                }
+                SettingsPickerRow(L10n.text("screenRecording.gifQuality"), selection: $screenRecordingGIFQuality) {
+                    ForEach(ScreenRecordingGIFQuality.allCases) { tier in
+                        Text(tier.title).tag(tier)
+                    }
+                }
+            }
+        }
+    }
+
 
     @discardableResult private func chooseScreenshotSaveFolder()->Bool {
         let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false;panel.allowsMultipleSelection=false;panel.canCreateDirectories=true

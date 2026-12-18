@@ -34,7 +34,7 @@ final class SettingsPageFeedback {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case translation, service, speech, history, screenshot, pin, toolbar, ocr, ocrService, general, about
+    case translation, service, speech, history, screenshot, screenRecording, pin, toolbar, ocr, ocrService, general, about
 #if DEBUG || SEVEN_DEVELOPMENT
     case diagnostics
 #endif
@@ -47,6 +47,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .speech: return L10n.text("textToSpeech")
         case .history: return L10n.text("history.title")
         case .screenshot: return L10n.text("screenshotSettings")
+        case .screenRecording: return L10n.text("screenRecording.settingsTitle")
         case .pin: return L10n.text("pinnedImages")
         case .toolbar: return L10n.text("toolbar")
         case .ocr: return L10n.text("ocrSettings")
@@ -77,6 +78,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
             return SettingsSidebarIcon("clock.fill", tint: .indigo, darkTint: Color(red: 0.36, green: 0.32, blue: 0.70))
         case .screenshot:
             return SettingsSidebarIcon("camera.viewfinder", tint: Color(red: 0.10, green: 0.55, blue: 0.36))
+        case .screenRecording:
+            return SettingsSidebarIcon("record.circle.fill", tint: .red)
         case .pin:
             return SettingsSidebarIcon("pin.fill", tint: Color(red: 0.82, green: 0.30, blue: 0.31),
                                        symbolSize: Design.Settings.sidebarLargeSymbolSize)
@@ -100,6 +103,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .service: return L10n.text("settings.sidebar.services")
         case .speech: return L10n.text("settings.sidebar.speech")
         case .screenshot: return L10n.text("settings.sidebar.capture")
+        case .screenRecording: return L10n.text("screenRecording.title")
         case .pin: return L10n.text("settings.sidebar.pins")
         case .toolbar: return L10n.text("settings.sidebar.toolbar")
         case .ocr: return L10n.text("settings.sidebar.recognition")
@@ -117,7 +121,7 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .translation: return L10n.text("translationGroup")
-        case .screenshot: return L10n.text("screenshot")
+        case .screenshot: return L10n.text("settings.group.captureAndRecording")
         case .ocr: return "OCR"
         case .general: return L10n.text("general")
         }
@@ -125,7 +129,7 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
     var sections: [SettingsSection] {
         switch self {
         case .translation: return [.translation, .service, .speech, .history]
-        case .screenshot: return [.screenshot, .pin, .toolbar]
+        case .screenshot: return [.screenshot, .screenRecording, .pin, .toolbar]
         case .ocr: return [.ocr, .ocrService]
         case .general:
 #if DEBUG || SEVEN_DEVELOPMENT
@@ -165,6 +169,7 @@ struct SettingsView: View {
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
     let onMenuBarVisibilityChange: (Bool) -> Void
     let onMenuBarIconChange: (MenuBarIcon) -> Void
+    var presentation = SettingsWindowPresentation()
 
     @ObservedObject var interfaceLanguage = InterfaceLanguageState.shared
     @State private var selection: SettingsSection = .translation
@@ -201,6 +206,7 @@ struct SettingsView: View {
     @AppStorage(ScreenshotShadowPreferences.pinOpacity) var pinShadowOpacity=Design.ScreenshotShadow.defaultOpacity
     @AppStorage(ScreenshotShadowPreferences.pinColor) var pinShadowColor="000000"
     @State var recordingLongCaptureShortcut=false
+    @State var recordingScreenRecordingShortcut=false
     @State var recordingLocalImageShortcut=false
     @State var recordingClipboardImageShortcut=false
     @State var recordingClipboardOCRShortcut=false
@@ -219,6 +225,11 @@ struct SettingsView: View {
     @AppStorage(ScreenshotCapturePreferences.crosshairKey) var showScreenshotCrosshair=true
     @AppStorage(ScreenshotCapturePreferences.magnifierKey) var showScreenshotMagnifier=true
     @AppStorage(ScreenshotCapturePreferences.hintsKey) var showScreenshotHints=true
+    @AppStorage(ScreenRecordingPreferences.gifQualityKey) var screenRecordingGIFQuality = ScreenRecordingGIFQuality.standard
+    @AppStorage(ScreenRecordingPreferences.mp4QualityKey) var screenRecordingMP4Quality = ScreenRecordingMP4Quality.standard
+    @AppStorage(ScreenRecordingPreferences.frameRateKey) var screenRecordingFrameRate = ScreenRecordingFrameRate.fps30
+    @AppStorage(ScreenRecordingPreferences.microphoneDeviceIDKey) var screenRecordingMicrophoneDeviceID = ScreenRecordingMicrophoneDevice.systemDefaultID
+    @AppStorage(ScreenRecordingPreferences.showsCursorKey) var screenRecordingShowsCursor = true
     @AppStorage(ScreenshotCapturePreferences.doubleClickKey) var screenshotDoubleClick=ScreenshotDoubleClickAction.copy
     @AppStorage(ScreenshotSavePreferences.locationKey) var screenshotSaveLocation=ScreenshotSaveLocation.ask
     @AppStorage(ScreenshotSavePreferences.folderKey) var screenshotSaveFolder=""
@@ -245,7 +256,11 @@ struct SettingsView: View {
     var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers + [screenshotShelfHotKey].compactMap { $0 } }
 
     /// The settings window hosts this in `ChromeHostingView`, which supplies the chrome-scoped theme.
-    var body: some View { navigation }
+    var body: some View {
+        if presentation.isOpen {
+            navigation
+        }
+    }
 
     private var navigation: some View {
         splitNavigation
@@ -426,6 +441,7 @@ struct SettingsView: View {
         case .translation: translationPane
         case .history: historyPane
         case .screenshot: screenshotPane
+        case .screenRecording: screenRecordingPane
         case .pin: pinPane
         case .toolbar: toolbarPane
         case .ocr:ocrPane

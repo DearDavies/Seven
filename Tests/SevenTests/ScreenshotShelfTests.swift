@@ -702,7 +702,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(app.screenshotShelfEdgeWatcher.isMonitoring)
 
         prefs.isEnabled = false
-        XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true, "Turning it off closes an open shelf.")
+        XCTAssertNil(app.screenshotShelfPanel, "Turning it off closes and releases the shelf panel.")
         XCTAssertFalse(app.screenshotShelfHotKey.isRegistered)
         XCTAssertFalse(app.screenshotShelfEdgeWatcher.isMonitoring, "No pointer monitor runs for a feature that is off.")
         app.toggleScreenshotShelf()
@@ -919,9 +919,9 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(store.delete(id))
         XCTAssertEqual(try Data(contentsOf: file), bytes)
 
-        ScreenshotShelfDragExport.removeExpired(from: root, now: Date().addingTimeInterval(23 * 60 * 60))
+        ScreenshotTemporaryDirectory.removeExpired(from: root, now: Date().addingTimeInterval(23 * 60 * 60))
         XCTAssertEqual(try Data(contentsOf: file), bytes)
-        ScreenshotShelfDragExport.removeExpired(from: root, now: Date().addingTimeInterval(25 * 60 * 60))
+        ScreenshotTemporaryDirectory.removeExpired(from: root, now: Date().addingTimeInterval(25 * 60 * 60))
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.fileSystemPath))
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "History").fileSystemPath))
     }

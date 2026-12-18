@@ -166,6 +166,37 @@ import XCTest
         XCTAssertEqual(completions, 1)
     }
 
+    func testImageTranslationSelectionKeepsColorCopyWhileTextAndRecordSkipIt() throws {
+        let source = try XCTUnwrap(image().cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let screen = CGRect(x: 0, y: 0, width: 200, height: 120)
+        var copiedColor: String?
+        var completions = 0
+        let imageTranslation = FrozenSelectionView(
+            frame: screen, image: source, screenFrame: screen, candidates: [],
+            purpose: .screenshot, usesTextSelectionGuides: true,
+            fullScreen: {}, previousArea: {},
+            writeColor: { copiedColor = $0; return true }, complete: { _, _ in completions += 1 }
+        )
+        imageTranslation.refreshHover(at: CGPoint(x: 40, y: 50))
+        imageTranslation.keyDown(with: try key("c", keyCode: 8))
+        XCTAssertEqual(copiedColor, "FFFFFF")
+        XCTAssertEqual(completions, 1)
+
+        for skippedPurpose in [FrozenCapturePurpose.record, .translation, .ocr] {
+            var skippedColor: String?
+            var skippedCompletions = 0
+            let view = FrozenSelectionView(
+                frame: screen, image: source, screenFrame: screen, candidates: [],
+                purpose: skippedPurpose, fullScreen: {}, previousArea: {},
+                writeColor: { skippedColor = $0; return true }, complete: { _, _ in skippedCompletions += 1 }
+            )
+            view.refreshHover(at: CGPoint(x: 40, y: 50))
+            view.keyDown(with: try key("c", keyCode: 8))
+            XCTAssertNil(skippedColor)
+            XCTAssertEqual(skippedCompletions, 0)
+        }
+    }
+
     func testPNGPreservesTransparencyAndJPEGFlattensToWhite() throws {
         let bitmap=try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:16,pixelsHigh:16,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0))
         bitmap.bitmapData?.initialize(repeating:0,count:bitmap.bytesPerRow*bitmap.pixelsHigh)

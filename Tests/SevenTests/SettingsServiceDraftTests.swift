@@ -310,8 +310,11 @@ extension SettingsServiceDraftTests {
         let host = try XCTUnwrap(window.contentView as? ChromeHostingView<SettingsView>)
         XCTAssertTrue(host.content.model === model)
         XCTAssertEqual(host.content.model.primaryLanguage, "ja")
+        XCTAssertTrue(host.content.presentation.isOpen)
         controller.close()
+        XCTAssertFalse(host.content.presentation.isOpen)
         controller.showWindow(nil)
+        XCTAssertTrue(host.content.presentation.isOpen)
         XCTAssertTrue(controller.window === window)
         XCTAssertTrue(window.contentView === host)
     }

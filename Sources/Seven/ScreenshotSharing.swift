@@ -2,7 +2,7 @@ import AppKit
 
 /// Holds the export file and editor state until the separate AppKit sharing host exits.
 @MainActor final class ScreenshotSharingSession {
-    nonisolated private static let prefix = "Seven-Share-"
+    nonisolated static let prefix = "Seven-Share-"
     nonisolated static let defaultRetentionSeconds: TimeInterval = 5 * 60
     let fileURL: URL
     private let directoryID = UUID()
@@ -175,16 +175,6 @@ import AppKit
                 // Startup cleanup also removes expired share directories if the app exits first.
             }
         }
-    }
-
-    nonisolated static func removeExpired(
-        from temporaryDirectory: URL = FileManager.default.temporaryDirectory,
-        now: Date = Date(),
-        retentionSeconds: TimeInterval = defaultRetentionSeconds
-    ) {
-        ScreenshotTemporaryDirectory.removeExpired(
-            prefix: prefix, from: temporaryDirectory, now: now, retentionSeconds: retentionSeconds
-        )
     }
 
     private func setSharingActive(_ active: Bool) {

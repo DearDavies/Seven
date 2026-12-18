@@ -1,11 +1,19 @@
 import AppKit
 import Combine
+import Observation
 import SwiftUI
+
+/// Controls whether the settings view tree stays mounted while the window is hidden, mirroring `HistoryStore.isBrowsing`.
+@MainActor @Observable
+final class SettingsWindowPresentation {
+    var isOpen = true
+}
 
 @MainActor
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private var makeWindow: (() -> NSWindow)?
     private let sectionRequests = CurrentValueSubject<SettingsSection?, Never>(nil)
+    private let presentation = SettingsWindowPresentation()
     private let launchAtLogin: LaunchAtLoginController
 
     init(
@@ -32,7 +40,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     ) {
         self.launchAtLogin = launchAtLogin
         let resolvedCrashAnalytics = crashAnalytics ?? CrashAnalyticsController.makeForCurrentApp(defaults: .standard)
-        makeWindow = { [sectionRequests] in
+        makeWindow = { [sectionRequests, presentation] in
             let window = SettingsCloseConfirmingWindow(
                 contentRect: NSRect(x: 0, y: 0, width: Design.Settings.windowWidth, height: 680),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -47,7 +55,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             window.contentMinSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.minimumHeight)
             window.contentMaxSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.maximumHeight)
             window.setFrameAutosaveName("SevenSettingsWindowV2")
-            window.contentView = ChromeHostingView(content: SettingsView(
+            let host = ChromeHostingView(content: SettingsView(
                 model: model,
                 replacementHotKeyManager: replacementHotKeyManager,
                 inputHotKeyManager: inputHotKeyManager,
@@ -72,8 +80,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
                 crashAnalytics: resolvedCrashAnalytics,
                 sectionRequests: sectionRequests,
                 onMenuBarVisibilityChange: onMenuBarVisibilityChange,
-                onMenuBarIconChange: onMenuBarIconChange
+                onMenuBarIconChange: onMenuBarIconChange,
+                presentation: presentation
             ))
+            // AppKit owns the window frame while the SwiftUI tree unmounts between openings.
+            host.sizingOptions = []
+            window.contentView = host
             window.center()
             return window
         }
@@ -96,9 +108,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         (notification.object as? SettingsCloseConfirmingWindow)?.onClose?()
+        presentation.isOpen = false
     }
 
     override func showWindow(_ sender: Any?) {
+        presentation.isOpen = true
         if window?.isVisible == false { launchAtLogin.refresh() }
         super.showWindow(sender)
     }

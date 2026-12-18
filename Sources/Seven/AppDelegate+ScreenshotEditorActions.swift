@@ -4,6 +4,18 @@ enum ScreenshotEditorSource: CaseIterable {
     case screenshot, scrollingScreenshot, imageTranslation, importedImage, pin, shelf
 }
 
+/// Determines which live-capture handoffs are valid from the screenshot editor for a given selection.
+enum ScreenshotCaptureHandoffPolicy {
+    static func allowsScroll(captureRect: CGRect?, isWindowComposition: Bool) -> Bool {
+        captureRect != nil && !isWindowComposition
+    }
+
+    static func allowsRecord(captureRect: CGRect?, isWindowComposition: Bool) -> Bool {
+        _ = isWindowComposition
+        return captureRect != nil
+    }
+}
+
 extension AppDelegate {
     func configureScreenshotEditor(_ editor: ScreenshotEditorWindowController, source: ScreenshotEditorSource,
                                    captureRect: CGRect? = nil, deliveryTargets: [ScreenshotDeliveryTarget] = []) {
@@ -48,11 +60,20 @@ extension AppDelegate {
             return try self.model.imageTranslationPlan(using: id)
         }
         editor.onOpenImageTranslationSettings = { [weak self] in self?.showImageTranslationServiceSettings() }
-        if (editor.captureRect ?? captureRect) != nil, frozenScreenshotCapture.lastSelectionContext?.isWindowComposition != true {
+        let resolvedCaptureRect = editor.captureRect ?? captureRect
+        let isWindowComposition = frozenScreenshotCapture.lastSelectionContext?.isWindowComposition == true
+        if ScreenshotCaptureHandoffPolicy.allowsScroll(captureRect: resolvedCaptureRect, isWindowComposition: isWindowComposition) {
             editor.onScroll = { [weak editor, weak self] in
                 guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
                 self.startScrollCapture(in: currentRect, deliveryTargets: deliveryTargets)
                 self.completeScrollCaptureHandoff(from: editor)
+            }
+        }
+        if ScreenshotCaptureHandoffPolicy.allowsRecord(captureRect: resolvedCaptureRect, isWindowComposition: isWindowComposition) {
+            editor.onRecord = { [weak editor, weak self] in
+                guard let self, let currentRect = editor?.captureRect ?? captureRect else { return }
+                self.startScreenRecording(in: currentRect, deliveryTargets: deliveryTargets)
+                self.completeScreenRecordingHandoff(from: editor)
             }
         }
 
@@ -90,6 +111,61 @@ extension AppDelegate {
         scrollCapture = controller
         ScreenshotAuxiliaryWindows.show(controller, activateApplication: false) { [weak self] in
             if self?.scrollCapture?.sessionID == activeID { self?.scrollCapture = nil }
+        }
+    }
+
+    func completeScreenRecordingHandoff(from editor: ScreenshotEditorWindowController?) {
+        guard let replacement = screenRecording?.window, replacement.isVisible else {
+            screenRecording?.cancelAndClose()
+            screenRecording = nil
+            return
+        }
+        replacement.displayIfNeeded()
+        editor?.close()
+        CATransaction.flush()
+    }
+
+    func startScreenRecording(in rect: CGRect, deliveryTargets: [ScreenshotDeliveryTarget]) {
+        crashAnalytics.recordCoreFeatureUsage()
+        hideScreenshotShelf()
+        screenshotShelfEdgeWatcher.pauseWhileBusy()
+        let activeID = UUID()
+        let controller = ScreenRecordingWindowController(
+            rect: rect,
+            sessionID: activeID,
+            onFinished: { [weak self] clip in
+                guard let self else {
+                    try? FileManager.default.removeItem(at: clip.workspaceDirectory)
+                    return
+                }
+                if self.screenRecording?.sessionID == activeID { self.screenRecording = nil }
+                self.presentScreenRecordingPreview(clip, deliveryTargets: deliveryTargets)
+            },
+            onDeliveredDirectly: { [weak self] in
+                if self?.screenRecording?.sessionID == activeID { self?.screenRecording = nil }
+            },
+            onCancel: { [weak self] in
+                if self?.screenRecording?.sessionID == activeID { self?.screenRecording = nil }
+            }
+        )
+        controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
+        screenRecording = controller
+        ScreenshotAuxiliaryWindows.show(controller, activateApplication: false) { [weak self] in
+            if self?.screenRecording?.sessionID == activeID { self?.screenRecording = nil }
+        }
+    }
+
+    func presentScreenRecordingPreview(_ clip: ScreenRecordingClip, deliveryTargets: [ScreenshotDeliveryTarget]) {
+        let controller = ScreenRecordingPreviewWindowController(
+            clip: clip,
+            onFinished: { [weak self] in
+                self?.screenRecordingPreview = nil
+            }
+        )
+        controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
+        screenRecordingPreview = controller
+        ScreenshotAuxiliaryWindows.show(controller, activateApplication: false) { [weak self] in
+            if self?.screenRecordingPreview === controller { self?.screenRecordingPreview = nil }
         }
     }
     func presentScreenshotEditor(_ editor: ScreenshotEditorWindowController) {

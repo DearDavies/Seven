@@ -19,12 +19,17 @@ final class ColorSelectionWell: NSColorWell, ThemeApplying {
     override init(frame:NSRect) {
         super.init(frame:frame);focusRingType = .none;colorWellStyle = .minimal
         ThemeManager.shared.register(self)
+    }
+
+    // Requesting the shared panel creates all native pickers. Observe it only on first use.
+    private func observePanelIfNeeded(_ panel: NSColorPanel) {
+        guard observers.isEmpty else { return }
         for name in [NSWindow.didBecomeKeyNotification,NSWindow.didUpdateNotification] {
-            observers.append(NotificationCenter.default.addObserver(forName:name,object:NSColorPanel.shared,queue:.main) { [weak self] _ in
+            observers.append(NotificationCenter.default.addObserver(forName:name,object:panel,queue:.main) { [weak self] _ in
                 MainActor.assumeIsolated {self?.correctPanelPresentation()}
             })
         }
-        observers.append(NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:NSColorPanel.shared,queue:.main) { [weak self] _ in
+        observers.append(NotificationCenter.default.addObserver(forName:NSWindow.willCloseNotification,object:panel,queue:.main) { [weak self] _ in
             MainActor.assumeIsolated {guard let self,Self.owner === self else{return};self.onEditingEnded?();self.restorePanelState()}
         })
     }
@@ -38,6 +43,7 @@ final class ColorSelectionWell: NSColorWell, ThemeApplying {
         if Self.owner !== self {Self.owner?.dismissSelection()}
         Self.owner=self
         let panel=NSColorPanel.shared
+        observePanelIfNeeded(panel)
         if panelState == nil {panelState=(panel.level,panel.hidesOnDeactivate,panel.collectionBehavior)}
         panel.hidesOnDeactivate=false
         panel.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]

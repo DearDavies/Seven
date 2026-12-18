@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import Seven
 
 /// Shared state across AppDelegate extension files; other sources must access it through composition root action entry points.
 final class AppDelegateStateLintTests: XCTestCase {
@@ -9,7 +10,8 @@ final class AppDelegateStateLintTests: XCTestCase {
         "item", "panel", "selectionMenuItem", "screenshotMenuItem",
         "localKeyMonitor", "selectionTask", "selectionGate", "screenshotTask", "screenshotGate",
         "hasRememberedPanelPosition", "preferredPanelHeight", "preferredPanelWidth",
-        "replacementMenuItem", "inputMenuItem", "screenshotEditors", "scrollCapture", "ocrWindowController"
+        "replacementMenuItem", "inputMenuItem", "screenshotEditors", "scrollCapture",
+        "screenRecording", "screenRecordingPreview", "ocrWindowController"
     ]
 
     private static func isOwnerFile(_ name: String) -> Bool {
@@ -71,6 +73,16 @@ final class AppDelegateStateLintTests: XCTestCase {
         let launch = code[start.lowerBound..<end.lowerBound]
         XCTAssertFalse(launch.contains("setupTranslationPanel("))
         XCTAssertFalse(launch.contains("showPanel("))
+        XCTAssertFalse(launch.contains("setupAuxiliaryWindows("))
+        XCTAssertFalse(launch.contains("connectModelActions("))
+    }
+
+    @MainActor
+    func testAppDelegateDefersModelAndAuxiliaryWindowControllersUntilAccessed() {
+        let delegate = AppDelegate()
+        XCTAssertNil(delegate.modelStorage)
+        XCTAssertNil(delegate.settingsWindowControllerStorage)
+        XCTAssertNil(delegate.historyWindowControllerStorage)
     }
 
     func testStateGuardRejectsExternalWritesAndAllowsOtherTypesOwnState() throws {

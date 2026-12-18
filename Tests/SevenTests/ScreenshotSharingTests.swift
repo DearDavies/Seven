@@ -90,9 +90,9 @@ import XCTest
             session.hostDidExit()
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: sharedURL.path))
-        ScreenshotSharingSession.removeExpired(from: folder, now: Date().addingTimeInterval(60), retentionSeconds: 300)
+        ScreenshotTemporaryDirectory.removeExpired(from: folder, now: Date().addingTimeInterval(60))
         XCTAssertTrue(FileManager.default.fileExists(atPath: sharedURL.path))
-        ScreenshotSharingSession.removeExpired(from: folder, now: Date().addingTimeInterval(301), retentionSeconds: 300)
+        ScreenshotTemporaryDirectory.removeExpired(from: folder, now: Date().addingTimeInterval(301))
         XCTAssertFalse(FileManager.default.fileExists(atPath: sharedURL.deletingLastPathComponent().path))
     }
 

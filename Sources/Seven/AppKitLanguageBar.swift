@@ -166,6 +166,7 @@ private final class ClosureMenuItem: NSMenuItem {
 
 /// Language button: shows "Language · Tag" with chevron, fades in background on hover, and pops up a native menu on click.
 final class LanguageMenuButton: NSButton, ThemeApplying {
+    private let isSecondary: Bool
     private var palette = ThemePalette.system
     var menuProvider: (() -> NSMenu)?
     var showsChevron = true { didSet { if oldValue != showsChevron { updateTitle() } } }
@@ -180,7 +181,8 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     private var isPressed = false { didSet { updateFill(animated: true) } }
     private var hoverArea: NSTrackingArea?
 
-    init(accessibilityLabel: String) {
+    init(accessibilityLabel: String, isSecondary: Bool = false) {
+        self.isSecondary = isSecondary
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Design.Radius.control
@@ -217,18 +219,20 @@ final class LanguageMenuButton: NSButton, ThemeApplying {
     }
 
     private func updateTitle() {
-        let ink = isEnabled ? palette.ink : palette.disabledInk
+        let titleFont = isSecondary ? Design.Text.body.nsFont : Design.Text.title.nsFont
+        let ink = isEnabled ? (isSecondary ? palette.inkSecondary : palette.ink) : palette.disabledInk
         let title = NSMutableAttributedString(string: label.name, attributes: [
-            .font: Design.Text.title.nsFont, .foregroundColor: ink
+            .font: titleFont, .foregroundColor: ink
         ])
         if let note = label.note {
             title.append(NSAttributedString(string: " · \(note)", attributes: [
-                .font: Design.Text.body.nsFont, .foregroundColor: isEnabled ? palette.inkSecondary : ink
+                .font: Design.Text.body.nsFont,
+                .foregroundColor: isEnabled ? palette.inkSecondary : ink
             ]))
         }
         if showsChevron {
             title.append(NSAttributedString(string: " "))
-            title.append(Self.chevron(alignedTo: Design.Text.title.nsFont, ink: ink))
+            title.append(Self.chevron(alignedTo: titleFont, ink: ink))
         }
         attributedTitle = title
         setAccessibilityValue(label.note.map { "\(label.name)，\($0)" } ?? label.name)
