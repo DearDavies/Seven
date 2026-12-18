@@ -782,7 +782,10 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
         invalidateExport()
         thumbnailTask?.cancel()
+        trimBar.thumbnails = []
         player.replaceCurrentItem(with: nil)
+        videoViewport.detachPlayer()
+        window?.contentView = nil
         let directory = clip.workspaceDirectory
         let tasks = [exportTask, thumbnailTask].compactMap { $0 }
         Task {
@@ -959,6 +962,10 @@ private final class ScreenRecordingPlayerLayerView: NSView {
         return avLayer
     }
 
+    func detachPlayer() {
+        playerLayer?.player = nil
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
@@ -973,6 +980,7 @@ private final class ScreenRecordingVideoViewportView: NSView {
 
     var hasPlayerLayer: Bool { playerView.playerLayer != nil }
     var playerLayerFrame: CGRect { playerView.playerLayer?.frame ?? .zero }
+    func detachPlayer() { playerView.detachPlayer() }
 
     init(player: AVPlayer) {
         self.playerView = ScreenRecordingPlayerLayerView(player: player)

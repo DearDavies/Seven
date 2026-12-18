@@ -366,7 +366,7 @@ final class ScreenRecordingEngine: ScreenRecordingEngineProtocol {
             streamConfig.sampleRate = 48_000
             streamConfig.channelCount = 2
         }
-        streamConfig.queueDepth = 5
+        streamConfig.queueDepth = 3
         streamConfig.minimumFrameInterval = CMTime(value: 1, timescale: configuration.framesPerSecond)
 
         let output = StreamOutput(writer: writer) { [weak self] error in
@@ -1161,8 +1161,12 @@ private final class RecordingWriter: @unchecked Sendable {
         let dstStride = CVPixelBufferGetBytesPerRow(target)
         let copyHeight = min(CVPixelBufferGetHeight(source), CVPixelBufferGetHeight(target))
         let copyRowBytes = min(srcStride, dstStride)
-        for row in 0..<copyHeight {
-            memcpy(dstBase.advanced(by: row * dstStride), srcBase.advanced(by: row * srcStride), copyRowBytes)
+        if srcStride == dstStride {
+            memcpy(dstBase, srcBase, copyHeight * srcStride)
+        } else {
+            for row in 0..<copyHeight {
+                memcpy(dstBase.advanced(by: row * dstStride), srcBase.advanced(by: row * srcStride), copyRowBytes)
+            }
         }
         return target
     }
@@ -1245,6 +1249,9 @@ private final class RecordingWriter: @unchecked Sendable {
                     assetWriter.endSession(atSourceTime: endPTS)
                 }
                 assetWriter.finishWriting {
+                    if let pool = self.pixelBufferAdaptor.pixelBufferPool {
+                        CVPixelBufferPoolFlush(pool, .excessBuffers)
+                    }
                     let ok = self.assetWriter.status == .completed
                     continuation.resume(returning: FinishResult(succeeded: ok, videoFrames: frames, micSamples: mic, systemAudioSamples: sys, elapsedSeconds: elapsed))
                 }
@@ -1264,6 +1271,9 @@ private final class RecordingWriter: @unchecked Sendable {
                 finished = true
                 lastRawBuffer = nil
                 assetWriter.cancelWriting()
+                if let pool = pixelBufferAdaptor.pixelBufferPool {
+                    CVPixelBufferPoolFlush(pool, .excessBuffers)
+                }
                 continuation.resume()
             }
         }

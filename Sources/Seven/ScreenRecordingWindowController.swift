@@ -99,10 +99,10 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     }
 
     private let optionsPanel = ScreenshotEditorToolsPanel(
-        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true
     )
     private let confirmPanel = ScreenshotEditorToolsPanel(
-        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true
     )
     private let toolbar = ScreenshotEditorToolbar(compactStatus: false)
     private let statusStack = NSStackView()

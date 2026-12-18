@@ -399,10 +399,18 @@ final class FrozenScreenshotCaptureCoordinator {
             deliver(image, editorContext: editorContext, to: callback)
             let adopted = pendingEditorPanel == nil ? reusable : nil
             pendingEditorPanel = previousPanel
-            for panel in oldPanels where panel !== adopted { panel.close() }
+            for panel in oldPanels where panel !== adopted {
+                panel.frozenBackdrop?.releaseFrame()
+                panel.contentView = nil
+                panel.close()
+            }
         case .failure:
             // Error callbacks may present a modal alert; dismiss the topmost selection window first.
-            oldPanels.forEach { $0.close() }
+            for panel in oldPanels {
+                panel.frozenBackdrop?.releaseFrame()
+                panel.contentView = nil
+                panel.close()
+            }
             callback?(result)
         }
     }
@@ -572,9 +580,13 @@ final class FrozenSelectionView: ThemedDrawingView {
             }
         }
     }
-    private func updateMagnifier(at point:CGPoint) {
-        magnifier.update(image:sourceImage,point:point,screenSize:bounds.size)
-        if usesTextSelectionGuides || purpose == .record || !capturePreferences.magnifier { magnifier.isHidden = true }
+    private func updateMagnifier(at point: CGPoint) {
+        if usesTextSelectionGuides || purpose == .record {
+            magnifier.isHidden = true
+            return
+        }
+        magnifier.update(image: sourceImage, point: point, screenSize: bounds.size)
+        if !capturePreferences.magnifier { magnifier.isHidden = true }
     }
     override func scrollWheel(with event:NSEvent) {
         guard !awaitingWindowCapture,smartSelectionEnabled,!commandHeld,anchor==nil,let point=pointer,let window=hovered,event.deltaY != 0 else{return}

@@ -223,7 +223,7 @@ enum ScreenRecordingExporter {
         let bytesPerRow = width * 4
         var data = Data(count: bytesPerRow * height)
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-        let created: CGImage? = data.withUnsafeMutableBytes { ptr in
+        let drew: Bool = data.withUnsafeMutableBytes { ptr in
             guard let base = ptr.baseAddress,
                   let context = CGContext(
                       data: base,
@@ -233,12 +233,19 @@ enum ScreenRecordingExporter {
                       bytesPerRow: bytesPerRow,
                       space: colorSpace,
                       bitmapInfo: bitmapInfo
-                  ) else { return nil }
+                  ) else { return false }
             context.interpolationQuality = .high
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return context.makeImage()
+            return true
         }
-        guard let created else { return nil }
+        guard drew,
+              let provider = CGDataProvider(data: data as CFData),
+              let created = CGImage(
+                  width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                  bytesPerRow: bytesPerRow, space: colorSpace,
+                  bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo), provider: provider,
+                  decode: nil, shouldInterpolate: false, intent: .defaultIntent
+              ) else { return nil }
         return (created, data)
     }
 
@@ -260,11 +267,13 @@ enum ScreenRecordingExporter {
         images.reserveCapacity(count)
         for index in 0..<count {
             if Task.isCancelled { break }
-            let progress = count == 1 ? 0.0 : Double(index) / Double(count)
-            let seconds = min(max(0, totalSeconds * progress), max(0, totalSeconds - 0.02))
-            let time = CMTime(seconds: seconds, preferredTimescale: 600)
-            if let frame = try? generator.copyCGImage(at: time, actualTime: nil) {
-                images.append(frame)
+            autoreleasepool {
+                let progress = count == 1 ? 0.0 : Double(index) / Double(count)
+                let seconds = min(max(0, totalSeconds * progress), max(0, totalSeconds - 0.02))
+                let time = CMTime(seconds: seconds, preferredTimescale: 600)
+                if let frame = try? generator.copyCGImage(at: time, actualTime: nil) {
+                    images.append(frame)
+                }
             }
         }
         return images
