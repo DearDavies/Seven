@@ -248,6 +248,30 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), bytes)
     }
 
+    func testCancelledGIFDoesNotLeaveAnOutput() async throws {
+        let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: workspace) }
+        let url = workspace.appending(path: "source.mp4")
+        try await Self.writeSyntheticMP4(to: url, width: 96, height: 64, frameCount: 150, fps: 15)
+        let rect = CGRect(x: 0, y: 0, width: 96, height: 64)
+        let clip = ScreenRecordingClip(fileURL: url, workspaceDirectory: workspace, pixelSize: rect.size,
+                                       seconds: 10, hasAudio: false, targetFormat: .gif, captureRect: rect, screenFrame: rect)
+        let request = ScreenRecordingExportRequest(format: .gif, trim: .full(seconds: 10), gifQuality: .standard)
+        let task = Task { try await ScreenRecordingExporter.export(clip: clip, request: request) }
+        // Wait until a destination exists so this exercises cancellation during encoding.
+        for _ in 0..<1000 {
+            if try FileManager.default.contentsOfDirectory(atPath: workspace.fileSystemPath).count > 1 { break }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled export completed")
+        } catch is CancellationError {}
+        let files = try FileManager.default.contentsOfDirectory(atPath: workspace.fileSystemPath)
+        XCTAssertEqual(files, ["source.mp4"])
+    }
+
     func testGIFPreservesOneMinuteOfMotionAndStaticHolds() async throws {
         let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
         defer { try? FileManager.default.removeItem(at: workspace) }
@@ -536,15 +560,14 @@ final class ScreenRecordingTests: XCTestCase {
         let cappedFPS = ScreenRecordingSparseGIF.effectiveFramesPerSecond(requestedFPS: 20, clipSeconds: 120)
         XCTAssertLessThanOrEqual(Int((cappedFPS * 120).rounded()), ScreenRecordingSparseGIF.maximumFrameCount)
 
-        let base = try Self.makeRasterFrame(width: 64, height: 64, r: 20, g: 30, b: 40, delay: 0.2)
-        let same = try Self.makeRasterFrame(width: 64, height: 64, r: 20, g: 30, b: 40, delay: 0.2)
+        let base = try Self.makeRasterFrame(width: 64, height: 64, r: 20, g: 30, b: 40)
+        let same = try Self.makeRasterFrame(width: 64, height: 64, r: 20, g: 30, b: 40)
         XCTAssertNil(ScreenRecordingSparseGIF.changedRect(current: same.rgba, previous: base.rgba, width: 64, height: 64))
 
         let patched = try Self.makeRasterFrame(
             width: 64, height: 64, r: 20, g: 30, b: 40,
             patchRect: CGRect(x: 16, y: 20, width: 12, height: 10),
-            patchColor: (240, 40, 40),
-            delay: 0.2
+            patchColor: (240, 40, 40)
         )
         let dirty = try XCTUnwrap(ScreenRecordingSparseGIF.changedRect(current: patched.rgba, previous: base.rgba, width: 64, height: 64))
         XCTAssertLessThan(dirty.width, 64)
@@ -552,8 +575,15 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(dirty.width, 12)
         XCTAssertGreaterThanOrEqual(dirty.height, 10)
 
-        let gifData = try XCTUnwrap(ScreenRecordingSparseGIF.encode([base, patched]))
-        let source = try XCTUnwrap(CGImageSourceCreateWithData(gifData as CFData, nil))
+        let dir = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "sparse.gif")
+        let stream = try ScreenRecordingSparseGIF.Stream(url: url, width: 64, height: 64)
+        try stream.append(image: base.image, rgba: base.rgba, tick: 0)
+        try stream.append(image: same.image, rgba: same.rgba, tick: 10)
+        try stream.append(image: patched.image, rgba: patched.rgba, tick: 20)
+        try stream.finish(at: 40)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
         XCTAssertEqual(CGImageSourceGetCount(source), 2)
     }
 
@@ -1202,9 +1232,8 @@ final class ScreenRecordingTests: XCTestCase {
         g: UInt8,
         b: UInt8,
         patchRect: CGRect? = nil,
-        patchColor: (UInt8, UInt8, UInt8)? = nil,
-        delay: Double
-    ) throws -> ScreenRecordingSparseGIF.RasterFrame {
+        patchColor: (UInt8, UInt8, UInt8)? = nil
+    ) throws -> (image: CGImage, rgba: Data) {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         let rowBytes = width * 4
@@ -1234,13 +1263,7 @@ final class ScreenRecordingTests: XCTestCase {
             }
             return try XCTUnwrap(ctx.makeImage())
         }
-        return ScreenRecordingSparseGIF.RasterFrame(
-            image: image,
-            rgba: storage,
-            width: width,
-            height: height,
-            delaySeconds: delay
-        )
+        return (image, storage)
     }
 
     private static func writeSyntheticMP4(to url: URL, width: Int, height: Int, frameCount: Int, fps: Int32, frameStep: Int = 1) async throws {

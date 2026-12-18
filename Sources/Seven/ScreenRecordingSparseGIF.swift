@@ -3,9 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Differential-rectangle GIF encoder built on ImageIO.
-/// Crops frames after the first to their changed bounding box and patches each GIF89a image descriptor
-/// origin plus disposal mode (keep canvas), shrinking UI screen-recording GIFs without external binaries.
+/// Stream opaque ImageIO patches into a GIF89a canvas without retaining a full recording in RAM.
 enum ScreenRecordingSparseGIF {
     static let maximumFrameCount = 600
 
@@ -14,14 +12,6 @@ enum ScreenRecordingSparseGIF {
         let safeLength = max(0.25, clipSeconds)
         let capFPS = Double(maximumFrameCount) / safeLength
         return max(1.0, min(requestedFPS, capFPS))
-    }
-
-    struct RasterFrame {
-        let image: CGImage
-        let rgba: Data
-        let width: Int
-        let height: Int
-        var delaySeconds: Double
     }
 
     /// Computes the minimal bounding box where two equal-sized 32-bit BGRA/RGBA buffers differ, or nil if identical.
@@ -77,121 +67,105 @@ enum ScreenRecordingSparseGIF {
         }
     }
 
-    /// Encodes a sequence of frames using differential dirty rectangles and returns GIF89a data, or nil if fallback is needed.
-    static func encode(_ frames: [RasterFrame]) -> Data? {
-        guard let first = frames.first else { return nil }
-        let fullRect = CGRect(x: 0, y: 0, width: first.width, height: first.height)
+    /// Delay is known only when the next changed frame arrives. Keep one comparison raster
+    /// and a compressed patch, then immediately append the finished frame to disk.
+    final class Stream {
+        private let file: FileHandle
+        private let width: Int
+        private let height: Int
+        private var previous: Data?
+        private var pending = Data()
+        private var startTick = 0
+        private var count = 0
 
-        let buffer = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(
-            buffer, UTType.gif.identifier as CFString, frames.count, nil
-        ) else { return nil }
+        init(url: URL, width: Int, height: Int) throws {
+            self.width = width
+            self.height = height
+            guard (1...65535).contains(width), (1...65535).contains(height),
+                  FileManager.default.createFile(atPath: url.fileSystemPath, contents: nil, attributes: [.posixPermissions: 0o600])
+            else { throw ScreenRecordingError.exportFailed }
+            file = try FileHandle(forWritingTo: url)
+            var header = Data("GIF89a".utf8)
+            header.append(contentsOf: Self.word(width) + Self.word(height))
+            header.append(contentsOf: [0x70, 0, 0, 0x21, 0xff, 11])
+            header.append(contentsOf: "NETSCAPE2.0".utf8)
+            header.append(contentsOf: [3, 1, 0, 0, 0])
+            try file.write(contentsOf: header)
+        }
 
-        let headerProps: [CFString: Any] = [
-            kCGImagePropertyGIFDictionary: [
-                kCGImagePropertyGIFLoopCount: 0,
-                kCGImagePropertyGIFHasGlobalColorMap: false
-            ]
-        ]
-        CGImageDestinationSetProperties(destination, headerProps as CFDictionary)
-
-        var regions: [CGRect] = []
-        regions.reserveCapacity(frames.count)
-        var previousRGBA: Data?
-
-        for (index, frame) in frames.enumerated() {
+        func append(image: CGImage, rgba: Data, tick: Int) throws {
+            try Task.checkCancellation()
             let rect: CGRect
-            if index == 0 {
-                rect = fullRect
-            } else if let prev = previousRGBA, let diff = changedRect(current: frame.rgba, previous: prev, width: frame.width, height: frame.height) {
-                rect = diff
+            if let previous {
+                guard tick >= startTick + 2, count < maximumFrameCount,
+                      let change = changedRect(current: rgba, previous: previous, width: width, height: height) else { return }
+                rect = change
+                try flush(until: tick)
+                startTick = tick
             } else {
-                rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+                rect = CGRect(x: 0, y: 0, width: width, height: height)
             }
-
-            let patch: CGImage
-            if rect == fullRect {
-                patch = frame.image
-            } else if let cropped = frame.image.cropping(to: rect) {
-                patch = cropped
-            } else {
-                return nil
-            }
-
-            let clampedDelay = max(0.02, frame.delaySeconds)
-            let frameProps: [CFString: Any] = [
-                kCGImagePropertyGIFDictionary: [
-                    kCGImagePropertyGIFDelayTime: clampedDelay,
-                    kCGImagePropertyGIFUnclampedDelayTime: clampedDelay
-                ]
-            ]
-            CGImageDestinationAddImage(destination, patch, frameProps as CFDictionary)
-            regions.append(rect)
-            previousRGBA = frame.rgba
+            guard let patch = image.cropping(to: rect) else { throw ScreenRecordingError.exportFailed }
+            pending = try Self.compress(patch, x: Int(rect.minX), y: Int(rect.minY))
+            previous = rgba
+            count += 1
         }
 
-        guard CGImageDestinationFinalize(destination) else { return nil }
-        var data = buffer as Data
-        guard patchFrameOriginsAndDisposal(in: &data, regions: regions) else { return nil }
-        return data
-    }
-
-    /// Rewrites each frame's GIF89a image descriptor (left, top) and sets GCE disposal method 1 (do not dispose).
-    static func patchFrameOriginsAndDisposal(in bytes: inout Data, regions: [CGRect]) -> Bool {
-        guard bytes.count >= 13, bytes.starts(with: "GIF".utf8) else { return false }
-        func colorTableSize(_ packedFlags: UInt8) -> Int {
-            (packedFlags & 0x80) == 0 ? 0 : 3 << (Int(packedFlags & 0x07) + 1)
-        }
-        func readWord(_ index: Int) -> Int {
-            Int(bytes[index]) | (Int(bytes[index + 1]) << 8)
+        func finish(at tick: Int) throws {
+            try Task.checkCancellation()
+            guard count > 0 else { throw ScreenRecordingError.exportFailed }
+            try flush(until: tick)
+            try file.write(contentsOf: Data([0x3b]))
+            try file.close()
         }
 
-        var offset = 13 + colorTableSize(bytes[10])
-        var frameIndex = 0
-        var gcePackedOffset: Int?
+        private func flush(until tick: Int) throws {
+            let delay = max(2, tick - startTick)
+            guard delay <= 65535 else { throw ScreenRecordingError.exportFailed }
+            // Disposal 1 preserves the previous canvas outside the changed rectangle.
+            try file.write(contentsOf: Data([0x21, 0xf9, 4, 4] + Self.word(delay) + [0, 0]))
+            try file.write(contentsOf: pending)
+        }
 
-        while offset < bytes.count {
-            switch bytes[offset] {
-            case 0x3B: // Trailer
-                return frameIndex == regions.count && offset == bytes.count - 1
-            case 0x21: // Extension block
-                guard offset + 2 < bytes.count else { return false }
-                if bytes[offset + 1] == 0xF9 {
-                    guard bytes[offset + 2] == 4, offset + 7 < bytes.count else { return false }
-                    gcePackedOffset = offset + 3
-                }
+        private static func word(_ value: Int) -> [UInt8] {
+            [UInt8(truncatingIfNeeded: value), UInt8(truncatingIfNeeded: value >> 8)]
+        }
+
+        /// Convert ImageIO's single-image palette to a local palette and reuse its LZW blocks.
+        private static func compress(_ image: CGImage, x: Int, y: Int) throws -> Data {
+            let buffer = NSMutableData()
+            guard let output = CGImageDestinationCreateWithData(buffer, UTType.gif.identifier as CFString, 1, nil)
+            else { throw ScreenRecordingError.exportFailed }
+            CGImageDestinationAddImage(output, image, nil)
+            guard CGImageDestinationFinalize(output) else { throw ScreenRecordingError.exportFailed }
+            let bytes = buffer as Data
+            guard bytes.count >= 14, bytes.starts(with: "GIF".utf8) else { throw ScreenRecordingError.exportFailed }
+            var flags = bytes[10]
+            var palette = 13
+            func tableSize(_ packed: UInt8) -> Int { packed & 0x80 == 0 ? 0 : 6 << Int(packed & 7) }
+            var offset = 13 + tableSize(flags)
+            while offset < bytes.count, bytes[offset] == 0x21 {
                 offset += 2
-            case 0x2C: // Image descriptor
-                guard offset + 10 < bytes.count, frameIndex < regions.count, let packedOffset = gcePackedOffset else {
-                    return false
-                }
-                let rect = regions[frameIndex]
-                guard readWord(offset + 1) == 0,
-                      readWord(offset + 3) == 0,
-                      readWord(offset + 5) == Int(rect.width),
-                      readWord(offset + 7) == Int(rect.height) else { return false }
-                let x = Int(rect.minX)
-                let y = Int(rect.minY)
-                bytes[offset + 1] = UInt8(truncatingIfNeeded: x)
-                bytes[offset + 2] = UInt8(truncatingIfNeeded: x >> 8)
-                bytes[offset + 3] = UInt8(truncatingIfNeeded: y)
-                bytes[offset + 4] = UInt8(truncatingIfNeeded: y >> 8)
-                // Set disposal method bits (4..2) to 1 (leave previous canvas in place).
-                bytes[packedOffset] = (bytes[packedOffset] & ~0x1C) | 0x04
-                frameIndex += 1
-                gcePackedOffset = nil
-                offset += 11 + colorTableSize(bytes[offset + 9])
-            default:
-                return false
+                while offset < bytes.count, bytes[offset] != 0 { offset += 1 + Int(bytes[offset]) }
+                offset += 1
             }
-
-            // Skip length-prefixed sub-blocks terminated by a 0-length block.
-            while offset < bytes.count && bytes[offset] != 0 {
-                offset += 1 + Int(bytes[offset])
+            guard offset + 11 < bytes.count, bytes[offset] == 0x2c, bytes.last == 0x3b else {
+                throw ScreenRecordingError.exportFailed
             }
-            guard offset < bytes.count else { return false }
-            offset += 1
+            let descriptor = bytes[offset + 9]
+            offset += 10
+            if descriptor & 0x80 != 0 {
+                flags = descriptor
+                palette = offset
+                offset += tableSize(flags)
+            }
+            guard tableSize(flags) > 0, offset + 1 < bytes.count else { throw ScreenRecordingError.exportFailed }
+            var result = Data([0x2c] + word(x) + word(y))
+            result.append(contentsOf: word(image.width) + word(image.height))
+            result.append(0x80 | (descriptor & 0x40) | (flags & 7))
+            result.append(bytes[palette..<(palette + tableSize(flags))])
+            result.append(bytes[offset..<(bytes.count - 1)])
+            return result
         }
-        return false
     }
 }

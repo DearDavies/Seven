@@ -337,25 +337,16 @@ enum ScreenRecordingExporter {
         )
         let timeRange = makeTimeRange(for: request.trim)
 
-        let outcome: URL = try await Task.detached(priority: .userInitiated) {
-            try encodeGIF(
-                asset: asset,
-                videoTrack: videoTrack,
-                timeRange: timeRange,
-                targetSize: targetSize,
-                fps: targetFPS,
-                outputURL: outputURL
-            )
-            return outputURL
-        }.value
-
+        var keep = false
+        defer { if !keep { try? FileManager.default.removeItem(at: outputURL) } }
         try Task.checkCancellation()
-        let size = fileSize(at: outcome)
-        guard size > 0 else {
-            try? FileManager.default.removeItem(at: outcome)
-            throw ScreenRecordingError.exportFailed
-        }
-        return ScreenRecordingExportArtifact(url: outcome, byteSize: size, pixelSize: targetSize, format: .gif, request: request)
+        try encodeGIF(asset: asset, videoTrack: videoTrack, timeRange: timeRange,
+                      targetSize: targetSize, fps: targetFPS, outputURL: outputURL)
+        try Task.checkCancellation()
+        let size = fileSize(at: outputURL)
+        guard size > 0 else { throw ScreenRecordingError.exportFailed }
+        keep = true
+        return ScreenRecordingExportArtifact(url: outputURL, byteSize: size, pixelSize: targetSize, format: .gif, request: request)
     }
 
     private static func encodeGIF(
@@ -384,85 +375,31 @@ enum ScreenRecordingExporter {
         let start = CMTimeGetSeconds(timeRange.start)
         // Round absolute boundaries to GIF centiseconds so fractional frame delays cannot accumulate drift.
         let totalTicks = Int((CMTimeGetSeconds(timeRange.duration) * 100).rounded())
-        var frames: [ScreenRecordingSparseGIF.RasterFrame] = []
+        let stream = try ScreenRecordingSparseGIF.Stream(url: outputURL, width: targetWidth, height: targetHeight)
+        defer { if reader.status == .reading { reader.cancelReading() } }
         var lastSlot = -1
-        var frameStart = 0
-
-        while reader.status == .reading && frames.count < ScreenRecordingSparseGIF.maximumFrameCount {
-            if Task.isCancelled {
-                reader.cancelReading()
-                throw CancellationError()
-            }
+        while reader.status == .reading {
+            try Task.checkCancellation()
             guard let sample = trackOutput.copyNextSampleBuffer() else { break }
             let pts = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample))
-            guard pts.isFinite else { continue }
+            guard pts.isFinite else { throw ScreenRecordingError.exportFailed }
             let offset = max(0, pts - start)
             let slot = Int((offset * fps + 0.000001).rounded(.down))
             let tick = Int((offset * 100).rounded())
-            guard slot > lastSlot, frames.isEmpty || (tick >= frameStart + 2 && tick <= totalTicks - 2) else { continue }
-            guard let pixelBuffer = CMSampleBufferGetImageBuffer(sample) else { continue }
-            let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-            guard let sourceImage = ciContext.createCGImage(ciImage, from: ciImage.extent),
-                  let (scaled, rgba) = scaleImageAndExtractRGBA(
-                      sourceImage, width: targetWidth, height: targetHeight, colorSpace: colorSpace
-                  ) else { continue }
-
+            guard slot > lastSlot, lastSlot < 0 || tick <= totalTicks - 2 else { continue }
+            try autoreleasepool {
+                guard let buffer = CMSampleBufferGetImageBuffer(sample) else { throw ScreenRecordingError.exportFailed }
+                let ciImage = CIImage(cvPixelBuffer: buffer)
+                guard let source = ciContext.createCGImage(ciImage, from: ciImage.extent),
+                      let (scaled, rgba) = scaleImageAndExtractRGBA(source, width: targetWidth, height: targetHeight, colorSpace: colorSpace)
+                else { throw ScreenRecordingError.exportFailed }
+                try stream.append(image: scaled, rgba: rgba, tick: tick)
+            }
             lastSlot = slot
-            if let previous = frames.last {
-                // A repeated sample extends the same hold. Only a visual change starts a new delay.
-                guard ScreenRecordingSparseGIF.changedRect(
-                    current: rgba, previous: previous.rgba, width: targetWidth, height: targetHeight
-                ) != nil else { continue }
-                frames[frames.count - 1].delaySeconds = Double(tick - frameStart) / 100
-                frameStart = tick
-            }
-            frames.append(ScreenRecordingSparseGIF.RasterFrame(
-                image: scaled,
-                rgba: rgba,
-                width: targetWidth,
-                height: targetHeight,
-                delaySeconds: Double(totalTicks - frameStart) / 100
-            ))
         }
-
-        if Task.isCancelled {
-            reader.cancelReading()
-            throw CancellationError()
-        }
-        guard !frames.isEmpty else { throw ScreenRecordingError.exportFailed }
-
-        // Prefer differential-rectangle GIF encoding; fall back to full-frame ImageIO if needed.
-        if let sparseData = ScreenRecordingSparseGIF.encode(frames) {
-            try sparseData.write(to: outputURL, options: .atomic)
-            return
-        }
-
-        guard let destination = CGImageDestinationCreateWithURL(
-            outputURL as CFURL,
-            UTType.gif.identifier as CFString,
-            frames.count,
-            nil
-        ) else { throw ScreenRecordingError.exportFailed }
-        let fileProps: [CFString: Any] = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]]
-        CGImageDestinationSetProperties(destination, fileProps as CFDictionary)
-        for frame in frames {
-            if Task.isCancelled {
-                try? FileManager.default.removeItem(at: outputURL)
-                throw CancellationError()
-            }
-            let delay = max(0.02, frame.delaySeconds)
-            let props: [CFString: Any] = [
-                kCGImagePropertyGIFDictionary: [
-                    kCGImagePropertyGIFDelayTime: delay,
-                    kCGImagePropertyGIFUnclampedDelayTime: delay
-                ]
-            ]
-            CGImageDestinationAddImage(destination, frame.image, props as CFDictionary)
-        }
-        guard CGImageDestinationFinalize(destination) else {
-            try? FileManager.default.removeItem(at: outputURL)
-            throw ScreenRecordingError.exportFailed
-        }
+        try Task.checkCancellation()
+        guard reader.status == .completed else { throw ScreenRecordingError.exportFailed }
+        try stream.finish(at: totalTicks)
     }
 
     private static func scaleImageAndExtractRGBA(
@@ -500,27 +437,25 @@ enum ScreenRecordingExporter {
         maxHeight: CGFloat = 64
     ) async -> [CGImage] {
         guard totalSeconds > 0, count > 0 else { return [] }
-        return await Task.detached(priority: .utility) {
-            let asset = AVURLAsset(url: fileURL)
-            let generator = AVAssetImageGenerator(asset: asset)
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: maxHeight * 3, height: maxHeight)
-            generator.requestedTimeToleranceBefore = CMTime(seconds: 0.15, preferredTimescale: 600)
-            generator.requestedTimeToleranceAfter = CMTime(seconds: 0.15, preferredTimescale: 600)
+        let asset = AVURLAsset(url: fileURL)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxHeight * 3, height: maxHeight)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.15, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.15, preferredTimescale: 600)
 
-            var images: [CGImage] = []
-            images.reserveCapacity(count)
-            for index in 0..<count {
-                if Task.isCancelled { break }
-                let progress = count == 1 ? 0.0 : Double(index) / Double(count)
-                let seconds = min(max(0, totalSeconds * progress), max(0, totalSeconds - 0.02))
-                let time = CMTime(seconds: seconds, preferredTimescale: 600)
-                if let frame = try? generator.copyCGImage(at: time, actualTime: nil) {
-                    images.append(frame)
-                }
+        var images: [CGImage] = []
+        images.reserveCapacity(count)
+        for index in 0..<count {
+            if Task.isCancelled { break }
+            let progress = count == 1 ? 0.0 : Double(index) / Double(count)
+            let seconds = min(max(0, totalSeconds * progress), max(0, totalSeconds - 0.02))
+            let time = CMTime(seconds: seconds, preferredTimescale: 600)
+            if let frame = try? generator.copyCGImage(at: time, actualTime: nil) {
+                images.append(frame)
             }
-            return images
-        }.value
+        }
+        return images
     }
 
     static func makeTimeRange(for trim: ScreenRecordingTrimRange) -> CMTimeRange {
