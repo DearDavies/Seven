@@ -704,22 +704,54 @@ final class SelectionBubbleTests: XCTestCase {
 
         var caret = CFRange(location: 0, length: 0)
         let caretValue = try XCTUnwrap(AXValueCreate(.cfRange, &caret))
-        let node = AXUIElementCreateSystemWide()
-        let reader = SelectionReader(attribute: { _, name in
-            switch name {
-            case kAXRoleAttribute: return kAXTextAreaRole as CFString
-            case kAXSelectedTextRangeAttribute: return caretValue
-            default: return nil
+        let startMarker: [UInt8] = [1]
+        let endMarker: [UInt8] = [2]
+        let collapsedMarker = AXTextMarkerRangeCreateWithBytes(nil, startMarker, startMarker.count, endMarker, endMarker.count)
+        let textArea = AXUIElementCreateApplication(40)
+        let webArea = AXUIElementCreateApplication(41)
+        let searchField = AXUIElementCreateApplication(42)
+        let reader = SelectionReader(
+            parameterizedAttribute: { _, name, _ in
+                name == "AXLengthForTextMarkerRange" ? NSNumber(value: 0) : nil
+            },
+            attribute: { element, name in
+                if CFEqual(element, textArea) {
+                    switch name {
+                    case kAXRoleAttribute: return kAXTextAreaRole as CFString
+                    case kAXSelectedTextRangeAttribute: return caretValue
+                    case "AXSelectedTextMarkerRange": return collapsedMarker
+                    case kAXParentAttribute: return webArea
+                    default: return nil
+                    }
+                }
+                if CFEqual(element, webArea) {
+                    switch name {
+                    case kAXRoleAttribute: return "AXWebArea" as CFString
+                    case "AXSelectedTextMarkerRange": return collapsedMarker
+                    default: return nil
+                    }
+                }
+                if CFEqual(element, searchField) {
+                    switch name {
+                    case kAXRoleAttribute: return kAXTextFieldRole as CFString
+                    case kAXSelectedTextRangeAttribute: return caretValue
+                    case "AXSelectedTextMarkerRange": return collapsedMarker
+                    default: return nil
+                    }
+                }
+                return nil
             }
-        })
+        )
 
-        // Native text area returns .none; Electron Monaco proxy text area returns .unavailable so compatibility fallback runs.
-        XCTAssertEqual(reader.probeBubbleAccessibility(hit: node, focused: node, treatsEmptyTextAreaAsUnavailable: false), .none)
-        XCTAssertEqual(reader.probeBubbleAccessibility(hit: node, focused: node, treatsEmptyTextAreaAsUnavailable: true), .unavailable)
+        // Native text area with zero-length range & marker returns .none; Electron Monaco proxy text area + ancestor AXWebArea return .unavailable so compatibility fallback runs.
+        XCTAssertEqual(reader.probeBubbleAccessibility(hit: textArea, focused: textArea, treatsEmptyTextAreaAsUnavailable: false), .none)
+        XCTAssertEqual(reader.probeBubbleAccessibility(hit: textArea, focused: textArea, treatsEmptyTextAreaAsUnavailable: true), .unavailable)
+        // Normal single-line text fields inside Monaco hosts still report .none when collapsed.
+        XCTAssertEqual(reader.probeBubbleAccessibility(hit: searchField, focused: searchField, treatsEmptyTextAreaAsUnavailable: true), .none)
 
-        // Hotkey readSelection also falls back to copy for Electron Monaco proxy text areas.
+        // Hotkey readSelection also falls back to copy for Electron Monaco proxy text areas even when both range and text marker report length 0.
         let hotkeyResult = try await reader.readSelection(
-            focused: node,
+            focused: textArea,
             applicationPID: nil,
             treatsEmptyTextAreaAsUnavailable: true
         ) { _ in "Selected in VS Code" }
@@ -754,7 +786,7 @@ final class SelectionBubbleTests: XCTestCase {
         XCTAssertTrue(pasteboard.setString("Original clipboard", forType: .string))
         let bubbleResult = await reader.readBubbleUsingClipboardFallback(
             applicationPID: 1,
-            command: .init(plan: .menuPress, menuItem: node),
+            command: .init(plan: .menuPress, menuItem: textArea),
             waitModifiers: false,
             pasteboard: pasteboard,
             targetIsFrontmost: { true },

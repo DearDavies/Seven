@@ -464,9 +464,10 @@ final class SelectionReader: @unchecked Sendable {
             let marker = attribute(selectedTextMarkerRangeAttribute, from: element)
             let length = marker.flatMap { markerLength(in: element, range: $0) }
             let reportsText = hasReportedTextRange(in: element, primary: range) || (length ?? 0) > 0
-            let isUnreliableCaret = treatsEmptyTextAreaAsUnavailable && role == kAXTextAreaRole
-            let isCaret = !isUnreliableCaret && Self.textInputRoles.contains(role) && range?.length == 0 && marker == nil
-            if depth == 0, !reportsText, isCaret || length == 0 { return .none }
+            let isUnreliableEmptySelection = treatsEmptyTextAreaAsUnavailable
+                && (role == kAXTextAreaRole || role == "AXWebArea")
+            let isCaret = !isUnreliableEmptySelection && Self.textInputRoles.contains(role) && range?.length == 0 && marker == nil
+            if depth == 0, !reportsText, isCaret || (!isUnreliableEmptySelection && length == 0) { return .none }
 
             if (Self.textSelectionRoles.contains(role) || reportsText || marker != nil || role == kAXGroupRole || role == kAXScrollAreaRole),
                (length != 0 || reportsText),
@@ -485,7 +486,7 @@ final class SelectionReader: @unchecked Sendable {
                 ))
             }
             hasTextRange = hasTextRange || reportsText
-            hasCollapsedMarker = hasCollapsedMarker || length == 0
+            hasCollapsedMarker = hasCollapsedMarker || (!isUnreliableEmptySelection && length == 0)
             guard let parent = attribute(kAXParentAttribute, from: element),
                   CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
             element = unsafeBitCast(parent, to: AXUIElement.self)
@@ -848,9 +849,10 @@ final class SelectionReader: @unchecked Sendable {
             let marker = attribute(selectedTextMarkerRangeAttribute, from: candidate.element)
             let markerCount = marker.flatMap { markerLength(in: candidate.element, range: $0) }
             let reportsText = hasReportedTextRange(in: candidate.element, primary: range) || (markerCount ?? 0) > 0
-            let isUnreliableCaret = treatsEmptyTextAreaAsUnavailable && candidate.role == kAXTextAreaRole
-            if candidate.isFocusedLeaf, !reportsText,
-               (!isUnreliableCaret && Self.textInputRoles.contains(candidate.role) && range?.length == 0 && marker == nil) || markerCount == 0 {
+            let isUnreliableEmptySelection = treatsEmptyTextAreaAsUnavailable
+                && (candidate.role == kAXTextAreaRole || candidate.role == "AXWebArea")
+            if candidate.isFocusedLeaf, !reportsText, !isUnreliableEmptySelection,
+               (Self.textInputRoles.contains(candidate.role) && range?.length == 0 && marker == nil) || markerCount == 0 {
                 return .none
             }
             let canQuerySelectedText = Self.textSelectionRoles.contains(candidate.role)
