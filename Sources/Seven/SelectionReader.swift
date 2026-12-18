@@ -133,15 +133,17 @@ enum SelectionTextDecoder {
 
     private static func parseEmptySelectionFlag(fromJSON data: Data) -> Bool? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        if let flag = object["isFromEmptySelection"] as? Bool { return flag }
-        return false
+        guard let raw = object["isFromEmptySelection"] else { return false }
+        let ref = raw as AnyObject
+        guard CFGetTypeID(ref) == CFBooleanGetTypeID(), let flag = raw as? Bool else { return nil }
+        return flag
     }
 
     /// Parses Chromium's `Pickle` layout for `org.chromium.web-custom-data`: uint32 payloadSize, uint32 pairCount, then 4-byte aligned UTF-16LE (key, value) pairs.
     static func chromiumCustomDataEntry(forKey targetKey: String, in data: Data) -> ChromiumCustomDataLookup {
         guard data.count >= 8, data.count <= maximumChromiumCustomDataBytes else { return .unverifiable }
-        func readUInt32(at offset: Int) -> UInt32? {
-            guard offset >= 0, offset + 4 <= data.count else { return nil }
+        func readUInt32(at offset: Int, limit: Int) -> UInt32? {
+            guard offset >= 0, limit <= data.count, limit - offset >= 4 else { return nil }
             let base = data.startIndex + offset
             return UInt32(data[base])
                 | (UInt32(data[base + 1]) << 8)
@@ -149,32 +151,36 @@ enum SelectionTextDecoder {
                 | (UInt32(data[base + 3]) << 24)
         }
         func readUTF16String(offset: inout Int, limit: Int) -> String? {
-            guard let charCount = readUInt32(at: offset) else { return nil }
+            guard let charCount = readUInt32(at: offset, limit: limit) else { return nil }
             offset += 4
-            let maxChars = UInt32((limit - offset) / 2)
-            guard charCount <= maxChars else { return nil }
+            let remainingBytes = limit - offset
+            guard remainingBytes >= 0, Int(charCount) <= remainingBytes / 2 else { return nil }
             let byteCount = Int(charCount) * 2
             let padded = (byteCount + 3) & ~3
-            guard offset + padded <= limit else { return nil }
+            guard padded <= remainingBytes else { return nil }
             let slice = data[(data.startIndex + offset)..<(data.startIndex + offset + byteCount)]
             offset += padded
             return String(data: slice, encoding: .utf16LittleEndian)
         }
 
-        guard let payloadSize = readUInt32(at: 0),
-              Int(payloadSize) <= data.count - 4,
-              let pairCount = readUInt32(at: 4),
-              pairCount <= maximumChromiumCustomDataPairs else { return .unverifiable }
+        guard let payloadSize = readUInt32(at: 0, limit: data.count),
+              payloadSize >= 4,
+              Int(payloadSize) <= data.count - 4 else { return .unverifiable }
         let limit = 4 + Int(payloadSize)
+        guard let pairCount = readUInt32(at: 4, limit: limit),
+              pairCount <= maximumChromiumCustomDataPairs else { return .unverifiable }
         var offset = 8
+        var matchedValue: String?
         for _ in 0..<pairCount {
             guard offset < limit,
                   let key = readUTF16String(offset: &offset, limit: limit),
                   let value = readUTF16String(offset: &offset, limit: limit),
                   offset <= limit else { return .unverifiable }
-            if key == targetKey { return .found(value) }
+            if key == targetKey, matchedValue == nil {
+                matchedValue = value
+            }
         }
-        return .notFound
+        return matchedValue.map(ChromiumCustomDataLookup.found) ?? .notFound
     }
 
     static func normalized(_ value: String) -> String? {
@@ -270,36 +276,37 @@ struct PasteboardSnapshot {
         NSPasteboard.PasteboardType("NSFilenamesPboardType"): .fileURL
     ]
 
-    /// Strict lossless capture for automated fallback: returns nil if any type cannot be read, any non-equivalent type cannot be written back, or total bytes exceed `maxBytes`.
+    /// Strict lossless capture for automated fallback: reads types lazily and aborts immediately if any type cannot be read, any non-equivalent type cannot be written back, or total bytes exceed `maxBytes`.
     static func capture(from pasteboard: NSPasteboard, maxBytes: Int) -> PasteboardSnapshot? {
         guard let sourceItems = pasteboard.pasteboardItems, !sourceItems.isEmpty else {
             return PasteboardSnapshot(items: [])
         }
-        let entries = sourceItems.map { item in
-            item.types.map { type in (type, item.data(forType: type)) }
+        let lazyItems = sourceItems.map { item in
+            item.types.map { type in (type, { item.data(forType: type) }) }
         }
-        return capture(rawItems: entries, maxBytes: maxBytes)
+        return capture(lazyItems: lazyItems, maxBytes: maxBytes)
     }
 
-    static func capture(rawItems: [[(NSPasteboard.PasteboardType, Data?)]], maxBytes: Int) -> PasteboardSnapshot? {
+    static func capture(lazyItems: [[(NSPasteboard.PasteboardType, () -> Data?)]], maxBytes: Int) -> PasteboardSnapshot? {
         var totalBytes = 0
         var items: [Item] = []
-        for rawEntries in rawItems {
+        for lazyEntries in lazyItems {
             let probeItem = NSPasteboardItem()
             var values: [(NSPasteboard.PasteboardType, Data)] = []
             var writableByType: [NSPasteboard.PasteboardType: Data] = [:]
             var unwritable: [(NSPasteboard.PasteboardType, Data)] = []
             var hadNonTransientType = false
-            for (type, maybeData) in rawEntries {
+            for (type, readData) in lazyEntries {
                 if type == transientType || type == autoGeneratedType { continue }
                 hadNonTransientType = true
-                guard let data = maybeData else { return nil }
+                guard let data = readData() else { return nil }
                 if probeItem.setData(data, forType: type) {
                     if totalBytes + data.count > maxBytes { return nil }
                     totalBytes += data.count
                     values.append((type, data))
                     writableByType[type] = data
                 } else {
+                    guard legacyAliasCanonicalTypes[type] != nil, data.count <= maxBytes else { return nil }
                     unwritable.append((type, data))
                 }
             }

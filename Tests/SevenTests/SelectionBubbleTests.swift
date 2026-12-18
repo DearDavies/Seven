@@ -635,21 +635,29 @@ final class SelectionBubbleTests: XCTestCase {
         let uniqueCustomFlavor = NSPasteboard.PasteboardType("CustomNonUTIFlavor")
         let legacyStringAlias = NSPasteboard.PasteboardType("NSStringPboardType")
         let utf8Data = Data("Original clipboard text".utf8)
-        XCTAssertNil(PasteboardSnapshot.capture(rawItems: [[
-            (.string, utf8Data),
-            (uniqueCustomFlavor, Data("unique-binary-payload".utf8))
+        XCTAssertNil(PasteboardSnapshot.capture(lazyItems: [[
+            (.string, { utf8Data }),
+            (uniqueCustomFlavor, { Data("unique-binary-payload".utf8) })
         ]], maxBytes: 1024))
         // A known legacy alias with mismatched bytes is also rejected.
-        XCTAssertNil(PasteboardSnapshot.capture(rawItems: [[
-            (.string, utf8Data),
-            (legacyStringAlias, Data("different-bytes".utf8))
+        XCTAssertNil(PasteboardSnapshot.capture(lazyItems: [[
+            (.string, { utf8Data }),
+            (legacyStringAlias, { Data("different-bytes".utf8) })
         ]], maxBytes: 1024))
         // Only a known legacy alias whose canonical UTI is present, writable, and byte-identical is safely skipped.
-        let strictAliasCapture = PasteboardSnapshot.capture(rawItems: [[
-            (.string, utf8Data),
-            (legacyStringAlias, utf8Data)
+        let strictAliasCapture = PasteboardSnapshot.capture(lazyItems: [[
+            (.string, { utf8Data }),
+            (legacyStringAlias, { utf8Data })
         ]], maxBytes: 1024)
         XCTAssertEqual(strictAliasCapture?.items.first?.values.map(\.0), [.string])
+
+        // Exceeding maxBytes on an earlier item stops immediately without reading later items' lazy data.
+        var readSecondItem = false
+        XCTAssertNil(PasteboardSnapshot.capture(lazyItems: [
+            [(.png, { Data(repeating: 1, count: 200) })],
+            [(.tiff, { readSecondItem = true; return Data(repeating: 2, count: 64) })]
+        ], maxBytes: 128))
+        XCTAssertFalse(readSecondItem)
     }
 
     func testBubbleAccessibilityReadsPDFGroupAndFallbackLineHitsWhileBlockingChrome() {
@@ -855,9 +863,44 @@ final class SelectionBubbleTests: XCTestCase {
             .unverifiable
         )
 
+        // Truncated key header (payloadSize=5, pairCount=1, total 12 bytes) and truncated value header must return .unverifiable without trapping.
+        let truncatedKeyHeader = Data([5, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])
+        XCTAssertEqual(
+            SelectionTextDecoder.chromiumCustomDataEntry(forKey: "vscode-editor-data", in: truncatedKeyHeader),
+            .unverifiable
+        )
+        // Payload declares 1 pair, key is empty (4 bytes of charCount=0), value header has only 2 bytes left inside payloadSize=10.
+        let truncatedValueHeader = Data([10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        XCTAssertEqual(
+            SelectionTextDecoder.chromiumCustomDataEntry(forKey: "vscode-editor-data", in: truncatedValueHeader),
+            .unverifiable
+        )
+        // Valid matching first pair followed by a corrupt second pair must still return .unverifiable.
+        var trailingCorruptPickle = makeChromiumCustomDataPickle([
+            ("vscode-editor-data", #"{"version":1,"isFromEmptySelection":false}"#),
+            ("other", "ok")
+        ])
+        trailingCorruptPickle.removeLast(2)
+        XCTAssertEqual(
+            SelectionTextDecoder.chromiumCustomDataEntry(forKey: "vscode-editor-data", in: trailingCorruptPickle),
+            .unverifiable
+        )
+
         let pasteboard = NSPasteboard(name: .init("SevenTests.\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         let customDataType = NSPasteboard.PasteboardType("org.chromium.web-custom-data")
+
+        // Wrong-typed isFromEmptySelection (string instead of Bool) must be treated as .unverifiable, never .realSelection.
+        let wrongTypeFlagPickle = makeChromiumCustomDataPickle([
+            ("vscode-editor-data", #"{"version":1,"isFromEmptySelection":"true"}"#)
+        ])
+        pasteboard.clearContents()
+        let wrongTypeItem = NSPasteboardItem()
+        XCTAssertTrue(wrongTypeItem.setString("Some line", forType: .string))
+        XCTAssertTrue(wrongTypeItem.setData(wrongTypeFlagPickle, forType: customDataType))
+        XCTAssertTrue(pasteboard.writeObjects([wrongTypeItem]))
+        XCTAssertEqual(SelectionTextDecoder.editorCopyMetadata(in: pasteboard), .unverifiable)
+        XCTAssertTrue(SelectionTextDecoder.shouldRejectEditorCopy(pasteboard, rejectUnverifiable: true))
 
         // Real selection containing literal text `"isFromEmptySelection":true` is accepted when metadata says false.
         pasteboard.clearContents()
