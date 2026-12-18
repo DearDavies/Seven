@@ -154,7 +154,7 @@ final class SelectionBubbleController {
                 bundleID: app.bundleIdentifier,
                 appName: app.localizedName,
                 clickCount: event.clickCount,
-                pasteboardCount: NSPasteboard.general.changeCount,
+                pasteboardCount: preferences.allowsClipboardFallback ? NSPasteboard.general.changeCount : 0,
                 modifiers: event.modifierFlags
             )
             mouseDown = start
@@ -226,34 +226,26 @@ final class SelectionBubbleController {
                 let prior = await priorTask.value
                 guard prior.ax != .blocked else { return }
 
-                // 1) Pure Accessibility path (plus zero-keystroke Copy-on-Select pasteboard awareness).
+                // 1) Pure Accessibility path (never reads the pasteboard here).
                 let delays: [Duration] = clicks == 2
                     ? [.milliseconds(65), .milliseconds(95)]
                     : [.milliseconds(30), .milliseconds(90)]
                 for delay in delays {
                     do { try await Task.sleep(for: delay) } catch { return }
-                    guard let app = self.activeSourceApp(expectedPID: start.pid, allowOptionHeld: allowOption) else { return }
+                    guard self.activeSourceApp(expectedPID: start.pid, allowOptionHeld: allowOption) != nil else { return }
 
-                    if NSPasteboard.general.changeCount != start.pasteboardCount,
-                       !SelectionTextDecoder.containsFilePayload(.general),
-                       let copied = SelectionTextDecoder.text(from: .general),
-                       SelectionBubblePolicy.isValidSelectionText(copied) {
-                        self.presentBadge(
-                            SelectedText(text: copied, appKitBounds: nil, route: .copy),
-                            anchor: anchor,
-                            app: app
+                    let (result, afterFrame) = await Self.runDetachedCancellable {
+                        (
+                            reader.probeBubbleAccessibility(
+                                applicationPID: start.pid,
+                                at: quartzPoint,
+                                isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole
+                            ),
+                            reader.focusedWindowFrame(applicationPID: start.pid)
                         )
-                        return
                     }
-
-                    let result = await Task.detached(priority: .userInitiated) {
-                        reader.probeBubbleAccessibility(
-                            applicationPID: start.pid,
-                            at: quartzPoint,
-                            isIgnoredChromeRole: SelectionBubblePolicy.isIgnoredChromeRole
-                        )
-                    }.value
                     guard let app = self.activeSourceApp(expectedPID: start.pid, allowOptionHeld: allowOption) else { return }
+                    guard !SelectionBubblePolicy.didWindowGeometryChange(before: prior.windowFrame, after: afterFrame) else { return }
 
                     switch result {
                     case .blocked, .none:
@@ -261,7 +253,7 @@ final class SelectionBubbleController {
                     case .text(let selection):
                         let changedFromPrior: Bool
                         if case .text(let priorSelection) = prior.ax {
-                            changedFromPrior = selection.text != priorSelection.text
+                            changedFromPrior = SelectionBubblePolicy.selectionChanged(current: selection, prior: priorSelection)
                         } else {
                             changedFromPrior = true
                         }
@@ -274,21 +266,40 @@ final class SelectionBubbleController {
                     }
                 }
 
-                // 2) Optional controlled clipboard fallback for apps that do not expose AX selected text.
+                // 2) Optional clipboard fallback (strictly skipped when disabled).
                 guard self.preferences.allowsClipboardFallback,
                       SelectionBubblePolicy.allowsClipboardFallback(forBundleID: start.bundleID),
-                      clicks >= 2 || isShiftClick || dragDistance >= SelectionBubblePolicy.minimumClipboardFallbackDragDistance,
+                      let app = self.activeSourceApp(expectedPID: start.pid, allowOptionHeld: allowOption) else { return }
+
+                let afterFrame = await Self.runDetachedCancellable {
+                    reader.focusedWindowFrame(applicationPID: start.pid)
+                }
+                guard !Task.isCancelled,
+                      !SelectionBubblePolicy.didWindowGeometryChange(before: prior.windowFrame, after: afterFrame),
                       self.activeSourceApp(expectedPID: start.pid, allowOptionHeld: allowOption) != nil else { return }
 
-                let (afterFrame, menuProbe, role) = await Task.detached(priority: .userInitiated) {
+                // Zero-keystroke Copy-on-Select support strictly for terminals/editors after AX returns unavailable.
+                if NSPasteboard.general.changeCount != start.pasteboardCount,
+                   let copied = SelectionBubblePolicy.copyOnSelectText(
+                       allowsClipboardFallback: self.preferences.allowsClipboardFallback,
+                       bundleID: start.bundleID,
+                       pasteboard: .general
+                   ) {
+                    self.presentBadge(
+                        SelectedText(text: copied, appKitBounds: nil, route: .copy),
+                        anchor: anchor,
+                        app: app
+                    )
+                    return
+                }
+
+                let (menuProbe, role) = await Self.runDetachedCancellable {
                     (
-                        reader.focusedWindowFrame(applicationPID: start.pid),
                         reader.probeCopyMenuItem(applicationPID: start.pid),
                         reader.elementRole(applicationPID: start.pid, at: quartzPoint)
                     )
-                }.value
-                guard !Task.isCancelled,
-                      !SelectionBubblePolicy.didWindowGeometryChange(before: prior.windowFrame, after: afterFrame) else { return }
+                }
+                guard !Task.isCancelled else { return }
 
                 let allowsKeystroke = SelectionBubblePolicy.allowsSyntheticCopyKey(bundleID: start.bundleID, targetRole: role)
                 let plan = SelectionBubblePolicy.clipboardCommandPlan(menu: menuProbe.availability, allowsKeystroke: allowsKeystroke)
@@ -365,7 +376,9 @@ final class SelectionBubbleController {
 
     private func installDismissMonitors() {
         if dismissGlobalMonitor == nil {
-            dismissGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.rightMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
+            dismissGlobalMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]
+            ) { [weak self] event in
                 if event.type == .keyDown, SelectionReader.isSynthetic(event) { return }
                 MainActor.assumeIsolated {
                     guard let self, !self.badgePanel.isContextMenuOpen else { return }
@@ -374,10 +387,13 @@ final class SelectionBubbleController {
             }
         }
         if dismissLocalMonitor == nil {
-            dismissLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+            dismissLocalMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]
+            ) { [weak self] event in
                 MainActor.assumeIsolated {
                     guard let self, !self.badgePanel.isContextMenuOpen else { return }
-                    if !self.badgePanel.containsWindow(event.window) {
+                    if event.type == .scrollWheel || event.type == .otherMouseDown || event.type == .keyDown
+                        || !self.badgePanel.containsWindow(event.window) {
                         self.dismissImmediate()
                     }
                 }
@@ -433,6 +449,17 @@ final class SelectionBubbleController {
     private func isPointerOverBadge(_ appKitPoint: NSPoint) -> Bool {
         guard let badgeNumber = badgePanel.windowNumber, badgePanel.isVisible else { return false }
         return NSWindow.windowNumber(at: appKitPoint, belowWindowWithWindowNumber: 0) == badgeNumber
+    }
+
+    private static func runDetachedCancellable<T: Sendable>(
+        _ operation: @escaping @Sendable () -> T
+    ) async -> T {
+        let task = Task.detached(priority: .userInitiated, operation: operation)
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     private static func windowOwnerPID(at appKitPoint: NSPoint) -> pid_t? {
