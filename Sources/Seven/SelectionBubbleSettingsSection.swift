@@ -10,8 +10,7 @@ struct SelectionBubbleSettingsSection: View {
         SettingsGroup(L10n.text("selectionBubble.group")) {
             SettingsToggleRow(
                 L10n.text("selectionBubble.enable"),
-                isOn: $preferences.isEnabled,
-                explanation: L10n.text("selectionBubble.enableDescription")
+                isOn: $preferences.isEnabled
             )
             .onChange(of: preferences.isEnabled) { _, enabled in
                 if enabled && !SelectionReader.isAccessibilityTrusted {
@@ -31,6 +30,7 @@ struct SelectionBubbleSettingsSection: View {
                 isOn: $preferences.allowsClipboardFallback,
                 explanation: L10n.text("selectionBubble.clipboardFallbackDescription")
             )
+            .help(L10n.text("selectionBubble.clipboardFallbackHelp"))
             SelectionBubbleExcludedAppsRow(preferences: preferences)
         }
     }
@@ -72,12 +72,8 @@ private struct SelectionBubbleExcludedAppsRow: View {
             .accessibilityValue(Text(names))
             .help(names.isEmpty ? title : names)
         } label: {
-            VStack(alignment: .leading, spacing: Design.Space.xs) {
-                Text(L10n.text("selectionBubble.excludedApps"))
-                    .font(Design.Settings.rowFont)
-                SettingsNote(text: L10n.text("selectionBubble.excludedAppsDescription"), multiline: true)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(L10n.text("selectionBubble.excludedApps"))
+                .font(Design.Settings.rowFont)
         }
         .sheet(isPresented: $choosingApps) {
             SelectionBubbleExcludedAppsPicker(preferences: preferences)

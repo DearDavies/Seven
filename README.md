@@ -35,7 +35,7 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
 
 ### Translate and rewrite across apps
 
-- **Selection, input, and screenshot translation** — Highlight text in any app using a shortcut or an optional floating selection icon (click or hover to translate, with clipboard compatibility fallback and per-app exclusions), open the input panel, or capture text from images and subtitles, with automatic switching between your two preferred languages.
+- **Selection, input, and screenshot translation** — Highlight text in any app using a shortcut or optional Mouse Selection (shows a translate icon on selection with click or hover trigger, clipboard compatibility mode, and disabled apps), open the input panel, or capture text from images and subtitles, with automatic switching between your two preferred languages.
 - **Translate in place** — Select a region directly or start from the screenshot toolbar to overlay translations back onto the image; switch between original and translated views, then copy, save, or keep editing.
 - **Translate & Replace** — Select text in a chat or editor field and replace it in place, so you can draft in your native language and send in another.
 - **Multiple services, AI prompts, and history** — Built-in Apple Translation, Youdao, Google, and a downloadable offline English–Chinese dictionary, plus OpenAI, Claude, Gemini, DeepSeek, or compatible endpoints with custom prompts, Markdown rendering, read-aloud, and JSON/Markdown export.
