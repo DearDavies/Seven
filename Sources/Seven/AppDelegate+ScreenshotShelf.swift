@@ -45,7 +45,11 @@ extension AppDelegate {
                 editImage: { [weak self] image in self?.editScreenshotFromShelf(image) },
                 recognizeImage: { [weak self] image in self?.showScreenshotOCR(image) },
                 translateImage: { [weak self] image in self?.editScreenshotFromShelf(image, translate: true) },
-                didDismiss: { [weak self] in self?.screenshotShelfEdgeWatcher.suppressReopen() }
+                didDismiss: { [weak self] in self?.screenshotShelfEdgeWatcher.suppressReopen() },
+                didFinishDismiss: { [weak self] in
+                    guard let self, let panel = self.screenshotShelfPanel, !panel.isPresented, !panel.isVisible else { return }
+                    self.screenshotShelfPanel = nil
+                }
             )
         }
         screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.position, fromEdge: fromEdge)

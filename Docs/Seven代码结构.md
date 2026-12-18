@@ -2,7 +2,7 @@
 
 ## 启动与装配
 
-[App.swift](../Sources/Seven/App.swift) 是装配根。正式主包在读取首次使用状态前，将旧偏好域复制到空的新域。随后创建 AppDelegate，装配菜单、快捷键与窗口控制器。翻译浮窗在首次显示时建立；设置与历史窗口在首次访问时加载 SwiftUI 视图，关闭后可复用。首次引导与图片、外部命令冷启动的优先级见[设置与服务草稿](modules/设置与服务草稿.md)。
+[App.swift](../Sources/Seven/App.swift) 是装配根。正式主包在读取首次使用状态前，将旧偏好域复制到空的新域。随后创建 AppDelegate，装配菜单与快捷键。翻译模型、翻译浮窗、设置与历史窗口控制器均按需延迟创建；设置与历史窗口在关闭后卸载 SwiftUI 视图树并保留窗口复用，截图历史栏收起后释放面板。首次引导与图片、外部命令冷启动的优先级见[设置与服务草稿](modules/设置与服务草稿.md)。
 
 [ExternalCommand](../Sources/Seven/ExternalCommand.swift) 定义外部动作并独立解析包内注册的 URL scheme。[AppDelegate+ExternalCommands](../Sources/Seven/AppDelegate+ExternalCommands.swift) 在主 actor 将已验证的命令交给现有交互入口。无效 URL 静默忽略，动作和参数的公开约定见 [README](../README.zh-CN.md)。
 

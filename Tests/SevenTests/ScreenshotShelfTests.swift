@@ -702,7 +702,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(app.screenshotShelfEdgeWatcher.isMonitoring)
 
         prefs.isEnabled = false
-        XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true, "Turning it off closes an open shelf.")
+        XCTAssertNil(app.screenshotShelfPanel, "Turning it off closes and releases the shelf panel.")
         XCTAssertFalse(app.screenshotShelfHotKey.isRegistered)
         XCTAssertFalse(app.screenshotShelfEdgeWatcher.isMonitoring, "No pointer monitor runs for a feature that is off.")
         app.toggleScreenshotShelf()

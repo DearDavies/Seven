@@ -30,6 +30,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let translateImage: (NSImage) -> Void
     private let revealFile: (URL) -> Void
     private let didDismiss: () -> Void
+    private let didFinishDismiss: () -> Void
     private let surface = ScreenshotShelfSurface()
     /// Clips the bar so it slides out from, and back into, the edge it is attached to.
     private let drawer = NSView()
@@ -84,7 +85,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          pinImage: @escaping (NSImage) -> Void, editImage: @escaping (NSImage) -> Void = { _ in },
          recognizeImage: @escaping (NSImage) -> Void = { _ in }, translateImage: @escaping (NSImage) -> Void = { _ in },
          revealFile: @escaping (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
-         didDismiss: @escaping () -> Void) {
+         didDismiss: @escaping () -> Void,
+         didFinishDismiss: @escaping () -> Void = {}) {
         self.store = store
         self.copyImage = copyImage ?? { ScreenshotPasteboard.copy($0) }
         self.pinImage = pinImage
@@ -93,6 +95,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         self.translateImage = translateImage
         self.revealFile = revealFile
         self.didDismiss = didDismiss
+        self.didFinishDismiss = didFinishDismiss
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         isFloatingPanel = true
@@ -200,6 +203,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             self.restDrawer()
             self.reload([])
             if restore, windowToRestore?.isVisible == true { windowToRestore?.makeKey() }
+            self.didFinishDismiss()
         }
         if animated, animationsEnabled, !Design.Motion.reduced, isVisible {
             animateOut(completion: finish)

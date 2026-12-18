@@ -106,6 +106,7 @@ extension AppDelegate {
         cancelSelectionWork()
         model.cancel()
         let generation = selectionGate.begin()
+        let selectionReader = self.selectionReader
         selectionTask = Task { [weak self, selectionReader] in
             guard let self else { return }
             do {

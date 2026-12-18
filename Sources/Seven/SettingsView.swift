@@ -169,6 +169,7 @@ struct SettingsView: View {
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
     let onMenuBarVisibilityChange: (Bool) -> Void
     let onMenuBarIconChange: (MenuBarIcon) -> Void
+    var presentation = SettingsWindowPresentation()
 
     @ObservedObject var interfaceLanguage = InterfaceLanguageState.shared
     @State private var selection: SettingsSection = .translation
@@ -255,7 +256,11 @@ struct SettingsView: View {
     var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers + [screenshotShelfHotKey].compactMap { $0 } }
 
     /// The settings window hosts this in `ChromeHostingView`, which supplies the chrome-scoped theme.
-    var body: some View { navigation }
+    var body: some View {
+        if presentation.isOpen {
+            navigation
+        }
+    }
 
     private var navigation: some View {
         splitNavigation

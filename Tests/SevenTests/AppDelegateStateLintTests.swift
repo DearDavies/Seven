@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import Seven
 
 /// Shared state across AppDelegate extension files; other sources must access it through composition root action entry points.
 final class AppDelegateStateLintTests: XCTestCase {
@@ -72,6 +73,16 @@ final class AppDelegateStateLintTests: XCTestCase {
         let launch = code[start.lowerBound..<end.lowerBound]
         XCTAssertFalse(launch.contains("setupTranslationPanel("))
         XCTAssertFalse(launch.contains("showPanel("))
+        XCTAssertFalse(launch.contains("setupAuxiliaryWindows("))
+        XCTAssertFalse(launch.contains("connectModelActions("))
+    }
+
+    @MainActor
+    func testAppDelegateDefersModelAndAuxiliaryWindowControllersUntilAccessed() {
+        let delegate = AppDelegate()
+        XCTAssertNil(delegate.modelStorage)
+        XCTAssertNil(delegate.settingsWindowControllerStorage)
+        XCTAssertNil(delegate.historyWindowControllerStorage)
     }
 
     func testStateGuardRejectsExternalWritesAndAllowsOtherTypesOwnState() throws {

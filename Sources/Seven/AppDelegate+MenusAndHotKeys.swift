@@ -126,12 +126,12 @@ extension AppDelegate {
         screenshotShelfPanel?.refreshLanguage()
         setupMenu()
         refreshStatusMenu()
-        model.refreshServicePresentation()
-        if settingsWindowController.isWindowLoaded {
-            settingsWindowController.window?.title = L10n.text("sevenSettings")
+        modelStorage?.refreshServicePresentation()
+        if let settings = settingsWindowControllerStorage, settings.isWindowLoaded {
+            settings.window?.title = L10n.text("sevenSettings")
         }
-        if historyWindowController.isWindowLoaded {
-            historyWindowController.window?.title = L10n.text("history.title")
+        if let history = historyWindowControllerStorage, history.isWindowLoaded {
+            history.window?.title = L10n.text("history.title")
         }
         onboardingWindowController?.refreshInterfaceLanguage()
         (panel?.contentViewController as? AppKitTranslationViewController)?.refreshInterfaceLanguage()
@@ -183,12 +183,12 @@ extension AppDelegate {
 
     private func presentSettings(section: SettingsSection? = nil) {
         inputReplacement.cancel()
-        if !model.pinned { panel?.dismiss() }
+        if modelStorage?.pinned != true { panel?.dismiss() }
         settingsWindowController.show(section: section)
     }
     @objc func showHistory() {
         inputReplacement.cancel()
-        if !model.pinned { panel?.dismiss() }
+        if modelStorage?.pinned != true { panel?.dismiss() }
         historyWindowController.show()
     }
 
