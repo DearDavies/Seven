@@ -755,7 +755,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         alert.beginSheetModal(for: self) { [weak self] response in
             guard let self else { return }
             self.showingConfirmation = false
-            if response == .alertFirstButtonReturn, !self.store.clear() { self.presentDeleteFailure() }
+            guard response == .alertFirstButtonReturn else { return }
+            // An emptied shelf has nothing left to show, so it closes instead of showing the empty state.
+            if self.store.clear() { self.dismiss(animated: true) } else { self.presentDeleteFailure() }
         }
     }
 

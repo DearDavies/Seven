@@ -1363,6 +1363,14 @@ final class ScreenshotShelfTests: XCTestCase {
         panel.endSheet(sheet, returnCode: .alertSecondButtonReturn)
         await Task.yield()
         XCTAssertEqual(store.entries.map(\.id), [ids[1]])
+        XCTAssertTrue(panel.isPresented, "Cancelling leaves the shelf open.")
+
+        trash.performClick(nil)
+        sheet = try XCTUnwrap(panel.attachedSheet)
+        panel.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        await Task.yield()
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertFalse(panel.isPresented, "Clearing closes the shelf rather than showing it empty.")
     }
 
     func testKeepOpenHoldsTheShelfAfterLeavingAndCopying() async throws {
