@@ -895,7 +895,7 @@
 "history.open" = "Abrir historial";
 "settings.menuBar" = "Barra de menús";
 "settings.video" = "Vídeo";
-"settings.videoPlaceholder" = "Aún no disponible. En el futuro, las grabaciones aparecerán junto a las capturas en el historial.";
+"settings.videoPlaceholder" = "Aún no disponible. Más adelante podrás ver aquí las capturas y los vídeos grabados juntos.";
 "settings.recordingSound" = "Reproducir sonido al terminar la grabación";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "OCR de pantalla";

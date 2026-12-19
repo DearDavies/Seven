@@ -42,7 +42,7 @@ extension SettingsView {
                 }
             }
             SettingsGroup(L10n.text("save")) {
-                saveLocationRows(location: $screenshotSaveLocation, folder: $screenshotSaveFolder)
+                SaveLocationRows(location: $screenshotSaveLocation, folder: $screenshotSaveFolder)
                 SettingsPickerRow(L10n.text("saveFormat"),selection:$screenshotSaveFormat,explanation:L10n.text("capture.saveFormatHint")) {ForEach(ScreenshotSaveFormat.available){Text($0.title).tag($0)}}
             }
         }
@@ -87,7 +87,7 @@ extension SettingsView {
                 SettingsToggleRow(L10n.text("settings.recordingSound"), isOn: $recordingSound)
             }
             SettingsGroup(L10n.text("screenRecording.exportGroup")) {
-                saveLocationRows(location: $recordingLocation, folder: $recordingFolder)
+                SaveLocationRows(location: $recordingLocation, folder: $recordingFolder)
                 SettingsPickerRow(L10n.text("screenRecording.mp4Quality"), selection: $screenRecordingMP4Quality) {
                     ForEach(ScreenRecordingMP4Quality.allCases) { tier in
                         Text(tier.title).tag(tier)
@@ -105,30 +105,6 @@ extension SettingsView {
                 }
             }
         }
-    }
-
-    @ViewBuilder private func saveLocationRows(location: Binding<ScreenshotSaveLocation>, folder: Binding<String>) -> some View {
-        let choice = Binding(get: { location.wrappedValue }, set: { value in
-            if value != .folder || chooseSaveFolder(folder) { location.wrappedValue = value }
-        })
-        SettingsPickerRow(L10n.text("saveLocation"), selection: choice) {
-            ForEach(ScreenshotSaveLocation.allCases) { Text($0.title).tag($0) }
-        }
-        if location.wrappedValue == .folder {
-            SettingsFolderRow(path: folder.wrappedValue) { _ = chooseSaveFolder(folder) }
-        }
-    }
-
-    private func chooseSaveFolder(_ folder: Binding<String>) -> Bool {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = true
-        if !folder.wrappedValue.isEmpty { panel.directoryURL = URL(filePath: folder.wrappedValue, directoryHint: .isDirectory) }
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
-        folder.wrappedValue = url.fileSystemPath
-        return true
     }
 
     var deliveryPane: some View {
@@ -240,5 +216,36 @@ extension SettingsView {
         case .development: return L10n.text("about.crashReportsDevelopmentUnavailable")
         case .unconfigured: return L10n.text("about.crashReportsUnconfigured")
         }
+    }
+}
+
+/// Screenshot and recording save rows share layout but keep their own stored location and folder.
+private struct SaveLocationRows: View {
+    @Binding var location: ScreenshotSaveLocation
+    @Binding var folder: String
+
+    var body: some View {
+        SettingsPickerRow(L10n.text("saveLocation"), selection: $location) {
+            ForEach(ScreenshotSaveLocation.allCases) { Text($0.title).tag($0) }
+        }
+        // Write the previous choice back on cancel so the native menu never keeps showing an unsaved option.
+        .onChange(of: location) { oldValue, newValue in
+            if newValue == .folder, !chooseFolder() { location = oldValue }
+        }
+        if location == .folder {
+            SettingsFolderRow(path: folder) { _ = chooseFolder() }
+        }
+    }
+
+    private func chooseFolder() -> Bool {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        if !folder.isEmpty { panel.directoryURL = URL(filePath: folder, directoryHint: .isDirectory) }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        folder = url.fileSystemPath
+        return true
     }
 }

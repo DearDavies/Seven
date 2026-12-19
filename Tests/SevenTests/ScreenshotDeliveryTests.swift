@@ -100,9 +100,13 @@ import XCTest
         update()
         XCTAssertTrue(preferences.allowedBundleIDs.isEmpty)
         XCTAssertFalse(try button("capture.deliver.remove").isEnabled)
+        preferences.allow(["example.chat"])
+        update()
         preferences.isEnabled = false
         update()
         XCTAssertFalse(try button("capture.deliver.addApps").isEnabled)
+        let disabledTable = try XCTUnwrap(screenshotDescendants(of: host).compactMap { $0 as? NSTableView }.first)
+        XCTAssertFalse(disabledTable.isEnabled, "A disabled list must not take keyboard selection either")
     }
 
     func testDestinationListOnlyScrollsWhenApplicationsOverflow() throws {

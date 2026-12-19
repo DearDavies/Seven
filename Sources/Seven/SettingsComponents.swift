@@ -1311,6 +1311,7 @@ struct SettingsSecondaryItem {
 
 struct SettingsSecondaryList: NSViewRepresentable {
     @Environment(\.theme) private var theme
+    @Environment(\.isEnabled) private var isEnabled
     let items: [SettingsSecondaryItem]
     @Binding var selection: String?
     var toggle: ((String, Bool) -> Void)? = nil
@@ -1344,6 +1345,8 @@ struct SettingsSecondaryList: NSViewRepresentable {
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let table = scroll.documentView as? NSTableView else { return }
+        // A disabled list must also refuse keyboard selection, not only pointer clicks.
+        table.isEnabled = isEnabled
         if compact { table.tableColumns.first?.width = scroll.contentSize.width }
         let coordinator = context.coordinator
         let old = coordinator.parent.items

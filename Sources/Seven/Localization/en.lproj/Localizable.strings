@@ -895,7 +895,7 @@
 "history.open" = "Open History";
 "settings.menuBar" = "Menu Bar";
 "settings.video" = "Video";
-"settings.videoPlaceholder" = "Coming later. Recordings will appear alongside screenshots in history.";
+"settings.videoPlaceholder" = "Coming later. You will be able to view screenshots and recorded videos together here.";
 "settings.recordingSound" = "Play Sound After Recording";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "Screen OCR";

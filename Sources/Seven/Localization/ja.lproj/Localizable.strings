@@ -895,7 +895,7 @@
 "history.open" = "履歴を開く";
 "settings.menuBar" = "メニューバー";
 "settings.video" = "ビデオ";
-"settings.videoPlaceholder" = "現在は利用できません。今後、履歴にスクリーンショットと収録したビデオが一緒に表示されます。";
+"settings.videoPlaceholder" = "現在は利用できません。今後、ここでスクリーンショットと収録したビデオをまとめて確認できるようになります。";
 "settings.recordingSound" = "収録成功時に音を鳴らす";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "画面 OCR";

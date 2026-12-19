@@ -895,7 +895,7 @@
 "history.open" = "기록 열기";
 "settings.menuBar" = "메뉴 막대";
 "settings.video" = "동영상";
-"settings.videoPlaceholder" = "아직 지원되지 않습니다. 추후 기록에서 스크린샷과 녹화한 동영상을 함께 볼 수 있습니다.";
+"settings.videoPlaceholder" = "아직 지원되지 않습니다. 추후 여기에서 스크린샷과 녹화한 동영상을 함께 볼 수 있습니다.";
 "settings.recordingSound" = "녹화 성공 시 소리 재생";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "화면 OCR";
