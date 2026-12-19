@@ -2,7 +2,7 @@
 
 ## 启动与装配
 
-[App.swift](../Sources/Seven/App.swift) 是装配根。正式主包在读取首次使用状态前，将旧偏好域复制到空的新域。随后创建 AppDelegate，装配菜单与快捷键。翻译模型、翻译浮窗、设置与历史窗口控制器均按需延迟创建；设置与历史窗口在关闭后卸载 SwiftUI 视图树并保留窗口复用，截图历史栏收起后释放面板。首次引导与图片、外部命令冷启动的优先级见[设置与服务草稿](modules/设置与服务草稿.md)。
+[App.swift](../Sources/Seven/App.swift) 是装配根。正式主包在读取首次使用状态前，将旧偏好域复制到空的新域。随后创建 AppDelegate，装配菜单与快捷键。翻译模型、翻译浮窗、设置与历史窗口控制器均按需延迟创建；设置与历史窗口在关闭后卸载 SwiftUI 视图树并保留窗口复用，暂存架栏收起后释放面板。首次引导与图片、外部命令冷启动的优先级见[设置与服务草稿](modules/设置与服务草稿.md)。
 
 [ExternalCommand](../Sources/Seven/ExternalCommand.swift) 定义外部动作并独立解析包内注册的 URL scheme。[AppDelegate+ExternalCommands](../Sources/Seven/AppDelegate+ExternalCommands.swift) 在主 actor 将已验证的命令交给现有交互入口。无效 URL 静默忽略，动作和参数的公开约定见 [README](../README.zh-CN.md)。
 
@@ -11,7 +11,7 @@
 ## 共享数据与系统边界
 
 - [AppUpdater](../Sources/Seven/AppUpdater.swift) 管理更新资格、「自动下载并安装」偏好（含旧版设置迁移）及可用版本状态，使用协议隔离 Sparkle。设置窗与状态菜单读取同一状态。
-- [AppDataPaths](../Sources/Seven/AppDataPaths.swift) 管理 Application Support 下的 Seven 数据目录。ECDICT 词库和常规诊断沿用共享目录。开发变体的凭据、翻译历史、收藏夹和截图历史使用 `Seven-<name>` 目录。用户偏好存于当前应用域。
+- [AppDataPaths](../Sources/Seven/AppDataPaths.swift) 管理 Application Support 下的 Seven 数据目录。ECDICT 词库和常规诊断沿用共享目录。开发变体的凭据、翻译历史、收藏夹和暂存架使用 `Seven-<name>` 目录。用户偏好存于当前应用域。
 - [FileCredentialStore](../Sources/Seven/FileCredentialStore.swift) 按服务实例 ID 在本地 credentials.json 分槽，通过文件锁与原子替换协调跨进程更新。
 - [HistoryStore](../Sources/Seven/HistoryStore.swift) 分别按需加载历史和收藏夹，由 [HistoryArchive](../Sources/Seven/HistoryArchive.swift) 独立管理原子写入、损坏归档与恢复。关闭历史窗口后保留视图选择和搜索条件，释放已落盘的超预算快照，保留写入失败的快照供下次写入重试。
 - [ScreenshotShelfStore](../Sources/Seven/ScreenshotShelfStore.swift) 独立管理截图记录并准备 PNG 与缩略图（普通截图在后台任务中准备，长截图在主 actor 上分段编码并定期让出），主 actor 负责按序发布、清空和淘汰。截图动作出口只交付符合归档范围的成品。

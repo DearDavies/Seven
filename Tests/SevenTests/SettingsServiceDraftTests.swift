@@ -281,7 +281,8 @@ extension SettingsServiceDraftTests {
         let hotKey = HotKeyManager(defaults: nil, scope: .local)
         let defaults = try XCTUnwrap(isolatedDefaults())
         return SettingsWindowController(model: model, inputHotKeyManager: hotKey, replacementHotKeyManager: hotKey,
-            hotKeyManager: hotKey, screenshotHotKeyManager: hotKey, imageTranslationHotKeyManager: hotKey, pinVisibilityHotKeyManager: hotKey,
+            hotKeyManager: hotKey, screenshotHotKeyManager: hotKey, imageTranslationHotKeyManager: hotKey,
+            historyHotKeyManager: .openHistory(defaults: defaults, scope: .local), pinVisibilityHotKeyManager: hotKey,
             clipboardPinHotKeyManager: hotKey, ocrShortcuts: OCRShortcuts(defaults: nil),
             imageEntryShortcuts: ImageEntryShortcuts(defaults: nil), closePinHotKeyManager: hotKey,
             closeAllPinsHotKeyManager: hotKey, regionCaptureHotKeyManager: hotKey, fullCaptureHotKeyManager: hotKey,

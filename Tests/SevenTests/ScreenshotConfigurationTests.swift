@@ -150,9 +150,9 @@ import XCTest
     }
     func testAuxiliaryDisplaySwitchesAreLoadedWithoutChangingColorCopy() throws {
         let suite="SevenCaptureFlags.\(UUID().uuidString)",defaults=try XCTUnwrap(UserDefaults(suiteName:suite));defer{defaults.removePersistentDomain(forName:suite)}
-        for key in [ScreenshotCapturePreferences.crosshairKey,ScreenshotCapturePreferences.hintsKey,ScreenshotCapturePreferences.magnifierKey]{defaults.set(false,forKey:key)}
+        for key in [ScreenshotCapturePreferences.crosshairKey,ScreenshotCapturePreferences.magnifierKey]{defaults.set(false,forKey:key)}
         let preferences=ScreenshotCapturePreferences(defaults:defaults)
-        XCTAssertFalse(preferences.crosshair);XCTAssertFalse(preferences.magnifier);XCTAssertFalse(preferences.hints)
+        XCTAssertFalse(preferences.crosshair);XCTAssertFalse(preferences.magnifier)
         let source = try XCTUnwrap(image().cgImage(forProposedRect: nil, context: nil, hints: nil))
         let screen = CGRect(x: 0, y: 0, width: 200, height: 120)
         var copiedColor: String?
@@ -164,6 +164,31 @@ import XCTest
         scene.keyDown(with: try key("c", keyCode: 8))
         XCTAssertEqual(copiedColor, "FFFFFF")
         XCTAssertEqual(completions, 1)
+    }
+
+    func testFrameHintsIgnoreRetiredPreferenceAndStillAvoidPointerAndSelection() throws {
+        let suite = "CaptureHints.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "screenshotCapture.hints.v1")
+        let source = try XCTUnwrap(image().cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
+        for purpose in [FrozenCapturePurpose.screenshot, .scroll, .record, .translation, .ocr] {
+            let scene = FrozenSelectionView(frame: screen, image: source, screenFrame: screen, candidates: [],
+                capturePreferences: ScreenshotCapturePreferences(defaults: defaults), purpose: purpose,
+                fullScreen: {}, previousArea: {}, complete: { _, _ in })
+            let guides = try XCTUnwrap(scene.subviews.compactMap { $0 as? FrozenCaptureGuidesView }.first)
+            guides.layoutSubtreeIfNeeded()
+            XCTAssertTrue(guides.isHintVisible)
+            let edge = Design.ScreenshotCapture.hintEdgeInset
+            guides.updatePointer(CGPoint(x: edge + 1, y: edge + 1))
+            XCTAssertFalse(guides.isHintVisible)
+            guides.draggedSelection = screen
+            guides.updatePointer(nil)
+            XCTAssertFalse(guides.isHintVisible)
+            guides.draggedSelection = .zero
+            XCTAssertTrue(guides.isHintVisible)
+        }
     }
 
     func testImageTranslationSelectionKeepsColorCopyWhileTextAndRecordSkipIt() throws {

@@ -59,7 +59,8 @@ enum ImageImportError: LocalizedError {
     let clipboard: HotKeyManager
     init(defaults: UserDefaults? = .standard) {
         scroll = HotKeyManager(defaults: defaults, storageKey: "scrollCaptureHotKey.v1", identifierID: 15, actionLabel: "长截图", allowsUnset: true)
-        record = HotKeyManager(defaults: defaults, storageKey: "screenRecordingHotKey.v1", identifierID: 22, actionLabel: "录屏", allowsUnset: true)
+        record = HotKeyManager(defaults: defaults, storageKey: "screenRecordingHotKey.v1",
+                                defaultShortcut: .screenRecordingDefault, identifierID: 22, actionLabel: "区域录制", allowsUnset: true)
         file = HotKeyManager(defaults: defaults, storageKey: "openImageHotKey.v1", identifierID: 16, actionLabel: "打开本地图片", allowsUnset: true)
         clipboard = HotKeyManager(defaults: defaults, storageKey: "openClipboardImageHotKey.v1", identifierID: 17, actionLabel: "打开剪贴板图片", allowsUnset: true)
     }

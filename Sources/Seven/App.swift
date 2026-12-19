@@ -15,12 +15,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             hotKeyManager: hotKeyManager,
             screenshotHotKeyManager: screenshotHotKeyManager,
             imageTranslationHotKeyManager: imageTranslationHotKeyManager,
+            historyHotKeyManager: historyHotKeyManager,
             pinVisibilityHotKeyManager: pinVisibilityHotKeyManager, clipboardPinHotKeyManager: clipboardPinHotKeyManager,
             ocrShortcuts: ocrShortcuts, imageEntryShortcuts: imageEntryShortcuts,
             closePinHotKeyManager: closePinHotKeyManager, closeAllPinsHotKeyManager: closeAllPinsHotKeyManager,
             regionCaptureHotKeyManager: regionCaptureHotKeyManager, fullCaptureHotKeyManager: fullCaptureHotKeyManager,
             previousCaptureHotKeyManager: previousCaptureHotKeyManager,
-            screenshotShelfPreferences: screenshotShelfPreferences, screenshotShelfHotKey: screenshotShelfHotKey,
+            screenshotShelfPreferences: screenshotShelfPreferences,
             selectionBubblePreferences: selectionBubblePreferences,
             launchAtLogin: launchAtLogin,
             history: historyStore,
@@ -79,9 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal let imageTranslationHotKeyManager = HotKeyManager(
         storageKey: "imageTranslation.hotKey.v1", identifierID: 20, actionLabel: "原图翻译", allowsUnset: true
     )
+    let historyHotKeyManager = HotKeyManager.openHistory()
     internal let regionCaptureHotKeyManager = HotKeyManager.regionCapture()
-    let screenshotShelfHotKey = HotKeyManager(storageKey: "screenshotShelf.hotKey.v1", identifierID: 21,
-                                              actionLabel: "截图历史", allowsUnset: true)
     lazy var screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore())
     let screenshotShelfEdgeWatcher = ScreenshotShelfEdgeWatcher()
     var screenshotShelfPanel: ScreenshotShelfPanel?
@@ -217,7 +217,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         screenshotShelfEdgeWatcher.stop()
         screenshotRecentApplications.stop()
         screenshotDelivery.cancel()
-        screenshotShelfHotKey.stop()
         if openRequestsReady { screenshotShelfPreferences.store.stopPendingWrites() }
         ScreenshotPasteboard.finishOwnedCopy()
         modelStorage?.cancel()
@@ -229,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         hotKeyManager.stop()
         screenshotHotKeyManager.stop()
         imageTranslationHotKeyManager.stop()
+        historyHotKeyManager.stop()
         inputHotKeyManager.stop()
         regionCaptureHotKeyManager.stop();fullCaptureHotKeyManager.stop();previousCaptureHotKeyManager.stop()
         replacementHotKeyManager.stop()
@@ -281,10 +281,13 @@ enum SevenApp {
             return
         }
         // Shortcut setup saves default key bindings, so read pre-upgrade usage markers first.
-        let onboarding = OnboardingFlow(defaults: defaults, hasExistingUsage: OnboardingFlow.hasExistingUsage(
+        let existingUsage = OnboardingFlow.hasExistingUsage(
             preferences: defaults.persistentDomain(forName: bundleIdentifier ?? "Seven") ?? [:],
             dataDirectory: AppDataPaths.directory(variant: AppDataPaths.variant(bundleIdentifier: bundleIdentifier))
-        ))
+        )
+        let onboarding = OnboardingFlow(defaults: defaults, hasExistingUsage: existingUsage)
+        StatusMenuPreferences.installIfNeeded(in: defaults)
+        RecordingOutputPreferences.migrate(in: defaults)
         let app = NSApplication.shared
         let delegate = AppDelegate(onboarding: onboarding)
         app.delegate = delegate

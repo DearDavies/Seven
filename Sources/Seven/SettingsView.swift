@@ -34,7 +34,7 @@ final class SettingsPageFeedback {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case translation, service, speech, history, screenshot, screenRecording, pin, toolbar, ocr, ocrService, general, about
+    case translation, service, speech, screenshot, screenRecording, pin, toolbar, delivery, shelf, ocr, ocrService, general, about
 #if DEBUG || SEVEN_DEVELOPMENT
     case diagnostics
 #endif
@@ -45,7 +45,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .translation: return L10n.text("translationSettings")
         case .service: return L10n.text("translationServices")
         case .speech: return L10n.text("textToSpeech")
-        case .history: return L10n.text("history.title")
+        case .shelf: return L10n.text("screenshotShelf.title")
+        case .delivery: return L10n.text("capture.deliver.group")
         case .screenshot: return L10n.text("screenshotSettings")
         case .screenRecording: return L10n.text("screenRecording.settingsTitle")
         case .pin: return L10n.text("pinnedImages")
@@ -74,8 +75,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
             return SettingsSidebarIcon("globe", tint: Self.serviceIconTint)
         case .speech:
             return SettingsSidebarIcon("speaker.wave.2.fill", tint: Color(red: 0.57, green: 0.25, blue: 0.81))
-        case .history:
-            return SettingsSidebarIcon("clock.fill", tint: .indigo, darkTint: Color(red: 0.36, green: 0.32, blue: 0.70))
         case .screenshot:
             return SettingsSidebarIcon("camera.viewfinder", tint: Color(red: 0.10, green: 0.55, blue: 0.36))
         case .screenRecording:
@@ -89,6 +88,8 @@ enum SettingsSection: String, CaseIterable, Identifiable {
             return SettingsSidebarIcon("server.rack", tint: Self.serviceIconTint)
         case .ocr:
             return SettingsSidebarIcon("text.viewfinder", tint: Color(red: 0.80, green: 0.41, blue: 0.12))
+        case .shelf: return SettingsSidebarIcon("tray.full.fill", tint: .teal)
+        case .delivery: return SettingsSidebarIcon("arrow.right.doc.on.clipboard", tint: .blue)
         case .general: return SettingsSidebarIcon("gearshape.fill")
         case .about: return SettingsSidebarIcon("info.circle.fill")
 #if DEBUG || SEVEN_DEVELOPMENT
@@ -103,7 +104,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .service: return L10n.text("settings.sidebar.services")
         case .speech: return L10n.text("settings.sidebar.speech")
         case .screenshot: return L10n.text("settings.sidebar.capture")
-        case .screenRecording: return L10n.text("screenRecording.title")
+        case .screenRecording: return title
         case .pin: return L10n.text("settings.sidebar.pins")
         case .toolbar: return L10n.text("settings.sidebar.toolbar")
         case .ocr: return L10n.text("settings.sidebar.recognition")
@@ -128,8 +129,8 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
     }
     var sections: [SettingsSection] {
         switch self {
-        case .translation: return [.translation, .service, .speech, .history]
-        case .screenshot: return [.screenshot, .screenRecording, .pin, .toolbar]
+        case .translation: return [.translation, .service, .speech]
+        case .screenshot: return [.screenshot, .screenRecording, .toolbar, .pin, .delivery, .shelf]
         case .ocr: return [.ocr, .ocrService]
         case .general:
 #if DEBUG || SEVEN_DEVELOPMENT
@@ -148,6 +149,7 @@ struct SettingsView: View {
     @ObservedObject var hotKeyManager: HotKeyManager
     @ObservedObject var screenshotHotKeyManager: HotKeyManager
     @ObservedObject var imageTranslationHotKeyManager: HotKeyManager
+    @ObservedObject var historyHotKeyManager: HotKeyManager
     @ObservedObject var pinVisibilityHotKeyManager: HotKeyManager
     @ObservedObject var clipboardPinHotKeyManager: HotKeyManager
     @ObservedObject var regionCaptureHotKeyManager:HotKeyManager
@@ -159,7 +161,6 @@ struct SettingsView: View {
     let imageEntryShortcuts:ImageEntryShortcuts
     @ObservedObject var toolbarPreferences:ScreenshotToolbarPreferences
     let screenshotShelfPreferences: ScreenshotShelfPreferences?
-    let screenshotShelfHotKey: HotKeyManager?
     let selectionBubblePreferences: SelectionBubblePreferences?
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @ObservedObject var history: HistoryStore
@@ -196,10 +197,12 @@ struct SettingsView: View {
     @ObservedObject var contentFontSize = ContentFontSize.shared
     @AppStorage(PanelPlacementMode.storageKey) var panelPlacement = PanelPlacementMode.remember
     @AppStorage(SettingsStore.menuBarIconVisibilityKey) var showsMenuBarIcon = true
+    @AppStorage(StatusMenuPreferences.key) var menuChoices = StatusMenuPreferences.recommended
     @AppStorage(MenuBarIcon.storageKey) var menuBarIcon = MenuBarIcon.standard
     @State var recordingShortcut = false
     @State var recordingScreenshotShortcut = false
     @State var recordingImageTranslationShortcut = false
+    @State var recordingHistoryShortcut = false
     @AppStorage(ScreenshotShadowPreferences.captureEnabled) var screenshotShadowEnabled=false
     @AppStorage(ScreenshotShadowPreferences.captureOpacity) var screenshotShadowOpacity=Design.ScreenshotShadow.defaultOpacity
     @AppStorage(ScreenshotShadowPreferences.captureColor) var screenshotShadowColor="000000"
@@ -215,9 +218,6 @@ struct SettingsView: View {
     @State var recordingRegionCaptureShortcut=false
     @State var recordingFullCaptureShortcut=false
     @State var recordingPreviousCaptureShortcut=false
-    @AppStorage(FrozenCapturePurpose.ocr.smartSelectionKey) var ocrSmartSelectionEnabled = true
-    @AppStorage(OCRMode.silentCompletionSoundKey) var silentOCRCompletionSound = OCRMode.defaultSilentCompletionSound
-    @AppStorage(FrozenCapturePurpose.translation.smartSelectionKey) var translationSmartSelectionEnabled = true
     @AppStorage(OCRRecognitionLanguages.preferenceKey) var ocrRecognitionLanguage = LanguageCatalog.automatic
     @State var recordingOCRMode:OCRMode?
     @State var recordingOpenOCRShortcut = false
@@ -225,7 +225,6 @@ struct SettingsView: View {
     @AppStorage(ScreenshotCapturePreferences.completionSoundKey) var screenshotCompletionSound=true
     @AppStorage(ScreenshotCapturePreferences.crosshairKey) var showScreenshotCrosshair=true
     @AppStorage(ScreenshotCapturePreferences.magnifierKey) var showScreenshotMagnifier=true
-    @AppStorage(ScreenshotCapturePreferences.hintsKey) var showScreenshotHints=true
     @AppStorage(ScreenRecordingPreferences.gifQualityKey) var screenRecordingGIFQuality = ScreenRecordingGIFQuality.standard
     @AppStorage(ScreenRecordingPreferences.mp4QualityKey) var screenRecordingMP4Quality = ScreenRecordingMP4Quality.standard
     @AppStorage(ScreenRecordingPreferences.frameRateKey) var screenRecordingFrameRate = ScreenRecordingFrameRate.fps30
@@ -247,14 +246,16 @@ struct SettingsView: View {
     @State var confirmingLogClear = false
 #endif
     @State var confirmingDictionaryDelete = false
-    @AppStorage(ScreenshotToolPreferences.smartSelectionKey) var smartSelectionEnabled = true
-    @State private var smartSelectionAccess = SettingsSmartSelectionAccess()
+    @AppStorage(RecordingOutputPreferences.locationKey) var recordingLocation = ScreenshotSaveLocation.ask
+    @AppStorage(RecordingOutputPreferences.folderKey) var recordingFolder = ""
+    @AppStorage(RecordingOutputPreferences.soundKey) var recordingSound = true
+    @State var accessibilityTrusted = SelectionReader.isAccessibilityTrusted
 #if DEBUG || SEVEN_DEVELOPMENT
     @AppStorage(ScreenshotScrollTrace.enabledKey) var scrollDiagnosticsEnabled = false
 #endif
     @State var screenCaptureTrusted = CGPreflightScreenCaptureAccess()
 
-    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers + [screenshotShelfHotKey].compactMap { $0 } }
+    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, historyHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers }
 
     /// The settings window hosts this in `ChromeHostingView`, which supplies the chrome-scoped theme.
     var body: some View {
@@ -285,10 +286,10 @@ struct SettingsView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 screenCaptureTrusted = CGPreflightScreenCaptureAccess()
-                smartSelectionAccess.refresh()
+                accessibilityTrusted = SelectionReader.isAccessibilityTrusted
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
-                if notification.object is SettingsCloseConfirmingWindow { smartSelectionAccess.refresh() }
+                if notification.object is SettingsCloseConfirmingWindow { accessibilityTrusted = SelectionReader.isAccessibilityTrusted }
             }
 #if DEBUG || SEVEN_DEVELOPMENT
             .task(id: selection) {
@@ -321,7 +322,7 @@ struct SettingsView: View {
         .onAppear {
             dictionaryManager.refresh()
             screenCaptureTrusted = CGPreflightScreenCaptureAccess()
-            smartSelectionAccess.refresh()
+            accessibilityTrusted = SelectionReader.isAccessibilityTrusted
             if selectedService == nil { selectedService = model.serviceInstances.first?.id }
             prepareServiceDraft()
         }
@@ -344,11 +345,6 @@ struct SettingsView: View {
             .frame(width: 0, height: 0)
         }
         .environment(\.locale, L10n.locale)
-    }
-
-    func smartSelectionToggle(_ preference: Binding<Bool>) -> some View {
-        SettingsToggleRow(L10n.text("smartSelection"), isOn: smartSelectionAccess.binding(for: preference),
-                          explanation: L10n.text("detectInterfaceElementsAutomatically"))
     }
 
     private func requestSettingsDeparture(_ action: @escaping () -> Void) {
@@ -439,8 +435,9 @@ struct SettingsView: View {
     @ViewBuilder private var detail: some View {
         switch selection {
         case .general: generalPane
+        case .delivery: deliveryPane
+        case .shelf: shelfPane
         case .translation: translationPane
-        case .history: historyPane
         case .screenshot: screenshotPane
         case .screenRecording: screenRecordingPane
         case .pin: pinPane

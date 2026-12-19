@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import SwiftUI
 import XCTest
 @testable import Seven
 
@@ -126,6 +127,46 @@ final class SelectionBubbleTests: XCTestCase {
     }
 
     @MainActor
+    func testRemovingExcludedAppInSheetRestoresSelectionWithoutChangingQuickPaste() throws {
+        _ = NSApplication.shared
+        let suite = "SelectionExclusions.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let selection = SelectionBubblePreferences(defaults: defaults)
+        let delivery = ScreenshotDeliveryPreferences(defaults: defaults)
+        let id = "example.selection.chat"
+        selection.isEnabled = true
+        selection.exclude([id, id])
+        delivery.allow([id])
+        let host = NSHostingView(rootView: SelectionBubbleExcludedAppsPicker(preferences: selection))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 320),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func update() {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        func removeButton() throws -> NSButton {
+            try XCTUnwrap(screenshotDescendants(of: host).compactMap { $0 as? NSButton }
+                .first { $0.accessibilityLabel() == L10n.text("capture.deliver.remove") })
+        }
+        update()
+        XCTAssertFalse(try removeButton().isEnabled)
+        let table = try XCTUnwrap(screenshotDescendants(of: host).compactMap { $0 as? NSTableView }.first)
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        update()
+        XCTAssertTrue(try removeButton().isEnabled)
+        try removeButton().performClick(nil)
+        update()
+        XCTAssertFalse(selection.isExcluded(id))
+        XCTAssertFalse(SelectionBubblePreferences(defaults: defaults).isExcluded(id))
+        XCTAssertFalse(try removeButton().isEnabled)
+        XCTAssertEqual(ScreenshotDeliveryPreferences(defaults: defaults).allowedBundleIDs, [id])
+    }
+
+    @MainActor
     func testPreferencesDefaultStateAndPersistence() throws {
         let suite = "SevenTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -134,19 +175,21 @@ final class SelectionBubbleTests: XCTestCase {
         let prefs = SelectionBubblePreferences(defaults: defaults)
         XCTAssertFalse(prefs.isEnabled)
         XCTAssertEqual(prefs.triggerMode, .click)
-        XCTAssertTrue(prefs.allowsClipboardFallback)
+        XCTAssertFalse(prefs.allowsClipboardFallback)
         XCTAssertTrue(prefs.excludedBundleIDs.isEmpty)
 
         prefs.isEnabled = true
         prefs.triggerMode = .hover
-        prefs.allowsClipboardFallback = false
+        prefs.allowsClipboardFallback = true
         prefs.setExcluded(true, bundleID: "com.microsoft.VSCode")
         prefs.exclude(["com.apple.Terminal", "  "])
 
         let reloaded = SelectionBubblePreferences(defaults: defaults)
         XCTAssertTrue(reloaded.isEnabled)
         XCTAssertEqual(reloaded.triggerMode, .hover)
-        XCTAssertFalse(reloaded.allowsClipboardFallback)
+        XCTAssertTrue(reloaded.allowsClipboardFallback)
+        reloaded.allowsClipboardFallback = false
+        XCTAssertFalse(SelectionBubblePreferences(defaults: defaults).allowsClipboardFallback)
         XCTAssertTrue(reloaded.isExcluded("com.microsoft.VSCode"))
         XCTAssertTrue(reloaded.isExcluded("com.apple.Terminal"))
 

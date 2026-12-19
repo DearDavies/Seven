@@ -165,7 +165,6 @@ enum Design {
 
     enum Settings {
         static let toolbarKeyWidth: CGFloat = 100
-        static let toolbarVisibilityWidth: CGFloat = 48
 
         /// Swatch icon size in the native theme menu.
         static let themeSwatchWidth: CGFloat = 24
@@ -215,6 +214,8 @@ enum Design {
         static let logMinimumHeight: CGFloat = 240
         /// App icon display size in the About pane.
         static let aboutIconSize: CGFloat = 80
+        /// Align the Quick Paste badge with the visible top of the regular settings title.
+        static let deliveryIconTopInset: CGFloat = 2.5
         /// Continuous rounded-square badge and inner glyph for sidebar feature icons.
         static let sidebarIconSize: CGFloat = 20
         static let sidebarIconRadius: CGFloat = 5.5

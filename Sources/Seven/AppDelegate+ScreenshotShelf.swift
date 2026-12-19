@@ -13,13 +13,7 @@ extension AppDelegate {
         screenshotShelfEdgeWatcher.isBusy = { [weak self] in self?.canOpenScreenshotShelf == false }
         screenshotShelfEdgeWatcher.start(preferences: screenshotShelfPreferences)
         screenshotShelfPreferences.enabledChanged = { [weak self] enabled in
-            guard let self else { return }
-            if enabled {
-                self.screenshotShelfHotKey.start()
-            } else {
-                self.screenshotShelfHotKey.stop()
-                self.hideScreenshotShelf()
-            }
+            if !enabled { self?.hideScreenshotShelf() }
         }
     }
 

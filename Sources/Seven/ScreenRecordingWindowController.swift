@@ -131,7 +131,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private var confirmCardView: ScreenRecordingConfirmCardView?
     private var pendingConfirmAction: PendingConfirmAction?
     private var confirmPausedRecording = false
-    private var isConfirmCardVisible: Bool { pendingConfirmAction != nil }
+    var isConfirmCardVisible: Bool { pendingConfirmAction != nil }
 
     private var annotationToolButtons: [ScreenRecordingAnnotationTool: ScreenshotToolbarButton] = [:]
     private let annotationColorWell = ColorSelectionWell(frame: .zero)

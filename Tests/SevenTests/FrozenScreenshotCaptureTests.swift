@@ -293,7 +293,7 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         let defaults = try XCTUnwrap(isolatedDefaults())
         defaults.set(true, forKey: ScreenshotCapturePreferences.crosshairKey)
         defaults.set(true, forKey: ScreenshotCapturePreferences.magnifierKey)
-        defaults.set(false, forKey: ScreenshotCapturePreferences.hintsKey)
+        defaults.set(false, forKey: "screenshotCapture.hints.v1")
         let capture = FrozenCaptureFixture()
         let screen = CGRect(x: 0, y: 0, width: 300, height: 200)
         capture.frames = [.init(screenFrame: screen, image: try image(width: 600, height: 400))]
@@ -317,7 +317,8 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         let start = CGPoint(x: 45, y: 42)
         let end = CGPoint(x: 160, y: 97)
         view.mouseMoved(with: try mouse(.mouseMoved, at: start))
-        XCTAssertTrue(guides.showsHints)
+        guides.updatePointer(nil)
+        XCTAssertTrue(guides.isHintVisible)
         XCTAssertEqual(guides.hintTitle, L10n.text("selectionShortcuts"))
         XCTAssertEqual(guides.shortcuts.map(\.0), ["R"])
         XCTAssertEqual(guides.shortcuts.first?.1, L10n.text("capture.previousArea"))
@@ -331,15 +332,48 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertNil(coordinator.lastSelectionContext)
     }
 
+    func testEachSelectionUsesCurrentAccessibilityPermissionDespiteLegacyPreferences() async throws {
+        _ = NSApplication.shared
+        let suite = "SelectionAccess.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let capture = FrozenCaptureFixture()
+        capture.frames = [.init(screenFrame: CGRect(x: 0, y: 0, width: 100, height: 80), image: try image(width: 100, height: 80))]
+        var granted = false
+        let coordinator = FrozenScreenshotCaptureCoordinator(
+            capture: capture, hasPermission: { true }, defaults: defaults, windowCandidatesProvider: { [] },
+            hasAccessibilityPermission: { granted }
+        )
+        defer { coordinator.cancel() }
+        let cases: [(FrozenCapturePurpose, Bool)] = [
+            (.screenshot, false), (.screenshot, true), (.scroll, false), (.record, false), (.translation, false), (.ocr, false)
+        ]
+        for permission in [false, true] {
+            granted = permission
+            for key in ["screenshotSmartSelection.v1", "record.smartSelection.v1", "imageTranslation.smartSelection.v1",
+                        "translation.smartSelection.v1", "ocr.smartSelection.v1"] {
+                defaults.set(!permission, forKey: key)
+            }
+            for (purpose, imageTranslation) in cases {
+                coordinator.start(purpose: purpose, usesTextSelectionGuides: imageTranslation) { _ in }
+                await waitForSelectionPanel()
+                let panel = NSApp.windows.first { $0.isVisible && ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil }
+                let view = try XCTUnwrap((panel as? ScreenshotEditorOverlayPanel)?.frozenSelectionView)
+                XCTAssertEqual(view.smartSelectionEnabled, permission)
+                coordinator.cancel()
+            }
+        }
+    }
+
     func testOCRPreviousAreaDoesNotKeepFullScreenPixels() async throws {
         _ = NSApplication.shared
         let defaults = try XCTUnwrap(isolatedDefaults())
-        defaults.set(false, forKey: FrozenCapturePurpose.ocr.smartSelectionKey)
         let region = CGRect(x: 10, y: 20, width: 30, height: 15)
         defaults.set(NSStringFromRect(region), forKey: FrozenCapturePurpose.ocr.previousAreaKey)
         let capture = FrozenCaptureFixture()
         let coordinator = FrozenScreenshotCaptureCoordinator(
-            capture: capture, hasPermission: { true }, defaults: defaults, windowCandidatesProvider: { [] }
+            capture: capture, hasPermission: { true }, defaults: defaults, windowCandidatesProvider: { [] },
+            hasAccessibilityPermission: { false }
         )
         defer { coordinator.cancel() }
         weak var source: CGImage?
@@ -1024,9 +1058,8 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         backend.held = true
         backend.image = NSImage(cgImage: try image(width: 300, height: 200), size: candidate.frame.size)
         let defaults = try XCTUnwrap(isolatedDefaults())
-        defaults.set(false, forKey: ScreenshotToolPreferences.smartSelectionKey)
         let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true }, defaults: defaults,
-            windowCapture: backend, windowCandidatesProvider: { [candidate] })
+            windowCapture: backend, windowCandidatesProvider: { [candidate] }, hasAccessibilityPermission: { false })
         defer { coordinator.cancel() }
         var completions = 0
         var maskVisibleAtHandoff = false

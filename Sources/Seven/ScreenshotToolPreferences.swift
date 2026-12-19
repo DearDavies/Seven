@@ -2,13 +2,7 @@ import AppKit
 
 /// Persists screenshot tool options and the translation service choice without storing image or text content.
 final class ScreenshotToolPreferences {
-    private var smartSelection = true
     private static let spotlightOpacityUpdatedKey = "screenshotSpotlightOpacityUpdated.v1"
-    static let smartSelectionKey = "screenshotSmartSelection.v1"
-    var smartSelectionEnabled: Bool {
-        get { defaults?.object(forKey: Self.smartSelectionKey) as? Bool ?? smartSelection }
-        set { smartSelection = newValue; defaults?.set(newValue, forKey: Self.smartSelectionKey) }
-    }
     var shadowStyle:ScreenshotShadowStyle {ScreenshotShadowPreferences(defaults:defaults).style(.screenshot)}
     var capturePreferences:ScreenshotCapturePreferences {ScreenshotCapturePreferences(defaults:defaults)}
     var usesPersistentStorage: Bool { defaults != nil }

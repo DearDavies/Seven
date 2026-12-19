@@ -53,18 +53,6 @@ private actor SmartSelectionMock: FrozenSmartSelecting {
         XCTAssertGreaterThanOrEqual(count, calls)
         for _ in 0..<10 { await Task.yield() }
     }
-    func testSmartSelectionSettingPersistsOffAndOn() throws {
-        let name = "SmartSelectionTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(isolatedDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let preferences = ScreenshotToolPreferences(defaults: defaults)
-        preferences.smartSelectionEnabled = false
-        XCTAssertFalse(ScreenshotToolPreferences(defaults: defaults).smartSelectionEnabled)
-        preferences.smartSelectionEnabled = true
-        XCTAssertTrue(ScreenshotToolPreferences(defaults: defaults).smartSelectionEnabled)
-        let memory = ScreenshotToolPreferences(); memory.smartSelectionEnabled = false
-        XCTAssertFalse(memory.smartSelectionEnabled)
-    }
     func testControlOwnsItsLabelButStandaloneTextAndViewportClippingArePreserved() {
         let panel = CGRect(x: 200, y: 200, width: 300, height: 250)
         let ancestry = [FrozenSmartRegion(role: "AXStaticText", frame: CGRect(x: 320, y: 310, width: 40, height: 15)),
