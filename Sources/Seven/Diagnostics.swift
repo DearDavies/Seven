@@ -38,7 +38,17 @@ final class FileDiagnosticLogger: DiagnosticLogging, @unchecked Sendable {
     }
 
     /// The rotated log first, then the current one, so exported lines stay in time order.
-    var exportFiles: [URL] { [previousFileURL, fileURL] }
+    /// Both files are read on the logging queue so a rotation cannot happen between the two reads.
+    func exportText() async -> String {
+        await withCheckedContinuation { continuation in
+            queue.async { [previousFileURL, fileURL] in
+                let text = [previousFileURL, fileURL]
+                    .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+                    .joined(separator: "\n")
+                continuation.resume(returning: text)
+            }
+        }
+    }
 
     func record(_ level: DiagnosticLevel, _ event: String, metadata: [String: String] = [:]) async {
         await withCheckedContinuation { continuation in

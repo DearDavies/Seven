@@ -6,7 +6,7 @@ import Darwin
 enum DiagnosticExportPresenter {
     private static var isExporting = false
 
-    static func export(logFiles: [URL] = FileDiagnosticLogger.shared.exportFiles) {
+    static func export() {
         guard !isExporting else { return }
         isExporting = true
         let environment = DiagnosticEnvironment.current()
@@ -15,10 +15,10 @@ enum DiagnosticExportPresenter {
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         Task {
             defer { isExporting = false }
+            let log = await FileDiagnosticLogger.shared.exportText()
             let contents = await Task.detached(priority: .userInitiated) {
-                let since = Date().addingTimeInterval(-Double(DiagnosticArchive.crashWindowDays) * 86_400)
-                let crashes = CrashReportCollection.load(bundleIdentifier: bundleIdentifier, since: since)
-                return DiagnosticArchive.contents(environment: environment, logFiles: logFiles, crashes: crashes)
+                let crashes = CrashReportCollection.load(bundleIdentifier: bundleIdentifier, since: DiagnosticArchive.crashWindowStart())
+                return DiagnosticArchive.contents(environment: environment, log: log, crashes: crashes)
             }.value
             if let downloads, let archive = try? await write(contents, baseName: baseName, into: downloads) {
                 NSWorkspace.shared.activateFileViewerSelecting([archive])
@@ -30,7 +30,7 @@ enum DiagnosticExportPresenter {
             NSApp.activate(ignoringOtherApps: true)
             guard panel.runModal() == .OK, let chosen = panel.url else { return }
             do {
-                try await write(contents, baseName: chosen.deletingPathExtension().lastPathComponent, replacing: chosen)
+                try await write(contents, baseName: baseName, replacing: chosen)
                 NSWorkspace.shared.activateFileViewerSelecting([chosen])
             } catch {
                 let alert = NSAlert()
@@ -50,11 +50,14 @@ enum DiagnosticExportPresenter {
     }
 
     /// The save panel already confirmed replacing the chosen file, so the archive is built aside and swapped in only once complete.
+    /// The folder inside the archive keeps the generated name; the name typed in the panel only names the file.
+    /// The aside folder is on the destination's volume so the swap never has to copy across volumes.
     private static func write(_ contents: DiagnosticArchive.Contents, baseName: String, replacing destination: URL) async throws {
         try await Task.detached(priority: .userInitiated) {
             let manager = FileManager.default
-            let aside = manager.temporaryDirectory.appending(path: "SevenDiagnosticsExport-" + UUID().uuidString, directoryHint: .isDirectory)
-            try manager.createDirectory(at: aside, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let aside = try manager.url(
+                for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true
+            )
             defer { try? manager.removeItem(at: aside) }
             let archive = try DiagnosticArchive.write(contents, named: baseName, into: aside)
             if manager.fileExists(atPath: destination.fileSystemPath) {
@@ -114,12 +117,22 @@ enum CrashPrompt {
     /// ReportCrash may still be writing the report when the app relaunches, so look a few times before giving up.
     static let searchDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(10), .seconds(20)]
 
+    /// The matching crash happens after its launch, so a launch inside the window means the export includes the crash.
+    static func isWithinExportWindow(_ launch: Launch, now: Date = Date()) -> Bool {
+        launch.launched >= DiagnosticArchive.crashWindowStart(now: now)
+    }
+
     static func findCrash(of launch: Launch, bundleIdentifier: String) async -> CrashReportSummary? {
+        // A manual export only collects crashes from the last two weeks; an older launch could prompt for a crash it would not include.
+        guard isWithinExportWindow(launch) else { return nil }
         for delay in searchDelays {
             try? await Task.sleep(for: delay)
             if Task.isCancelled { return nil }
             let reports = await Task.detached(priority: .utility) {
-                CrashReportCollection.load(bundleIdentifier: bundleIdentifier, since: launch.launched.addingTimeInterval(-launchTolerance))
+                // No count limit: newer crashes of other launches must not push out the one that matches.
+                CrashReportCollection.load(
+                    bundleIdentifier: bundleIdentifier, since: launch.launched.addingTimeInterval(-launchTolerance), limit: .max
+                )
             }.value
             if let crash = crash(of: launch, in: reports.reports) { return crash }
         }
@@ -145,7 +158,17 @@ enum LegacyCrashReportingCleanup {
     static func run(defaults: UserDefaults, dataDirectory: URL) {
         if defaults.object(forKey: enabledKey) as? Bool != false { defaults.set(false, forKey: enabledKey) }
         removedKeys.forEach(defaults.removeObject(forKey:))
-        // removeItem deletes a symbolic link itself and never follows it.
-        try? FileManager.default.removeItem(at: dataDirectory.appending(path: "SentryCache", directoryHint: .isDirectory))
+        // The data folder must be a real folder owned by this user; through a link the cache name could point anywhere.
+        var root = stat()
+        guard lstat(dataDirectory.fileSystemPath, &root) == 0, root.st_mode & S_IFMT == S_IFDIR, root.st_uid == getuid() else { return }
+        let cache = dataDirectory.appending(path: "SentryCache", directoryHint: .notDirectory)
+        var item = stat()
+        guard lstat(cache.fileSystemPath, &item) == 0 else { return }
+        switch item.st_mode & S_IFMT {
+        case S_IFLNK: unlink(cache.fileSystemPath)
+        // removeItem does not follow symbolic links found inside the folder.
+        case S_IFDIR: try? FileManager.default.removeItem(at: cache)
+        default: break
+        }
     }
 }

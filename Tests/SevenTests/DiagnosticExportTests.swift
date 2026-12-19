@@ -22,9 +22,10 @@ final class DiagnosticExportTests: XCTestCase {
 
     private func report(
         bundleID: String = "com.crissun.seven", bugType: String = "309", pid: Int = 4242,
-        launched: String = "2026-12-19 10:00:00.5000 +0800", captured: String = "2026-12-19 10:05:00.2500 +0800"
+        launched: String = "2026-12-19 10:00:00.5000 +0800", captured: String = "2026-12-19 10:05:00.2500 +0800",
+        header headerChanges: [String: Any] = [:], body bodyChanges: (inout [String: Any]) -> Void = { _ in }
     ) throws -> Data {
-        let header: [String: Any] = [
+        var header: [String: Any] = [
             "app_name": "Seven", "app_version": "0.21.0", "build_version": "87", "bundleID": bundleID,
             "bug_type": bugType, "os_version": "macOS 26.3.1 (25D2128)", "timestamp": "2026-12-19 10:05:01.00 +0800",
             "incident_id": "INCIDENT-1", "name": "Seven", "slice_uuid": "SLICE"
@@ -37,7 +38,7 @@ final class DiagnosticExportTests: XCTestCase {
             ["source": "P", "arch": "arm64e", "base": 7_000_000_000, "size": 100, "uuid": "UNUSED-UUID",
              "path": "/usr/lib/unused.dylib", "name": "unused.dylib"]
         ]
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "bug_type": bugType, "pid": pid, "procLaunch": launched, "captureTime": captured,
             "procPath": "/Users/Shared/alice/Applications/Seven.app/Contents/MacOS/Seven", "procName": "Seven",
             "parentProc": "launchd", "responsibleProc": "Finder", "userID": 501,
@@ -62,6 +63,8 @@ final class DiagnosticExportTests: XCTestCase {
             "usedImages": images,
             "vmSummary": "Users alice", "extMods": ["caller": "Finder"]
         ]
+        bodyChanges(&body)
+        header.merge(headerChanges) { $1 }
         let headerData = try JSONSerialization.data(withJSONObject: header)
         let bodyData = try JSONSerialization.data(withJSONObject: body, options: .prettyPrinted)
         return headerData + Data("\n".utf8) + bodyData
@@ -109,11 +112,21 @@ final class DiagnosticExportTests: XCTestCase {
         try report(bugType: "288").write(to: reports.appending(path: "Seven-2026-12-19-100502.ips"))
         try report().write(to: reports.appending(path: "Other-2026-12-19-100500.ips"))
         try Data("Process: Seven\n".utf8).write(to: reports.appending(path: "Seven-2026-12-19-100503.crash"))
+        try (report(pid: 8) + Data(repeating: 0x20, count: CrashReportCollection.maximumReportBytes))
+            .write(to: reports.appending(path: "Seven-2026-12-19-100504.ips"))
+        // Modification times follow the capture times, independent of when the test runs.
+        let captured = try XCTUnwrap(CrashReportSummary.date("2026-12-19 10:05:00 +0800"))
+        for folder in [reports, retired] {
+            for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where !file.hasDirectoryPath {
+                let time = file.lastPathComponent.contains("12-18") ? captured.addingTimeInterval(-90_000) : captured
+                try FileManager.default.setAttributes([.modificationDate: time], ofItemAtPath: file.fileSystemPath)
+            }
+        }
 
         let since = try XCTUnwrap(CrashReportSummary.date("2026-12-01 00:00:00 +0800"))
         let collection = CrashReportCollection.load(bundleIdentifier: "com.crissun.seven", since: since, directories: [reports, retired])
         XCTAssertEqual(collection.reports.map(\.pid), [4242, 7], "newest first, Retired copy counted once, other apps and types ignored")
-        XCTAssertEqual(collection.unreadable, 1)
+        XCTAssertEqual(collection.unreadable, 2, "the legacy text report and the oversized report")
         XCTAssertEqual(CrashReportCollection.load(bundleIdentifier: "com.crissun.seven", since: since, limit: 1,
                                                   directories: [reports, retired]).reports.count, 1)
         let later = try XCTUnwrap(CrashReportSummary.date("2026-12-19 00:00:00 +0800"))
@@ -166,16 +179,20 @@ final class DiagnosticExportTests: XCTestCase {
             screenRecording: true, accessibility: false, displays: ["3840x2160 @2x"], interfaceLanguage: "zh-Hans",
             translationServices: ["youdao", "custom"], ocrServices: []
         )
-        let log = directory.appending(path: "diagnostics.log")
-        try "2026-12-19T02:05:00Z [INFO] app_launched version=0.21.0 host=evil.example\n".write(to: log, atomically: true, encoding: .utf8)
+        let log = "2026-12-19T02:05:00Z [INFO] app_launched version=0.21.0 host=evil.example\n"
         var crashes = CrashReportCollection()
         crashes.reports = [try XCTUnwrap(CrashReportSummary.parse(report()))]
-        let contents = DiagnosticArchive.contents(environment: environment, logFiles: [directory.appending(path: "missing.log"), log],
+        let contents = DiagnosticArchive.contents(environment: environment, log: log,
                                                   crashes: crashes)
         XCTAssertEqual(contents.files.map(\.name), ["summary.txt", "log.txt", "crash-1.txt"])
         let summary = String(decoding: contents.files[0].data, as: UTF8.self)
         XCTAssertTrue(summary.contains("Accessibility permission: not granted"))
         XCTAssertTrue(summary.contains("crash-1.txt"))
+        var fresh = environment
+        fresh.translationServices = nil
+        XCTAssertTrue(fresh.summary(crashes: crashes, generated: Date()).contains("Translation services: not set up (defaults)"))
+        fresh.translationServices = []
+        XCTAssertTrue(fresh.summary(crashes: crashes, generated: Date()).contains("Translation services: none"))
         XCTAssertEqual(String(decoding: contents.files[1].data, as: UTF8.self),
                        "2026-12-19T02:05:00Z [INFO] app_launched version=0.21.0 host=custom\n")
 
@@ -209,6 +226,13 @@ final class DiagnosticExportTests: XCTestCase {
                      "a reused process identifier from an earlier run")
         let hang = try XCTUnwrap(CrashReportSummary.parse(report(bugType: "288")))
         XCTAssertNil(CrashPrompt.crash(of: .init(pid: 4242, launched: launched), in: [hang]))
+        let nonFatal = try XCTUnwrap(CrashReportSummary.parse(report { $0["isNonFatal"] = true }))
+        XCTAssertNil(CrashPrompt.crash(of: .init(pid: 4242, launched: launched), in: [nonFatal]), "the process kept running")
+
+        let now = launched.addingTimeInterval(600)
+        XCTAssertTrue(CrashPrompt.isWithinExportWindow(.init(pid: 1, launched: launched), now: now))
+        XCTAssertFalse(CrashPrompt.isWithinExportWindow(.init(pid: 1, launched: launched), now: now.addingTimeInterval(15 * 86_400)),
+                       "a crash older than a manual export collects is not offered")
     }
 
     func testLaunchRecordReturnsThePreviousLaunchAndStoresTheCurrentOne() throws {
@@ -252,5 +276,80 @@ final class DiagnosticExportTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: data.appending(path: "SentryCache"), withDestinationURL: outside)
         LegacyCrashReportingCleanup.run(defaults: defaults, dataDirectory: data)
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside.fileSystemPath), "a linked cache is unlinked, never followed")
+        XCTAssertNil(try? FileManager.default.destinationOfSymbolicLink(atPath: data.appending(path: "SentryCache").fileSystemPath))
+    }
+
+    // MARK: - Review regressions
+
+    func testLogExportRebuildsEachValueByItsFieldType() {
+        let raw = """
+        2026-12-19T10:00:00+08:00 [WARN] selection_read_failed reason=内部项目 endpoint=relay.private.example characters=Secret123 host=relay.private.example
+        2026-12-19T02:00:01Z [INFO] translation_succeeded characters=25 characters=Secret elapsed_ms=12ms reason=URLError route=copy
+        2026-12-19T02:00:02Z [INFO] screenshot_requested shortcut=Password screen_sizes_px=3840x2160 language=zh-Hans enabled=yes
+        2026-12-19T02:00:03Z [INFO] speech_online_played endpoint=dictvoice shortcut=⌥S enabled=true confidence=0.912
+        """
+        XCTAssertEqual(DiagnosticLogExport.sanitize(raw).map(\.text), [
+            "2026-12-19T02:00:00Z [WARN] selection_read_failed host=custom",
+            "2026-12-19T02:00:01Z [INFO] translation_succeeded characters=25 reason=URLError route=copy",
+            "2026-12-19T02:00:02Z [INFO] screenshot_requested screen_sizes_px=3840x2160 language=zh-Hans",
+            "2026-12-19T02:00:03Z [INFO] speech_online_played endpoint=dictvoice shortcut=⌥S enabled=true confidence=0.912"
+        ])
+    }
+
+    func testCrashSummaryValidatesEachFieldAndKeepsNamesOnlyForSystemAndAppImages() throws {
+        let data = try report(header: ["app_version": "My Secret", "build_version": "Secret clipboard text"]) { body in
+            body["exception"] = ["type": "My Window Title", "signal": "SIGABRT", "codes": "Secret clipboard text",
+                                 "subtype": "Secret clipboard text"]
+            var images = body["usedImages"] as? [[String: Any]] ?? []
+            images[1]["name"] = "alice.private.dylib"
+            images[1]["path"] = "/Users/Shared/alice/alice.private.dylib"
+            images.append(["source": "P", "arch": "arm64", "base": 8_000_000_000, "uuid": "not a uuid", "name": "Other"])
+            body["usedImages"] = images
+            body["threads"] = [["triggered": true, "frames": [
+                ["imageIndex": 0, "imageOffset": 1, "symbol": "SevenApp.main()"],
+                ["imageIndex": 1, "imageOffset": 2, "symbol": "My Window Title"],
+                ["imageIndex": 3, "imageOffset": 3]
+            ]]]
+            body["faultingThread"] = 0
+        }
+        let summary = try XCTUnwrap(CrashReportSummary.parse(data))
+        let text = summary.text
+        for marker in ["My Secret", "Secret clipboard text", "My Window Title", "alice", "not a uuid"] {
+            XCTAssertFalse(text.contains(marker), "crash summary leaks \(marker)")
+        }
+        XCTAssertEqual(summary.crashedThread.count, 2, "a frame whose image has no valid UUID cannot be symbolicated")
+        XCTAssertEqual(summary.images.map(\.name), ["Seven", "?"])
+        XCTAssertEqual(summary.signal, "SIGABRT")
+        XCTAssertEqual(summary.crashedThread.map(\.symbol), ["SevenApp.main()", nil], "Seven's own code keeps its symbols")
+    }
+
+    func testNonFatalAndSimulatedReportsAreNotCrashes() throws {
+        for flag in ["isNonFatal", "isSimulated"] {
+            let summary = try XCTUnwrap(CrashReportSummary.parse(report { $0[flag] = true }))
+            XCTAssertFalse(summary.isCrash, flag)
+        }
+        XCTAssertTrue(try XCTUnwrap(CrashReportSummary.parse(report { $0["isCorpse"] = true })).isCrash)
+    }
+
+    func testLegacyCleanupNeverDeletesThroughALinkedDataDirectory() throws {
+        let suite = "SevenTests.LegacyCrashReporting.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let outside = directory.appending(path: "elsewhere")
+        let sentinel = outside.appending(path: "SentryCache/keep.txt")
+        try FileManager.default.createDirectory(at: sentinel.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: sentinel)
+        let linkedRoot = directory.appending(path: "Seven")
+        try FileManager.default.createSymbolicLink(at: linkedRoot, withDestinationURL: outside)
+        LegacyCrashReportingCleanup.run(defaults: defaults, dataDirectory: linkedRoot)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sentinel.fileSystemPath))
+
+        let realRoot = directory.appending(path: "Real")
+        try FileManager.default.createDirectory(at: realRoot, withIntermediateDirectories: true)
+        try Data("file".utf8).write(to: realRoot.appending(path: "SentryCache"))
+        LegacyCrashReportingCleanup.run(defaults: defaults, dataDirectory: realRoot)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: realRoot.appending(path: "SentryCache").fileSystemPath),
+                      "an unexpected file with the cache name is left alone")
+        XCTAssertEqual(defaults.object(forKey: LegacyCrashReportingCleanup.enabledKey) as? Bool, false)
     }
 }

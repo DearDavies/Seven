@@ -7,11 +7,30 @@ import Foundation
 /// export checks the written values again so a malformed or older line cannot carry free text, paths or private hosts.
 enum DiagnosticLogExport {
     /// Keys export keeps, matching the call-site allowlist in `RepositoryPolicyLintTests`; a key missing here is dropped from exports.
-    static let allowedKeys: Set<String> = [
-        "bytes", "build", "characters", "confidence", "elapsed_ms", "enabled", "endpoint", "engine",
-        "error_type", "errorType", "has_bounds", "host", "language", "primary", "reason",
-        "route", "screen_sizes_px", "secondary", "shortcut", "version"
-    ]
+    static var allowedKeys: Set<String> { Set(valueFormats.keys).union(["host"]) }
+
+    /// The shape each key's value takes at its call sites. A value of any other shape is dropped,
+    /// so a changed call site cannot start exporting free text under an allowed key.
+    static var valueFormats: [String: Regex<Substring>] {
+        let integer = #/\d{1,12}/#
+        let boolean = #/true|false/#
+        let identifier = #/[A-Za-z_][A-Za-z0-9_]{0,63}/#
+        let language = #/unknown|auto|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}/#
+        let version = #/development|\d{1,6}(?:\.\d{1,6}){0,3}(?:[-+][0-9A-Za-z.]{1,16})?/#
+        return [
+            "bytes": integer, "characters": integer, "elapsed_ms": integer,
+            "enabled": boolean, "has_bounds": boolean,
+            "confidence": #/\d\.\d{1,3}/#,
+            "endpoint": #/[a-z0-9_]{1,32}/#,
+            "engine": identifier, "errorType": identifier, "reason": identifier, "route": identifier,
+            "error_type": #/[A-Za-z0-9_]{1,32}(?:\.[A-Za-z0-9_]{1,32})?/#,
+            "language": language, "primary": language, "secondary": language,
+            "screen_sizes_px": #/\d{1,5}x\d{1,5}(?:,\d{1,5}x\d{1,5}){0,15}/#,
+            "shortcut": #/[⌃⌥⇧⌘]{1,4}[^\s=]{1,12}/#,
+            "version": version,
+            "build": #/development|[0-9A-Za-z]{1,12}(?:\.\d{1,6}){0,3}/#
+        ]
+    }
     static let tailLineCount = 1_000
     /// Lines this close before or after a crash are kept even when they fall outside the tail.
     static let crashContext: (before: TimeInterval, after: TimeInterval) = (600, 60)
@@ -34,25 +53,29 @@ enum DiagnosticLogExport {
 
     static func sanitize(_ raw: String, builtInHosts: Set<String> = builtInHosts) -> [Line] {
         let timestamps = ISO8601DateFormatter()
+        let formats = valueFormats
         return raw.split(whereSeparator: \.isNewline).compactMap { rawLine in
             let tokens = rawLine.split(separator: " ", omittingEmptySubsequences: true)
             guard tokens.count >= 3, let date = timestamps.date(from: String(tokens[0])),
                   ["[INFO]", "[WARN]", "[ERROR]"].contains(String(tokens[1])),
                   tokens[2].wholeMatch(of: #/[a-z0-9_]{1,64}/#) != nil else { return nil }
             var fields: [String] = []
+            var seen: Set<String> = []
             for token in tokens.dropFirst(3) {
                 guard let separator = token.firstIndex(of: "=") else { continue }
                 let key = String(token[..<separator])
-                var value = String(token[token.index(after: separator)...])
-                guard allowedKeys.contains(key) else { continue }
+                let value = String(token[token.index(after: separator)...])
+                // Only the first occurrence counts, so a later duplicate cannot replace a checked value.
+                guard seen.insert(key).inserted else { continue }
                 if key == "host" {
-                    value = builtInHosts.contains(value.lowercased()) ? value.lowercased() : "custom"
-                } else if !isSafeValue(value) {
-                    continue
+                    fields.append("host=" + (builtInHosts.contains(value.lowercased()) ? value.lowercased() : "custom"))
+                } else if let format = formats[key], (try? format.wholeMatch(in: value)) != nil {
+                    fields.append("\(key)=\(value)")
                 }
-                fields.append("\(key)=\(value)")
             }
-            return Line(date: date, text: ([String(tokens[0]), String(tokens[1]), String(tokens[2])] + fields).joined(separator: " "))
+            // The timestamp is written again from the parsed date instead of copying the original text.
+            let header = [timestamps.string(from: date), String(tokens[1]), String(tokens[2])]
+            return Line(date: date, text: (header + fields).joined(separator: " "))
         }
     }
 
@@ -64,11 +87,6 @@ enum DiagnosticLogExport {
                 line.date >= $0.addingTimeInterval(-crashContext.before) && line.date <= $0.addingTimeInterval(crashContext.after)
             }
         }.map(\.element)
-    }
-
-    private static func isSafeValue(_ value: String) -> Bool {
-        value.count <= 64 && !value.contains(where: { "/\\~@\"'`".contains($0) })
-            && value.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
     }
 }
 
@@ -83,7 +101,8 @@ struct DiagnosticEnvironment: Sendable {
     var accessibility: Bool
     var displays: [String]
     var interfaceLanguage: String
-    var translationServices: [String]
+    /// Nil when the service list has never been saved, in which case the built-in defaults apply.
+    var translationServices: [String]?
     var ocrServices: [String]
 
     @MainActor static func current() -> DiagnosticEnvironment {
@@ -106,7 +125,7 @@ struct DiagnosticEnvironment: Sendable {
                 return "\(Int(size.width))x\(Int(size.height)) @\(Int(screen.backingScaleFactor))x"
             },
             interfaceLanguage: InterfaceLanguageState.shared.selection.rawValue,
-            translationServices: (SettingsStore().serviceInstances ?? []).filter(\.enabled).map(\.provider.rawValue),
+            translationServices: SettingsStore().serviceInstances?.filter(\.enabled).map(\.provider.rawValue),
             ocrServices: OCRAIServiceStore.shared.services.filter(\.enabled).map(\.provider.rawValue)
         )
     }
@@ -134,7 +153,7 @@ struct DiagnosticEnvironment: Sendable {
             "Accessibility permission: \(accessibility ? "granted" : "not granted")",
             "Displays: \(displays.isEmpty ? "none" : displays.joined(separator: ", "))",
             "Interface language: \(interfaceLanguage)",
-            "Translation services: \(translationServices.isEmpty ? "none" : translationServices.joined(separator: ", "))",
+            "Translation services: \(translationServices.map { $0.isEmpty ? "none" : $0.joined(separator: ", ") } ?? "not set up (defaults)")",
             "AI OCR services: \(ocrServices.isEmpty ? "none" : ocrServices.joined(separator: ", "))",
             ""
         ]
@@ -158,18 +177,21 @@ struct DiagnosticEnvironment: Sendable {
 enum DiagnosticArchive {
     static let crashWindowDays = 14
 
+    static func crashWindowStart(now: Date = Date()) -> Date {
+        now.addingTimeInterval(-Double(crashWindowDays) * 86_400)
+    }
+
     struct Contents: Sendable {
         var files: [(name: String, data: Data)]
     }
 
     static func contents(
         environment: DiagnosticEnvironment,
-        logFiles: [URL],
+        log: String,
         crashes: CrashReportCollection,
         generated: Date = Date()
     ) -> Contents {
-        let raw = logFiles.compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
-        let lines = DiagnosticLogExport.select(DiagnosticLogExport.sanitize(raw), around: crashes.reports.compactMap(\.captured))
+        let lines = DiagnosticLogExport.select(DiagnosticLogExport.sanitize(log), around: crashes.reports.compactMap(\.captured))
         var files: [(name: String, data: Data)] = [
             ("summary.txt", Data(environment.summary(crashes: crashes, generated: generated).utf8)),
             ("log.txt", Data((lines.map(\.text).joined(separator: "\n") + (lines.isEmpty ? "" : "\n")).utf8))

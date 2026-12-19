@@ -19,6 +19,8 @@ struct CrashReportSummary: Equatable, Sendable {
     }
 
     var bugType: String
+    /// Set when the report says it is non-fatal or simulated, or carries such a flag in an unknown form.
+    var notFatal = false
     var appVersion: String?
     var build: String?
     var bundleID: String?
@@ -40,9 +42,38 @@ struct CrashReportSummary: Equatable, Sendable {
     var images: [Image] = []
 
     /// Bug type 309 is a process crash; hangs, resource reports and other diagnostics use other types.
-    var isCrash: Bool { bugType == "309" }
+    /// Non-fatal and simulated reports share the type but the process kept running.
+    var isCrash: Bool { bugType == "309" && !notFatal }
 
     static let maximumFrames = 64
+
+    /// Every kept field must match the shape the system writes; anything else is dropped rather than trimmed.
+    enum Field {
+        static var bugType: Regex<Substring> { #/\d{1,4}/# }
+        static var version: Regex<Substring> { #/\d{1,6}(?:\.\d{1,6}){0,3}(?:[-+][0-9A-Za-z.]{1,16})?/# }
+        static var build: Regex<Substring> { #/[0-9A-Za-z]{1,12}(?:\.\d{1,6}){0,3}/# }
+        static var bundleID: Regex<Substring> { #/[A-Za-z0-9-]{1,40}(?:\.[A-Za-z0-9-]{1,40}){1,6}/# }
+        static var osVersion: Regex<Substring> { #/macOS \d{1,3}(?:\.\d{1,3}){0,2} \([0-9A-Za-z]{4,12}\)/# }
+        static var cpuType: Regex<Substring> { #/[A-Za-z0-9_-]{1,16}/# }
+        static var exceptionType: Regex<Substring> { #/EXC_[A-Z_]{1,40}/# }
+        static var signal: Regex<Substring> { #/SIG[A-Z0-9]{2,10}/# }
+        static var codes: Regex<Substring> { #/0x[0-9a-fA-F]{1,16}(?:, 0x[0-9a-fA-F]{1,16}){0,3}/# }
+        static var subtype: Regex<Substring> { #/[A-Z][A-Z0-9_]{0,40}(?:_0x[0-9a-fA-F]{1,16})?(?: at 0x[0-9a-fA-F]{1,16})?/# }
+        static var namespace: Regex<Substring> { #/[A-Z][A-Z_]{0,31}/# }
+        static var uuid: Regex<Substring> { #/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/# }
+        static var arch: Regex<Substring> { #/[a-z0-9_]{2,12}/# }
+        static var imageName: Regex<Substring> { #/[A-Za-z0-9._+-]{1,64}/# }
+    }
+
+    /// Image names and symbols are kept only for Apple system images and Seven's own executable;
+    /// a third-party or injected image could be named after user data.
+    static let systemImagePrefixes = ["/System/", "/usr/lib/", "/Library/Apple/"]
+
+    static func namesAreSafe(path: String?, name: String?) -> Bool {
+        guard let path, !path.contains("/../") else { return false }
+        if systemImagePrefixes.contains(where: path.hasPrefix) { return true }
+        return name == "Seven" && path.hasSuffix(".app/Contents/MacOS/Seven")
+    }
 
     /// Parses the modern two-part `.ips` format: a one-line JSON header followed by a JSON body.
     /// Returns nil for any other layout, including legacy plain-text `.crash` reports.
@@ -51,57 +82,81 @@ struct CrashReportSummary: Equatable, Sendable {
               let header = (try? JSONSerialization.jsonObject(with: data[..<newline])) as? [String: Any],
               let body = (try? JSONSerialization.jsonObject(with: data[data.index(after: newline)...])) as? [String: Any]
         else { return nil }
-        guard let bugType = token(header["bug_type"]) else { return nil }
+        guard let bugType = field(header["bug_type"], Field.bugType) else { return nil }
         var summary = CrashReportSummary(bugType: bugType)
+        summary.notFatal = ["isNonFatal", "isSimulated"].contains { flag(body[$0]) || flag(header[$0]) }
         let bundleInfo = body["bundleInfo"] as? [String: Any]
-        summary.appVersion = token(header["app_version"]) ?? token(bundleInfo?["CFBundleShortVersionString"])
-        summary.build = token(header["build_version"]) ?? token(bundleInfo?["CFBundleVersion"])
-        summary.bundleID = token(header["bundleID"]) ?? token(bundleInfo?["CFBundleIdentifier"])
-        summary.osVersion = token(header["os_version"])
+        summary.appVersion = field(header["app_version"], Field.version)
+            ?? field(bundleInfo?["CFBundleShortVersionString"], Field.version)
+        summary.build = field(header["build_version"], Field.build) ?? field(bundleInfo?["CFBundleVersion"], Field.build)
+        summary.bundleID = field(header["bundleID"], Field.bundleID) ?? field(bundleInfo?["CFBundleIdentifier"], Field.bundleID)
+        summary.osVersion = field(header["os_version"], Field.osVersion)
         summary.captured = date(body["captureTime"]) ?? date(header["timestamp"])
         summary.processLaunched = date(body["procLaunch"])
-        summary.pid = (body["pid"] as? NSNumber)?.intValue
-        summary.cpuType = token(body["cpuType"])
+        summary.pid = integer(body["pid"])
+        summary.cpuType = field(body["cpuType"], Field.cpuType)
         summary.translated = body["translated"] as? Bool
 
         if let exception = body["exception"] as? [String: Any] {
-            summary.exceptionType = token(exception["type"])
-            summary.signal = token(exception["signal"])
-            summary.exceptionCodes = token(exception["codes"], limit: 120)
-            summary.exceptionSubtype = token(exception["subtype"], limit: 120)
+            summary.exceptionType = field(exception["type"], Field.exceptionType)
+            summary.signal = field(exception["signal"], Field.signal)
+            summary.exceptionCodes = field(exception["codes"], Field.codes)
+            summary.exceptionSubtype = field(exception["subtype"], Field.subtype)
         }
         if let termination = body["termination"] as? [String: Any] {
-            summary.terminationNamespace = token(termination["namespace"])
-            summary.terminationCode = (termination["code"] as? NSNumber)?.intValue
+            summary.terminationNamespace = field(termination["namespace"], Field.namespace)
+            summary.terminationCode = integer(termination["code"])
         }
 
         let sourceImages = body["usedImages"] as? [[String: Any]] ?? []
-        var remapped: [Int: Int] = [:]
+        var remapped: [Int: (index: Int, namesAreSafe: Bool)] = [:]
         func frames(_ raw: Any?) -> [Frame] {
             guard let raw = raw as? [[String: Any]] else { return [] }
             return raw.prefix(maximumFrames).compactMap { frame in
-                guard let index = (frame["imageIndex"] as? NSNumber)?.intValue,
+                guard let index = integer(frame["imageIndex"]),
                       let offset = (frame["imageOffset"] as? NSNumber)?.uint64Value,
                       sourceImages.indices.contains(index) else { return nil }
                 let image = sourceImages[index]
                 guard let base = (image["base"] as? NSNumber)?.uint64Value,
-                      let uuid = token(image["uuid"]) else { return nil }
+                      let uuid = field(image["uuid"], Field.uuid) else { return nil }
                 if remapped[index] == nil {
-                    remapped[index] = summary.images.count
+                    let name = field(image["name"], Field.imageName)
+                    let safe = namesAreSafe(path: image["path"] as? String, name: name)
+                    remapped[index] = (summary.images.count, safe)
                     summary.images.append(Image(
-                        name: token(image["name"]) ?? "?", arch: token(image["arch"]) ?? "?", base: base, uuid: uuid
+                        name: safe ? name ?? "?" : "?", arch: field(image["arch"], Field.arch) ?? "?", base: base, uuid: uuid
                     ))
                 }
-                return Frame(imageIndex: remapped[index] ?? 0, imageOffset: offset, symbol: token(frame["symbol"], limit: 160))
+                guard let kept = remapped[index] else { return nil }
+                return Frame(
+                    imageIndex: kept.index, imageOffset: offset,
+                    symbol: kept.namesAreSafe ? token(frame["symbol"], limit: 160) : nil
+                )
             }
         }
         let threads = body["threads"] as? [[String: Any]] ?? []
-        let faulting = (body["faultingThread"] as? NSNumber)?.intValue
+        let faulting = integer(body["faultingThread"])
         let crashed = faulting.flatMap { threads.indices.contains($0) ? threads[$0] : nil }
             ?? threads.first { $0["triggered"] as? Bool == true }
         summary.crashedThread = frames(crashed?["frames"])
         summary.exceptionBacktrace = frames(body["lastExceptionBacktrace"])
         return summary
+    }
+
+    /// A missing flag means fatal. A flag in an unexpected form is treated as set, so no prompt is shown for it.
+    private static func flag(_ value: Any?) -> Bool {
+        guard let value else { return false }
+        return (value as? NSNumber)?.boolValue ?? true
+    }
+
+    private static func integer(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number.intValue
+    }
+
+    static func field(_ value: Any?, _ format: Regex<Substring>) -> String? {
+        guard let value = value as? String, value.count <= 160, (try? format.wholeMatch(in: value)) != nil else { return nil }
+        return value
     }
 
     var text: String {
@@ -195,6 +250,9 @@ struct CrashReportCollection: Equatable, Sendable {
         return [root, root.appending(path: "Retired", directoryHint: .isDirectory)]
     }
 
+    /// Real crash reports are well under a megabyte; a larger file is not read.
+    static let maximumReportBytes = 2 * 1_024 * 1_024
+
     static func load(
         bundleIdentifier: String,
         since: Date,
@@ -206,16 +264,17 @@ struct CrashReportCollection: Equatable, Sendable {
         var seen = Set<String>()
         for directory in directories {
             let entries = (try? fileManager.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey, .fileSizeKey],
                 options: [.skipsHiddenFiles]
             )) ?? []
             for url in entries where url.lastPathComponent.hasPrefix("Seven") {
                 let ext = url.pathExtension.lowercased()
                 guard ext == "ips" || ext == "crash",
-                      let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                      let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey, .fileSizeKey]),
                       values.isRegularFile == true,
                       (values.contentModificationDate ?? .distantPast) >= since else { continue }
-                guard let data = try? Data(contentsOf: url), let summary = CrashReportSummary.parse(data) else {
+                guard values.fileSize.map({ $0 <= maximumReportBytes }) ?? false,
+                      let data = try? Data(contentsOf: url), let summary = CrashReportSummary.parse(data) else {
                     collection.unreadable += 1
                     continue
                 }
