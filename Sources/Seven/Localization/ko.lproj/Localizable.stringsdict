@@ -125,7 +125,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>선택한 스크린샷 %lld개를 삭제할까요?</string>
+			<string>선택한 항목 %lld개를 삭제할까요?</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.count</key>

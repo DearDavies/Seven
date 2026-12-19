@@ -762,7 +762,7 @@
 "screenshotShelf.pin" = "Fijar";
 "screenshotShelf.clear" = "Vaciar";
 "screenshotShelf.confirmClear" = "¿Vaciar la bandeja temporal?";
-"screenshotShelf.deleteFailed" = "No se pudieron eliminar algunas capturas.";
+"screenshotShelf.deleteFailed" = "No se pudieron eliminar algunos elementos.";
 "screenshotShelf.enabled" = "Usar la bandeja temporal";
 "screenshotShelf.position" = "Abrir desde el borde";
 "screenshotShelf.position.top" = "Borde superior";

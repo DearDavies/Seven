@@ -840,6 +840,148 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(ScreenshotShelfPreferences(store: reloaded, defaults: defaults).recordingByteLimit, 2 * gigabyte)
     }
 
+    /// A file of `bytes` logical size that takes no real space, so gigabyte limits can be exercised quickly.
+    private func sparseRecording(gigabytes: Double, in folder: URL) throws -> URL {
+        let url = folder.appending(path: "\(UUID().uuidString).mp4")
+        XCTAssertTrue(FileManager.default.createFile(atPath: url.fileSystemPath, contents: nil))
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(gigabytes * 1_024 * 1_024 * 1_024))
+        try handle.close()
+        return url
+    }
+
+    func testLaunchKeepsRecordingsWithinTheSavedSizeChoiceAboveTheDefault() async throws {
+        let root = try directory(), sources = try directory()
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let gigabyte: Int64 = 1_024 * 1_024 * 1_024
+        XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(defaults).recordingBytes, 2 * gigabyte)
+        defaults.set(5 * gigabyte, forKey: "screenshotShelf.recordingBytes.v1")
+        defaults.set(20, forKey: "screenshotShelf.retainedCount.v1")
+        let limits = ScreenshotShelfPreferences.storedLimits(defaults)
+        XCTAssertEqual(limits.recordingBytes, 5 * gigabyte)
+        XCTAssertEqual(limits.count, 20)
+        let store = ScreenshotShelfStore(directory: root, limits: limits, freeBytes: plentyOfSpace)
+        for _ in 0..<2 {
+            store.enqueue(recording(try sparseRecording(gigabytes: 1.5, in: sources), .mp4))
+            await store.waitForWrites()
+        }
+        XCTAssertEqual(store.recordingCount, 2)
+
+        let relaunched = ScreenshotShelfStore(directory: root, limits: ScreenshotShelfPreferences.storedLimits(defaults))
+        _ = ScreenshotShelfPreferences(store: relaunched, defaults: defaults)
+        XCTAssertEqual(relaunched.entries, store.entries, "Three gigabytes fit the saved five, so launching removes nothing.")
+    }
+
+    func testRecordingThatNoLongerFitsAShrunkenLimitIsDroppedWithoutEvictingOlderOnes() async throws {
+        let sources = try directory()
+        let gate = ScreenshotShelfWriteGate()
+        let held: Double = 9
+        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(recordingBytes: 10_000),
+                                         prepareRecording: { recording, stage in
+            let bytes = try await ScreenshotShelfStore.prepare(recording, stage: stage)
+            if recording.seconds == held { await gate.holdPreparedWrite() }
+            return bytes
+        }, freeBytes: plentyOfSpace)
+        store.enqueue(recording(try recordingFile(.mp4, bytes: 3_000, in: sources), .mp4))
+        await store.waitForWrites()
+        let older = store.entries.map(\.id)
+        XCTAssertEqual(older.count, 1)
+
+        store.enqueue(recording(try recordingFile(.mp4, bytes: 6_000, in: sources), .mp4, seconds: held))
+        await gate.waitUntilPrepared()
+        XCTAssertEqual(store.recordingsBeyond(byteLimit: 5_000), 0, "Lowering the limit asks first only when it removes something.")
+        store.setRecordingByteLimit(5_000)
+        await gate.release()
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.id), older, "The new recording no longer fits, so it goes instead of the older one.")
+    }
+
+    func testCopiesHandedToOtherAppsCarryNoShelfRecord() async throws {
+        let sources = try directory()
+        let saved = sources.appending(path: "Saved Clip.mp4")
+        try Data(repeating: 7, count: 2_000).write(to: saved)
+        let store = ScreenshotShelfStore(directory: try directory(), freeBytes: plentyOfSpace)
+        store.enqueue(recording(saved, .mp4), savedFile: saved)
+        await store.waitForWrites()
+        store.enqueue(try image(), savedFile: saved)
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.count, 2)
+        for entry in store.entries {
+            XCTAssertGreaterThan(getxattr(entry.file.fileSystemPath, "com.crissun.seven.shelf", nil, 0, 0, 0), 0)
+            let export = try store.makeDragExport(for: entry.id, temporaryDirectory: directory())
+            defer { export.cancel() }
+            XCTAssertEqual(getxattr(export.stagedFile.fileSystemPath, "com.crissun.seven.shelf", nil, 0, 0, 0), -1,
+                           "The record names the saved copy's path, so it stays on the shelf's own file.")
+            XCTAssertEqual(try Data(contentsOf: export.stagedFile), try Data(contentsOf: entry.file))
+        }
+    }
+
+    func testUnreadableEntriesAreKeptForALaterLaunchInsteadOfDiscarded() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root)
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let entry = try XCTUnwrap(store.entries.first)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: entry.file.fileSystemPath)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: entry.file.fileSystemPath) }
+        XCTAssertTrue(ScreenshotShelfStore(directory: root).entries.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: entry.file.fileSystemPath))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: entry.file.fileSystemPath)
+        XCTAssertEqual(ScreenshotShelfStore(directory: root).entries, [entry])
+
+        let legacy = try directory().appending(path: "Screenshots", directoryHint: .isDirectory), catalog = try directory()
+        let folder = legacy.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: entry.file, to: folder.appending(path: "Image.png"))
+        let record = folder.appending(path: "Record.json")
+        try JSONSerialization.data(withJSONObject: ["date": 0, "size": [12, 8]]).write(to: record)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: record.fileSystemPath)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: record.fileSystemPath) }
+        XCTAssertTrue(ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy).entries.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: record.fileSystemPath), "An unreadable old record is retried later.")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: record.fileSystemPath)
+        XCTAssertEqual(ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy).entries.count, 1)
+    }
+
+    func testClearAlsoRemovesOldFoldersAFailedMigrationLeftBehind() async throws {
+        let source = ScreenshotShelfStore(directory: try directory())
+        source.enqueue(try image())
+        await source.waitForWrites()
+        let image = try XCTUnwrap(source.entries.first).file
+        let root = try directory()
+        let legacy = root.appending(path: "Screenshots", directoryHint: .isDirectory)
+        let catalog = root.appending(path: "Shelf", directoryHint: .isDirectory)
+        let id = UUID(), date = Date(timeIntervalSince1970: 1_800_000_000)
+        let folder = legacy.appending(path: id.uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: image, to: folder.appending(path: "Image.png"))
+        try JSONSerialization.data(withJSONObject: ["date": date.timeIntervalSinceReferenceDate, "size": [12, 8]])
+            .write(to: folder.appending(path: "Record.json"))
+        let blocker = catalog.appending(path: ScreenshotShelfStore.fileName(date: date, id: id, extension: "png"))
+        try FileManager.default.createDirectory(at: blocker.appending(path: "Inner"), withIntermediateDirectories: true)
+
+        let store = ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy)
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertTrue(store.clear())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.fileSystemPath))
+        XCTAssertTrue(ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy).entries.isEmpty,
+                      "A cleared shelf does not bring old screenshots back on the next launch.")
+    }
+
+    func testLaunchRemovesThumbnailsWhoseEntriesAreGone() async throws {
+        let root = try directory(), thumbnails = try directory()
+        let store = ScreenshotShelfStore(directory: root, thumbnails: thumbnails)
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let entry = try XCTUnwrap(store.entries.first)
+        let orphan = thumbnails.appending(path: "\(UUID().uuidString).png")
+        let partial = thumbnails.appending(path: ".pending-\(UUID().uuidString).png")
+        for url in [orphan, partial] { try Data([1]).write(to: url) }
+        _ = ScreenshotShelfStore(directory: root, thumbnails: thumbnails)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: thumbnails.fileSystemPath),
+                       [store.thumbnailURL(for: entry).lastPathComponent])
+    }
+
     func testPurgedThumbnailIsDrawnAgainFromTheEntryFile() async throws {
         let store = ScreenshotShelfStore(directory: try directory(), thumbnails: try directory())
         store.enqueue(try image(width: 800, height: 400, noise: true))

@@ -64,7 +64,7 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     /// Kept in an extended attribute on the entry's own file, so each entry stays a single file.
-    private struct Record: Codable {
+    private struct Record: Codable, Equatable {
         let date: Date
         let size: CGSize
         /// Absent in records written before saves were remembered.
@@ -108,10 +108,11 @@ final class ScreenshotShelfStore: ObservableObject {
         AppDataPaths.cacheDirectory(homeDirectory: home, variant: variant).appending(path: "ShelfThumbnails", directoryHint: .isDirectory)
     }
 
-    static func production(bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> ScreenshotShelfStore {
+    /// `limits` must already hold the saved choices: loading trims to them, so a default would remove what a larger choice keeps.
+    static func production(limits: Limits, bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> ScreenshotShelfStore {
         let variant = AppDataPaths.variant(bundleIdentifier: bundleIdentifier)
         return ScreenshotShelfStore(directory: directory(variant: variant), thumbnails: thumbnailDirectory(variant: variant),
-                                    legacyDirectory: legacyDirectory(variant: variant))
+                                    legacyDirectory: legacyDirectory(variant: variant), limits: limits)
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -120,6 +121,7 @@ final class ScreenshotShelfStore: ObservableObject {
     private let thumbnails: URL
     private let legacyDirectory: URL?
     private let prepare: @Sendable (Image, URL, Int) async throws -> Int
+    private let prepareRecording: @Sendable (Recording, URL) async throws -> Int
     private let freeBytes: (URL) -> Int64?
     private var pending: [Write] = []
     private var writer: Task<Void, Never>?
@@ -134,6 +136,7 @@ final class ScreenshotShelfStore: ObservableObject {
         legacyDirectory: URL? = nil,
         limits: Limits = Limits(),
         prepare: (@Sendable (Image, URL, Int) async throws -> Int)? = nil,
+        prepareRecording: (@Sendable (Recording, URL) async throws -> Int)? = nil,
         freeBytes: @escaping (URL) -> Int64? = ScreenshotShelfStore.freeBytes(near:)
     ) {
         self.directory = directory
@@ -141,6 +144,7 @@ final class ScreenshotShelfStore: ObservableObject {
         self.legacyDirectory = legacyDirectory
         self.limits = limits
         self.prepare = prepare ?? { try await Self.prepare($0, stage: $1, limit: $2) }
+        self.prepareRecording = prepareRecording ?? { try await Self.prepare($0, stage: $1) }
         self.freeBytes = freeBytes
         migrateLegacyEntries()
         load()
@@ -299,20 +303,25 @@ final class ScreenshotShelfStore: ObservableObject {
         let destination = thumbnailFile(entry.id)
         if FileManager.default.fileExists(atPath: destination.fileSystemPath) { return destination }
         let source = entry.file, folder = thumbnails
-        let restored = await Task.detached(priority: .utility) { () -> Bool in
+        let stage = folder.appending(path: ".pending-\(UUID().uuidString).png")
+        let drawn = await Task.detached(priority: .utility) { () -> Bool in
             guard let thumbnail = await Self.makeCover(for: source) else { return false }
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
-                let stage = folder.appending(path: ".pending-\(UUID().uuidString).png")
                 try Self.writePNG(thumbnail, to: stage)
-                _ = try FileManager.default.replaceItemAt(destination, withItemAt: stage)
                 return true
             } catch {
                 return false
             }
         }.value
-        return restored && entries.contains(where: { $0.id == entry.id }) ? destination : nil
+        // Published only while the entry remains, so a thumbnail drawn during a delete or clear does not outlive it.
+        guard drawn, entries.contains(where: { $0.id == entry.id }),
+              (try? FileManager.default.replaceItemAt(destination, withItemAt: stage)) != nil else {
+            try? FileManager.default.removeItem(at: stage)
+            return nil
+        }
+        return destination
     }
 
     func makeDragExport(for id: UUID, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> ScreenshotShelfDragExport {
@@ -365,6 +374,11 @@ final class ScreenshotShelfStore: ObservableObject {
         var succeeded = true
         for entry in entries {
             if !delete(entry.id) { succeeded = false }
+        }
+        // Folders a failed migration left behind would otherwise return on the next launch.
+        if let legacyDirectory, let folders = try? FileManager.default.contentsOfDirectory(at: legacyDirectory, includingPropertiesForKeys: nil) {
+            for folder in folders where discard(folder) != .removed { succeeded = false }
+            rmdir(legacyDirectory.fileSystemPath)
         }
         return succeeded
     }
@@ -443,8 +457,11 @@ final class ScreenshotShelfStore: ObservableObject {
         do {
             try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            let bytes = try await Self.runDetachedPrepare { try await Self.prepare(recording, stage: stage) }
-            guard !Task.isCancelled, revision == self.revision, acceptingWrites, bytes > 0 else { return }
+            let prepareRecording = prepareRecording
+            let bytes = try await Self.runDetachedPrepare { try await prepareRecording(recording, stage) }
+            // The limit may have shrunk while copying; a recording that no longer fits must not push older ones out.
+            guard !Task.isCancelled, revision == self.revision, acceptingWrites, bytes > 0,
+                  Int64(bytes) <= limits.recordingBytes else { return }
             try publish(write, size: recording.pixelSize, imageBytes: bytes, stage: stage,
                         kind: .recording(recording.format, seconds: recording.seconds))
         } catch {
@@ -452,7 +469,7 @@ final class ScreenshotShelfStore: ObservableObject {
         }
     }
 
-    /// The staged file becomes the entry in one rename; its thumbnail moves to the cache first, and missing it only costs a redraw.
+    /// The staged file becomes the entry in one rename; its thumbnail then moves to the cache, and missing it only costs a redraw.
     private func publish(_ write: Write, size: CGSize, imageBytes: Int, stage: URL, kind: Kind = .screenshot) throws {
         let savedPath = Self.savedPath(write.savedFile)
         var record = Record(date: write.date, size: size, savedPath: savedPath)
@@ -469,9 +486,10 @@ final class ScreenshotShelfStore: ObservableObject {
         if kind == .screenshot { guard imageBytes + metadata.count <= limits.entryBytes else { return } }
         let staged = stage.appending(path: Self.stagedName(pathExtension))
         try Self.setRecord(metadata, on: staged)
-        moveThumbnail(stage.appending(path: "Thumbnail.png"), for: write.id)
         let destination = directory.appending(path: Self.fileName(date: write.date, id: write.id, extension: pathExtension))
         try FileManager.default.moveItem(at: staged, to: destination)
+        // After the entry exists, so a failed rename leaves no thumbnail behind in the cache.
+        moveThumbnail(stage.appending(path: "Thumbnail.png"), for: write.id)
         let bytes = Int64((try? Self.fileSize(destination)) ?? imageBytes)
         entries.insert(Entry(id: write.id, date: write.date, size: size,
                              savedFile: savedPath.map { URL(filePath: $0) }, file: destination, kind: kind, bytes: bytes), at: 0)
@@ -567,8 +585,9 @@ final class ScreenshotShelfStore: ObservableObject {
                 return nil
             }
             guard let id = Self.entryID(fileName: name) else { return nil }
-            guard let bytes = try? Self.fileSize(item), bytes > 0,
-                  let record = Self.record(on: item), record.size.width > 0, record.size.height > 0,
+            // A file that cannot be read right now stays for the next launch; only a known-bad one is removed.
+            guard let bytes = try? Self.fileSize(item), case let read = Self.record(on: item), read != .unreadable else { return nil }
+            guard bytes > 0, case .record(let record) = read, record.size.width > 0, record.size.height > 0,
                   let kind = Self.kind(of: record, pathExtension: item.pathExtension),
                   kind != .screenshot || bytes < limits.entryBytes else {
                 _ = discard(item)
@@ -579,6 +598,17 @@ final class ScreenshotShelfStore: ObservableObject {
                          file: directory.appending(path: name), kind: kind, bytes: Int64(bytes))
         }.sorted { $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date }
         trim()
+        removeOrphanedThumbnails()
+    }
+
+    /// Thumbnails of entries that are gone, and drawings an interrupted launch left half done.
+    private func removeOrphanedThumbnails() {
+        let files = FileManager.default
+        guard let items = try? files.contentsOfDirectory(at: thumbnails, includingPropertiesForKeys: nil) else { return }
+        let present = Set(entries.map(\.id.uuidString))
+        for item in items where !present.contains(item.deletingPathExtension().lastPathComponent) {
+            try? files.removeItem(at: item)
+        }
     }
 
     /// Moves each complete folder of the old layout into the single-file catalog, then removes the old folder.
@@ -600,6 +630,8 @@ final class ScreenshotShelfStore: ObservableObject {
                   values.isDirectory == true, values.isSymbolicLink != true else { continue }
             let metadataURL = folder.appending(path: "Record.json")
             let image = folder.appending(path: "Image.png")
+            // A folder that cannot be read right now stays for the next launch; only a known-bad one is removed.
+            if Self.isUnreadable(metadataURL) || Self.isUnreadable(image) { continue }
             guard let metadataSize = try? Self.fileSize(metadataURL), (1...Self.recordByteLimit).contains(metadataSize),
                   let data = try? Data(contentsOf: metadataURL),
                   let record = try? JSONDecoder().decode(Record.self, from: data),
@@ -640,14 +672,38 @@ final class ScreenshotShelfStore: ObservableObject {
         guard result == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
-    nonisolated private static func record(on url: URL) -> Record? {
+    private enum RecordRead: Equatable {
+        case record(Record)
+        /// Missing, oversized or not a record: the entry is incomplete.
+        case invalid
+        /// The system refused the read, which may pass; the entry is kept.
+        case unreadable
+    }
+
+    nonisolated private static func record(on url: URL) -> RecordRead {
         let path = url.fileSystemPath
         let length = getxattr(path, recordAttribute, nil, 0, 0, XATTR_NOFOLLOW)
-        guard (1...recordByteLimit).contains(length) else { return nil }
+        if length < 0 { return errno == ENOATTR ? .invalid : .unreadable }
+        guard (1...recordByteLimit).contains(length) else { return .invalid }
         var data = Data(count: length)
         let read = data.withUnsafeMutableBytes { getxattr(path, recordAttribute, $0.baseAddress, length, 0, XATTR_NOFOLLOW) }
-        guard read == length else { return nil }
-        return try? JSONDecoder().decode(Record.self, from: data)
+        if read < 0 { return .unreadable }
+        guard read == length, let record = try? JSONDecoder().decode(Record.self, from: data) else { return .invalid }
+        return .record(record)
+    }
+
+    /// True when the file exists but this process cannot open it now, as opposed to it being missing.
+    nonisolated private static func isUnreadable(_ url: URL) -> Bool {
+        let descriptor = open(url.fileSystemPath, O_RDONLY | O_NOFOLLOW)
+        if descriptor >= 0 { close(descriptor); return false }
+        return errno != ENOENT && errno != ELOOP
+    }
+
+    /// Copies handed to other apps carry the file alone: the record holds the path of the user's saved copy.
+    nonisolated static func removeRecord(from url: URL) throws {
+        guard removexattr(url.fileSystemPath, recordAttribute, XATTR_NOFOLLOW) == 0 || errno == ENOATTR else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
     }
 
     nonisolated private static func fileSize(_ url: URL) throws -> Int {

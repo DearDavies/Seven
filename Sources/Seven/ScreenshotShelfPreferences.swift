@@ -58,16 +58,31 @@ final class ScreenshotShelfPreferences: ObservableObject {
         self.defaults = defaults
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
-        let stored = defaults.object(forKey: Self.countKey) as? Int
-        let count = stored.flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
+        let count = Self.storedCount(defaults)
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
-        let storedBytes = (defaults.object(forKey: Self.recordingBytesKey) as? NSNumber)?.int64Value
-        let bytes = storedBytes.flatMap { ScreenshotShelfStore.Limits.recordingByteOptions.contains($0) ? $0 : nil }
+        let bytes = Self.storedRecordingBytes(defaults)
         recordingByteLimit = bytes ?? ScreenshotShelfStore.Limits.defaultRecordingBytes
         store.setAcceptingWrites(isEnabled)
         // Only a saved choice overrides the store's own limits, so a store built with custom limits keeps them.
         if let count { store.setCountLimit(count) }
         if let bytes { store.setRecordingByteLimit(bytes) }
+    }
+
+    /// The saved limits, for building the store: it trims while loading, before these preferences exist.
+    static func storedLimits(_ defaults: UserDefaults = .standard) -> ScreenshotShelfStore.Limits {
+        var limits = ScreenshotShelfStore.Limits()
+        if let count = storedCount(defaults) { limits.count = count }
+        if let bytes = storedRecordingBytes(defaults) { limits.recordingBytes = bytes }
+        return limits
+    }
+
+    private static func storedCount(_ defaults: UserDefaults) -> Int? {
+        (defaults.object(forKey: countKey) as? Int).flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
+    }
+
+    private static func storedRecordingBytes(_ defaults: UserDefaults) -> Int64? {
+        let bytes = (defaults.object(forKey: recordingBytesKey) as? NSNumber)?.int64Value
+        return bytes.flatMap { ScreenshotShelfStore.Limits.recordingByteOptions.contains($0) ? $0 : nil }
     }
 
     /// The side the Dock sits on, read from its preferences; the Dock defaults to the bottom.

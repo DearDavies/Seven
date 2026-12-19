@@ -762,7 +762,7 @@
 "screenshotShelf.pin" = "화면 고정";
 "screenshotShelf.clear" = "비우기";
 "screenshotShelf.confirmClear" = "임시 보관함을 모두 비울까요?";
-"screenshotShelf.deleteFailed" = "일부 스크린샷을 삭제할 수 없습니다.";
+"screenshotShelf.deleteFailed" = "일부 항목을 삭제할 수 없습니다.";
 "screenshotShelf.enabled" = "임시 보관함 사용";
 "screenshotShelf.position" = "화면 가장자리에서 열기";
 "screenshotShelf.position.top" = "위쪽 가장자리";

@@ -762,7 +762,7 @@
 "screenshotShelf.pin" = "釘圖";
 "screenshotShelf.clear" = "清空";
 "screenshotShelf.confirmClear" = "清空暫存架？";
-"screenshotShelf.deleteFailed" = "部分截圖無法刪除。";
+"screenshotShelf.deleteFailed" = "部分項目無法刪除。";
 "screenshotShelf.enabled" = "啟用暫存架";
 "screenshotShelf.position" = "從螢幕邊緣打開";
 "screenshotShelf.position.top" = "頂邊";

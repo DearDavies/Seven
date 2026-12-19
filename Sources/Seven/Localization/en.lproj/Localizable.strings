@@ -762,7 +762,7 @@
 "screenshotShelf.pin" = "Pin";
 "screenshotShelf.clear" = "Clear";
 "screenshotShelf.confirmClear" = "Clear the Shelf?";
-"screenshotShelf.deleteFailed" = "Some screenshots couldn’t be deleted.";
+"screenshotShelf.deleteFailed" = "Some items couldn’t be deleted.";
 "screenshotShelf.enabled" = "Use Shelf";
 "screenshotShelf.position" = "Open from Screen Edge";
 "screenshotShelf.position.top" = "Top Edge";

@@ -111,7 +111,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>删除 %lld 张</string>
+			<string>删除 %lld 项</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.confirmDeleteSelected</key>
@@ -125,7 +125,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>删除所选的 %lld 张截图？</string>
+			<string>删除所选的 %lld 项？</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.count</key>

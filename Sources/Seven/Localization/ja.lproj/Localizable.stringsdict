@@ -111,7 +111,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%lld 枚を削除</string>
+			<string>%lld 件を削除</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.confirmDeleteSelected</key>
@@ -125,7 +125,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>選択した %lld 枚のスクリーンショットを削除しますか？</string>
+			<string>選択した %lld 件の項目を削除しますか？</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.count</key>
