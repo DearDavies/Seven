@@ -177,7 +177,7 @@ final class DiagnosticExportTests: XCTestCase {
         let environment = DiagnosticEnvironment(
             appVersion: "0.21.0", build: "87", bundleID: "com.crissun.seven", macOS: "Version 26.3.1", architecture: "arm64",
             screenRecording: true, accessibility: false, displays: ["3840x2160 @2x"], interfaceLanguage: "zh-Hans",
-            translationServices: ["youdao", "custom"], ocrServices: []
+            translationServices: "youdao, custom", ocrServices: []
         )
         let log = "2026-12-19T02:05:00Z [INFO] app_launched version=0.21.0 host=evil.example\n"
         var crashes = CrashReportCollection()
@@ -188,11 +188,6 @@ final class DiagnosticExportTests: XCTestCase {
         let summary = String(decoding: contents.files[0].data, as: UTF8.self)
         XCTAssertTrue(summary.contains("Accessibility permission: not granted"))
         XCTAssertTrue(summary.contains("crash-1.txt"))
-        var fresh = environment
-        fresh.translationServices = nil
-        XCTAssertTrue(fresh.summary(crashes: crashes, generated: Date()).contains("Translation services: not set up (defaults)"))
-        fresh.translationServices = []
-        XCTAssertTrue(fresh.summary(crashes: crashes, generated: Date()).contains("Translation services: none"))
         XCTAssertEqual(String(decoding: contents.files[1].data, as: UTF8.self),
                        "2026-12-19T02:05:00Z [INFO] app_launched version=0.21.0 host=custom\n")
 
@@ -229,10 +224,6 @@ final class DiagnosticExportTests: XCTestCase {
         let nonFatal = try XCTUnwrap(CrashReportSummary.parse(report { $0["isNonFatal"] = true }))
         XCTAssertNil(CrashPrompt.crash(of: .init(pid: 4242, launched: launched), in: [nonFatal]), "the process kept running")
 
-        let now = launched.addingTimeInterval(600)
-        XCTAssertTrue(CrashPrompt.isWithinExportWindow(.init(pid: 1, launched: launched), now: now))
-        XCTAssertFalse(CrashPrompt.isWithinExportWindow(.init(pid: 1, launched: launched), now: now.addingTimeInterval(15 * 86_400)),
-                       "a crash older than a manual export collects is not offered")
     }
 
     func testLaunchRecordReturnsThePreviousLaunchAndStoresTheCurrentOne() throws {
@@ -351,5 +342,112 @@ final class DiagnosticExportTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: realRoot.appending(path: "SentryCache").fileSystemPath),
                       "an unexpected file with the cache name is left alone")
         XCTAssertEqual(defaults.object(forKey: LegacyCrashReportingCleanup.enabledKey) as? Bool, false)
+    }
+
+    // MARK: - Second review regressions
+
+    func testLogExportChecksCategoricalValuesAgainstTheValuesSevenWrites() {
+        let raw = """
+        2026-12-19T02:00:00Z [INFO] screenshot_requested shortcut=⌥/Users/Shared/alice
+        2026-12-19T02:00:01Z [INFO] screenshot_requested shortcut=⌃⌥Space
+        2026-12-19T02:00:02Z [INFO] screenshot_requested shortcut=⌘/
+        2026-12-19T02:00:03Z [WARN] input_replacement_rejected error_type=private.example characters=3
+        2026-12-19T02:00:04Z [WARN] input_replacement_rejected error_type=paste.focusChanged characters=3
+        2026-12-19T02:00:05Z [INFO] input_replacement_capture error_type=focus.system.resolved
+        2026-12-19T02:00:06Z [INFO] input_replacement_capture error_type=focus.app.-25204
+        2026-12-19T02:00:07Z [INFO] input_replacement_capture error_type=focus.private.example
+        2026-12-19T02:00:08Z [WARN] screenshot_ocr_failed reason=Secret123
+        2026-12-19T02:00:09Z [WARN] screenshot_ocr_failed reason=URLError
+        2026-12-19T02:00:10Z [WARN] selection_read_failed reason=noSelection
+        2026-12-19T02:00:11Z [WARN] translation_failed error_type=paste.focusChanged
+        """
+        XCTAssertEqual(DiagnosticLogExport.sanitize(raw).map(\.text), [
+            "2026-12-19T02:00:00Z [INFO] screenshot_requested",
+            "2026-12-19T02:00:01Z [INFO] screenshot_requested shortcut=⌃⌥Space",
+            "2026-12-19T02:00:02Z [INFO] screenshot_requested shortcut=⌘/",
+            "2026-12-19T02:00:03Z [WARN] input_replacement_rejected characters=3",
+            "2026-12-19T02:00:04Z [WARN] input_replacement_rejected error_type=paste.focusChanged characters=3",
+            "2026-12-19T02:00:05Z [INFO] input_replacement_capture error_type=focus.system.resolved",
+            "2026-12-19T02:00:06Z [INFO] input_replacement_capture error_type=focus.app.-25204",
+            "2026-12-19T02:00:07Z [INFO] input_replacement_capture",
+            "2026-12-19T02:00:08Z [WARN] screenshot_ocr_failed",
+            "2026-12-19T02:00:09Z [WARN] screenshot_ocr_failed reason=URLError",
+            "2026-12-19T02:00:10Z [WARN] selection_read_failed reason=noSelection",
+            "2026-12-19T02:00:11Z [WARN] translation_failed"
+        ])
+    }
+
+    func testTrustedImagesKeepOnlyRecognizableSymbols() throws {
+        let data = try report { body in
+            var images = body["usedImages"] as? [[String: Any]] ?? []
+            images[2]["uuid"] = "99999999-2222-3333-4444-555555555555"
+            images[2]["path"] = "/System/Volumes/Data/Users/Shared/alice/alice.private.dylib"
+            images[2]["name"] = "alice.private.dylib"
+            body["usedImages"] = images
+            body["threads"] = [["triggered": true, "frames": [
+                ["imageIndex": 0, "imageOffset": 1, "symbol": "My Window Title"],
+                ["imageIndex": 1, "imageOffset": 2, "symbol": "Secret clipboard text"],
+                ["imageIndex": 0, "imageOffset": 3, "symbol": "SevenApp.main()"],
+                ["imageIndex": 1, "imageOffset": 4, "symbol": "-[NSApplication run]"],
+                ["imageIndex": 2, "imageOffset": 5, "symbol": "leak"]
+            ]]]
+            body["faultingThread"] = 0
+        }
+        let summary = try XCTUnwrap(CrashReportSummary.parse(data))
+        XCTAssertEqual(summary.crashedThread.map(\.symbol), [nil, nil, "SevenApp.main()", "-[NSApplication run]", nil])
+        XCTAssertEqual(summary.images.map(\.name), ["Seven", "AppKit", "?"])
+        for marker in ["My Window Title", "Secret clipboard text", "alice", "leak"] {
+            XCTAssertFalse(summary.text.contains(marker), "crash summary leaks \(marker)")
+        }
+    }
+
+    func testCrashPromptFindsARecentCrashOfALongRunningLaunch() throws {
+        let reports = directory.appending(path: "Reports")
+        try FileManager.default.createDirectory(at: reports, withIntermediateDirectories: true)
+        let now = try XCTUnwrap(CrashReportSummary.date("2026-12-19 10:05:00.2500 +0800"))
+        let launched = try XCTUnwrap(CrashReportSummary.date("2026-12-04 10:00:00.5000 +0800"))
+        let launch = CrashPrompt.Launch(pid: 4242, launched: launched)
+        let file = reports.appending(path: "Seven-recent.ips")
+        try report(launched: "2026-12-04 10:00:00.5000 +0800", captured: "2026-12-19 10:04:00.0000 +0800").write(to: file)
+        XCTAssertNotNil(CrashPrompt.matchingCrash(of: launch, bundleIdentifier: "com.crissun.seven", now: now, directories: [reports]),
+                        "the app ran for 15 days and just crashed")
+
+        try FileManager.default.removeItem(at: file)
+        try report(launched: "2026-12-04 10:00:00.5000 +0800", captured: "2026-12-04 11:00:00.0000 +0800")
+            .write(to: reports.appending(path: "Seven-old.ips"))
+        XCTAssertNil(CrashPrompt.matchingCrash(of: launch, bundleIdentifier: "com.crissun.seven", now: now, directories: [reports]),
+                     "a crash older than the export window is not offered")
+    }
+
+    func testPromptedCrashIsKeptInAnExportThatIsOtherwiseFull() throws {
+        let reports = directory.appending(path: "Reports")
+        try FileManager.default.createDirectory(at: reports, withIntermediateDirectories: true)
+        try report(pid: 4242, captured: "2026-12-19 10:00:01.0000 +0800").write(to: reports.appending(path: "Seven-a.ips"))
+        for index in 1...5 {
+            try report(pid: 5000 + index, captured: "2026-12-19 10:0\(index):30.0000 +0800")
+                .write(to: reports.appending(path: "Seven-\(index).ips"))
+        }
+        let since = try XCTUnwrap(CrashReportSummary.date("2026-12-01 00:00:00 +0800"))
+        let all = CrashReportCollection.load(bundleIdentifier: "com.crissun.seven", since: since, limit: .max, directories: [reports])
+        let prompted = try XCTUnwrap(all.reports.first { $0.pid == 4242 })
+        let exported = CrashReportCollection.load(
+            bundleIdentifier: "com.crissun.seven", since: since, including: prompted, directories: [reports]
+        )
+        XCTAssertEqual(exported.reports.count, 5)
+        XCTAssertTrue(exported.reports.contains(prompted))
+        XCTAssertEqual(exported.reports.map(\.pid), [5005, 5004, 5003, 5002, 4242], "newest first, the prompted crash in place of the oldest")
+    }
+
+    func testServiceSummaryDistinguishesUnmigratedLegacySettings() throws {
+        let suite = "SevenTests.DiagnosticServices.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SettingsStore(defaults: defaults)
+        XCTAssertEqual(DiagnosticEnvironment.translationServices(in: store), "not set up (defaults)")
+        defaults.set(false, forKey: "googleEnabled")
+        XCTAssertEqual(DiagnosticEnvironment.translationServices(in: store), "not migrated yet (legacy settings)")
+        XCTAssertNil(defaults.object(forKey: "serviceInstances.v2"), "reading the summary never migrates")
+        store.serviceInstances = []
+        XCTAssertEqual(DiagnosticEnvironment.translationServices(in: store), "none")
     }
 }

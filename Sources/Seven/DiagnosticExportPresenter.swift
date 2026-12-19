@@ -6,7 +6,8 @@ import Darwin
 enum DiagnosticExportPresenter {
     private static var isExporting = false
 
-    static func export() {
+    /// `including` is the crash the launch prompt offered; it stays in the archive even when newer crashes fill the list.
+    static func export(including prompted: CrashReportSummary? = nil) {
         guard !isExporting else { return }
         isExporting = true
         let environment = DiagnosticEnvironment.current()
@@ -17,7 +18,9 @@ enum DiagnosticExportPresenter {
             defer { isExporting = false }
             let log = await FileDiagnosticLogger.shared.exportText()
             let contents = await Task.detached(priority: .userInitiated) {
-                let crashes = CrashReportCollection.load(bundleIdentifier: bundleIdentifier, since: DiagnosticArchive.crashWindowStart())
+                let crashes = CrashReportCollection.load(
+                    bundleIdentifier: bundleIdentifier, since: DiagnosticArchive.crashWindowStart(), including: prompted
+                )
                 return DiagnosticArchive.contents(environment: environment, log: log, crashes: crashes)
             }.value
             if let downloads, let archive = try? await write(contents, baseName: baseName, into: downloads) {
@@ -117,24 +120,25 @@ enum CrashPrompt {
     /// ReportCrash may still be writing the report when the app relaunches, so look a few times before giving up.
     static let searchDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(10), .seconds(20)]
 
-    /// The matching crash happens after its launch, so a launch inside the window means the export includes the crash.
-    static func isWithinExportWindow(_ launch: Launch, now: Date = Date()) -> Bool {
-        launch.launched >= DiagnosticArchive.crashWindowStart(now: now)
+    static func matchingCrash(
+        of launch: Launch, bundleIdentifier: String, now: Date = Date(),
+        directories: [URL] = CrashReportCollection.directories()
+    ) -> CrashReportSummary? {
+        // Only crashes a manual export would collect are offered; a long-running launch can still have crashed just now.
+        let since = max(DiagnosticArchive.crashWindowStart(now: now), launch.launched.addingTimeInterval(-launchTolerance))
+        // No count limit: newer crashes of other launches must not push out the one that matches.
+        let reports = CrashReportCollection.load(bundleIdentifier: bundleIdentifier, since: since, limit: .max, directories: directories)
+        return crash(of: launch, in: reports.reports)
     }
 
     static func findCrash(of launch: Launch, bundleIdentifier: String) async -> CrashReportSummary? {
-        // A manual export only collects crashes from the last two weeks; an older launch could prompt for a crash it would not include.
-        guard isWithinExportWindow(launch) else { return nil }
         for delay in searchDelays {
             try? await Task.sleep(for: delay)
             if Task.isCancelled { return nil }
-            let reports = await Task.detached(priority: .utility) {
-                // No count limit: newer crashes of other launches must not push out the one that matches.
-                CrashReportCollection.load(
-                    bundleIdentifier: bundleIdentifier, since: launch.launched.addingTimeInterval(-launchTolerance), limit: .max
-                )
+            let crash = await Task.detached(priority: .utility) {
+                matchingCrash(of: launch, bundleIdentifier: bundleIdentifier)
             }.value
-            if let crash = crash(of: launch, in: reports.reports) { return crash }
+            if let crash { return crash }
         }
         return nil
     }

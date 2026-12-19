@@ -7,14 +7,15 @@ import Foundation
 /// export checks the written values again so a malformed or older line cannot carry free text, paths or private hosts.
 enum DiagnosticLogExport {
     /// Keys export keeps, matching the call-site allowlist in `RepositoryPolicyLintTests`; a key missing here is dropped from exports.
-    static var allowedKeys: Set<String> { Set(valueFormats.keys).union(["host"]) }
+    static var allowedKeys: Set<String> { Set(valueFormats.keys).union(["host", "error_type"]) }
 
     /// The shape each key's value takes at its call sites. A value of any other shape is dropped,
     /// so a changed call site cannot start exporting free text under an allowed key.
     static var valueFormats: [String: Regex<Substring>] {
         let integer = #/\d{1,12}/#
         let boolean = #/true|false/#
-        let identifier = #/[A-Za-z_][A-Za-z0-9_]{0,63}/#
+        // `String(describing: type(of: error))` names an error type; the lowercase words are the fixed categories call sites write.
+        let reason = #/_?[A-Z][A-Za-z0-9_]{0,59}Error|accessibilityPermission|noSelection|copyTimedOut|unknown|playback|transport|http|not_audio|database|invalid_pack|malformed_csv|network|sourceSize|complexity/#
         let language = #/unknown|auto|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}/#
         let version = #/development|\d{1,6}(?:\.\d{1,6}){0,3}(?:[-+][0-9A-Za-z.]{1,16})?/#
         return [
@@ -22,11 +23,12 @@ enum DiagnosticLogExport {
             "enabled": boolean, "has_bounds": boolean,
             "confidence": #/\d\.\d{1,3}/#,
             "endpoint": #/[a-z0-9_]{1,32}/#,
-            "engine": identifier, "errorType": identifier, "reason": identifier, "route": identifier,
-            "error_type": #/[A-Za-z0-9_]{1,32}(?:\.[A-Za-z0-9_]{1,32})?/#,
+            "engine": #/system|youdao|baidu|google/#, "route": #/accessibility|copy/#,
+            "errorType": #/_?[A-Z][A-Za-z0-9_]{0,59}Error/#, "reason": reason,
             "language": language, "primary": language, "secondary": language,
             "screen_sizes_px": #/\d{1,5}x\d{1,5}(?:,\d{1,5}x\d{1,5}){0,15}/#,
-            "shortcut": #/[⌃⌥⇧⌘]{1,4}[^\s=]{1,12}/#,
+            // A key label is a named key, a function key or the one or two characters the key types.
+            "shortcut": #/[⌃⌥⇧⌘]{1,4}(?:Space|Esc|Home|End|Page|F\d{1,2}|[^\s=]{1,2})/#,
             "version": version,
             "build": #/development|[0-9A-Za-z]{1,12}(?:\.\d{1,6}){0,3}/#
         ]
@@ -51,6 +53,16 @@ enum DiagnosticLogExport {
         var text: String
     }
 
+    /// `error_type` carries input replacement stages, so it is only kept for those events and only in their fixed shapes.
+    static var errorTypeFormats: [String: Regex<Substring>] {
+        let failure = #/(?:prepare|select_all|copy|prewrite|paste|confirm)\.(?:unreadable|focusUnavailable|readOnly|focusChanged|controlChanged|contentChanged|selectionChanged|selectionUnavailable|empty|tooLong|failed|noService|timedOut|(?:[A-Z][A-Za-z0-9_]{0,40}\.)?_?[A-Z][A-Za-z0-9_]{0,59}Error)/#
+        return [
+            "input_replacement_rejected": failure,
+            "input_replacement_empty": failure,
+            "input_replacement_capture": #/capture\.(?:start|ready|read_only|ineligible_control)|range\.(?:unreadable|document_unavailable|selection_missing|selection_invalid)|marker\.(?:document_unavailable|selection_missing|endpoint_outside|selection_unavailable|partition_mismatch)|focus\.(?:app|system)\.(?:resolved|target_unavailable|-?\d{1,6})|manual\.after\.(?:capture_ready|focus_unavailable)\.(?:on|off|unavailable|ended)/#
+        ]
+    }
+
     static func sanitize(_ raw: String, builtInHosts: Set<String> = builtInHosts) -> [Line] {
         let timestamps = ISO8601DateFormatter()
         let formats = valueFormats
@@ -59,6 +71,7 @@ enum DiagnosticLogExport {
             guard tokens.count >= 3, let date = timestamps.date(from: String(tokens[0])),
                   ["[INFO]", "[WARN]", "[ERROR]"].contains(String(tokens[1])),
                   tokens[2].wholeMatch(of: #/[a-z0-9_]{1,64}/#) != nil else { return nil }
+            let event = String(tokens[2])
             var fields: [String] = []
             var seen: Set<String> = []
             for token in tokens.dropFirst(3) {
@@ -69,7 +82,8 @@ enum DiagnosticLogExport {
                 guard seen.insert(key).inserted else { continue }
                 if key == "host" {
                     fields.append("host=" + (builtInHosts.contains(value.lowercased()) ? value.lowercased() : "custom"))
-                } else if let format = formats[key], (try? format.wholeMatch(in: value)) != nil {
+                } else if let format = key == "error_type" ? errorTypeFormats[event] : formats[key],
+                          (try? format.wholeMatch(in: value)) != nil {
                     fields.append("\(key)=\(value)")
                 }
             }
@@ -101,8 +115,7 @@ struct DiagnosticEnvironment: Sendable {
     var accessibility: Bool
     var displays: [String]
     var interfaceLanguage: String
-    /// Nil when the service list has never been saved, in which case the built-in defaults apply.
-    var translationServices: [String]?
+    var translationServices: String
     var ocrServices: [String]
 
     @MainActor static func current() -> DiagnosticEnvironment {
@@ -125,9 +138,19 @@ struct DiagnosticEnvironment: Sendable {
                 return "\(Int(size.width))x\(Int(size.height)) @\(Int(screen.backingScaleFactor))x"
             },
             interfaceLanguage: InterfaceLanguageState.shared.selection.rawValue,
-            translationServices: SettingsStore().serviceInstances?.filter(\.enabled).map(\.provider.rawValue),
+            translationServices: translationServices(in: SettingsStore()),
             ocrServices: OCRAIServiceStore.shared.services.filter(\.enabled).map(\.provider.rawValue)
         )
+    }
+
+    /// Reads the saved service list without migrating it. Older settings that have not been migrated yet
+    /// may resolve to different services than the defaults, so they are reported as such.
+    static func translationServices(in store: SettingsStore) -> String {
+        guard let instances = store.serviceInstances else {
+            return store.hasLegacyServicePreferences ? "not migrated yet (legacy settings)" : "not set up (defaults)"
+        }
+        let enabled = instances.filter(\.enabled).map(\.provider.rawValue)
+        return enabled.isEmpty ? "none" : enabled.joined(separator: ", ")
     }
 
     /// `operatingSystemVersionString` follows the interface language, so build the version from numbers and the kernel's build string.
@@ -153,7 +176,7 @@ struct DiagnosticEnvironment: Sendable {
             "Accessibility permission: \(accessibility ? "granted" : "not granted")",
             "Displays: \(displays.isEmpty ? "none" : displays.joined(separator: ", "))",
             "Interface language: \(interfaceLanguage)",
-            "Translation services: \(translationServices.map { $0.isEmpty ? "none" : $0.joined(separator: ", ") } ?? "not set up (defaults)")",
+            "Translation services: \(translationServices)",
             "AI OCR services: \(ocrServices.isEmpty ? "none" : ocrServices.joined(separator: ", "))",
             ""
         ]

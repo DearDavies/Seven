@@ -45,6 +45,9 @@ struct CrashReportSummary: Equatable, Sendable {
     /// Non-fatal and simulated reports share the type but the process kept running.
     var isCrash: Bool { bugType == "309" && !notFatal }
 
+    /// The same incident keeps its process identifier and capture time when the report moves to Retired.
+    var identity: String { "\(pid ?? -1)|\(captured.map { $0.timeIntervalSince1970 } ?? 0)" }
+
     static let maximumFrames = 64
 
     /// Every kept field must match the shape the system writes; anything else is dropped rather than trimmed.
@@ -63,14 +66,21 @@ struct CrashReportSummary: Equatable, Sendable {
         static var uuid: Regex<Substring> { #/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}/# }
         static var arch: Regex<Substring> { #/[a-z0-9_]{2,12}/# }
         static var imageName: Regex<Substring> { #/[A-Za-z0-9._+-]{1,64}/# }
+        /// Objective-C methods, C and mangled names, and demangled Swift names without spaces such as `SevenApp.main()`.
+        /// Anything with free-form words, such as `closure #1 in`, is left out; `atos` recovers it from the address.
+        static var symbol: Regex<Substring> {
+            #/[-+]\[[A-Za-z_][A-Za-z0-9_]{0,80}(?:\([A-Za-z0-9_]{1,80}\))? [A-Za-z_][A-Za-z0-9_:]{0,120}\]|[A-Za-z_$][A-Za-z0-9_$.:<>,()\[\]]{0,159}/#
+        }
     }
 
     /// Image names and symbols are kept only for Apple system images and Seven's own executable;
     /// a third-party or injected image could be named after user data.
-    static let systemImagePrefixes = ["/System/", "/usr/lib/", "/Library/Apple/"]
+    /// `/System/Volumes/` is excluded because the data volume is reachable through it.
+    static let systemImagePrefixes = ["/System/Library/", "/System/iOSSupport/", "/usr/lib/", "/Library/Apple/System/"]
 
     static func namesAreSafe(path: String?, name: String?) -> Bool {
-        guard let path, !path.contains("/../") else { return false }
+        guard let path, let name, !path.contains("/../"), !path.contains("/./"),
+              (path as NSString).lastPathComponent == name else { return false }
         if systemImagePrefixes.contains(where: path.hasPrefix) { return true }
         return name == "Seven" && path.hasSuffix(".app/Contents/MacOS/Seven")
     }
@@ -130,7 +140,7 @@ struct CrashReportSummary: Equatable, Sendable {
                 guard let kept = remapped[index] else { return nil }
                 return Frame(
                     imageIndex: kept.index, imageOffset: offset,
-                    symbol: kept.namesAreSafe ? token(frame["symbol"], limit: 160) : nil
+                    symbol: kept.namesAreSafe ? field(frame["symbol"], Field.symbol) : nil
                 )
             }
         }
@@ -257,6 +267,7 @@ struct CrashReportCollection: Equatable, Sendable {
         bundleIdentifier: String,
         since: Date,
         limit: Int = 5,
+        including: CrashReportSummary? = nil,
         directories: [URL] = directories(),
         fileManager: FileManager = .default
     ) -> CrashReportCollection {
@@ -281,13 +292,18 @@ struct CrashReportCollection: Equatable, Sendable {
                 guard summary.bundleID == bundleIdentifier, summary.isCrash,
                       (summary.captured ?? .distantPast) >= since else { continue }
                 // A report moved to Retired is the same incident; keep one copy.
-                let identity = "\(summary.pid ?? -1)|\(summary.captured.map { $0.timeIntervalSince1970 } ?? 0)"
-                guard seen.insert(identity).inserted else { continue }
+                guard seen.insert(summary.identity).inserted else { continue }
                 collection.reports.append(summary)
             }
         }
         collection.reports.sort { ($0.captured ?? .distantPast) > ($1.captured ?? .distantPast) }
         collection.reports = Array(collection.reports.prefix(limit))
+        // The crash the prompt offered takes the oldest place when newer crashes would otherwise leave it out.
+        if let including, limit > 0, !collection.reports.contains(where: { $0.identity == including.identity }) {
+            if collection.reports.count >= limit { collection.reports.removeLast() }
+            collection.reports.append(including)
+            collection.reports.sort { ($0.captured ?? .distantPast) > ($1.captured ?? .distantPast) }
+        }
         return collection
     }
 }

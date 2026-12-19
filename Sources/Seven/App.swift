@@ -194,8 +194,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func offerCrashReport(after previousLaunch: CrashPrompt.Launch) {
         let bundleIdentifier = Bundle.main.bundleIdentifier ?? AppDataPaths.bundleIdentifier
         Task {
-            guard await CrashPrompt.findCrash(of: previousLaunch, bundleIdentifier: bundleIdentifier) != nil else { return }
-            CrashPrompt.present { DiagnosticExportPresenter.export() }
+            guard let crash = await CrashPrompt.findCrash(of: previousLaunch, bundleIdentifier: bundleIdentifier) else { return }
+            CrashPrompt.present { DiagnosticExportPresenter.export(including: crash) }
         }
     }
 
