@@ -776,10 +776,11 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Show in Finder";
 "screenshotShelf.clearContext" = "Clear Shelf…";
-"screenshotShelf.limit" = "Keep Up To";
+"screenshotShelf.capacity" = "Capacity";
+"screenshotShelf.limit" = "Screenshot Limit";
 "screenshotShelf.keepOpen" = "Keep Open";
 "screenshotShelf.countOfLimit" = "Shelf: %lld of %lld kept";
-"screenshotShelf.recordingLimit" = "Recordings Use Up To";
+"screenshotShelf.recordingLimit" = "Recording Limit";
 "screenshotShelf.recordingUsage" = "Using %@";
 "screenshotShelf.recordingCopyHint" = "Click to copy. ⌘-click to select several. Drag to export the file.";
 "screenshotShelf.clearSummary" = "This deletes %1$@ and %2$@.";
@@ -898,7 +899,6 @@
 
 "history.open" = "Open History";
 "settings.menuBar" = "Menu Bar";
-"settings.video" = "Video";
 "settings.recordingSound" = "Play Sound After Recording";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "Screen OCR";

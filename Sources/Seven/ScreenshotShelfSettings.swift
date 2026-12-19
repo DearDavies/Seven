@@ -11,16 +11,27 @@ struct ScreenshotShelfSettings: View {
     @State private var pendingRecordingBytes: Int64?
 
     var body: some View {
-        SettingsGroup(L10n.text("screenshot")) {
+        SettingsGroup() {
             SettingsToggleRow(L10n.text("screenshotShelf.enabled"), isOn: $preferences.isEnabled)
+            SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeExplanation) {
+                ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
+            }
+            .disabled(!preferences.isEnabled)
+        }
+        .onChange(of: preferences.position, initial: true) { refreshConflict() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
+        SettingsGroup(L10n.text("screenshotShelf.capacity")) {
             Group {
-                SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeExplanation) {
-                    ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
-                }
                 SettingsPickerRow(L10n.text("screenshotShelf.limit"), selection: countSelection,
                                   explanation: L10n.format("screenshotShelf.storedCount", Int64(store.screenshotCount))) {
                     ForEach(ScreenshotShelfStore.Limits.countOptions, id: \.self) { count in
                         Text(L10n.format("screenshotShelf.count", Int64(count))).tag(count)
+                    }
+                }
+                SettingsPickerRow(L10n.text("screenshotShelf.recordingLimit"), selection: recordingSelection,
+                                  explanation: L10n.format("screenshotShelf.recordingUsage", Self.byteText(store.recordingBytes))) {
+                    ForEach(ScreenshotShelfStore.Limits.recordingByteOptions, id: \.self) { bytes in
+                        Text(Self.byteText(bytes)).tag(bytes)
                     }
                 }
             }
@@ -31,17 +42,6 @@ struct ScreenshotShelfSettings: View {
                     .disabled(store.entries.isEmpty)
             }
             if deleteFailed { SettingsNote(text: L10n.text("screenshotShelf.deleteFailed"), multiline: true) }
-        }
-        .onChange(of: preferences.position, initial: true) { refreshConflict() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
-        SettingsGroup(L10n.text("settings.video")) {
-            SettingsPickerRow(L10n.text("screenshotShelf.recordingLimit"), selection: recordingSelection,
-                              explanation: L10n.format("screenshotShelf.recordingUsage", Self.byteText(store.recordingBytes))) {
-                ForEach(ScreenshotShelfStore.Limits.recordingByteOptions, id: \.self) { bytes in
-                    Text(Self.byteText(bytes)).tag(bytes)
-                }
-            }
-            .disabled(!preferences.isEnabled)
         }
         .alert(L10n.text("screenshotShelf.confirmClear"), isPresented: $confirming) {
             Button(L10n.text("cancel"), role: .cancel) {}

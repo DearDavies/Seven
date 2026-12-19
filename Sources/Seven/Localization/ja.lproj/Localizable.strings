@@ -776,10 +776,11 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Finderに表示";
 "screenshotShelf.clearContext" = "一時保管棚を消去…";
-"screenshotShelf.limit" = "保存する上限";
+"screenshotShelf.capacity" = "容量";
+"screenshotShelf.limit" = "スクリーンショットの上限";
 "screenshotShelf.keepOpen" = "開いたままにする";
 "screenshotShelf.countOfLimit" = "一時保管棚：%lld / %lld 枚";
-"screenshotShelf.recordingLimit" = "画面収録の保存容量";
+"screenshotShelf.recordingLimit" = "画面収録の上限";
 "screenshotShelf.recordingUsage" = "使用中：%@";
 "screenshotShelf.recordingCopyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグでファイルを書き出します。";
 "screenshotShelf.clearSummary" = "%1$@と%2$@を削除します。";
@@ -898,7 +899,6 @@
 
 "history.open" = "履歴を開く";
 "settings.menuBar" = "メニューバー";
-"settings.video" = "ビデオ";
 "settings.recordingSound" = "収録成功時に音を鳴らす";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "画面 OCR";

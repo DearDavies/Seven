@@ -776,10 +776,11 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "在 Finder 中顯示";
 "screenshotShelf.clearContext" = "清空暫存架…";
-"screenshotShelf.limit" = "保留上限";
+"screenshotShelf.capacity" = "容量";
+"screenshotShelf.limit" = "截圖上限";
 "screenshotShelf.keepOpen" = "保持展開";
 "screenshotShelf.countOfLimit" = "暫存架：%lld / %lld 張";
-"screenshotShelf.recordingLimit" = "錄影最多佔用";
+"screenshotShelf.recordingLimit" = "錄影上限";
 "screenshotShelf.recordingUsage" = "已用 %@";
 "screenshotShelf.recordingCopyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出檔案。";
 "screenshotShelf.clearSummary" = "將刪除 %1$@和 %2$@。";
@@ -898,7 +899,6 @@
 
 "history.open" = "打開歷史記錄";
 "settings.menuBar" = "選單列";
-"settings.video" = "影片";
 "settings.recordingSound" = "錄影成功提示音";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "螢幕 OCR";

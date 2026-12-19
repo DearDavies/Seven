@@ -776,10 +776,11 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Finder에서 보기";
 "screenshotShelf.clearContext" = "임시 보관함 비우기…";
-"screenshotShelf.limit" = "보관 한도";
+"screenshotShelf.capacity" = "용량";
+"screenshotShelf.limit" = "스크린샷 한도";
 "screenshotShelf.keepOpen" = "열어 두기";
 "screenshotShelf.countOfLimit" = "임시 보관함: %lld/%lld장";
-"screenshotShelf.recordingLimit" = "화면 녹화 최대 용량";
+"screenshotShelf.recordingLimit" = "화면 녹화 한도";
 "screenshotShelf.recordingUsage" = "사용 중: %@";
 "screenshotShelf.recordingCopyHint" = "클릭하여 복사하고 ⌘-클릭으로 여러 개를 선택하며 드래그하여 파일로 내보냅니다.";
 "screenshotShelf.clearSummary" = "%1$@과(와) %2$@을(를) 삭제합니다.";
@@ -898,7 +899,6 @@
 
 "history.open" = "기록 열기";
 "settings.menuBar" = "메뉴 막대";
-"settings.video" = "동영상";
 "settings.recordingSound" = "녹화 성공 시 소리 재생";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "화면 OCR";
