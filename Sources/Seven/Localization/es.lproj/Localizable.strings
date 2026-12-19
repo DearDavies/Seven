@@ -901,7 +901,7 @@
 "settings.menuBar" = "Barra de menús";
 "settings.recordingSound" = "Reproducir sonido al terminar la grabación";
 "menu.ocr" = "OCR";
-"menu.screenOCR" = "OCR de pantalla";
+"menu.screenOCR" = "OCR de captura";
 "menu.skipCountdown" = "Omitir cuenta atrás y grabar";
 "menu.finishCopy" = "Finalizar grabación y copiar";
 "menu.preview" = "Previsualizando grabación…";

@@ -140,7 +140,7 @@ Codifica `text` como UTF-8 con porcentajes. Seven admite hasta 20 000 bytes desp
   url: "seven://translate?text=***"
   ```
 
-- **Raycast** — Abre Create Quicklink en Raycast. Usa `seven://ocr` para iniciar OCR de pantalla o `seven://translate?text={argument name="Text"}` para escribir en Raycast el texto que quieres traducir. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **Raycast** — Abre Create Quicklink en Raycast. Usa `seven://ocr` para iniciar OCR de captura o `seven://translate?text={argument name="Text"}` para escribir en Raycast el texto que quieres traducir. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
 - **Atajos** — Añade la acción **Abrir URL** con cualquiera de las direcciones `seven://` anteriores.
 
 Ejecuta el siguiente ejemplo en Terminal. Una versión de prueba compilada con `--variant <name>` usa `seven-<name>://`.
@@ -166,7 +166,7 @@ brew install --cask crismakes/tap/seven
 
 Seven busca actualizaciones automáticamente. En **Ajustes → Acerca de**, puedes comprobar manualmente o activar **Descargar e instalar automáticamente**. Las versiones firmadas y notarizadas aparecen en el [feed de actualizaciones](appcast.xml).
 
-Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y reemplazar y la selección inteligente. Concede **Grabación de pantalla** para capturas, captura con desplazamiento, traducción de capturas y OCR de pantalla. Con permiso de accesibilidad, Seven detecta los controles automáticamente. Sin él puedes seleccionar un área o una ventana completa.
+Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y reemplazar y la selección inteligente. Concede **Grabación de pantalla** para capturas, captura con desplazamiento, traducción de capturas y OCR de captura. Con permiso de accesibilidad, Seven detecta los controles automáticamente. Sin él puedes seleccionar un área o una ventana completa.
 
 ## Privacidad
 

@@ -901,7 +901,7 @@
 "settings.menuBar" = "選單列";
 "settings.recordingSound" = "錄影成功提示音";
 "menu.ocr" = "OCR";
-"menu.screenOCR" = "螢幕 OCR";
+"menu.screenOCR" = "截圖 OCR";
 "menu.skipCountdown" = "略過倒數並錄影";
 "menu.finishCopy" = "結束錄影並複製";
 "menu.preview" = "正在預覽錄影…";

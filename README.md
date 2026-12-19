@@ -140,7 +140,7 @@ Percent-encode `text` as UTF-8. Seven accepts up to 20,000 decoded bytes. Option
   url: "seven://translate?text=***"
   ```
 
-- **Raycast** — Open Create Quicklink. Use `seven://ocr` to start screen OCR or `seven://translate?text={argument name="Text"}` to enter text in Raycast. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **Raycast** — Open Create Quicklink. Use `seven://ocr` to start screenshot OCR or `seven://translate?text={argument name="Text"}` to enter text in Raycast. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
 - **Shortcuts** — Add an **Open URLs** action with any `seven://` URL above.
 
 Run the example in Terminal. A build made with `--variant <name>` uses `seven-<name>://`.
@@ -166,7 +166,7 @@ brew install --cask crismakes/tap/seven
 
 Seven checks for updates automatically. In **Settings → About**, you can check manually or turn on **Automatically Download and Install**. Signed, notarized releases are listed in the [update feed](appcast.xml).
 
-Grant **Accessibility** for cross-app selection, Translate & Replace, and smart element selection. Grant **Screen Recording** for screenshots, scroll capture, screenshot translation, and screen OCR. With Accessibility access, Seven automatically detects controls during area selection. Without it you can still drag to select an area or choose a whole window.
+Grant **Accessibility** for cross-app selection, Translate & Replace, and smart element selection. Grant **Screen Recording** for screenshots, scroll capture, screenshot translation, and screenshot OCR. With Accessibility access, Seven automatically detects controls during area selection. Without it you can still drag to select an area or choose a whole window.
 
 ## Privacy
 

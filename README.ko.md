@@ -140,7 +140,7 @@ AI가 점점 더 강력해지는 시대에 무겁고 복잡한 기능의 상당�
   url: "seven://translate?text=***"
   ```
 
-- **Raycast** — Raycast에서 Create Quicklink를 엽니다. 화면 OCR에는 `seven://ocr`을, Raycast에서 번역할 텍스트를 입력하려면 `seven://translate?text={argument name="Text"}`를 사용합니다. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **Raycast** — Raycast에서 Create Quicklink를 엽니다. 스크린샷 OCR에는 `seven://ocr`을, Raycast에서 번역할 텍스트를 입력하려면 `seven://translate?text={argument name="Text"}`를 사용합니다. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
 - **단축어** — **URL 열기** 동작을 추가하고 위 표의 `seven://` URL을 입력해 호출할 수 있습니다.
 
 터미널에서 다음 예를 실행합니다. `--variant <name>`으로 빌드한 체험판은 `seven-<name>://`를 사용합니다.
@@ -166,7 +166,7 @@ brew install --cask crismakes/tap/seven
 
 Seven은 업데이트를 자동으로 확인합니다. **설정 → 앱 정보**에서 수동으로 확인하거나 **자동으로 다운로드 및 설치**를 켤 수 있습니다. 서명 및 공증된 릴리스는 [업데이트 피드](appcast.xml)에 게시됩니다.
 
-앱 간 선택 번역, 번역하여 바꾸기, 스마트 요소 선택에는 **손쉬운 사용** 권한이 필요합니다. 스크린샷, 스크롤 캡처, 스크린샷 번역 및 화면 OCR에는 **화면 기록** 권한이 필요합니다. 손쉬운 사용 권한을 허용하면 영역 선택 시 컨트롤을 자동으로 감지합니다. 권한이 없어도 직접 영역을 지정하거나 창 전체를 선택할 수 있습니다.
+앱 간 선택 번역, 번역하여 바꾸기, 스마트 요소 선택에는 **손쉬운 사용** 권한이 필요합니다. 스크린샷, 스크롤 캡처, 스크린샷 번역 및 스크린샷 OCR에는 **화면 기록** 권한이 필요합니다. 손쉬운 사용 권한을 허용하면 영역 선택 시 컨트롤을 자동으로 감지합니다. 권한이 없어도 직접 영역을 지정하거나 창 전체를 선택할 수 있습니다.
 
 ## 개인정보 보호
 

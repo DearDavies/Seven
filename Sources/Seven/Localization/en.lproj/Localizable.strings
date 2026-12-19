@@ -901,7 +901,7 @@
 "settings.menuBar" = "Menu Bar";
 "settings.recordingSound" = "Play Sound After Recording";
 "menu.ocr" = "OCR";
-"menu.screenOCR" = "Screen OCR";
+"menu.screenOCR" = "Screenshot OCR";
 "menu.skipCountdown" = "Skip Countdown and Record";
 "menu.finishCopy" = "Finish Recording and Copy";
 "menu.preview" = "Previewing Recording…";

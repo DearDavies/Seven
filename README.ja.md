@@ -140,7 +140,7 @@ AI がますます強力になる時代、重く複雑な機能の多くはも�
   url: "seven://translate?text=***"
   ```
 
-- **Raycast** — Raycast の Create Quicklink で、画面 OCR には `seven://ocr`、Raycast で翻訳するテキストを入力するには `seven://translate?text={argument name="Text"}` を指定します。 [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **Raycast** — Raycast の Create Quicklink で、スクリーンショット OCR には `seven://ocr`、Raycast で翻訳するテキストを入力するには `seven://translate?text={argument name="Text"}` を指定します。 [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
 - **ショートカット** — 「URL を開く」アクションを追加し、上の `seven://` URL を指定して呼び出せます。
 
 ターミナルで次の例を実行します。`--variant <name>` でビルドした試用版では `seven-<name>://` を使います。
@@ -166,7 +166,7 @@ brew install --cask crismakes/tap/seven
 
 Seven はアップデートを自動確認します。「設定 → 概要」から手動確認したり、「自動でダウンロードしてインストール」を有効にすることもできます。署名・公証済みリリースは[アップデートフィード](appcast.xml)で公開されています。
 
-アプリ横断の選択翻訳・「翻訳して置換」・スマート選択には**アクセシビリティ**権限が必要です。スクリーンショット・スクロールキャプチャ・スクリーンショット翻訳・画面 OCR には**画面収録**権限が必要です。アクセシビリティを許可すると、範囲選択時にコントロールが自動検出されます。許可しなくても手動で範囲やウインドウ全体を選べます。
+アプリ横断の選択翻訳・「翻訳して置換」・スマート選択には**アクセシビリティ**権限が必要です。スクリーンショット・スクロールキャプチャ・スクリーンショット翻訳・スクリーンショット OCR には**画面収録**権限が必要です。アクセシビリティを許可すると、範囲選択時にコントロールが自動検出されます。許可しなくても手動で範囲やウインドウ全体を選べます。
 
 ## プライバシー
 

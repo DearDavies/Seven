@@ -901,7 +901,7 @@
 "settings.menuBar" = "메뉴 막대";
 "settings.recordingSound" = "녹화 성공 시 소리 재생";
 "menu.ocr" = "OCR";
-"menu.screenOCR" = "화면 OCR";
+"menu.screenOCR" = "스크린샷 OCR";
 "menu.skipCountdown" = "카운트다운 건너뛰고 녹화";
 "menu.finishCopy" = "녹화 종료 및 복사";
 "menu.preview" = "녹화 미리보기 중…";
