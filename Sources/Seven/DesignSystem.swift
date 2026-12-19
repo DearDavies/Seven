@@ -16,6 +16,9 @@ enum Design {
         static let featureRowHeight: CGFloat = 60
         static let permissionRowHeight: CGFloat = 66
         static let pageDot: CGFloat = 7
+        // The illustrated macOS pointer keeps its black center and white rim in both appearances.
+        static let pointerFill = Color.black
+        static let pointerOutline = Color.white
         static let rowIconWidth: CGFloat = 22
         static let primaryLabelWidth: CGFloat = 84
     }

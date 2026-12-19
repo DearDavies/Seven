@@ -45,10 +45,7 @@ struct OnboardingWelcomeView: View {
                 .padding(.vertical, Design.Space.s)
                 .background(theme.swiftUI.accentFill, in: RoundedRectangle(cornerRadius: Design.Radius.block))
                 .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "cursorarrow")
-                        .font(Design.Text.headword.font)
-                        .foregroundStyle(ThemeStyle.ink)
-                        .offset(y: Design.Space.m)
+                    pointer.offset(x: Design.Layout.cardInset, y: Design.Space.m)
                 }
             Image(systemName: "wifi")
             Image(systemName: "magnifyingglass")
@@ -57,9 +54,29 @@ struct OnboardingWelcomeView: View {
         .font(Design.Text.sectionTitle.font)
         .padding(.horizontal, Design.Layout.pageInset)
         .padding(.vertical, Design.Space.xs)
-        .background(ThemeStyle.permissionCardFill, in: outline)
+        .background {
+            outline.fill(.regularMaterial)
+                .shadow(color: theme.swiftUI.keycapShadow.opacity(0.5),
+                        radius: Design.Space.xs, y: Design.Space.xxs)
+        }
         .overlay { outline.strokeBorder(ThemeStyle.permissionCardStroke) }
         .padding(.bottom, Design.Space.s)
         .accessibilityHidden(true)
+    }
+
+    private var pointer: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 1, y: 1))
+            path.addLine(to: CGPoint(x: 1, y: 23))
+            path.addLine(to: CGPoint(x: 7, y: 17))
+            path.addLine(to: CGPoint(x: 12, y: 27))
+            path.addLine(to: CGPoint(x: 17, y: 25))
+            path.addLine(to: CGPoint(x: 12, y: 15))
+            path.addLine(to: CGPoint(x: 21, y: 15))
+            path.closeSubpath()
+        }
+        .fill(Design.Onboarding.pointerFill)
+        .stroke(Design.Onboarding.pointerOutline, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+        .frame(width: 22, height: 28)
     }
 }
