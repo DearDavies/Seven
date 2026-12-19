@@ -20,16 +20,10 @@ struct OnboardingWelcomeView: View {
                 .font(Design.Onboarding.welcomeFont)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityFocused($headingFocused)
-            Group {
-                if page == .permissions {
-                    Text(L10n.text("onboarding.intro"))
-                } else {
-                    menuHint
-                }
-            }
-            .font(Design.Text.settingsRow.font)
-            .foregroundStyle(ThemeStyle.inkSecondary)
-            .multilineTextAlignment(.center)
+            Text(L10n.text(page == .permissions ? "onboarding.intro" : "onboarding.menuHint"))
+                .font(Design.Text.settingsRow.font)
+                .foregroundStyle(ThemeStyle.inkSecondary)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .onChange(of: page) { headingFocused = true }
@@ -40,19 +34,9 @@ struct OnboardingWelcomeView: View {
         return Image(nsImage: image).renderingMode(.template)
     }
 
-    private var menuHint: some View {
-        let hint = L10n.text("onboarding.menuHint").components(separatedBy: "%1$@")
-        return HStack(spacing: Design.Space.xs) {
-            Text(hint.first ?? "")
-            icon.resizable().scaledToFit().frame(width: Design.Space.l, height: Design.Space.l)
-            Text(hint.last ?? "")
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.format("onboarding.menuHint", "Seven"))
-    }
-
     private var menuIllustration: some View {
-        HStack(spacing: Design.Space.l) {
+        let outline = RoundedRectangle(cornerRadius: Design.Space.l)
+        return HStack(spacing: Design.Space.l) {
             Image(systemName: "battery.75percent")
             icon.resizable().scaledToFit()
                 .frame(width: Design.Space.xl, height: Design.Space.xl)
@@ -64,7 +48,6 @@ struct OnboardingWelcomeView: View {
                     Image(systemName: "cursorarrow")
                         .font(Design.Text.headword.font)
                         .foregroundStyle(ThemeStyle.ink)
-                        .shadow(color: theme.swiftUI.keycapShadow, radius: Design.Space.xxs)
                         .offset(y: Design.Space.m)
                 }
             Image(systemName: "wifi")
@@ -74,9 +57,8 @@ struct OnboardingWelcomeView: View {
         .font(Design.Text.sectionTitle.font)
         .padding(.horizontal, Design.Layout.pageInset)
         .padding(.vertical, Design.Space.xs)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Design.Space.l))
-        .overlay { RoundedRectangle(cornerRadius: Design.Space.l).strokeBorder(ThemeStyle.permissionCardStroke) }
-        .shadow(color: theme.swiftUI.keycapShadow, radius: Design.Space.xs, y: Design.Space.xxs)
+        .background(ThemeStyle.permissionCardFill, in: outline)
+        .overlay { outline.strokeBorder(ThemeStyle.permissionCardStroke) }
         .padding(.bottom, Design.Space.s)
         .accessibilityHidden(true)
     }

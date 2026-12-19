@@ -373,7 +373,7 @@
 "onboarding.back" = "戻る";
 "onboarding.done" = "完了";
 "onboarding.quickStart" = "クイックスタート";
-"onboarding.menuHint" = "メニューバーの%1$@をクリックすると、各機能を使えます。";
+"onboarding.menuHint" = "メニューバーのアイコンをクリックすると、各機能を使えます。";
 "onboarding.translation" = "選択範囲、入力テキスト、スクリーンショットの翻訳と画像内翻訳";
 "onboarding.screenshot" = "注釈の追加、ピン留め、スクロールキャプチャ";
 "onboarding.recording" = "画面を収録して MP4 または GIF を作成";

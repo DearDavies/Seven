@@ -373,7 +373,7 @@
 "onboarding.back" = "Volver";
 "onboarding.done" = "Listo";
 "onboarding.quickStart" = "Inicio rápido";
-"onboarding.menuHint" = "Haz clic en %1$@ en la barra de menús para ver las herramientas.";
+"onboarding.menuHint" = "Haz clic en el icono de la barra de menús para ver estas herramientas.";
 "onboarding.translation" = "Traduce selecciones, texto, capturas e imágenes";
 "onboarding.screenshot" = "Anota, fija o captura con desplazamiento";
 "onboarding.recording" = "Graba la pantalla en MP4 o GIF";

@@ -373,7 +373,7 @@
 "onboarding.back" = "返回";
 "onboarding.done" = "完成";
 "onboarding.quickStart" = "快速开始";
-"onboarding.menuHint" = "点按菜单栏中的%1$@即可找到这些工具。";
+"onboarding.menuHint" = "点击菜单栏的图标即可找到这些工具。";
 "onboarding.translation" = "划词、输入、截图和原图翻译";
 "onboarding.screenshot" = "标注截图、钉图或截长图";
 "onboarding.recording" = "录制屏幕，生成 MP4 或 GIF";
