@@ -2,6 +2,19 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
+/// A recording that reached the user, named by a file that outlives the window: the 24-hour staged copy
+/// behind a clipboard copy, or the file a save wrote.
+struct ScreenRecordingDelivered: Sendable {
+    let recording: ScreenshotShelfStore.Recording
+    let savedFile: URL?
+
+    init(_ artifact: ScreenRecordingExportArtifact, file: URL, savedFile: URL?) {
+        recording = .init(file: file, format: artifact.format, seconds: artifact.request.trim.length,
+                          pixelSize: artifact.pixelSize)
+        self.savedFile = savedFile
+    }
+}
+
 /// Writes exported recordings to the pasteboard, staged drag/share files, or user-chosen save destinations.
 @MainActor
 enum ScreenRecordingDelivery {

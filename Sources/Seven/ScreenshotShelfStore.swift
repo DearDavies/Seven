@@ -1,19 +1,40 @@
 import AppKit
+import AVFoundation
 import Combine
 import ImageIO
 import UniformTypeIdentifiers
 
 /// Owns the committed catalog and orders all publication, removal, and eviction on the main actor.
+/// Screenshots and recordings share one folder and one timeline but are retained separately:
+/// screenshots by count, recordings by their total size.
 @MainActor
 final class ScreenshotShelfStore: ObservableObject {
+    enum Kind: Equatable, Sendable {
+        case screenshot
+        case recording(ScreenRecordingExportFormat, seconds: Double)
+    }
+
     struct Entry: Identifiable, Equatable, Sendable {
         let id: UUID
         let date: Date
+        /// Points for a screenshot; pixels for a recording.
         let size: CGSize
-        /// The file the user saved this screenshot to, if any; it may since have been moved or deleted.
+        /// The file the user saved this entry to, if any; it may since have been moved or deleted.
         var savedFile: URL?
         /// The shelf's own copy: one file per entry, named so it sorts by time.
         let file: URL
+        var kind: Kind = .screenshot
+        var bytes: Int64 = 0
+
+        var isRecording: Bool { kind != .screenshot }
+    }
+
+    /// A delivered recording, read from a file that outlives the window that produced it.
+    struct Recording: Sendable {
+        let file: URL
+        let format: ScreenRecordingExportFormat
+        let seconds: Double
+        let pixelSize: CGSize
     }
 
     struct Limits: Sendable {
@@ -27,6 +48,10 @@ final class ScreenshotShelfStore: ObservableObject {
         var pending = 2
         /// Below this much free space on the volume new screenshots are skipped; existing ones are kept.
         var minimumFreeBytes: Int64 = 5 * 1_024 * 1_024 * 1_024
+        /// Total sizes offered for recordings; the oldest recordings go first once the total passes the choice.
+        static let recordingByteOptions: [Int64] = [1, 2, 5, 10].map { $0 * 1_024 * 1_024 * 1_024 }
+        static let defaultRecordingBytes: Int64 = 2 * 1_024 * 1_024 * 1_024
+        var recordingBytes = defaultRecordingBytes
 
         func accepts(width: Int, height: Int) -> Bool {
             width > 0 && height > 0 && width <= pixels / height
@@ -44,6 +69,9 @@ final class ScreenshotShelfStore: ObservableObject {
         let size: CGSize
         /// Absent in records written before saves were remembered.
         var savedPath: String?
+        /// Present only for recordings.
+        var format: String?
+        var seconds: Double?
     }
 
     /// Room for the date, size and one saved path of up to `PATH_MAX` bytes.
@@ -56,6 +84,7 @@ final class ScreenshotShelfStore: ObservableObject {
         case screenshot(NSImage)
         case raster(Image)
         case backing(ScreenshotClipboardBacking)
+        case recording(Recording)
     }
 
     private struct Write {
@@ -117,12 +146,33 @@ final class ScreenshotShelfStore: ObservableObject {
         load()
     }
 
-    /// Entries a count limit would remove, oldest first.
-    func entriesBeyond(countLimit count: Int) -> Int { max(0, entries.count - count) }
+    var screenshotCount: Int { entries.lazy.filter { !$0.isRecording }.count }
+    var recordingCount: Int { entries.lazy.filter(\.isRecording).count }
+    var recordingBytes: Int64 { entries.lazy.filter(\.isRecording).reduce(0) { $0 + $1.bytes } }
 
-    /// Applies a new retention count, removing the oldest entries beyond it.
+    /// Screenshots a count limit would remove, oldest first; recordings are not counted.
+    func entriesBeyond(countLimit count: Int) -> Int { max(0, screenshotCount - count) }
+
+    /// Recordings a total size limit would remove, oldest first.
+    func recordingsBeyond(byteLimit: Int64) -> Int {
+        var total = recordingBytes
+        var removed = 0
+        for entry in entries.reversed() where entry.isRecording && total > byteLimit {
+            total -= entry.bytes
+            removed += 1
+        }
+        return removed
+    }
+
+    /// Applies a new retention count, removing the oldest screenshots beyond it.
     func setCountLimit(_ count: Int) {
         limits.count = count
+        trim()
+    }
+
+    /// Applies a new total size for recordings, removing the oldest recordings beyond it.
+    func setRecordingByteLimit(_ bytes: Int64) {
+        limits.recordingBytes = bytes
         trim()
     }
 
@@ -153,6 +203,11 @@ final class ScreenshotShelfStore: ObservableObject {
 
     func enqueue(_ backing: ScreenshotClipboardBacking, savedFile: URL? = nil) {
         enqueue(.backing(backing), savedFile: savedFile)
+    }
+
+    /// The shelf copies `recording.file` in the background, so it must stay in place until then.
+    func enqueue(_ recording: Recording, savedFile: URL? = nil) {
+        enqueue(.recording(recording), savedFile: savedFile)
     }
 
     private func enqueue(_ source: Source, savedFile: URL?) {
@@ -206,7 +261,7 @@ final class ScreenshotShelfStore: ObservableObject {
         case .screenshot(let screenshot):
             guard let raster = ScreenshotSaving.cgImage(screenshot) else { return nil }
             image = Image(raster: raster, size: screenshot.size)
-        case .backing:
+        case .backing, .recording:
             return nil
         }
         guard accepts(width: image.raster.width, height: image.raster.height, size: image.size) else { return nil }
@@ -245,9 +300,7 @@ final class ScreenshotShelfStore: ObservableObject {
         if FileManager.default.fileExists(atPath: destination.fileSystemPath) { return destination }
         let source = entry.file, folder = thumbnails
         let restored = await Task.detached(priority: .utility) { () -> Bool in
-            let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
-            guard let image = CGImageSourceCreateWithURL(source as CFURL, noCache as CFDictionary),
-                  let thumbnail = Self.makeThumbnail(image) else { return false }
+            guard let thumbnail = await Self.makeCover(for: source) else { return false }
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
@@ -263,15 +316,23 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     func makeDragExport(for id: UUID, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> ScreenshotShelfDragExport {
-        guard let source = file(for: id) else { throw CocoaError(.fileNoSuchFile) }
-        return try ScreenshotShelfDragExport(source: source,
-                                            filename: ScreenshotSaving.filename(format: .png),
+        guard let entry = entries.first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+        return try ScreenshotShelfDragExport(source: entry.file, filename: Self.deliveredFilename(for: entry),
                                             temporaryDirectory: temporaryDirectory)
     }
 
+    /// The name a copied or dragged file carries, matching what the same output would be called elsewhere in Seven.
+    static func deliveredFilename(for entry: Entry) -> String {
+        switch entry.kind {
+        case .screenshot: ScreenshotSaving.filename(format: .png)
+        case .recording(let format, _): ScreenRecordingFormatting.defaultFilename(format: format, date: entry.date)
+        }
+    }
+
     func pixelDimensions(for id: UUID) -> CGSize? {
-        guard let file = file(for: id),
-              let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+        guard let entry = entries.first(where: { $0.id == id }) else { return nil }
+        if entry.isRecording { return entry.size }
+        guard let source = CGImageSourceCreateWithURL(entry.file as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
@@ -279,7 +340,7 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     func image(for id: UUID) -> NSImage? {
-        guard let entry = entries.first(where: { $0.id == id }),
+        guard let entry = entries.first(where: { $0.id == id }), !entry.isRecording,
               let source = CGImageSourceCreateWithURL(entry.file as CFURL, nil),
               let raster = CGImageSourceCreateImageAtIndex(source, 0, [
                 kCGImageSourceShouldCacheImmediately: true
@@ -329,6 +390,10 @@ final class ScreenshotShelfStore: ObservableObject {
                 writer = nil
                 startNextWrite()
             }
+            if case .recording(let recording) = write.source {
+                await writeRecording(write, recording, stage: stage, revision: revision)
+                return
+            }
             // An unknown free space does not block writing; a known low one pauses collection until space returns.
             guard !Task.isCancelled, freeBytes(directory).map({ $0 >= minimumFreeBytes }) ?? true else { return }
             // Long screenshots stay banded: flattening one would hold the main actor for the whole image.
@@ -368,27 +433,65 @@ final class ScreenshotShelfStore: ObservableObject {
         }
     }
 
-    /// The staged image becomes the entry in one rename; its thumbnail moves to the cache first, and missing it only costs a redraw.
-    private func publish(_ write: Write, size: CGSize, imageBytes: Int, stage: URL) throws {
+    /// A recording is skipped when the copy would leave less than the minimum free space, or when the space is unknown,
+    /// because a recording is far larger than a screenshot.
+    private func writeRecording(_ write: Write, _ recording: Recording, stage: URL, revision: UUID) async {
+        let files = FileManager.default
+        guard !Task.isCancelled, let size = try? Self.fileSize(recording.file), size > 0,
+              Int64(size) <= limits.recordingBytes,
+              let free = freeBytes(directory), free - Int64(size) >= limits.minimumFreeBytes else { return }
+        do {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let bytes = try await Self.runDetachedPrepare { try await Self.prepare(recording, stage: stage) }
+            guard !Task.isCancelled, revision == self.revision, acceptingWrites, bytes > 0 else { return }
+            try publish(write, size: recording.pixelSize, imageBytes: bytes, stage: stage,
+                        kind: .recording(recording.format, seconds: recording.seconds))
+        } catch {
+            // Archiving does not change the outcome of the user's copy or save.
+        }
+    }
+
+    /// The staged file becomes the entry in one rename; its thumbnail moves to the cache first, and missing it only costs a redraw.
+    private func publish(_ write: Write, size: CGSize, imageBytes: Int, stage: URL, kind: Kind = .screenshot) throws {
         let savedPath = Self.savedPath(write.savedFile)
-        let metadata = try Self.encode(Record(date: write.date, size: size, savedPath: savedPath))
-        let bytes = imageBytes + metadata.count
-        guard bytes <= limits.entryBytes else { return }
-        let staged = stage.appending(path: "Image.png")
+        var record = Record(date: write.date, size: size, savedPath: savedPath)
+        let pathExtension: String
+        switch kind {
+        case .screenshot:
+            pathExtension = "png"
+        case .recording(let format, let seconds):
+            pathExtension = format.fileExtension
+            record.format = format.rawValue
+            record.seconds = seconds
+        }
+        let metadata = try Self.encode(record)
+        if kind == .screenshot { guard imageBytes + metadata.count <= limits.entryBytes else { return } }
+        let staged = stage.appending(path: Self.stagedName(pathExtension))
         try Self.setRecord(metadata, on: staged)
         moveThumbnail(stage.appending(path: "Thumbnail.png"), for: write.id)
-        let destination = directory.appending(path: Self.fileName(date: write.date, id: write.id, extension: "png"))
+        let destination = directory.appending(path: Self.fileName(date: write.date, id: write.id, extension: pathExtension))
         try FileManager.default.moveItem(at: staged, to: destination)
+        let bytes = Int64((try? Self.fileSize(destination)) ?? imageBytes)
         entries.insert(Entry(id: write.id, date: write.date, size: size,
-                             savedFile: savedPath.map { URL(filePath: $0) }, file: destination), at: 0)
+                             savedFile: savedPath.map { URL(filePath: $0) }, file: destination, kind: kind, bytes: bytes), at: 0)
         trim()
-        if entries.count > limits.count { _ = delete(write.id) }
+        // Eviction that could not remove older entries removes the new one, so the limits still hold.
+        if kind == .screenshot ? screenshotCount > limits.count : recordingBytes > limits.recordingBytes { _ = delete(write.id) }
+    }
+
+    nonisolated private static func stagedName(_ pathExtension: String) -> String {
+        pathExtension == "png" ? "Image.png" : "Recording.\(pathExtension)"
     }
 
     private func trim() {
-        while let oldest = entries.last, entries.count > limits.count {
+        while screenshotCount > limits.count, let oldest = entries.last(where: { !$0.isRecording }) {
             _ = delete(oldest.id)
-            if entries.last?.id == oldest.id { return }
+            if entries.contains(where: { $0.id == oldest.id }) { break }
+        }
+        while recordingBytes > limits.recordingBytes, let oldest = entries.last(where: \.isRecording) {
+            _ = delete(oldest.id)
+            if entries.contains(where: { $0.id == oldest.id }) { break }
         }
     }
 
@@ -420,10 +523,13 @@ final class ScreenshotShelfStore: ObservableObject {
         "\(date.formatted(fileDateFormat))-\(id.uuidString).\(pathExtension)"
     }
 
-    /// The identifier in an entry's file name, which ends with `-<UUID>.png`.
+    nonisolated private static let entryExtensions: Set<String> = ["png", "mp4", "gif"]
+
+    /// The identifier in an entry's file name, which ends with `-<UUID>.png`, `.mp4` or `.gif`.
     nonisolated private static func entryID(fileName name: String) -> UUID? {
-        guard name.hasSuffix(".png"), !name.hasPrefix(".") else { return nil }
-        let stem = name.dropLast(4)
+        guard !name.hasPrefix("."), let dot = name.lastIndex(of: "."),
+              entryExtensions.contains(String(name[name.index(after: dot)...])) else { return nil }
+        let stem = name[..<dot]
         guard stem.count > 37 else { return nil }
         let raw = String(stem.suffix(36))
         guard stem.dropLast(36).hasSuffix("-"), let id = UUID(uuidString: raw), id.uuidString == raw else { return nil }
@@ -461,14 +567,16 @@ final class ScreenshotShelfStore: ObservableObject {
                 return nil
             }
             guard let id = Self.entryID(fileName: name) else { return nil }
-            guard let bytes = try? Self.fileSize(item), bytes > 0, bytes < limits.entryBytes,
-                  let record = Self.record(on: item), record.size.width > 0, record.size.height > 0 else {
+            guard let bytes = try? Self.fileSize(item), bytes > 0,
+                  let record = Self.record(on: item), record.size.width > 0, record.size.height > 0,
+                  let kind = Self.kind(of: record, pathExtension: item.pathExtension),
+                  kind != .screenshot || bytes < limits.entryBytes else {
                 _ = discard(item)
                 return nil
             }
             return Entry(id: id, date: record.date, size: record.size,
                          savedFile: Self.savedPath(record.savedPath.map { URL(filePath: $0) }).map { URL(filePath: $0) },
-                         file: directory.appending(path: name))
+                         file: directory.appending(path: name), kind: kind, bytes: Int64(bytes))
         }.sorted { $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date }
         trim()
     }
@@ -515,6 +623,14 @@ final class ScreenshotShelfStore: ObservableObject {
         }
         // Removes the old folder only once nothing is left in it.
         rmdir(legacyDirectory.fileSystemPath)
+    }
+
+    /// A file's kind must agree with its extension, so a renamed or mislabeled file is not offered as the other kind.
+    nonisolated private static func kind(of record: Record, pathExtension: String) -> Kind? {
+        guard let raw = record.format else { return pathExtension == "png" ? .screenshot : nil }
+        guard let format = ScreenRecordingExportFormat(rawValue: raw), format.fileExtension == pathExtension,
+              let seconds = record.seconds, seconds.isFinite, seconds >= 0 else { return nil }
+        return .recording(format, seconds: seconds)
     }
 
     nonisolated private static func setRecord(_ data: Data, on url: URL) throws {
@@ -613,6 +729,32 @@ final class ScreenshotShelfStore: ObservableObject {
         let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
         let source = CGImageSourceCreateWithURL(url as CFURL, noCache as CFDictionary)
         return try writeThumbnail(from: source, stage: stage, imageBytes: bytes)
+    }
+
+    /// Copies the recording into the stage (a clone on APFS, so a saved recording costs no extra space) and draws its cover.
+    nonisolated static func prepare(_ recording: Recording, stage: URL) async throws -> Int {
+        try Task.checkCancellation()
+        let url = stage.appending(path: stagedName(recording.format.fileExtension))
+        try FileManager.default.copyItem(at: recording.file, to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.fileSystemPath)
+        try Task.checkCancellation()
+        if let cover = await makeCover(for: url) {
+            try? writePNG(cover, to: stage.appending(path: "Thumbnail.png"))
+        }
+        return try fileSize(url)
+    }
+
+    /// The card picture: a scaled screenshot or GIF, or the first frame of an MP4.
+    nonisolated static func makeCover(for file: URL) async -> CGImage? {
+        if file.pathExtension == "mp4" {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: thumbnailSide, height: thumbnailSide)
+            return try? await generator.image(at: .zero).image
+        }
+        let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, noCache as CFDictionary) else { return nil }
+        return makeThumbnail(source)
     }
 
     nonisolated private static func makeThumbnail(_ source: CGImageSource) -> CGImage? {

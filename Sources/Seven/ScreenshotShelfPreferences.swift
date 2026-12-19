@@ -18,6 +18,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let enabledKey = "screenshotShelf.enabled.v1"
     private static let positionKey = "screenshotShelf.position.v1"
     private static let countKey = "screenshotShelf.retainedCount.v1"
+    private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
     private let defaults: UserDefaults
     let store: ScreenshotShelfStore
     /// Lets the app close the panel and release the shortcut when the feature is turned off.
@@ -44,6 +45,14 @@ final class ScreenshotShelfPreferences: ObservableObject {
         }
     }
 
+    /// The total size recordings may take; lowering it removes the oldest recordings at once.
+    @Published var recordingByteLimit: Int64 {
+        didSet {
+            defaults.set(recordingByteLimit, forKey: Self.recordingBytesKey)
+            store.setRecordingByteLimit(recordingByteLimit)
+        }
+    }
+
     init(store: ScreenshotShelfStore, defaults: UserDefaults = .standard) {
         self.store = store
         self.defaults = defaults
@@ -52,9 +61,13 @@ final class ScreenshotShelfPreferences: ObservableObject {
         let stored = defaults.object(forKey: Self.countKey) as? Int
         let count = stored.flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
+        let storedBytes = (defaults.object(forKey: Self.recordingBytesKey) as? NSNumber)?.int64Value
+        let bytes = storedBytes.flatMap { ScreenshotShelfStore.Limits.recordingByteOptions.contains($0) ? $0 : nil }
+        recordingByteLimit = bytes ?? ScreenshotShelfStore.Limits.defaultRecordingBytes
         store.setAcceptingWrites(isEnabled)
         // Only a saved choice overrides the store's own limits, so a store built with custom limits keeps them.
         if let count { store.setCountLimit(count) }
+        if let bytes { store.setRecordingByteLimit(bytes) }
     }
 
     /// The side the Dock sits on, read from its preferences; the Dock defaults to the bottom.

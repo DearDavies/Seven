@@ -141,8 +141,9 @@ extension AppDelegate {
                 if self.screenRecording?.sessionID == activeID { self.screenRecording = nil }
                 self.presentScreenRecordingPreview(clip, deliveryTargets: deliveryTargets)
             },
-            onDeliveredDirectly: { [weak self] in
+            onDeliveredDirectly: { [weak self] delivered in
                 if self?.screenRecording?.sessionID == activeID { self?.screenRecording = nil }
+                self?.shelveRecording(delivered)
             },
             onCancel: { [weak self] in
                 if self?.screenRecording?.sessionID == activeID { self?.screenRecording = nil }
@@ -163,11 +164,17 @@ extension AppDelegate {
             }
         )
         controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
+        controller.onDelivered = { [weak self] in self?.shelveRecording($0) }
         screenRecordingPreview = controller
         ScreenshotAuxiliaryWindows.show(controller, activateApplication: false) { [weak self] in
             if self?.screenRecordingPreview === controller { self?.screenRecordingPreview = nil }
         }
     }
+    /// The store ignores it while the shelf is off.
+    func shelveRecording(_ delivered: ScreenRecordingDelivered) {
+        screenshotShelfPreferences.store.enqueue(delivered.recording, savedFile: delivered.savedFile)
+    }
+
     func presentScreenshotEditor(_ editor: ScreenshotEditorWindowController) {
         let identity = ObjectIdentifier(editor)
         screenshotEditors.append(editor)

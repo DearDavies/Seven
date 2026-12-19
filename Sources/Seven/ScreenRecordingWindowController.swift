@@ -2,9 +2,11 @@ import AppKit
 import CoreGraphics
 
 /// System boundaries for direct output. A nil save destination means the user dismissed the panel.
+/// A copy returns the clipboard lease and the staged file it points to.
 struct ScreenRecordingDirectOutput {
-    var copy: @MainActor (ScreenRecordingExportArtifact) throws -> Int = {
-        try ScreenRecordingDelivery.copyToPasteboard(artifact: $0).lease
+    var copy: @MainActor (ScreenRecordingExportArtifact) throws -> (lease: Int, file: URL) = {
+        let copied = try ScreenRecordingDelivery.copyToPasteboard(artifact: $0)
+        return (copied.lease, copied.staged.fileURL)
     }
     var save: @MainActor (ScreenRecordingExportArtifact, NSWindow?) async throws -> URL? = { artifact, window in
         try await withCheckedThrowingContinuation { continuation in
@@ -49,7 +51,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let presentAlert: (NSAlert) -> NSApplication.ModalResponse
     private let output: ScreenRecordingDirectOutput
     private let onFinished: (ScreenRecordingClip) -> Void
-    private let onDeliveredDirectly: () -> Void
+    private let onDeliveredDirectly: (ScreenRecordingDelivered) -> Void
     private let onCancel: () -> Void
 
     private let overlayCompositor = ScreenRecordingOverlayCompositor()
@@ -159,7 +161,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         output: ScreenRecordingDirectOutput = ScreenRecordingDirectOutput(),
         recordingUptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         onFinished: @escaping (ScreenRecordingClip) -> Void,
-        onDeliveredDirectly: @escaping () -> Void = {},
+        onDeliveredDirectly: @escaping (ScreenRecordingDelivered) -> Void = { _ in },
         onCancel: @escaping () -> Void = {}
     ) {
         self.sessionID = sessionID
@@ -1222,11 +1224,15 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                 let artifact = try await ScreenRecordingExporter.export(clip: clip, request: request)
                 guard !cleanedUp, !Task.isCancelled else { return }
                 let lease: Int?
+                let delivered: ScreenRecordingDelivered
                 if action == .save {
-                    guard try await output.save(artifact, window) != nil else { throw CancellationError() }
+                    guard let saved = try await output.save(artifact, window) else { throw CancellationError() }
                     lease = nil
+                    delivered = ScreenRecordingDelivered(artifact, file: saved, savedFile: saved)
                 } else {
-                    lease = try output.copy(artifact)
+                    let copied = try output.copy(artifact)
+                    lease = copied.lease
+                    delivered = ScreenRecordingDelivered(artifact, file: copied.file, savedFile: nil)
                 }
                 guard !cleanedUp, !Task.isCancelled else { return }
                 output.playSound()
@@ -1236,7 +1242,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
                 let closingWindow = window
                 close()
                 if let lease { delivery?.copied(clipboardLease: lease, editorWindow: closingWindow) }
-                onDeliveredDirectly()
+                onDeliveredDirectly(delivered)
                 return
             } catch {
                 // Keep the original clip editable after an export error or a dismissed save panel.
