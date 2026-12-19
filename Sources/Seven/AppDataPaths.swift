@@ -16,6 +16,11 @@ enum AppDataPaths {
         homeDirectory.appending(path: "Library/Application Support", directoryHint: .isDirectory)
             .appending(path: "Seven" + (variant.map { "-" + $0 } ?? ""), directoryHint: .isDirectory)
     }
+    /// Data the app can rebuild, which the system may purge when space runs low.
+    static func cacheDirectory(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser, variant: String? = nil) -> URL {
+        homeDirectory.appending(path: "Library/Caches", directoryHint: .isDirectory)
+            .appending(path: "Seven" + (variant.map { "-" + $0 } ?? ""), directoryHint: .isDirectory)
+    }
 }
 
 extension URL {

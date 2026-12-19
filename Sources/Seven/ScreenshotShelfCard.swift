@@ -39,10 +39,19 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         tile?.setCaption(time: age, size: pixels)
     }
 
-    func loadThumbnail() {
+    /// False when the cached thumbnail is missing, so the caller can draw it again.
+    @discardableResult
+    func loadThumbnail() -> Bool {
         guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let raster = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
+              let raster = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return false }
         tile?.image = NSImage(cgImage: raster, size: .zero)
+        return true
+    }
+
+    /// Loads a thumbnail drawn after the card was configured, unless the card has since moved to another entry.
+    func loadRestoredThumbnail(_ restored: URL) {
+        guard restored == url else { return }
+        loadThumbnail()
     }
 
     override func prepareForReuse() {

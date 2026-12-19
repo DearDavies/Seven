@@ -12,6 +12,8 @@ final class ScreenshotShelfStore: ObservableObject {
         let size: CGSize
         /// The file the user saved this screenshot to, if any; it may since have been moved or deleted.
         var savedFile: URL?
+        /// The shelf's own copy: one file per entry, named so it sorts by time.
+        let file: URL
     }
 
     struct Limits: Sendable {
@@ -36,6 +38,7 @@ final class ScreenshotShelfStore: ObservableObject {
         let size: CGSize
     }
 
+    /// Kept in an extended attribute on the entry's own file, so each entry stays a single file.
     private struct Record: Codable {
         let date: Date
         let size: CGSize
@@ -45,6 +48,7 @@ final class ScreenshotShelfStore: ObservableObject {
 
     /// Room for the date, size and one saved path of up to `PATH_MAX` bytes.
     nonisolated private static let recordByteLimit = 2_048
+    nonisolated private static let recordAttribute = "com.crissun.seven.shelf"
 
     private enum Removal { case removed, staged, failed }
 
@@ -62,12 +66,30 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     nonisolated static func directory(home: URL = FileManager.default.homeDirectoryForCurrentUser, variant: String?) -> URL {
+        AppDataPaths.directory(homeDirectory: home, variant: variant).appending(path: "Shelf", directoryHint: .isDirectory)
+    }
+
+    /// Where builds before the single-file layout kept one folder per screenshot.
+    nonisolated static func legacyDirectory(home: URL = FileManager.default.homeDirectoryForCurrentUser, variant: String?) -> URL {
         AppDataPaths.directory(homeDirectory: home, variant: variant).appending(path: "Screenshots", directoryHint: .isDirectory)
+    }
+
+    /// Thumbnails are a cache: the system may purge them and the shelf draws them again from each entry's file.
+    nonisolated static func thumbnailDirectory(home: URL = FileManager.default.homeDirectoryForCurrentUser, variant: String?) -> URL {
+        AppDataPaths.cacheDirectory(homeDirectory: home, variant: variant).appending(path: "ShelfThumbnails", directoryHint: .isDirectory)
+    }
+
+    static func production(bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> ScreenshotShelfStore {
+        let variant = AppDataPaths.variant(bundleIdentifier: bundleIdentifier)
+        return ScreenshotShelfStore(directory: directory(variant: variant), thumbnails: thumbnailDirectory(variant: variant),
+                                    legacyDirectory: legacyDirectory(variant: variant))
     }
 
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var limits: Limits
     private let directory: URL
+    private let thumbnails: URL
+    private let legacyDirectory: URL?
     private let prepare: @Sendable (Image, URL, Int) async throws -> Int
     private let freeBytes: (URL) -> Int64?
     private var pending: [Write] = []
@@ -76,16 +98,22 @@ final class ScreenshotShelfStore: ObservableObject {
     private var acceptingWrites = true
     private var draining = false
 
+    /// `thumbnails` defaults to a hidden folder beside the catalog, which suits stores outside the app's own data.
     init(
-        directory: URL = ScreenshotShelfStore.directory(variant: AppDataPaths.variant(bundleIdentifier: Bundle.main.bundleIdentifier)),
+        directory: URL,
+        thumbnails: URL? = nil,
+        legacyDirectory: URL? = nil,
         limits: Limits = Limits(),
         prepare: (@Sendable (Image, URL, Int) async throws -> Int)? = nil,
         freeBytes: @escaping (URL) -> Int64? = ScreenshotShelfStore.freeBytes(near:)
     ) {
         self.directory = directory
+        self.thumbnails = thumbnails ?? directory.appending(path: ".thumbnails", directoryHint: .isDirectory)
+        self.legacyDirectory = legacyDirectory
         self.limits = limits
         self.prepare = prepare ?? { try await Self.prepare($0, stage: $1, limit: $2) }
         self.freeBytes = freeBytes
+        migrateLegacyEntries()
         load()
     }
 
@@ -147,7 +175,7 @@ final class ScreenshotShelfStore: ObservableObject {
     func revealableFile(for id: UUID) -> URL? {
         guard entries.contains(where: { $0.id == id }) else { return nil }
         if let saved = existingSavedFile(for: id) { return saved }
-        let archived = recordDirectory(id).appending(path: "Image.png")
+        guard let archived = file(for: id) else { return nil }
         return FileManager.default.fileExists(atPath: archived.fileSystemPath) ? archived : nil
     }
 
@@ -208,18 +236,42 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     func thumbnailURL(for entry: Entry) -> URL {
-        recordDirectory(entry.id).appending(path: "Thumbnail.png")
+        thumbnailFile(entry.id)
+    }
+
+    /// Draws a purged thumbnail again from the entry's file, off the main actor; nil when the entry is gone or unreadable.
+    func restoreThumbnail(for entry: Entry) async -> URL? {
+        let destination = thumbnailFile(entry.id)
+        if FileManager.default.fileExists(atPath: destination.fileSystemPath) { return destination }
+        let source = entry.file, folder = thumbnails
+        let restored = await Task.detached(priority: .utility) { () -> Bool in
+            let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            guard let image = CGImageSourceCreateWithURL(source as CFURL, noCache as CFDictionary),
+                  let thumbnail = Self.makeThumbnail(image) else { return false }
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+                let stage = folder.appending(path: ".pending-\(UUID().uuidString).png")
+                try Self.writePNG(thumbnail, to: stage)
+                _ = try FileManager.default.replaceItemAt(destination, withItemAt: stage)
+                return true
+            } catch {
+                return false
+            }
+        }.value
+        return restored && entries.contains(where: { $0.id == entry.id }) ? destination : nil
     }
 
     func makeDragExport(for id: UUID, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> ScreenshotShelfDragExport {
-        guard entries.contains(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
-        return try ScreenshotShelfDragExport(source: recordDirectory(id).appending(path: "Image.png"),
+        guard let source = file(for: id) else { throw CocoaError(.fileNoSuchFile) }
+        return try ScreenshotShelfDragExport(source: source,
                                             filename: ScreenshotSaving.filename(format: .png),
                                             temporaryDirectory: temporaryDirectory)
     }
 
     func pixelDimensions(for id: UUID) -> CGSize? {
-        guard let source = CGImageSourceCreateWithURL(recordDirectory(id).appending(path: "Image.png") as CFURL, nil),
+        guard let file = file(for: id),
+              let source = CGImageSourceCreateWithURL(file as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
@@ -228,7 +280,7 @@ final class ScreenshotShelfStore: ObservableObject {
 
     func image(for id: UUID) -> NSImage? {
         guard let entry = entries.first(where: { $0.id == id }),
-              let source = CGImageSourceCreateWithURL(recordDirectory(id).appending(path: "Image.png") as CFURL, nil),
+              let source = CGImageSourceCreateWithURL(entry.file as CFURL, nil),
               let raster = CGImageSourceCreateImageAtIndex(source, 0, [
                 kCGImageSourceShouldCacheImmediately: true
               ] as CFDictionary) else { return nil }
@@ -238,8 +290,11 @@ final class ScreenshotShelfStore: ObservableObject {
     @discardableResult
     func delete(_ id: UUID) -> Bool {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return true }
-        let result = discardDirectory(recordDirectory(id))
-        if result != .failed { entries.remove(at: index) }
+        let result = discard(entries[index].file)
+        if result != .failed {
+            entries.remove(at: index)
+            try? FileManager.default.removeItem(at: thumbnailFile(id))
+        }
         return result == .removed
     }
 
@@ -313,16 +368,19 @@ final class ScreenshotShelfStore: ObservableObject {
         }
     }
 
+    /// The staged image becomes the entry in one rename; its thumbnail moves to the cache first, and missing it only costs a redraw.
     private func publish(_ write: Write, size: CGSize, imageBytes: Int, stage: URL) throws {
         let savedPath = Self.savedPath(write.savedFile)
         let metadata = try Self.encode(Record(date: write.date, size: size, savedPath: savedPath))
         let bytes = imageBytes + metadata.count
         guard bytes <= limits.entryBytes else { return }
-        try metadata.write(to: stage.appending(path: "Record.json"), options: .atomic)
-        let destination = recordDirectory(write.id)
-        try FileManager.default.moveItem(at: stage, to: destination)
+        let staged = stage.appending(path: "Image.png")
+        try Self.setRecord(metadata, on: staged)
+        moveThumbnail(stage.appending(path: "Thumbnail.png"), for: write.id)
+        let destination = directory.appending(path: Self.fileName(date: write.date, id: write.id, extension: "png"))
+        try FileManager.default.moveItem(at: staged, to: destination)
         entries.insert(Entry(id: write.id, date: write.date, size: size,
-                             savedFile: savedPath.map { URL(filePath: $0) }), at: 0)
+                             savedFile: savedPath.map { URL(filePath: $0) }, file: destination), at: 0)
         trim()
         if entries.count > limits.count { _ = delete(write.id) }
     }
@@ -334,14 +392,48 @@ final class ScreenshotShelfStore: ObservableObject {
         }
     }
 
-    private func recordDirectory(_ id: UUID) -> URL {
-        directory.appending(path: id.uuidString, directoryHint: .isDirectory)
+    private func file(for id: UUID) -> URL? {
+        entries.first(where: { $0.id == id })?.file
+    }
+
+    private func thumbnailFile(_ id: UUID) -> URL {
+        thumbnails.appending(path: "\(id.uuidString).png")
+    }
+
+    private func moveThumbnail(_ source: URL, for id: UUID) {
+        let files = FileManager.default
+        guard files.fileExists(atPath: source.fileSystemPath) else { return }
+        do {
+            try files.createDirectory(at: thumbnails, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            _ = try files.replaceItemAt(thumbnailFile(id), withItemAt: source)
+        } catch {
+            // The card draws the thumbnail again from the entry's file.
+        }
+    }
+
+    nonisolated private static let fileDateFormat: Date.VerbatimFormatStyle = .init(
+        format: "\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)",
+        locale: Locale(identifier: "en_US_POSIX"), timeZone: .current, calendar: Calendar(identifier: .gregorian))
+
+    /// A readable time first so the folder lists in order, then the identifier that keeps names unique.
+    nonisolated static func fileName(date: Date, id: UUID, extension pathExtension: String) -> String {
+        "\(date.formatted(fileDateFormat))-\(id.uuidString).\(pathExtension)"
+    }
+
+    /// The identifier in an entry's file name, which ends with `-<UUID>.png`.
+    nonisolated private static func entryID(fileName name: String) -> UUID? {
+        guard name.hasSuffix(".png"), !name.hasPrefix(".") else { return nil }
+        let stem = name.dropLast(4)
+        guard stem.count > 37 else { return nil }
+        let raw = String(stem.suffix(36))
+        guard stem.dropLast(36).hasSuffix("-"), let id = UUID(uuidString: raw), id.uuidString == raw else { return nil }
+        return id
     }
 
     /// Renaming out of the catalog prevents a partially removed entry from reappearing on launch.
-    private func discardDirectory(_ url: URL) -> Removal {
+    private func discard(_ url: URL) -> Removal {
         let files = FileManager.default
-        let discarded = directory.appending(path: ".deleted-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let discarded = url.deletingLastPathComponent().appending(path: ".deleted-\(UUID().uuidString)")
         do {
             try files.moveItem(at: url, to: discarded)
         } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
@@ -360,32 +452,86 @@ final class ScreenshotShelfStore: ObservableObject {
 
     private func load() {
         let files = FileManager.default
-        guard let folders = try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return }
-        entries = folders.compactMap { folder in
+        guard let items = try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        else { return }
+        entries = items.compactMap { item in
+            let name = item.lastPathComponent
+            if name.hasPrefix(".pending-") || name.hasPrefix(".deleted-") {
+                try? files.removeItem(at: item)
+                return nil
+            }
+            guard let id = Self.entryID(fileName: name) else { return nil }
+            guard let bytes = try? Self.fileSize(item), bytes > 0, bytes < limits.entryBytes,
+                  let record = Self.record(on: item), record.size.width > 0, record.size.height > 0 else {
+                _ = discard(item)
+                return nil
+            }
+            return Entry(id: id, date: record.date, size: record.size,
+                         savedFile: Self.savedPath(record.savedPath.map { URL(filePath: $0) }).map { URL(filePath: $0) },
+                         file: directory.appending(path: name))
+        }.sorted { $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date }
+        trim()
+    }
+
+    /// Moves each complete folder of the old layout into the single-file catalog, then removes the old folder.
+    /// Runs before loading, so a launch interrupted midway finishes the remaining folders next time.
+    private func migrateLegacyEntries() {
+        let files = FileManager.default
+        guard let legacyDirectory,
+              let folders = try? files.contentsOfDirectory(at: legacyDirectory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        else { return }
+        try? files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        for folder in folders {
             let name = folder.lastPathComponent
             if name.hasPrefix(".pending-") || name.hasPrefix(".deleted-") {
                 try? files.removeItem(at: folder)
-                return nil
+                continue
             }
             guard let id = UUID(uuidString: name), name == id.uuidString,
                   let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                  values.isDirectory == true, values.isSymbolicLink != true else { return nil }
+                  values.isDirectory == true, values.isSymbolicLink != true else { continue }
             let metadataURL = folder.appending(path: "Record.json")
+            let image = folder.appending(path: "Image.png")
             guard let metadataSize = try? Self.fileSize(metadataURL), (1...Self.recordByteLimit).contains(metadataSize),
                   let data = try? Data(contentsOf: metadataURL),
                   let record = try? JSONDecoder().decode(Record.self, from: data),
                   record.size.width > 0, record.size.height > 0,
-                  let imageBytes = try? Self.fileSize(folder.appending(path: "Image.png")), imageBytes > 0,
-                  let thumbnailBytes = try? Self.fileSize(folder.appending(path: "Thumbnail.png")), thumbnailBytes > 0,
-                  imageBytes < limits.entryBytes, thumbnailBytes <= limits.entryBytes - imageBytes,
-                  data.count <= limits.entryBytes - imageBytes - thumbnailBytes else {
-                _ = discardDirectory(folder)
-                return nil
+                  let imageBytes = try? Self.fileSize(image), imageBytes > 0, imageBytes < limits.entryBytes,
+                  let metadata = try? Self.encode(record) else {
+                // The old layout discarded incomplete folders on launch too; a folder whose image already moved ends here.
+                _ = discard(folder)
+                continue
             }
-            return Entry(id: id, date: record.date, size: record.size,
-                         savedFile: Self.savedPath(record.savedPath.map { URL(filePath: $0) }).map { URL(filePath: $0) })
-        }.sorted { $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date }
-        trim()
+            let destination = directory.appending(path: Self.fileName(date: record.date, id: id, extension: "png"))
+            do {
+                try Self.setRecord(metadata, on: image)
+                try files.moveItem(at: image, to: destination)
+            } catch {
+                // Left in place, so the next launch tries again.
+                continue
+            }
+            moveThumbnail(folder.appending(path: "Thumbnail.png"), for: id)
+            _ = discard(folder)
+        }
+        // Removes the old folder only once nothing is left in it.
+        rmdir(legacyDirectory.fileSystemPath)
+    }
+
+    nonisolated private static func setRecord(_ data: Data, on url: URL) throws {
+        let result = data.withUnsafeBytes { bytes in
+            setxattr(url.fileSystemPath, recordAttribute, bytes.baseAddress, bytes.count, 0, XATTR_NOFOLLOW)
+        }
+        guard result == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    nonisolated private static func record(on url: URL) -> Record? {
+        let path = url.fileSystemPath
+        let length = getxattr(path, recordAttribute, nil, 0, 0, XATTR_NOFOLLOW)
+        guard (1...recordByteLimit).contains(length) else { return nil }
+        var data = Data(count: length)
+        let read = data.withUnsafeMutableBytes { getxattr(path, recordAttribute, $0.baseAddress, length, 0, XATTR_NOFOLLOW) }
+        guard read == length else { return nil }
+        return try? JSONDecoder().decode(Record.self, from: data)
     }
 
     nonisolated private static func fileSize(_ url: URL) throws -> Int {
@@ -469,13 +615,16 @@ final class ScreenshotShelfStore: ObservableObject {
         return try writeThumbnail(from: source, stage: stage, imageBytes: bytes)
     }
 
+    nonisolated private static func makeThumbnail(_ source: CGImageSource) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: thumbnailSide,
+            kCGImageSourceShouldCache: false
+        ] as CFDictionary)
+    }
+
     nonisolated private static func writeThumbnail(from source: CGImageSource?, stage: URL, imageBytes: Int) throws -> Int {
-        guard let source,
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: thumbnailSide,
-                kCGImageSourceShouldCache: false
-              ] as CFDictionary) else { throw CocoaError(.fileReadCorruptFile) }
+        guard let source, let thumbnail = makeThumbnail(source) else { throw CocoaError(.fileReadCorruptFile) }
         let thumbnailURL = stage.appending(path: "Thumbnail.png")
         try writePNG(thumbnail, to: thumbnailURL)
         return imageBytes + (try fileSize(thumbnailURL))

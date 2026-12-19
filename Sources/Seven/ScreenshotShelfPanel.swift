@@ -828,7 +828,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     func collectionView(_ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
         guard let card = item as? ScreenshotShelfCard, let entry = entry(at: indexPath.item) else { return }
-        card.loadThumbnail()
+        if !card.loadThumbnail() {
+            Task { [weak card, store] in
+                if let restored = await store.restoreThumbnail(for: entry) { card?.loadRestoredThumbnail(restored) }
+            }
+        }
         card.showDimensions(store.pixelDimensions(for: entry.id), date: entry.date)
     }
 
