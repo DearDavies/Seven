@@ -256,11 +256,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let controller = OnboardingWindowController(
             flow: onboarding,
             launchAtLogin: launchAtLogin,
-            openInput: { [weak self] in
-                guard let self else { return }
-                showPanel()
-                (panel?.contentViewController as? AppKitTranslationViewController)?.focusInput()
-            },
+            shortcuts: OnboardingShortcuts(
+                translation: hotKeyManager, screenshot: regionCaptureHotKeyManager,
+                recording: imageEntryShortcuts.record, ocr: ocrShortcuts.standard
+            ),
             didClose: { [weak self] in self?.onboardingWindowController = nil }
         )
         onboardingWindowController = controller

@@ -1,7 +1,8 @@
+import Combine
 import Foundation
 
 @MainActor
-struct OnboardingFlow {
+final class OnboardingFlow: ObservableObject {
     static let storageKey = "onboarding.v1"
 
     private enum Status: String {
@@ -9,39 +10,11 @@ struct OnboardingFlow {
         case completed
     }
 
-    enum Reaction: String, CaseIterable {
-        case accessibility, screenRecording, login
-        fileprivate var key: String { "onboarding.awaiting." + rawValue }
+    enum Page {
+        case permissions, quickStart
     }
 
-    func awaitSuccess(_ reaction: Reaction) {
-        defaults.set(true, forKey: reaction.key)
-    }
-
-    func forget(_ reaction: Reaction) {
-        defaults.removeObject(forKey: reaction.key)
-    }
-
-    /// Consume the persisted request only after the window is visible and system confirmation succeeds, allowing restarts during authorization.
-    func nextReaction(accessibility: Bool, screenRecording: Bool, login: LaunchAtLoginState) -> Reaction? {
-        for reaction in Reaction.allCases where defaults.bool(forKey: reaction.key) {
-            let ready = switch reaction {
-            case .accessibility: accessibility
-            case .screenRecording: screenRecording
-            case .login: login == .enabled
-            }
-            if ready {
-                forget(reaction)
-                return reaction
-            }
-        }
-        return nil
-    }
-
-    enum Action {
-        case start
-        case dismiss
-    }
+    @Published private(set) var page: Page = .permissions
 
     private let defaults: UserDefaults
     private let hadExistingUsage: Bool
@@ -69,12 +42,24 @@ struct OnboardingFlow {
         }
     }
 
-    func finish(_ action: Action, close: () -> Void, openInput: () -> Void) {
+    func advance(close: () -> Void) {
         guard status == .pending else { return }
-        Reaction.allCases.forEach(forget)
+        switch page {
+        case .permissions:
+            page = .quickStart
+        case .quickStart:
+            finish()
+            close()
+        }
+    }
+
+    func goBack() {
+        page = .permissions
+    }
+
+    func finish() {
+        guard status == .pending else { return }
         save(.completed)
-        close()
-        if action == .start { openInput() }
     }
 
     private var status: Status? {

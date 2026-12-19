@@ -9,25 +9,26 @@ struct OnboardingView: View {
     @State private var accessibilityGranted = SelectionReader.isAccessibilityTrusted
     @State private var screenRecordingGranted = CGPreflightScreenCaptureAccess()
 
-    let flow: OnboardingFlow
+    @ObservedObject var flow: OnboardingFlow
+    let shortcuts: OnboardingShortcuts
     let authorize: (PermissionGuide.Permission) -> Void
-    let start: () -> Void
-    @State private var cue: MascotCue?
-    @State private var mascotCenter = CGPoint.zero
-    @State private var rowCenters: [OnboardingFlow.Reaction: CGPoint] = [:]
+    let advance: () -> Void
     @State private var isKey = false
 
+    private var showingPermissions: Bool { flow.page == .permissions }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            OnboardingWelcomeView(title: L10n.text("onboarding.welcome"), cue: cue) { mascotCenter = $0 }
-            Spacer(minLength: Design.Space.m)
-            settingsCard
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Design.Space.m)
-            startButton.frame(maxWidth: .infinity, alignment: .trailing)
+        VStack(spacing: Design.Space.m) {
+            ViewThatFits(in: .vertical) {
+                pageContent
+                ScrollView { pageContent }
+            }
+            .id(interfaceLanguage.selection)
+            .frame(maxHeight: .infinity)
+            footer
         }
         .padding(.horizontal, Design.Space.xl)
-        .padding(.vertical, Design.Space.l)
+        .padding(.bottom, Design.Space.l)
         .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
         .themeDetailSurface()
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
@@ -39,47 +40,51 @@ struct OnboardingView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
             guard (notification.object as? NSWindow)?.windowController is OnboardingWindowController else { return }
             isKey = false
-            cue = nil
         }
         .onAppear {
             isKey = NSApp.keyWindow?.windowController is OnboardingWindowController
             launchAtLogin.refresh()
         }
-        .task(id: isKey) {
-            guard isKey else { return }
+        .task(id: isKey && showingPermissions) {
+            guard isKey && showingPermissions else { return }
             while !Task.isCancelled {
-                refreshPermissions()
+                accessibilityGranted = SelectionReader.isAccessibilityTrusted
+                screenRecordingGranted = CGPreflightScreenCaptureAccess()
                 if launchAtLogin.state == .requiresApproval { launchAtLogin.refresh() }
-                if rowCenters.count == 2, mascotCenter != .zero,
-                   let reaction = flow.nextReaction(accessibility: accessibilityGranted,
-                    screenRecording: screenRecordingGranted, login: launchAtLogin.state) {
-                    let target = rowCenters[reaction] ?? mascotCenter
-                    let dx = target.x - mascotCenter.x
-                    let dy = mascotCenter.y - target.y
-                    let length = max(1, hypot(dx, dy))
-                    cue = MascotCue(reaction: reaction, direction: CGPoint(x: dx / length, y: dy / length))
-                    do { try await Task.sleep(for: .milliseconds(850)) } catch { return }
-                    cue = nil
-                }
                 do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
             }
         }
     }
 
+    private var pageContent: some View {
+        let outline = RoundedRectangle(cornerRadius: Design.Space.m)
+        return VStack(spacing: Design.Space.l) {
+            OnboardingWelcomeView(page: flow.page)
+            Group {
+                if showingPermissions {
+                    settingsCard
+                } else {
+                    OnboardingQuickStart(shortcuts: shortcuts)
+                }
+            }
+            .background(ThemeStyle.permissionCardFill, in: outline)
+            .overlay { outline.strokeBorder(ThemeStyle.permissionCardStroke).allowsHitTesting(false) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var settingsCard: some View {
-        let outline = RoundedRectangle(cornerRadius: Design.Radius.block)
-        return VStack(spacing: 0) {
-            permissionRow(.accessibility, reaction: .accessibility, icon: "accessibility",
+        VStack(spacing: 0) {
+            permissionRow(.accessibility, icon: "accessibility",
                           explanation: L10n.text("onboarding.accessibility"), granted: accessibilityGranted)
             rowDivider
-            permissionRow(.screenRecording, reaction: .screenRecording, icon: "macwindow",
+            permissionRow(.screenRecording, icon: "macwindow",
                           explanation: L10n.text("onboarding.screenRecording"), granted: screenRecordingGranted)
             rowDivider
             login
                 .padding(.vertical, Design.Space.s)
+                .frame(minHeight: Design.Onboarding.permissionRowHeight)
         }
-        .background(ThemeStyle.permissionCardFill, in: outline)
-        .overlay { outline.strokeBorder(ThemeStyle.permissionCardStroke).allowsHitTesting(false) }
     }
 
     private var rowDivider: some View {
@@ -88,7 +93,7 @@ struct OnboardingView: View {
             .padding(.trailing, Design.Space.m)
     }
 
-    private func permissionRow(_ permission: PermissionGuide.Permission, reaction: OnboardingFlow.Reaction, icon: String, explanation: String,
+    private func permissionRow(_ permission: PermissionGuide.Permission, icon: String, explanation: String,
                                granted: Bool) -> some View {
         HStack(spacing: Design.Space.m) {
             featureIcon(icon)
@@ -110,7 +115,6 @@ struct OnboardingView: View {
                     .fixedSize()
                 } else {
                     Button(L10n.text("grantAccess")) {
-                        flow.awaitSuccess(reaction)
                         authorize(permission)
                     }
                     .buttonStyle(.bordered)
@@ -118,13 +122,9 @@ struct OnboardingView: View {
                     .fixedSize()
                 }
             }
-            .onGeometryChange(for: CGPoint.self) { proxy in
-                let frame = proxy.frame(in: .global)
-                return CGPoint(x: frame.midX, y: frame.midY)
-            } action: { rowCenters[reaction] = $0 }
         }
-        .frame(minHeight: Design.Settings.controlHeight)
         .padding(.vertical, Design.Space.s)
+        .frame(minHeight: Design.Onboarding.permissionRowHeight)
         .padding(.horizontal, Design.Space.m)
     }
 
@@ -132,12 +132,8 @@ struct OnboardingView: View {
         HStack(spacing: Design.Space.m) {
             featureIcon("power")
             VStack(alignment: .leading, spacing: Design.Space.xs) {
-                SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
-                    get: { launchAtLogin.enabled }, set: { enabled in
-                        launchAtLogin.setEnabled(enabled)
-                        if enabled && launchAtLogin.enabled { flow.awaitSuccess(.login) }
-                        else { flow.forget(.login) }
-                    }
+                SettingsToggleRow(L10n.text("onboarding.login"), isOn: Binding(
+                    get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }
                 ))
                 if let message = launchAtLogin.message {
                     HStack(spacing: Design.Space.s) {
@@ -165,25 +161,45 @@ struct OnboardingView: View {
             .accessibilityHidden(true)
     }
 
-    private var startButton: some View {
-        Button(action: start) {
-            HStack(spacing: Design.Space.s) {
-                Text(L10n.text("onboarding.start"))
-                Image(systemName: "arrow.right").accessibilityHidden(true)
+    private var footer: some View {
+        HStack(spacing: Design.Space.m) {
+            Group {
+                if !showingPermissions {
+                    Button(action: flow.goBack) {
+                        HStack(spacing: Design.Space.xs) {
+                            Image(systemName: "chevron.left").accessibilityHidden(true)
+                            Text(L10n.text("onboarding.back"))
+                        }
+                    }
+                    .controlSize(.large)
+                } else if !accessibilityGranted || !screenRecordingGranted {
+                    SettingsNote(text: L10n.text("onboarding.later"), multiline: true)
+                } else {
+                    Spacer()
+                }
             }
-            .frame(minWidth: Design.Onboarding.primaryLabelWidth)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: Design.Space.s) {
+                ForEach([OnboardingFlow.Page.permissions, .quickStart], id: \.self) { page in
+                    Circle()
+                        .fill(page == flow.page ? theme.swiftUI.accentFill : theme.swiftUI.inkSecondary.opacity(0.4))
+                        .frame(width: Design.Onboarding.pageDot, height: Design.Onboarding.pageDot)
+                }
+            }
+            .accessibilityHidden(true)
+            Button(action: advance) {
+                HStack(spacing: Design.Space.s) {
+                    Text(L10n.text(showingPermissions ? "onboarding.continue" : "onboarding.done"))
+                    if showingPermissions {
+                        Image(systemName: "arrow.right").accessibilityHidden(true)
+                    }
+                }
+                .frame(minWidth: Design.Onboarding.primaryLabelWidth)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .keyboardShortcut(.defaultAction)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .keyboardShortcut(.defaultAction)
-    }
-
-    private func refreshPermissions() {
-        let accessibility = SelectionReader.isAccessibilityTrusted
-        let screen = CGPreflightScreenCaptureAccess()
-        if accessibility && !accessibilityGranted { flow.awaitSuccess(.accessibility) }
-        if screen && !screenRecordingGranted { flow.awaitSuccess(.screenRecording) }
-        accessibilityGranted = accessibility
-        screenRecordingGranted = screen
     }
 }
