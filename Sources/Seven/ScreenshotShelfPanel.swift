@@ -150,7 +150,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         entries = store.entries
         updateCount()
         updatePlacement(count: store.entries.count)
-        observation = store.$entries.sink { [weak self] in self?.reload($0) }
+        observeEntries()
         // Published before the store's own value changes, so the new limit comes from the event.
         limitObservation = store.$limits.dropFirst().sink { [weak self] limits in
             guard let self else { return }
@@ -756,9 +756,21 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             guard let self else { return }
             self.showingConfirmation = false
             guard response == .alertFirstButtonReturn else { return }
-            // An emptied shelf has nothing left to show, so it closes instead of showing the empty state.
-            if self.store.clear() { self.dismiss(animated: true) } else { self.presentDeleteFailure() }
+            // An emptied shelf has nothing left to show, so it closes instead of showing the empty state. The cards stay
+            // on screen while it leaves: following each deletion would shrink the bar to its empty frame mid-exit.
+            self.observation = nil
+            if self.store.clear() {
+                self.dismiss(animated: true)
+            } else {
+                self.observeEntries()
+                self.reload(self.store.entries)
+                self.presentDeleteFailure()
+            }
         }
+    }
+
+    private func observeEntries() {
+        observation = store.$entries.sink { [weak self] in self?.reload($0) }
     }
 
     private func presentDeleteFailure() {
