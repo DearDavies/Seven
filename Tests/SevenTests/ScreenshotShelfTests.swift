@@ -691,6 +691,9 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(blocked.entries.isEmpty)
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "Image.png").fileSystemPath))
         XCTAssertFalse(FileManager.default.fileExists(atPath: broken.fileSystemPath), "A folder missing its files is dropped.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: blocker.appending(path: "Inner").fileSystemPath),
+                      "A folder is never taken for an entry, even under an entry's name.")
+        try FileManager.default.removeItem(at: blocker)
 
         let migrated = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy)
         let entry = try XCTUnwrap(migrated.entries.first)
@@ -989,6 +992,27 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: hidden.file.fileSystemPath), "Clearing also removes the skipped entry.")
         for url in mine + [ownFolder] { XCTAssertTrue(FileManager.default.fileExists(atPath: url.fileSystemPath), url.lastPathComponent) }
         XCTAssertTrue(ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy).entries.isEmpty)
+    }
+
+    func testClearAndLaunchLeaveLookalikeNamesAlone() async throws {
+        let catalog = try directory(), thumbnails = try directory()
+        let store = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails)
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = UUID()
+        let lookalike = catalog.appending(path: "Notes-\(id.uuidString).png")
+        let folder = catalog.appending(path: ScreenshotShelfStore.fileName(date: Date(), id: id, extension: "png"))
+        let note = thumbnails.appending(path: ".pending-notes.txt")
+        try Data("kept".utf8).write(to: lookalike)
+        try FileManager.default.createDirectory(at: folder.appending(path: "Inner"), withIntermediateDirectories: true)
+        try Data("kept".utf8).write(to: note)
+
+        XCTAssertEqual(ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails).entries.count, 1)
+        XCTAssertTrue(store.clear())
+        XCTAssertTrue(store.entries.isEmpty)
+        for url in [lookalike, folder.appending(path: "Inner"), note] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.fileSystemPath), url.lastPathComponent)
+        }
     }
 
     func testThumbnailsAreRemovedWhenTheShelfFolderIsGone() async throws {

@@ -379,14 +379,26 @@ final class ScreenshotShelfStore: ObservableObject {
         // return on a later launch. Only names the shelf gave are touched.
         switch Self.list(directory) {
         case .items(let items):
-            for item in items where Self.entryID(fileName: item.lastPathComponent) != nil && discard(item) != .removed { succeeded = false }
+            for item in items {
+                switch Self.entryFile(item) {
+                case .yes: if discard(item) != .removed { succeeded = false }
+                case .no: break
+                case .unknown: succeeded = false
+                }
+            }
         case .missing: break
         case .failed: succeeded = false
         }
         if let legacyDirectory {
             switch Self.list(legacyDirectory) {
             case .items(let folders):
-                for folder in folders where Self.isLegacyFolder(folder) && discard(folder) != .removed { succeeded = false }
+                for folder in folders {
+                    switch Self.legacyFolder(folder) {
+                    case .yes: if discard(folder) != .removed { succeeded = false }
+                    case .no: break
+                    case .unknown: succeeded = false
+                    }
+                }
                 rmdir(legacyDirectory.fileSystemPath)
             case .missing: break
             case .failed: succeeded = false
@@ -560,10 +572,29 @@ final class ScreenshotShelfStore: ObservableObject {
         guard !name.hasPrefix("."), let dot = name.lastIndex(of: "."),
               entryExtensions.contains(String(name[name.index(after: dot)...])) else { return nil }
         let stem = name[..<dot]
-        guard stem.count > 37 else { return nil }
+        guard stem.count == 52 else { return nil }
+        // The time prefix `yyyyMMdd-HHmmss-` written by `fileName(date:id:extension:)`.
+        let prefix = Array(stem.prefix(16))
+        guard prefix.enumerated().allSatisfy({ index, character in
+            index == 8 || index == 15 ? character == "-" : character.isASCII && character.isNumber
+        }) else { return nil }
         let raw = String(stem.suffix(36))
-        guard stem.dropLast(36).hasSuffix("-"), let id = UUID(uuidString: raw), id.uuidString == raw else { return nil }
+        guard let id = UUID(uuidString: raw), id.uuidString == raw else { return nil }
         return id
+    }
+
+    private enum Match {
+        case yes
+        case no
+        /// The name fits but the system could not say what the item is.
+        case unknown
+    }
+
+    /// A shelf entry: named by `fileName(date:id:extension:)` and a regular file, never a folder or a link.
+    nonisolated private static func entryFile(_ item: URL) -> Match {
+        guard entryID(fileName: item.lastPathComponent) != nil else { return .no }
+        guard let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return .unknown }
+        return values.isRegularFile == true && values.isSymbolicLink != true ? .yes : .no
     }
 
     /// Renaming out of the catalog prevents a partially removed entry from reappearing on launch.
@@ -600,7 +631,8 @@ final class ScreenshotShelfStore: ObservableObject {
                 try? files.removeItem(at: item)
                 return nil
             }
-            guard let id = Self.entryID(fileName: name) else { return nil }
+            // Only the shelf's own regular files are entries; anything else with a similar name is left alone.
+            guard Self.entryFile(item) == .yes, let id = Self.entryID(fileName: name) else { return nil }
             // A file that cannot be read right now stays for the next launch; only a known-bad one is removed.
             guard let bytes = try? Self.fileSize(item), case let read = Self.record(on: item), read != .unreadable else { return nil }
             guard bytes > 0, case .record(let record) = read, record.size.width > 0, record.size.height > 0,
@@ -624,7 +656,9 @@ final class ScreenshotShelfStore: ObservableObject {
         for item in items {
             let name = item.lastPathComponent
             let id = name.hasSuffix(".png") ? UUID(uuidString: String(name.dropLast(4))) : nil
-            let orphaned = name.hasPrefix(".pending-") || id.map { !present.contains($0) && "\($0.uuidString).png" == name } == true
+            let staged = name.hasPrefix(".pending-") && name.hasSuffix(".png")
+                && UUID(uuidString: String(name.dropFirst(9).dropLast(4))).map { "\($0.uuidString)" == String(name.dropFirst(9).dropLast(4)) } == true
+            let orphaned = staged || id.map { !present.contains($0) && "\($0.uuidString).png" == name } == true
             guard orphaned, (try? item.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
             try? FileManager.default.removeItem(at: item)
         }
@@ -644,7 +678,7 @@ final class ScreenshotShelfStore: ObservableObject {
                 try? files.removeItem(at: folder)
                 continue
             }
-            guard Self.isLegacyFolder(folder), let id = UUID(uuidString: name) else { continue }
+            guard Self.legacyFolder(folder) == .yes, let id = UUID(uuidString: name) else { continue }
             let image = folder.appending(path: "Image.png")
             let record: Record, metadata: Data
             switch legacyRecord(in: folder) {
@@ -695,11 +729,11 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     /// An old per-screenshot folder: named by its identifier, a real folder and not a link.
-    nonisolated private static func isLegacyFolder(_ folder: URL) -> Bool {
+    nonisolated private static func legacyFolder(_ folder: URL) -> Match {
         let name = folder.lastPathComponent
-        guard let id = UUID(uuidString: name), name == id.uuidString,
-              let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
-        return values.isDirectory == true && values.isSymbolicLink != true
+        guard let id = UUID(uuidString: name), name == id.uuidString else { return .no }
+        guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return .unknown }
+        return values.isDirectory == true && values.isSymbolicLink != true ? .yes : .no
     }
 
     private enum Listing {
