@@ -758,7 +758,7 @@
 "theme.systemDefault" = "系統預設";
 
 "screenshotShelf.title" = "暫存架";
-"screenshotShelf.empty" = "截圖後會顯示在這裡";
+"screenshotShelf.empty" = "暫無內容";
 "screenshotShelf.pin" = "釘圖";
 "screenshotShelf.clear" = "清空";
 "screenshotShelf.confirmClear" = "清空暫存架？";

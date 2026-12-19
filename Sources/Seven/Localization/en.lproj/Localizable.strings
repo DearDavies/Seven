@@ -758,7 +758,7 @@
 "theme.systemDefault" = "System Default";
 
 "screenshotShelf.title" = "Shelf";
-"screenshotShelf.empty" = "Screenshots will appear here";
+"screenshotShelf.empty" = "Nothing here yet";
 "screenshotShelf.pin" = "Pin";
 "screenshotShelf.clear" = "Clear";
 "screenshotShelf.confirmClear" = "Clear the Shelf?";

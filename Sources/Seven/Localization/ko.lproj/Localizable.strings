@@ -758,7 +758,7 @@
 "theme.systemDefault" = "시스템 기본값";
 
 "screenshotShelf.title" = "임시 보관함";
-"screenshotShelf.empty" = "촬영한 스크린샷이 여기에 표시됩니다";
+"screenshotShelf.empty" = "아직 항목이 없습니다";
 "screenshotShelf.pin" = "화면 고정";
 "screenshotShelf.clear" = "비우기";
 "screenshotShelf.confirmClear" = "임시 보관함을 모두 비울까요?";

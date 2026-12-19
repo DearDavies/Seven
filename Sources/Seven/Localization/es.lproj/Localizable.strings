@@ -758,7 +758,7 @@
 "theme.systemDefault" = "Predeterminado del sistema";
 
 "screenshotShelf.title" = "Bandeja temporal";
-"screenshotShelf.empty" = "Las capturas aparecerán aquí";
+"screenshotShelf.empty" = "Aún no hay nada";
 "screenshotShelf.pin" = "Fijar";
 "screenshotShelf.clear" = "Vaciar";
 "screenshotShelf.confirmClear" = "¿Vaciar la bandeja temporal?";

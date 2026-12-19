@@ -758,7 +758,7 @@
 "theme.systemDefault" = "系统默认";
 
 "screenshotShelf.title" = "暂存架";
-"screenshotShelf.empty" = "截图后会出现在这里";
+"screenshotShelf.empty" = "暂无内容";
 "screenshotShelf.pin" = "钉图";
 "screenshotShelf.clear" = "清空";
 "screenshotShelf.confirmClear" = "清空暂存架？";

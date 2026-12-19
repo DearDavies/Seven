@@ -758,7 +758,7 @@
 "theme.systemDefault" = "システムデフォルト";
 
 "screenshotShelf.title" = "一時保管棚";
-"screenshotShelf.empty" = "撮影したスクリーンショットがここに表示されます";
+"screenshotShelf.empty" = "まだ何もありません";
 "screenshotShelf.pin" = "ピン留め";
 "screenshotShelf.clear" = "消去";
 "screenshotShelf.confirmClear" = "一時保管棚をすべて消去しますか？";
