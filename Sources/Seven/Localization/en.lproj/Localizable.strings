@@ -779,6 +779,10 @@
 "screenshotShelf.limit" = "Keep Up To";
 "screenshotShelf.keepOpen" = "Keep Open";
 "screenshotShelf.countOfLimit" = "Shelf: %lld of %lld kept";
+"screenshotShelf.recordingLimit" = "Recordings Use Up To";
+"screenshotShelf.recordingUsage" = "Using %@";
+"screenshotShelf.recordingCopyHint" = "Click to copy. ⌘-click to select several. Drag to export the file.";
+"screenshotShelf.clearSummary" = "This deletes %1$@ and %2$@.";
 "screenshotShelf.copyHint" = "Click to copy. ⌘-click to select several. Drag to export PNGs.";
 
 "capture.deliver.group" = "Quick Paste";
@@ -895,7 +899,6 @@
 "history.open" = "Open History";
 "settings.menuBar" = "Menu Bar";
 "settings.video" = "Video";
-"settings.videoPlaceholder" = "Coming later. You will be able to view screenshots and recorded videos together here.";
 "settings.recordingSound" = "Play Sound After Recording";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "Screen OCR";

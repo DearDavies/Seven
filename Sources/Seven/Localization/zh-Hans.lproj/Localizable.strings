@@ -779,6 +779,10 @@
 "screenshotShelf.limit" = "保留上限";
 "screenshotShelf.keepOpen" = "保持展开";
 "screenshotShelf.countOfLimit" = "暂存架：%lld / %lld 张";
+"screenshotShelf.recordingLimit" = "录屏最多占用";
+"screenshotShelf.recordingUsage" = "已用 %@";
+"screenshotShelf.recordingCopyHint" = "单击复制，⌘ 单击多选，拖动导出文件。";
+"screenshotShelf.clearSummary" = "将删除 %1$@和 %2$@。";
 "screenshotShelf.copyHint" = "单击复制，⌘ 单击多选，拖动导出 PNG。";
 
 "capture.deliver.group" = "快捷粘贴";
@@ -895,7 +899,6 @@
 "history.open" = "打开历史记录";
 "settings.menuBar" = "菜单栏";
 "settings.video" = "视频";
-"settings.videoPlaceholder" = "暂未开放。后续可在这里一起查看截图和录制的视频。";
 "settings.recordingSound" = "录制成功提示音";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "屏幕 OCR";

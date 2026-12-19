@@ -11,6 +11,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     private let pinButton = ScreenshotShelfTile.miniButton("pin")
     private let deleteButton = ScreenshotShelfTile.miniButton("trash")
     private let badge = ScreenshotShelfBadge()
+    private let mediaTag = ScreenshotShelfMediaTag()
     private let timeLabel = NSTextField(labelWithString: "")
     private let sizeLabel = NSTextField(labelWithString: "")
     private let check = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.checkSize / 2)
@@ -32,6 +33,22 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     var hasKeyboardFocus = false { didSet { updateRing() } }
     /// Position in the multi-selection, starting at 1; nil when the card is not selected.
     var selectionOrder: Int? { didSet { updateSelection() } }
+    /// A recording's format and length shown on its cover; nil for a screenshot.
+    var mediaTagText: String? {
+        didSet {
+            mediaTag.text = mediaTagText ?? ""
+            mediaTag.isHidden = mediaTagText == nil
+            needsLayout = true
+        }
+    }
+    /// Editing and pinning apply to screenshots only, so a recording's card leaves those buttons out.
+    var offersImageActions = true {
+        didSet {
+            editButton.isHidden = !offersImageActions
+            pinButton.isHidden = !offersImageActions
+            needsLayout = true
+        }
+    }
     /// Caption text: how long ago the screenshot was taken, and its pixel size when known.
     func setCaption(time: String, size: String?) {
         timeLabel.stringValue = time
@@ -76,6 +93,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             button.action = action
         }
 
+        addSubview(mediaTag)
+        mediaTag.isHidden = true
         addSubview(badge)
 
         check.wantsLayer = true
@@ -104,6 +123,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
                                width: bar.width, height: bar.height)
         let size = Design.ScreenshotShelf.badgeSize
         badge.frame = CGRect(x: well.minX + margin, y: well.minY + margin, width: size, height: size)
+        let tag = mediaTag.fittingSize
+        mediaTag.frame = CGRect(x: well.minX + margin, y: well.maxY - margin - tag.height, width: tag.width, height: tag.height)
         let check = Design.ScreenshotShelf.checkSize
         self.check.frame = CGRect(x: well.midX - check / 2, y: well.midY - check / 2, width: check, height: check)
         let glyph = Design.ScreenshotShelf.checkGlyphSize
@@ -133,7 +154,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
-        if isMiniBarVisible, hit === editButton || hit === pinButton || hit === deleteButton { return hit }
+        if isMiniBarVisible, hit === editButton && offersImageActions || hit === pinButton && offersImageActions
+            || hit === deleteButton { return hit }
         return self
     }
 
@@ -334,6 +356,33 @@ private final class ScreenshotShelfPicture: NSView {
                                    xRadius: max(0, radius - hairline / 2), yRadius: max(0, radius - hairline / 2))
         outline.lineWidth = hairline
         outline.stroke()
+    }
+}
+
+/// A recording's format and length in the corner of its cover, legible on bright and dark frames alike.
+@MainActor
+private final class ScreenshotShelfMediaTag: NSView {
+    var text = "" { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private var label: NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: Design.ScreenshotShelf.badgeFont, .foregroundColor: NSColor.white])
+    }
+
+    override var fittingSize: NSSize { intrinsicContentSize }
+
+    override var intrinsicContentSize: NSSize {
+        let shelf = Design.ScreenshotShelf.self
+        return NSSize(width: ceil(label.size().width) + 2 * shelf.mediaTagPadding, height: shelf.mediaTagHeight)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = bounds.height / 2
+        NSColor.black.withAlphaComponent(Design.ScreenshotShelf.mediaTagScrimOpacity).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        let size = label.size()
+        label.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
     }
 }
 

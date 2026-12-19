@@ -178,5 +178,69 @@
 			<string>¿Eliminar las %lld capturas más antiguas?</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.storedCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld captura guardada</string>
+			<key>other</key>
+			<string>%lld capturas guardadas</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmRecordingLimit</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>¿Eliminar %lld grabación más antigua?</string>
+			<key>other</key>
+			<string>¿Eliminar las %lld grabaciones más antiguas?</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.screenshotCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld captura</string>
+			<key>other</key>
+			<string>%lld capturas</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.recordingCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld grabación</string>
+			<key>other</key>
+			<string>%lld grabaciones</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

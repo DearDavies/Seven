@@ -382,6 +382,53 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(surface.countLabel.stringValue, "2/2")
     }
 
+    func testRecordingCardCopiesItsFileOffersOnlyFileActionsAndIsNotCountedAsAScreenshot() async throws {
+        _ = NSApplication.shared
+        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 20), freeBytes: plentyOfSpace)
+        store.enqueue(try image())
+        await store.waitForWrites()
+        store.enqueue(recording(try recordingFile(.gif, in: try directory()), .gif, seconds: 12))
+        await store.waitForWrites()
+        let clip = try XCTUnwrap(store.entries.first)
+        XCTAssertTrue(clip.isRecording)
+        var copiedFiles: [UUID] = [], copiedImages = 0, pinned = 0
+        let panel = ScreenshotShelfPanel(store: store, copyImage: { _ in copiedImages += 1; return true },
+                                         copyFile: { copiedFiles.append($0.id); return true },
+                                         pinImage: { _ in pinned += 1 }, didDismiss: {})
+        panel.animationsEnabled = false
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let surface = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
+            .compactMap { $0 as? ScreenshotShelfSurface }.first)
+        XCTAssertEqual(surface.countLabel.stringValue, "1/20", "Recordings are limited by size, not counted against screenshots.")
+        XCTAssertEqual(panel.contextMenu(for: clip.id).items.map(\.tag),
+                       ScreenshotShelfPanel.Action.recordingMenuActions.map(\.rawValue))
+        XCTAssertEqual(ScreenshotShelfCard.mediaTag(for: clip.kind), "GIF 00:12")
+
+        panel.handleClick(on: clip.id, modifiers: [])
+        XCTAssertEqual(copiedFiles, [clip.id])
+        XCTAssertEqual(copiedImages, 0)
+    }
+
+    func testCopyingARecordingPutsAStagedCopyOfItsFileOnThePasteboard() async throws {
+        let store = ScreenshotShelfStore(directory: try directory(), freeBytes: plentyOfSpace)
+        store.enqueue(recording(try recordingFile(.mp4, in: try directory()), .mp4))
+        await store.waitForWrites()
+        let clip = try XCTUnwrap(store.entries.first)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard(clip, from: store, pasteboard: pasteboard))
+        let urls = try XCTUnwrap(pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL])
+        let pasted = try XCTUnwrap(urls.first)
+        defer { try? FileManager.default.removeItem(at: pasted.deletingLastPathComponent()) }
+        XCTAssertNotEqual(pasted.standardizedFileURL, clip.file.standardizedFileURL, "The pasted file is a copy the shelf can delete freely.")
+        XCTAssertEqual(pasted.pathExtension, "mp4")
+        XCTAssertTrue(pasted.lastPathComponent.hasPrefix("Seven-Recording-"))
+        XCTAssertEqual(try Data(contentsOf: pasted), try Data(contentsOf: clip.file))
+        XCTAssertTrue(store.delete(clip.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pasted.fileSystemPath))
+    }
+
     func testReopeningWhileClosingTurnsTheBarAroundAndTheWindowSettlesOnItsFrame() async throws {
         guard !Design.Motion.reduced else { throw XCTSkip("Reduce Motion shows and hides without movement.") }
         _ = NSApplication.shared

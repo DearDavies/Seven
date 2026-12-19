@@ -779,6 +779,10 @@
 "screenshotShelf.limit" = "Conservar hasta";
 "screenshotShelf.keepOpen" = "Mantener abierto";
 "screenshotShelf.countOfLimit" = "Bandeja temporal: %lld de %lld guardadas";
+"screenshotShelf.recordingLimit" = "Espacio para grabaciones";
+"screenshotShelf.recordingUsage" = "En uso: %@";
+"screenshotShelf.recordingCopyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar el archivo.";
+"screenshotShelf.clearSummary" = "Se eliminarán %1$@ y %2$@.";
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";
 
 "capture.deliver.group" = "Pegado rápido";
@@ -895,7 +899,6 @@
 "history.open" = "Abrir historial";
 "settings.menuBar" = "Barra de menús";
 "settings.video" = "Vídeo";
-"settings.videoPlaceholder" = "Aún no disponible. Más adelante podrás ver aquí las capturas y los vídeos grabados juntos.";
 "settings.recordingSound" = "Reproducir sonido al terminar la grabación";
 "menu.ocr" = "OCR";
 "menu.screenOCR" = "OCR de pantalla";

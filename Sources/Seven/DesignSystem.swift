@@ -327,6 +327,10 @@ enum Design {
         static let checkLineWidth: CGFloat = 2
         /// Selection circle hit area grows by this much on each side so it is easy to click.
         static let badgeHitSlop = Space.xs
+        /// Format and length on a recording's cover, in the badge's type over the selection circle's dark scrim.
+        static let mediaTagHeight: CGFloat = 18
+        static let mediaTagPadding: CGFloat = 5
+        static let mediaTagScrimOpacity: CGFloat = 0.55
         /// Hover buttons sized to the card rather than to the editor toolbar.
         static let miniButtonSize: CGFloat = 22
         static let miniSymbolSize: CGFloat = 12

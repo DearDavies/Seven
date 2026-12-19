@@ -6,6 +6,13 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ScreenshotShelfCard")
     var tile: ScreenshotShelfTile? { view as? ScreenshotShelfTile }
     private var url: URL?
+    private var mediaTag: String?
+
+    /// Format and length, such as "MP4 0:12"; the format name reads the same in every language.
+    static func mediaTag(for kind: ScreenshotShelfStore.Kind) -> String? {
+        guard case .recording(let format, let seconds) = kind else { return nil }
+        return "\(format.rawValue.uppercased()) \(ScreenRecordingFormatting.previewDurationText(seconds: seconds))"
+    }
 
     override func loadView() {
         let tile = ScreenshotShelfTile()
@@ -23,9 +30,12 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
 
     func configure(url: URL, entry: ScreenshotShelfStore.Entry, copied: Bool, selectionOrder: Int?) {
         self.url = url
+        mediaTag = Self.mediaTag(for: entry.kind)
         tile?.refreshLanguage()
+        tile?.mediaTagText = mediaTag
+        tile?.offersImageActions = !entry.isRecording
         showDimensions(nil, date: entry.date)
-        tile?.setAccessibilityHelp(L10n.text("screenshotShelf.copyHint"))
+        tile?.setAccessibilityHelp(L10n.text(entry.isRecording ? "screenshotShelf.recordingCopyHint" : "screenshotShelf.copyHint"))
         tile?.showCopied(copied)
         tile?.selectionOrder = selectionOrder
         updateFocus()
@@ -34,7 +44,8 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     func showDimensions(_ size: CGSize?, date: Date) {
         let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
         let pixels = size.map { "\(Int($0.width))×\(Int($0.height))" }
-        tile?.setAccessibilityLabel(pixels.map { "\(time), \($0)" } ?? time)
+        let spoken = [mediaTag, time, pixels].compactMap { $0 }.joined(separator: ", ")
+        tile?.setAccessibilityLabel(spoken)
         let age = date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
         tile?.setCaption(time: age, size: pixels)
     }
