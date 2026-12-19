@@ -968,6 +968,40 @@ final class ScreenshotShelfTests: XCTestCase {
                       "A cleared shelf does not bring old screenshots back on the next launch.")
     }
 
+    func testClearRemovesEntriesSkippedAsUnreadableAndLeavesFilesTheShelfDidNotName() async throws {
+        let root = try directory()
+        let legacy = root.appending(path: "Screenshots", directoryHint: .isDirectory)
+        let catalog = root.appending(path: "Shelf", directoryHint: .isDirectory)
+        let thumbnails = root.appending(path: "Thumbnails", directoryHint: .isDirectory)
+        let writer = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails)
+        for width in [20, 30] { writer.enqueue(try image(width: width)); await writer.waitForWrites() }
+        let hidden = try XCTUnwrap(writer.entries.last)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: hidden.file.fileSystemPath)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: hidden.file.fileSystemPath) }
+        let mine = [legacy.appending(path: "Notes.txt"), catalog.appending(path: "Notes.txt"), thumbnails.appending(path: "Notes.txt")]
+        let ownFolder = legacy.appending(path: "Kept", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: ownFolder, withIntermediateDirectories: true)
+        for url in mine { try Data("kept".utf8).write(to: url) }
+
+        let store = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy)
+        XCTAssertEqual(store.entries.count, 1, "The unreadable entry is skipped for now.")
+        XCTAssertTrue(store.clear())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: hidden.file.fileSystemPath), "Clearing also removes the skipped entry.")
+        for url in mine + [ownFolder] { XCTAssertTrue(FileManager.default.fileExists(atPath: url.fileSystemPath), url.lastPathComponent) }
+        XCTAssertTrue(ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy).entries.isEmpty)
+    }
+
+    func testThumbnailsAreRemovedWhenTheShelfFolderIsGone() async throws {
+        let root = try directory(), thumbnails = try directory()
+        let catalog = root.appending(path: "Shelf", directoryHint: .isDirectory)
+        let store = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails)
+        store.enqueue(try image())
+        await store.waitForWrites()
+        try FileManager.default.removeItem(at: catalog)
+        _ = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: thumbnails.fileSystemPath), [])
+    }
+
     func testLaunchRemovesThumbnailsWhoseEntriesAreGone() async throws {
         let root = try directory(), thumbnails = try directory()
         let store = ScreenshotShelfStore(directory: root, thumbnails: thumbnails)

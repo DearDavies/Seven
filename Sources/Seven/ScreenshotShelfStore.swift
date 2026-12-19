@@ -375,10 +375,22 @@ final class ScreenshotShelfStore: ObservableObject {
         for entry in entries {
             if !delete(entry.id) { succeeded = false }
         }
-        // Folders a failed migration left behind would otherwise return on the next launch.
-        if let legacyDirectory, let folders = try? FileManager.default.contentsOfDirectory(at: legacyDirectory, includingPropertiesForKeys: nil) {
-            for folder in folders where discard(folder) != .removed { succeeded = false }
-            rmdir(legacyDirectory.fileSystemPath)
+        // Entry files skipped as unreadable at launch, and old folders a failed migration left behind, would otherwise
+        // return on a later launch. Only names the shelf gave are touched.
+        switch Self.list(directory) {
+        case .items(let items):
+            for item in items where Self.entryID(fileName: item.lastPathComponent) != nil && discard(item) != .removed { succeeded = false }
+        case .missing: break
+        case .failed: succeeded = false
+        }
+        if let legacyDirectory {
+            switch Self.list(legacyDirectory) {
+            case .items(let folders):
+                for folder in folders where Self.isLegacyFolder(folder) && discard(folder) != .removed { succeeded = false }
+                rmdir(legacyDirectory.fileSystemPath)
+            case .missing: break
+            case .failed: succeeded = false
+            }
         }
         return succeeded
     }
@@ -576,8 +588,12 @@ final class ScreenshotShelfStore: ObservableObject {
 
     private func load() {
         let files = FileManager.default
-        guard let items = try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        else { return }
+        let items: [URL]
+        switch Self.list(directory) {
+        case .items(let listed): items = listed
+        case .missing: removeOrphanedThumbnails(); return
+        case .failed: return
+        }
         entries = items.compactMap { item in
             let name = item.lastPathComponent
             if name.hasPrefix(".pending-") || name.hasPrefix(".deleted-") {
@@ -603,11 +619,14 @@ final class ScreenshotShelfStore: ObservableObject {
 
     /// Thumbnails of entries that are gone, and drawings an interrupted launch left half done.
     private func removeOrphanedThumbnails() {
-        let files = FileManager.default
-        guard let items = try? files.contentsOfDirectory(at: thumbnails, includingPropertiesForKeys: nil) else { return }
-        let present = Set(entries.map(\.id.uuidString))
-        for item in items where !present.contains(item.deletingPathExtension().lastPathComponent) {
-            try? files.removeItem(at: item)
+        guard case .items(let items) = Self.list(thumbnails) else { return }
+        let present = Set(entries.map(\.id))
+        for item in items {
+            let name = item.lastPathComponent
+            let id = name.hasSuffix(".png") ? UUID(uuidString: String(name.dropLast(4))) : nil
+            let orphaned = name.hasPrefix(".pending-") || id.map { !present.contains($0) && "\($0.uuidString).png" == name } == true
+            guard orphaned, (try? item.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            try? FileManager.default.removeItem(at: item)
         }
     }
 
@@ -625,21 +644,19 @@ final class ScreenshotShelfStore: ObservableObject {
                 try? files.removeItem(at: folder)
                 continue
             }
-            guard let id = UUID(uuidString: name), name == id.uuidString,
-                  let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                  values.isDirectory == true, values.isSymbolicLink != true else { continue }
-            let metadataURL = folder.appending(path: "Record.json")
+            guard Self.isLegacyFolder(folder), let id = UUID(uuidString: name) else { continue }
             let image = folder.appending(path: "Image.png")
-            // A folder that cannot be read right now stays for the next launch; only a known-bad one is removed.
-            if Self.isUnreadable(metadataURL) || Self.isUnreadable(image) { continue }
-            guard let metadataSize = try? Self.fileSize(metadataURL), (1...Self.recordByteLimit).contains(metadataSize),
-                  let data = try? Data(contentsOf: metadataURL),
-                  let record = try? JSONDecoder().decode(Record.self, from: data),
-                  record.size.width > 0, record.size.height > 0,
-                  let imageBytes = try? Self.fileSize(image), imageBytes > 0, imageBytes < limits.entryBytes,
-                  let metadata = try? Self.encode(record) else {
+            let record: Record, metadata: Data
+            switch legacyRecord(in: folder) {
+            case .record(let read):
+                guard let encoded = try? Self.encode(read) else { fallthrough }
+                (record, metadata) = (read, encoded)
+            case .invalid:
                 // The old layout discarded incomplete folders on launch too; a folder whose image already moved ends here.
                 _ = discard(folder)
+                continue
+            case .unreadable:
+                // A folder that cannot be read right now stays for the next launch.
                 continue
             }
             let destination = directory.appending(path: Self.fileName(date: record.date, id: id, extension: "png"))
@@ -655,6 +672,50 @@ final class ScreenshotShelfStore: ObservableObject {
         }
         // Removes the old folder only once nothing is left in it.
         rmdir(legacyDirectory.fileSystemPath)
+    }
+
+    /// Reads an old folder's record and checks its image; a read the system refused is told apart from missing or bad data.
+    private func legacyRecord(in folder: URL) -> RecordRead {
+        func read<T>(_ body: () throws -> T) -> T?? {
+            do { return .some(try body()) } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                return .some(nil)
+            } catch {
+                return nil
+            }
+        }
+        let metadataURL = folder.appending(path: "Record.json"), image = folder.appending(path: "Image.png")
+        guard let metadataSize = read({ try Self.fileSize(metadataURL) }), let imageBytes = read({ try Self.fileSize(image) })
+        else { return .unreadable }
+        guard let metadataSize, (1...Self.recordByteLimit).contains(metadataSize),
+              let imageBytes, imageBytes > 0, imageBytes < limits.entryBytes else { return .invalid }
+        guard let data = read({ try Data(contentsOf: metadataURL) }) else { return .unreadable }
+        guard let data, let record = try? JSONDecoder().decode(Record.self, from: data),
+              record.size.width > 0, record.size.height > 0 else { return .invalid }
+        return .record(record)
+    }
+
+    /// An old per-screenshot folder: named by its identifier, a real folder and not a link.
+    nonisolated private static func isLegacyFolder(_ folder: URL) -> Bool {
+        let name = folder.lastPathComponent
+        guard let id = UUID(uuidString: name), name == id.uuidString,
+              let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
+        return values.isDirectory == true && values.isSymbolicLink != true
+    }
+
+    private enum Listing {
+        case items([URL])
+        case missing
+        case failed
+    }
+
+    nonisolated private static func list(_ folder: URL) -> Listing {
+        do {
+            return .items(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey]))
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return .missing
+        } catch {
+            return .failed
+        }
     }
 
     /// A file's kind must agree with its extension, so a renamed or mislabeled file is not offered as the other kind.
@@ -690,13 +751,6 @@ final class ScreenshotShelfStore: ObservableObject {
         if read < 0 { return .unreadable }
         guard read == length, let record = try? JSONDecoder().decode(Record.self, from: data) else { return .invalid }
         return .record(record)
-    }
-
-    /// True when the file exists but this process cannot open it now, as opposed to it being missing.
-    nonisolated private static func isUnreadable(_ url: URL) -> Bool {
-        let descriptor = open(url.fileSystemPath, O_RDONLY | O_NOFOLLOW)
-        if descriptor >= 0 { close(descriptor); return false }
-        return errno != ENOENT && errno != ELOOP
     }
 
     /// Copies handed to other apps carry the file alone: the record holds the path of the user's saved copy.
