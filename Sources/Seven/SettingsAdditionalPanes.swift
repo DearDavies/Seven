@@ -53,9 +53,6 @@ extension SettingsView {
             if let screenshotShelfPreferences {
                 ScreenshotShelfSettings(preferences: screenshotShelfPreferences, store: screenshotShelfPreferences.store)
             }
-            SettingsGroup(L10n.text("settings.video")) {
-                SettingsNote(text: L10n.text("settings.videoPlaceholder"), multiline: true)
-            }
         }
     }
 

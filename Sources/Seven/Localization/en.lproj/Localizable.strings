@@ -758,11 +758,11 @@
 "theme.systemDefault" = "System Default";
 
 "screenshotShelf.title" = "Shelf";
-"screenshotShelf.empty" = "Screenshots will appear here";
+"screenshotShelf.empty" = "Nothing here yet";
 "screenshotShelf.pin" = "Pin";
 "screenshotShelf.clear" = "Clear";
 "screenshotShelf.confirmClear" = "Clear the Shelf?";
-"screenshotShelf.deleteFailed" = "Some screenshots couldn’t be deleted.";
+"screenshotShelf.deleteFailed" = "Some items couldn’t be deleted.";
 "screenshotShelf.enabled" = "Use Shelf";
 "screenshotShelf.position" = "Open from Screen Edge";
 "screenshotShelf.position.top" = "Top Edge";
@@ -776,9 +776,14 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Show in Finder";
 "screenshotShelf.clearContext" = "Clear Shelf…";
-"screenshotShelf.limit" = "Keep Up To";
+"screenshotShelf.capacity" = "Capacity";
+"screenshotShelf.limit" = "Screenshot Limit";
 "screenshotShelf.keepOpen" = "Keep Open";
 "screenshotShelf.countOfLimit" = "Shelf: %lld of %lld kept";
+"screenshotShelf.recordingLimit" = "Recording Limit";
+"screenshotShelf.recordingUsage" = "Using %@";
+"screenshotShelf.recordingCopyHint" = "Click to copy. ⌘-click to select several. Drag to export the file.";
+"screenshotShelf.clearSummary" = "This deletes %1$@ and %2$@.";
 "screenshotShelf.copyHint" = "Click to copy. ⌘-click to select several. Drag to export PNGs.";
 
 "capture.deliver.group" = "Quick Paste";
@@ -894,11 +899,9 @@
 
 "history.open" = "Open History";
 "settings.menuBar" = "Menu Bar";
-"settings.video" = "Video";
-"settings.videoPlaceholder" = "Coming later. You will be able to view screenshots and recorded videos together here.";
 "settings.recordingSound" = "Play Sound After Recording";
 "menu.ocr" = "OCR";
-"menu.screenOCR" = "Screen OCR";
+"menu.screenOCR" = "Screenshot OCR";
 "menu.skipCountdown" = "Skip Countdown and Record";
 "menu.finishCopy" = "Finish Recording and Copy";
 "menu.preview" = "Previewing Recording…";

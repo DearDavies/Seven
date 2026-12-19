@@ -8,17 +8,30 @@ struct ScreenshotShelfSettings: View {
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
     @State private var pendingCount: Int?
+    @State private var pendingRecordingBytes: Int64?
 
     var body: some View {
-        SettingsGroup(L10n.text("screenshot")) {
+        SettingsGroup() {
             SettingsToggleRow(L10n.text("screenshotShelf.enabled"), isOn: $preferences.isEnabled)
+            SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeExplanation) {
+                ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
+            }
+            .disabled(!preferences.isEnabled)
+        }
+        .onChange(of: preferences.position, initial: true) { refreshConflict() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
+        SettingsGroup(L10n.text("screenshotShelf.capacity")) {
             Group {
-                SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeExplanation) {
-                    ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
-                }
-                SettingsPickerRow(L10n.text("screenshotShelf.limit"), selection: countSelection) {
+                SettingsPickerRow(L10n.text("screenshotShelf.limit"), selection: countSelection,
+                                  explanation: L10n.format("screenshotShelf.storedCount", Int64(store.screenshotCount))) {
                     ForEach(ScreenshotShelfStore.Limits.countOptions, id: \.self) { count in
                         Text(L10n.format("screenshotShelf.count", Int64(count))).tag(count)
+                    }
+                }
+                SettingsPickerRow(L10n.text("screenshotShelf.recordingLimit"), selection: recordingSelection,
+                                  explanation: L10n.format("screenshotShelf.recordingUsage", Self.byteText(store.recordingBytes))) {
+                    ForEach(ScreenshotShelfStore.Limits.recordingByteOptions, id: \.self) { bytes in
+                        Text(Self.byteText(bytes)).tag(bytes)
                     }
                 }
             }
@@ -30,11 +43,18 @@ struct ScreenshotShelfSettings: View {
             }
             if deleteFailed { SettingsNote(text: L10n.text("screenshotShelf.deleteFailed"), multiline: true) }
         }
-        .onChange(of: preferences.position, initial: true) { refreshConflict() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
         .alert(L10n.text("screenshotShelf.confirmClear"), isPresented: $confirming) {
             Button(L10n.text("cancel"), role: .cancel) {}
             Button(L10n.text("screenshotShelf.clear"), role: .destructive, action: clear)
+        } message: {
+            Text(Self.clearSummary(store))
+        }
+        .alert(L10n.format("screenshotShelf.confirmRecordingLimit", Int64(pendingRecordingRemovals)), isPresented: confirmingRecordingBytes) {
+            Button(L10n.text("cancel"), role: .cancel) { pendingRecordingBytes = nil }
+            Button(L10n.text("delete"), role: .destructive) {
+                if let pendingRecordingBytes { preferences.recordingByteLimit = pendingRecordingBytes }
+                pendingRecordingBytes = nil
+            }
         }
         .alert(L10n.format("screenshotShelf.confirmLimit", Int64(pendingRemovals)), isPresented: confirmingCount) {
             Button(L10n.text("cancel"), role: .cancel) { pendingCount = nil }
@@ -58,6 +78,33 @@ struct ScreenshotShelfSettings: View {
     }
 
     private var pendingRemovals: Int { pendingCount.map { store.entriesBeyond(countLimit: $0) } ?? 0 }
+
+    /// Raising the size applies at once; a size that would remove recordings asks first.
+    private var recordingSelection: Binding<Int64> {
+        Binding(get: { preferences.recordingByteLimit }, set: { bytes in
+            if store.recordingsBeyond(byteLimit: bytes) > 0 { pendingRecordingBytes = bytes } else { preferences.recordingByteLimit = bytes }
+        })
+    }
+
+    private var pendingRecordingRemovals: Int { pendingRecordingBytes.map { store.recordingsBeyond(byteLimit: $0) } ?? 0 }
+
+    private var confirmingRecordingBytes: Binding<Bool> {
+        Binding(get: { pendingRecordingBytes != nil }, set: { if !$0 { pendingRecordingBytes = nil } })
+    }
+
+    /// Sizes in binary units, so the 1, 2, 5 and 10 GB choices read as whole numbers.
+    static func byteText(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .memory
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        return formatter.string(fromByteCount: max(0, bytes))
+    }
+
+    /// What clearing removes, by kind.
+    static func clearSummary(_ store: ScreenshotShelfStore) -> String {
+        L10n.format("screenshotShelf.clearSummary", L10n.format("screenshotShelf.screenshotCount", Int64(store.screenshotCount)),
+                    L10n.format("screenshotShelf.recordingCount", Int64(store.recordingCount)))
+    }
 
     private var confirmingCount: Binding<Bool> {
         Binding(get: { pendingCount != nil }, set: { if !$0 { pendingCount = nil } })

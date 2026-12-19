@@ -18,6 +18,7 @@ final class ScreenshotShelfDragExport {
         try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
             try files.copyItem(at: source, to: stagedFile)
+            try ScreenshotShelfStore.removeRecord(from: stagedFile)
         } catch {
             cancel()
             throw error

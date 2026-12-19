@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     )
     let historyHotKeyManager = HotKeyManager.openHistory()
     internal let regionCaptureHotKeyManager = HotKeyManager.regionCapture()
-    lazy var screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore())
+    lazy var screenshotShelfPreferences = ScreenshotShelfPreferences(store: .production(limits: ScreenshotShelfPreferences.storedLimits()))
     let screenshotShelfEdgeWatcher = ScreenshotShelfEdgeWatcher()
     var screenshotShelfPanel: ScreenshotShelfPanel?
     internal let fullCaptureHotKeyManager = HotKeyManager(storageKey:"fullCaptureHotKey.v1",identifierID:8,actionLabel:"全屏截图",allowsUnset:true)

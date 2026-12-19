@@ -758,11 +758,11 @@
 "theme.systemDefault" = "系统默认";
 
 "screenshotShelf.title" = "暂存架";
-"screenshotShelf.empty" = "截图后会出现在这里";
+"screenshotShelf.empty" = "暂无内容";
 "screenshotShelf.pin" = "钉图";
 "screenshotShelf.clear" = "清空";
 "screenshotShelf.confirmClear" = "清空暂存架？";
-"screenshotShelf.deleteFailed" = "部分截图无法删除。";
+"screenshotShelf.deleteFailed" = "部分项目无法删除。";
 "screenshotShelf.enabled" = "启用暂存架";
 "screenshotShelf.position" = "从屏幕边缘打开";
 "screenshotShelf.position.top" = "顶边";
@@ -776,9 +776,14 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "在访达中显示";
 "screenshotShelf.clearContext" = "清空暂存架…";
-"screenshotShelf.limit" = "保留上限";
+"screenshotShelf.capacity" = "容量";
+"screenshotShelf.limit" = "截图上限";
 "screenshotShelf.keepOpen" = "保持展开";
 "screenshotShelf.countOfLimit" = "暂存架：%lld / %lld 张";
+"screenshotShelf.recordingLimit" = "录屏上限";
+"screenshotShelf.recordingUsage" = "已用 %@";
+"screenshotShelf.recordingCopyHint" = "单击复制，⌘ 单击多选，拖动导出文件。";
+"screenshotShelf.clearSummary" = "将删除 %1$@和 %2$@。";
 "screenshotShelf.copyHint" = "单击复制，⌘ 单击多选，拖动导出 PNG。";
 
 "capture.deliver.group" = "快捷粘贴";
@@ -894,11 +899,9 @@
 
 "history.open" = "打开历史记录";
 "settings.menuBar" = "菜单栏";
-"settings.video" = "视频";
-"settings.videoPlaceholder" = "暂未开放。后续可在这里一起查看截图和录制的视频。";
 "settings.recordingSound" = "录制成功提示音";
 "menu.ocr" = "OCR";
-"menu.screenOCR" = "屏幕 OCR";
+"menu.screenOCR" = "截图 OCR";
 "menu.skipCountdown" = "跳过倒计时并录制";
 "menu.finishCopy" = "完成录制并复制";
 "menu.preview" = "正在预览录制…";

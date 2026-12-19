@@ -434,8 +434,7 @@ import zlib
         XCTAssertEqual(store.entries.count, 1)
         XCTAssertFalse(backing.hasRawRaster)
         XCTAssertTrue(backing.hasCompactedPNG)
-        let entryID = try XCTUnwrap(store.entries.first?.id)
-        let archivedBytes = try Data(contentsOf: directory.appending(path: entryID.uuidString).appending(path: "Image.png"))
+        let archivedBytes = try Data(contentsOf: try XCTUnwrap(store.entries.first?.file))
         let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
         XCTAssertEqual(pastedBytes, archivedBytes)
     }
@@ -457,10 +456,9 @@ import zlib
 
         XCTAssertEqual(store.entries.count, 1)
         XCTAssertNotNil(backing.encodedThumbnail)
-        let entryID = try XCTUnwrap(store.entries.first?.id)
-        let record = directory.appending(path: entryID.uuidString)
-        let archivedBytes = try Data(contentsOf: record.appending(path: "Image.png"))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: record.appending(path: "Thumbnail.png").path))
+        let entry = try XCTUnwrap(store.entries.first)
+        let archivedBytes = try Data(contentsOf: entry.file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.thumbnailURL(for: entry).path))
         let pastedBytes = try XCTUnwrap(pasteboard.data(forType: .png))
         XCTAssertEqual(pastedBytes, archivedBytes)
         XCTAssertEqual(SHA256.hash(data: Data(try pixels(pastedBytes))),

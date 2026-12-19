@@ -21,6 +21,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
 
     let clip: ScreenRecordingClip
     private let onFinished: () -> Void
+    /// A successful copy, quick paste or save; sharing is not reported because the user can still cancel it.
+    var onDelivered: (ScreenRecordingDelivered) -> Void = { _ in }
 
     private let format: ScreenRecordingExportFormat
     private var trim: ScreenRecordingTrimRange
@@ -677,6 +679,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             case .copy, .paste:
                 let copied = try ScreenRecordingDelivery.copyToPasteboard(artifact: file)
                 ScreenRecordingDelivery.playCompletionSoundIfEnabled()
+                onDelivered(ScreenRecordingDelivered(file, file: copied.staged.fileURL, savedFile: nil))
                 let preview = window
                 close()
                 if case .paste(let request) = output {
@@ -693,8 +696,9 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
                 ScreenRecordingDelivery.save(artifact: file, presentingWindow: window) { [weak self] result in
                     guard let self, !self.cleanedUp else { return }
                     switch result {
-                    case .success(.some):
+                    case .success(.some(let saved)):
                         ScreenRecordingDelivery.playCompletionSoundIfEnabled()
+                        self.onDelivered(ScreenRecordingDelivered(file, file: saved, savedFile: saved))
                         self.close()
                     case .success(nil):
                         self.setControlsEnabled(true)

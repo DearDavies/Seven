@@ -6,6 +6,20 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ScreenshotShelfCard")
     var tile: ScreenshotShelfTile? { view as? ScreenshotShelfTile }
     private var url: URL?
+    private var mediaTag: String?
+    private var duration: String?
+
+    /// The format alone, such as "MP4"; the format name reads the same in every language. Screenshots carry no tag.
+    static func mediaTag(for kind: ScreenshotShelfStore.Kind) -> String? {
+        guard case .recording(let format, _) = kind else { return nil }
+        return format.rawValue.uppercased()
+    }
+
+    /// The length, which VoiceOver still reads even though the card no longer shows it.
+    static func duration(for kind: ScreenshotShelfStore.Kind) -> String? {
+        guard case .recording(_, let seconds) = kind else { return nil }
+        return ScreenRecordingFormatting.previewDurationText(seconds: seconds)
+    }
 
     override func loadView() {
         let tile = ScreenshotShelfTile()
@@ -23,9 +37,13 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
 
     func configure(url: URL, entry: ScreenshotShelfStore.Entry, copied: Bool, selectionOrder: Int?) {
         self.url = url
+        mediaTag = Self.mediaTag(for: entry.kind)
+        duration = Self.duration(for: entry.kind)
         tile?.refreshLanguage()
+        tile?.mediaTagText = mediaTag
+        tile?.offersImageActions = !entry.isRecording
         showDimensions(nil, date: entry.date)
-        tile?.setAccessibilityHelp(L10n.text("screenshotShelf.copyHint"))
+        tile?.setAccessibilityHelp(L10n.text(entry.isRecording ? "screenshotShelf.recordingCopyHint" : "screenshotShelf.copyHint"))
         tile?.showCopied(copied)
         tile?.selectionOrder = selectionOrder
         updateFocus()
@@ -34,15 +52,25 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     func showDimensions(_ size: CGSize?, date: Date) {
         let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
         let pixels = size.map { "\(Int($0.width))×\(Int($0.height))" }
-        tile?.setAccessibilityLabel(pixels.map { "\(time), \($0)" } ?? time)
+        let spoken = [mediaTag, duration, time, pixels].compactMap { $0 }.joined(separator: ", ")
+        tile?.setAccessibilityLabel(spoken)
         let age = date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
-        tile?.setCaption(time: age, size: pixels)
+        tile?.setCaption(time: age, size: duration ?? pixels)
     }
 
-    func loadThumbnail() {
+    /// False when the cached thumbnail is missing, so the caller can draw it again.
+    @discardableResult
+    func loadThumbnail() -> Bool {
         guard let url, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let raster = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return }
+              let raster = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return false }
         tile?.image = NSImage(cgImage: raster, size: .zero)
+        return true
+    }
+
+    /// Loads a thumbnail drawn after the card was configured, unless the card has since moved to another entry.
+    func loadRestoredThumbnail(_ restored: URL) {
+        guard restored == url else { return }
+        loadThumbnail()
     }
 
     override func prepareForReuse() {

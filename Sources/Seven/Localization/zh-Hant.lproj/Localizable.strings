@@ -758,11 +758,11 @@
 "theme.systemDefault" = "系統預設";
 
 "screenshotShelf.title" = "暫存架";
-"screenshotShelf.empty" = "截圖後會顯示在這裡";
+"screenshotShelf.empty" = "暫無內容";
 "screenshotShelf.pin" = "釘圖";
 "screenshotShelf.clear" = "清空";
 "screenshotShelf.confirmClear" = "清空暫存架？";
-"screenshotShelf.deleteFailed" = "部分截圖無法刪除。";
+"screenshotShelf.deleteFailed" = "部分項目無法刪除。";
 "screenshotShelf.enabled" = "啟用暫存架";
 "screenshotShelf.position" = "從螢幕邊緣打開";
 "screenshotShelf.position.top" = "頂邊";
@@ -776,9 +776,14 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "在 Finder 中顯示";
 "screenshotShelf.clearContext" = "清空暫存架…";
-"screenshotShelf.limit" = "保留上限";
+"screenshotShelf.capacity" = "容量";
+"screenshotShelf.limit" = "截圖上限";
 "screenshotShelf.keepOpen" = "保持展開";
 "screenshotShelf.countOfLimit" = "暫存架：%lld / %lld 張";
+"screenshotShelf.recordingLimit" = "錄影上限";
+"screenshotShelf.recordingUsage" = "已用 %@";
+"screenshotShelf.recordingCopyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出檔案。";
+"screenshotShelf.clearSummary" = "將刪除 %1$@和 %2$@。";
 "screenshotShelf.copyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出 PNG。";
 
 "capture.deliver.group" = "快捷貼上";
@@ -894,11 +899,9 @@
 
 "history.open" = "打開歷史記錄";
 "settings.menuBar" = "選單列";
-"settings.video" = "影片";
-"settings.videoPlaceholder" = "尚未開放。日後可在此一起查看截圖和錄製的影片。";
 "settings.recordingSound" = "錄影成功提示音";
 "menu.ocr" = "OCR";
-"menu.screenOCR" = "螢幕 OCR";
+"menu.screenOCR" = "截圖 OCR";
 "menu.skipCountdown" = "略過倒數並錄影";
 "menu.finishCopy" = "結束錄影並複製";
 "menu.preview" = "正在預覽錄影…";

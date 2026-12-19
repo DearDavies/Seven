@@ -913,7 +913,7 @@ final class ScreenRecordingTests: XCTestCase {
                     XCTAssertEqual(format, .gif)
                     edited?.fulfill()
                 },
-                onDeliveredDirectly: { XCTFail("The recording limit must not copy or save.") }
+                onDeliveredDirectly: { _ in XCTFail("The recording limit must not copy or save.") }
             )
             defer { controller.cancelAndClose() }
             controller.handleGlobalShortcut()
@@ -968,7 +968,7 @@ final class ScreenRecordingTests: XCTestCase {
                     XCTAssertFalse(artifact.request.trim.isTrimmed)
                     events.append("copy")
                     if action == .copyFailure { throw ScreenRecordingError.exportFailed }
-                    return 1
+                    return (1, url)
                 },
                 save: { artifact, _ in
                     XCTAssertEqual(artifact.url, url)
@@ -986,7 +986,11 @@ final class ScreenRecordingTests: XCTestCase {
                     events.append("preview")
                     finished.fulfill()
                 },
-                onDeliveredDirectly: {
+                onDeliveredDirectly: { delivered in
+                    XCTAssertEqual(delivered.recording.file, url)
+                    XCTAssertEqual(delivered.savedFile, action == .save ? url : nil)
+                    XCTAssertEqual(delivered.recording.format, .mp4)
+                    XCTAssertEqual(delivered.recording.seconds, 2)
                     events.append("done")
                     finished.fulfill()
                 }

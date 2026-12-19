@@ -14,7 +14,7 @@
 - [AppDataPaths](../Sources/Seven/AppDataPaths.swift) 管理 Application Support 下的 Seven 数据目录。ECDICT 词库和常规诊断沿用共享目录。开发变体的凭据、翻译历史、收藏夹和暂存架使用 `Seven-<name>` 目录。用户偏好存于当前应用域。
 - [FileCredentialStore](../Sources/Seven/FileCredentialStore.swift) 按服务实例 ID 在本地 credentials.json 分槽，通过文件锁与原子替换协调跨进程更新。
 - [HistoryStore](../Sources/Seven/HistoryStore.swift) 分别按需加载历史和收藏夹，由 [HistoryArchive](../Sources/Seven/HistoryArchive.swift) 独立管理原子写入、损坏归档与恢复。关闭历史窗口后保留视图选择和搜索条件，释放已落盘的超预算快照，保留写入失败的快照供下次写入重试。
-- [ScreenshotShelfStore](../Sources/Seven/ScreenshotShelfStore.swift) 独立管理截图记录并准备 PNG 与缩略图（普通截图在后台任务中准备，长截图在主 actor 上分段编码并定期让出），主 actor 负责按序发布、清空和淘汰。截图动作出口只交付符合归档范围的成品。
+- [ScreenshotShelfStore](../Sources/Seven/ScreenshotShelfStore.swift) 独立管理暂存架条目（每条一个文件，元数据在扩展属性中，缩略图放缓存目录）并准备 PNG 与缩略图（普通截图在后台任务中准备，长截图在主 actor 上分段编码并定期让出），主 actor 负责按序发布、清空和淘汰。截图动作出口只交付符合归档范围的成品。
 - [InterfaceLocalization](../Sources/Seven/InterfaceLocalization.swift) 负责界面语言选择和资源解析。工程流程、本地化和诊断数据边界见[根规则](../AGENTS.md)。
 
 ## 线程与任务所有权

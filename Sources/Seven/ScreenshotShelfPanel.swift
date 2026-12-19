@@ -20,10 +20,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
         /// Card menu items; edit, pin and delete live only on the card's hover buttons.
         static let menuActions: [Action] = [.copy, .recognize, .translate, .reveal]
+        /// A recording's menu leaves out the picture-only actions.
+        static let recordingMenuActions: [Action] = [.copy, .reveal]
     }
 
     private let store: ScreenshotShelfStore
     private let copyImage: (NSImage) -> Bool
+    private let copyFile: (ScreenshotShelfStore.Entry) -> Bool
     private let pinImage: (NSImage) -> Void
     private let editImage: (NSImage) -> Void
     private let recognizeImage: (NSImage) -> Void
@@ -82,6 +85,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     var animationsEnabled = true
 
     init(store: ScreenshotShelfStore, copyImage: ((NSImage) -> Bool)? = nil,
+         copyFile: ((ScreenshotShelfStore.Entry) -> Bool)? = nil,
          pinImage: @escaping (NSImage) -> Void, editImage: @escaping (NSImage) -> Void = { _ in },
          recognizeImage: @escaping (NSImage) -> Void = { _ in }, translateImage: @escaping (NSImage) -> Void = { _ in },
          revealFile: @escaping (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
@@ -89,6 +93,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          didFinishDismiss: @escaping () -> Void = {}) {
         self.store = store
         self.copyImage = copyImage ?? { ScreenshotPasteboard.copy($0) }
+        self.copyFile = copyFile ?? { [store] in Self.copyToPasteboard($0, from: store) }
         self.pinImage = pinImage
         self.editImage = editImage
         self.recognizeImage = recognizeImage
@@ -142,13 +147,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         armed = fromEdge
         leftAt = nil
         if keyWindow !== self { previousKeyWindow = keyWindow }
-        updateCount(store.entries.count)
+        entries = store.entries
+        updateCount()
         updatePlacement(count: store.entries.count)
-        observation = store.$entries.sink { [weak self] in self?.reload($0) }
+        observeEntries()
         // Published before the store's own value changes, so the new limit comes from the event.
         limitObservation = store.$limits.dropFirst().sink { [weak self] limits in
             guard let self else { return }
-            updateCount(entries.count, limit: limits.count)
+            updateCount(limit: limits.count)
         }
         let startTransform = resumes ? start?.sublayerTransform ?? travelTransform(Design.ScreenshotShelf.showTravel)
             : travelTransform(Design.ScreenshotShelf.showTravel)
@@ -223,7 +229,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collection.setAccessibilityLabel(title)
         surface.keepOpenButton.updateLocalizedLabel(L10n.text("screenshotShelf.keepOpen"))
         surface.keepOpenButton.setAccessibilityValue(L10n.text(keepsOpen ? "pinned" : "unpinned"))
-        updateCount(entries.count)
+        updateCount()
         if isPresented {
             updatePlacement(count: entries.count)
             applyFrame(room: travelRoom)
@@ -463,7 +469,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let present = Set(newEntries.map(\.id))
         selection.removeAll { !present.contains($0) }
         if let anchor = selectionAnchor, !present.contains(anchor) { selectionAnchor = nil }
-        updateCount(entries.count)
+        updateCount()
         if isPresented, countChanged {
             let previousFrame = targetFrame
             updatePlacement(count: entries.count)
@@ -480,16 +486,18 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.needsLayout = true
     }
 
-    /// The bar's total against the retention limit, which also decides whether Clear is available.
+    /// Screenshots against their retention limit; recordings, limited by size instead, are not counted here.
     /// Digits alone read the same in every language; the tooltip and VoiceOver say what they mean.
-    private func updateCount(_ count: Int, limit: Int? = nil) {
+    /// Counts the panel's own copy of the entries: the store publishes before its values change.
+    private func updateCount(limit: Int? = nil) {
         let limit = limit ?? store.limits.count
+        let count = entries.lazy.filter { !$0.isRecording }.count
         surface.countLabel.stringValue = "\(count)/\(limit)"
         let spoken = L10n.format("screenshotShelf.countOfLimit", Int64(count), Int64(limit))
         surface.countLabel.toolTip = spoken
         surface.countLabel.setAccessibilityLabel(spoken)
         surface.countLabel.isHidden = count == 0
-        surface.clearButton.isEnabled = count > 0
+        surface.clearButton.isEnabled = !entries.isEmpty
         updateTrashLabel()
     }
 
@@ -531,7 +539,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             item.target = self
             menu.addItem(item)
         } else if let id {
-            for action in Action.menuActions {
+            let isRecording = entries.first { $0.id == id }?.isRecording == true
+            for action in isRecording ? Action.recordingMenuActions : Action.menuActions {
                 let item = NSMenuItem(title: L10n.text(action.key), action: #selector(runMenuAction(_:)), keyEquivalent: "")
                 item.tag = action.rawValue
                 item.representedObject = id
@@ -573,18 +582,16 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             revealFile(file)
             return
         }
+        if let entry = entries.first(where: { $0.id == id }), entry.isRecording {
+            guard action == .copy, copyFile(entry) else { NSSound.beep(); return }
+            showCopyFeedback(for: id)
+            return
+        }
         guard let image = store.image(for: id) else { NSSound.beep(); return }
         switch action {
         case .copy:
             guard copyImage(image) else { NSSound.beep(); return }
-            copiedID = id
-            if let index = entries.firstIndex(where: { $0.id == id }) {
-                (collection.item(at: IndexPath(item: index, section: 0)) as? ScreenshotShelfCard)?.tile?.showCopied(true)
-            }
-            feedback = Task { [weak self] in
-                do { try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay) } catch { return }
-                self?.finishCopyFeedback()
-            }
+            showCopyFeedback(for: id)
         case .pin:
             if !keepsOpen { dismiss(animated: true) }
             pinImage(image)
@@ -593,6 +600,30 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         case .translate: dismiss(); translateImage(image)
         case .delete, .reveal: break
         }
+    }
+
+    private func showCopyFeedback(for id: UUID) {
+        copiedID = id
+        if let index = entries.firstIndex(where: { $0.id == id }) {
+            (collection.item(at: IndexPath(item: index, section: 0)) as? ScreenshotShelfCard)?.tile?.showCopied(true)
+        }
+        feedback = Task { [weak self] in
+            do { try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay) } catch { return }
+            self?.finishCopyFeedback()
+        }
+    }
+
+    /// Copies a recording as a file URL to its own staged copy, kept for a day so a paste after the card is gone still works.
+    static func copyToPasteboard(_ entry: ScreenshotShelfStore.Entry, from store: ScreenshotShelfStore,
+                                 pasteboard: NSPasteboard = .general) -> Bool {
+        guard let export = try? store.makeDragExport(for: entry.id) else { return false }
+        pasteboard.clearContents()
+        guard pasteboard.writeObjects([export.pasteboardWriter()]) else {
+            export.cancel()
+            return false
+        }
+        export.retainForReceiver()
+        return true
     }
 
     private func finishCopyFeedback() {
@@ -718,13 +749,28 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         showingConfirmation = true
         let alert = NSAlert()
         alert.messageText = L10n.text("screenshotShelf.confirmClear")
+        alert.informativeText = ScreenshotShelfSettings.clearSummary(store)
         alert.addButton(withTitle: L10n.text("screenshotShelf.clear")).hasDestructiveAction = true
         alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: self) { [weak self] response in
             guard let self else { return }
             self.showingConfirmation = false
-            if response == .alertFirstButtonReturn, !self.store.clear() { self.presentDeleteFailure() }
+            guard response == .alertFirstButtonReturn else { return }
+            // An emptied shelf has nothing left to show, so it closes instead of showing the empty state. The cards stay
+            // on screen while it leaves: following each deletion would shrink the bar to its empty frame mid-exit.
+            self.observation = nil
+            if self.store.clear() {
+                self.dismiss(animated: true)
+            } else {
+                self.observeEntries()
+                self.reload(self.store.entries)
+                self.presentDeleteFailure()
+            }
         }
+    }
+
+    private func observeEntries() {
+        observation = store.$entries.sink { [weak self] in self?.reload($0) }
     }
 
     private func presentDeleteFailure() {
@@ -828,7 +874,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     func collectionView(_ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
         guard let card = item as? ScreenshotShelfCard, let entry = entry(at: indexPath.item) else { return }
-        card.loadThumbnail()
+        if !card.loadThumbnail() {
+            Task { [weak card, store] in
+                if let restored = await store.restoreThumbnail(for: entry) { card?.loadRestoredThumbnail(restored) }
+            }
+        }
         card.showDimensions(store.pixelDimensions(for: entry.id), date: entry.date)
     }
 

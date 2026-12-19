@@ -111,7 +111,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%lld 枚を削除</string>
+			<string>%lld 件を削除</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.confirmDeleteSelected</key>
@@ -125,7 +125,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>選択した %lld 枚のスクリーンショットを削除しますか？</string>
+			<string>選択した %lld 件の項目を削除しますか？</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.count</key>
@@ -154,6 +154,62 @@
 			<string>lld</string>
 			<key>other</key>
 			<string>古い順に %lld 枚のスクリーンショットを削除しますか？</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.storedCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 枚を保存中</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmRecordingLimit</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>古い順に %lld 件の画面収録を削除しますか？</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.screenshotCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 枚のスクリーンショット</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.recordingCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 件の画面収録</string>
 		</dict>
 	</dict>
 </dict>
