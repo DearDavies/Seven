@@ -166,7 +166,9 @@ brew install --cask crismakes/tap/seven
 
 Seven busca actualizaciones automáticamente. En **Ajustes → Acerca de**, puedes comprobar manualmente o activar **Descargar e instalar automáticamente**. Las versiones firmadas y notarizadas aparecen en el [feed de actualizaciones](appcast.xml).
 
-Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y reemplazar y la selección inteligente. Concede **Grabación de pantalla** para capturas, captura con desplazamiento, traducción de capturas y OCR de captura. Con permiso de accesibilidad, Seven detecta los controles automáticamente. Sin él puedes seleccionar un área o una ventana completa.
+Al abrir Seven por primera vez, puedes configurar los permisos y el inicio de sesión o hacer clic directamente en Continuar. Inicio rápido muestra los atajos de traducción, captura, grabación y OCR. Haz clic en Listo para cerrar la guía y accede a Seven desde la barra de menús.
+
+Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y reemplazar y la selección inteligente. Concede **Grabación de pantalla** para capturas, captura con desplazamiento, grabación, traducción de capturas y OCR de captura. Con permiso de accesibilidad, Seven detecta los controles automáticamente. Sin él puedes seleccionar un área o una ventana completa.
 
 ## Privacidad
 

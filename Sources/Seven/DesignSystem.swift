@@ -11,9 +11,11 @@ enum Design {
     enum Onboarding {
         static let contentSize = NSSize(width: 480, height: 440)
         static let welcomeFont = Font.system(size: 22, weight: .semibold)
-        static let appIconSize: CGFloat = 120
-        static let eyeResponse: TimeInterval = 0.10
-        static let headResponse: TimeInterval = 0.24
+        static let appIconSize: CGFloat = 96
+        static let featureIconSize: CGFloat = 32
+        static let featureRowHeight: CGFloat = 60
+        static let permissionRowHeight: CGFloat = 66
+        static let pageDot: CGFloat = 7
         static let rowIconWidth: CGFloat = 22
         static let primaryLabelWidth: CGFloat = 84
     }

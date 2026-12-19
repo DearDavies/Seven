@@ -44,15 +44,6 @@ final class DesignTokenLintTests: XCTestCase {
         Exception(rule: "color", file: "Sources/Seven/ScreenshotEditorWindowController.swift",
                   declaration: "ScreenshotEditorCanvas.setImageTranslationScanning",
                   reason: "Scan veil gray, accent fallback and white scan-line fallback; not yet moved into DesignSystem"),
-        // Self-contained SceneKit motion of the onboarding mascot.
-        Exception(rule: "duration", file: "Sources/Seven/ShibaPortrait.swift", declaration: "ShibaPortrait.tilt",
-                  reason: "SceneKit idle tilt sequence"),
-        Exception(rule: "duration", file: "Sources/Seven/ShibaPortrait.swift", declaration: "ShibaPortrait.stopIdleTilt",
-                  reason: "SceneKit settle action"),
-        Exception(rule: "duration", file: "Sources/Seven/ShibaPortrait.swift", declaration: "ShibaPortrait.blink",
-                  reason: "SceneKit blink sequence"),
-        Exception(rule: "duration", file: "Sources/Seven/ShibaPortrait.swift", declaration: "ShibaPortrait.nod",
-                  reason: "SceneKit nod sequence")
     ]
 
     // MARK: - Tests

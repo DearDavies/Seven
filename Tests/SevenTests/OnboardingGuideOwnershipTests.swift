@@ -15,9 +15,9 @@ final class OnboardingGuideOwnershipTests: XCTestCase {
         func stop() { running = false }
     }
 
-    private enum Exit: CaseIterable { case start, closeButton, escape }
+    private enum Exit: CaseIterable { case done, closeButton, escape }
 
-    func testStartCloseAndEscapeStopTheOnboardingPermissionGuide() async throws {
+    func testDoneCloseAndEscapeStopTheOnboardingPermissionGuide() async throws {
         for exit in Exit.allCases {
             try await exercise(exit, otherEntryTakesOver: false)
         }
@@ -38,9 +38,9 @@ final class OnboardingGuideOwnershipTests: XCTestCase {
         let flow = OnboardingFlow(defaults: defaults, hasExistingUsage: false)
         XCTAssertTrue(flow.shouldShow(hasPendingRequests: false))
         let window = OnboardingWindowController.makeWindow()
-        var events: [String] = []
+        var closes = 0
         let controller = OnboardingWindowController(flow: flow, window: window, permissionGuide: guide,
-            openInput: { events.append("input") }, didClose: { events.append("close") })
+            didClose: { closes += 1 })
 
         controller.authorize(.accessibility)
         await fulfillment(of: [tracker.started], timeout: 2)
@@ -51,7 +51,11 @@ final class OnboardingGuideOwnershipTests: XCTestCase {
         }
         XCTAssertTrue(tracker.running)
         switch exit {
-        case .start: controller.startUsing()
+        case .done:
+            controller.advance()
+            XCTAssertEqual(closes, 0)
+            XCTAssertEqual(tracker.running, otherEntryTakesOver)
+            controller.advance()
         case .closeButton: window.performClose(nil)
         case .escape:
             let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -59,7 +63,8 @@ final class OnboardingGuideOwnershipTests: XCTestCase {
                 charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: UInt16(kVK_Escape)))
             window.sendEvent(event)
         }
-        XCTAssertEqual(events, exit == .start ? ["close", "input"] : ["close"], "\(exit)")
+        XCTAssertFalse(flow.shouldShow(hasPendingRequests: false))
+        XCTAssertEqual(closes, 1, "\(exit)")
         XCTAssertEqual(tracker.running, otherEntryTakesOver, "\(exit): 权限浮窗应随其所有者关闭")
     }
 }

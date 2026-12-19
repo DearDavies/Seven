@@ -6,14 +6,12 @@ import SwiftUI
 final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     private let permissionGuide: PermissionGuide
     private let flow: OnboardingFlow
-    private let openInput: () -> Void
     private let didClose: () -> Void
 
     init(flow: OnboardingFlow, window: NSWindow, permissionGuide: PermissionGuide,
-         openInput: @escaping () -> Void, didClose: @escaping () -> Void) {
+         didClose: @escaping () -> Void) {
         self.flow = flow
         self.permissionGuide = permissionGuide
-        self.openInput = openInput
         self.didClose = didClose
         super.init(window: window)
         window.isReleasedWhenClosed = false
@@ -21,22 +19,22 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     }
 
     convenience init(flow: OnboardingFlow, launchAtLogin: LaunchAtLoginController,
-                     openInput: @escaping () -> Void, didClose: @escaping () -> Void) {
+                     shortcuts: OnboardingShortcuts, didClose: @escaping () -> Void) {
         let window = Self.makeWindow()
         self.init(flow: flow, window: window, permissionGuide: .shared,
-                  openInput: openInput, didClose: didClose)
+                  didClose: didClose)
         refreshInterfaceLanguage()
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
         window.titlebarAppearsTransparent = true
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true
-        window.acceptsMouseMovedEvents = true
         let view = OnboardingView(
             launchAtLogin: launchAtLogin,
             flow: flow,
+            shortcuts: shortcuts,
             authorize: { [weak self] in self?.authorize($0) },
-            start: { [weak self] in self?.startUsing() }
+            advance: { [weak self] in self?.advance() }
         )
         let hostingView = ChromeHostingView(content: view)
         hostingView.sizingOptions = []
@@ -66,7 +64,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         // The close button and Esc go through native performClose; app termination or system relaunch is not recorded as completion here.
-        flow.finish(.dismiss, close: {}, openInput: openInput)
+        flow.finish()
         return true
     }
 
@@ -79,8 +77,9 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         permissionGuide.authorize(permission, owner: self)
     }
 
-    func startUsing() {
-        flow.finish(.start, close: { window?.close() }, openInput: openInput)
+    func advance() {
+        if flow.page == .permissions { permissionGuide.close(ifOwnedBy: self) }
+        flow.advance { window?.close() }
     }
 }
 

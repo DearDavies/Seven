@@ -166,7 +166,9 @@ brew install --cask crismakes/tap/seven
 
 Seven checks for updates automatically. In **Settings → About**, you can check manually or turn on **Automatically Download and Install**. Signed, notarized releases are listed in the [update feed](appcast.xml).
 
-Grant **Accessibility** for cross-app selection, Translate & Replace, and smart element selection. Grant **Screen Recording** for screenshots, scroll capture, screenshot translation, and screenshot OCR. With Accessibility access, Seven automatically detects controls during area selection. Without it you can still drag to select an area or choose a whole window.
+The first time you open Seven, you can set permissions and choose whether to launch at login, or click Continue right away. Quick Start shows shortcuts for translation, screenshots, recording, and OCR. Click Done to close the guide and access Seven from the menu bar.
+
+Grant **Accessibility** for cross-app selection, Translate & Replace, and smart element selection. Grant **Screen Recording** for screenshots, scroll capture, recording, screenshot translation, and screenshot OCR. With Accessibility access, Seven automatically detects controls during area selection. Without it you can still drag to select an area or choose a whole window.
 
 ## Privacy
 

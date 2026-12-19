@@ -74,21 +74,24 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertEqual(fixture.status, "pending")
     }
 
-    @MainActor func testStartCompletesThenClosesAndOpensInputOnce() throws {
+    @MainActor func testQuickStartAndBackLeaveGuidePendingUntilDone() throws {
         let fixture = try Fixture(test: self)
         let flow = fixture.makeFlow()
         XCTAssertTrue(flow.shouldShow(hasPendingRequests: false))
-        var events: [String] = []
-
-        flow.finish(.start, close: {
+        flow.advance { XCTFail("继续不应关闭引导") }
+        XCTAssertEqual(flow.page, .quickStart)
+        XCTAssertEqual(fixture.status, "pending")
+        flow.goBack()
+        XCTAssertEqual(flow.page, .permissions)
+        XCTAssertEqual(fixture.status, "pending")
+        flow.advance { XCTFail("继续不应关闭引导") }
+        var closes = 0
+        flow.advance {
             XCTAssertEqual(fixture.status, "completed")
-            events.append("close")
-        }, openInput: {
-            events.append("input")
-        })
-        flow.finish(.start, close: { XCTFail("已经关闭") }, openInput: { XCTFail("已经打开输入翻译") })
-
-        XCTAssertEqual(events, ["close", "input"])
+            closes += 1
+        }
+        flow.advance { closes += 1 }
+        XCTAssertEqual(closes, 1)
         XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
     }
 
@@ -97,7 +100,7 @@ final class OnboardingFlowTests: XCTestCase {
         let flow = fixture.makeFlow()
         XCTAssertTrue(flow.shouldShow(hasPendingRequests: false))
 
-        flow.finish(.dismiss, close: {}, openInput: { XCTFail("关闭引导不应打开输入翻译") })
+        flow.finish()
 
         XCTAssertEqual(fixture.status, "completed")
         XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
@@ -149,24 +152,6 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertNil(fixture.status)
         XCTAssertFalse(fixture.makeFlow().shouldShow(hasPendingRequests: false))
         XCTAssertEqual(fixture.status, "completed")
-    }
-
-    @MainActor func testSuccessReactionsResumeOnceAndWaitForApproval() throws {
-        let fixture = try Fixture(test: self)
-        let initial = fixture.makeFlow()
-        XCTAssertTrue(initial.shouldShow(hasPendingRequests: false))
-        XCTAssertNil(initial.nextReaction(accessibility: true, screenRecording: true, login: .enabled))
-        initial.awaitSuccess(.screenRecording)
-        initial.awaitSuccess(.login)
-        let resumed = fixture.makeFlow()
-        XCTAssertNil(resumed.nextReaction(accessibility: true, screenRecording: false, login: .requiresApproval))
-        XCTAssertEqual(resumed.nextReaction(accessibility: true, screenRecording: true, login: .requiresApproval), .screenRecording)
-        XCTAssertNil(resumed.nextReaction(accessibility: true, screenRecording: true, login: .requiresApproval))
-        XCTAssertEqual(resumed.nextReaction(accessibility: true, screenRecording: true, login: .enabled), .login)
-        XCTAssertNil(resumed.nextReaction(accessibility: true, screenRecording: true, login: .enabled))
-        resumed.awaitSuccess(.accessibility)
-        resumed.finish(.dismiss, close: {}, openInput: {})
-        XCTAssertNil(fixture.makeFlow().nextReaction(accessibility: true, screenRecording: true, login: .enabled))
     }
 
     private struct Fixture {
