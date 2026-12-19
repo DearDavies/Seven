@@ -10,7 +10,7 @@ struct ScreenshotShelfSettings: View {
     @State private var pendingCount: Int?
 
     var body: some View {
-        SettingsGroup(L10n.text("screenshotShelf.title")) {
+        SettingsGroup(L10n.text("screenshot")) {
             SettingsToggleRow(L10n.text("screenshotShelf.enabled"), isOn: $preferences.isEnabled)
             Group {
                 SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeExplanation) {
@@ -69,19 +69,5 @@ struct ScreenshotShelfSettings: View {
 
     private func clear() {
         deleteFailed = !store.clear()
-    }
-}
-
-/// The Open Screenshot History shortcut, listed with the other screenshot shortcuts and dimmed while the feature is off.
-struct ScreenshotShelfShortcutRow: View {
-    @ObservedObject var preferences: ScreenshotShelfPreferences
-    let manager: HotKeyManager
-    let allManagers: [HotKeyManager]
-    @State private var recording = false
-
-    var body: some View {
-        SettingsShortcutRow(title: L10n.text("screenshotShelf.shortcut"), manager: manager, allManagers: allManagers,
-                            isRecording: $recording)
-            .disabled(!preferences.isEnabled)
     }
 }

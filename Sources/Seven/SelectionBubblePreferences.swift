@@ -58,7 +58,7 @@ final class SelectionBubblePreferences: ObservableObject {
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? false
         triggerMode = defaults.string(forKey: Self.triggerModeKey)
             .flatMap(SelectionBubbleTriggerMode.init(rawValue:)) ?? .click
-        allowsClipboardFallback = defaults.object(forKey: Self.clipboardFallbackKey) as? Bool ?? true
+        allowsClipboardFallback = defaults.object(forKey: Self.clipboardFallbackKey) as? Bool ?? false
         excludedBundleIDs = Set(defaults.stringArray(forKey: Self.excludedBundleIDsKey) ?? [])
     }
 

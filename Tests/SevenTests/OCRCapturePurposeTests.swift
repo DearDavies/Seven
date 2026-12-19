@@ -10,7 +10,6 @@ import XCTest
         }
         XCTAssertNotEqual(FrozenCapturePurpose.ocr.previousAreaKey, FrozenCapturePurpose.translation.previousAreaKey)
         XCTAssertNotEqual(FrozenCapturePurpose.ocr.previousAreaKey, FrozenCapturePurpose.screenshot.previousAreaKey)
-        XCTAssertNotEqual(FrozenCapturePurpose.ocr.smartSelectionKey, FrozenCapturePurpose.translation.smartSelectionKey)
     }
     func testOCRViewDoesNotExposeScreenshotGuidesColorFullScreenOrMultiWindowActions() throws {
         let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 100, pixelsHigh: 80, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
@@ -45,25 +44,5 @@ extension OCRCapturePurposeTests {
         XCTAssertEqual(toggles, 0)
         XCTAssertFalse(FrozenCapturePurpose.scroll.permits(.copyColor))
         XCTAssertNotEqual(FrozenCapturePurpose.scroll.previousAreaKey, FrozenCapturePurpose.ocr.previousAreaKey)
-    }
-}
-
-extension OCRCapturePurposeTests {
-    func testAllSmartSelectionSwitchCombinationsAreIndependentAndScrollUsesScreenshotChoice() throws {
-        let suite = "SmartCapturePurpose.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
-        for mask in 0..<8 {
-            let screenshot = mask & 1 != 0, ocr = mask & 2 != 0, translation = mask & 4 != 0
-            defaults.set(screenshot, forKey: ScreenshotToolPreferences.smartSelectionKey)
-            defaults.set(ocr, forKey: FrozenCapturePurpose.ocr.smartSelectionKey)
-            defaults.set(translation, forKey: FrozenCapturePurpose.translation.smartSelectionKey)
-            XCTAssertEqual(FrozenCapturePurpose.screenshot.smartSelectionEnabled(in: defaults, accessibilityGranted: true), screenshot)
-            XCTAssertEqual(FrozenCapturePurpose.scroll.smartSelectionEnabled(in: defaults, accessibilityGranted: true), screenshot)
-            XCTAssertEqual(FrozenCapturePurpose.ocr.smartSelectionEnabled(in: defaults, accessibilityGranted: true), ocr)
-            XCTAssertEqual(FrozenCapturePurpose.translation.smartSelectionEnabled(in: defaults, accessibilityGranted: true), translation)
-            for purpose in [FrozenCapturePurpose.screenshot, .scroll, .ocr, .translation] {
-                XCTAssertFalse(purpose.smartSelectionEnabled(in: defaults, accessibilityGranted: false))
-            }
-        }
     }
 }

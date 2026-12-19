@@ -216,12 +216,11 @@ struct SettingsPickerRow<Value: Hashable, Choices: View>: View {
     let title: String
     @Binding var selection: Value
     let explanation: String?
-    let titleNote: String?
     let choices: Choices
-    init(_ title: String, selection: Binding<Value>, explanation: String? = nil, titleNote: String? = nil,
+    init(_ title: String, selection: Binding<Value>, explanation: String? = nil,
          @ViewBuilder content: () -> Choices) {
         self.title = title; self._selection = selection; self.choices = content()
-        self.explanation = explanation; self.titleNote = titleNote
+        self.explanation = explanation
     }
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Space.s) {
@@ -231,17 +230,6 @@ struct SettingsPickerRow<Value: Hashable, Choices: View>: View {
                     Spacer(minLength: Design.Space.s)
                     Picker(title, selection: $selection) { choices }.labelsHidden().pickerStyle(.menu)
                         .fixedSize().settingsSmartTarget("AXPopUpButton")
-                }
-            } else if let titleNote {
-                HStack(alignment: .top, spacing: Design.Space.m) {
-                    VStack(alignment: .leading, spacing: Design.Space.xs) {
-                        Text(title)
-                        SettingsNote(text: titleNote, multiline: true)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Picker(title, selection: $selection) { choices }
-                        .labelsHidden().pickerStyle(.menu).fixedSize().settingsSmartTarget("AXPopUpButton")
                 }
             } else {
                 Picker(selection: $selection) { choices } label: { Text(title) }.pickerStyle(.menu)
@@ -464,11 +452,21 @@ struct SettingsLanguagePickerRow: View {
     let title: String
     @ObservedObject var model: TranslationModel
     @Binding var selection: String
+    var titleNote: String? = nil
+
     var body: some View {
-        LabeledContent(title) {
+        LabeledContent {
             SettingsLanguageMenu(common: model.commonLanguages, other: model.otherLanguages, selection: $selection)
                 .fixedSize()
                 .accessibilityLabel(title)
+        } label: {
+            VStack(alignment: .leading, spacing: Design.Space.xs) {
+                Text(title)
+                if let titleNote {
+                    SettingsNote(text: titleNote, multiline: true)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }
@@ -520,45 +518,142 @@ struct SettingsLanguageMenu: NSViewRepresentable {
     }
 }
 
+/// Compact list controls stay visually stable on hover and dim only when unavailable.
+final class SettingsCompactActionButton: NSButton {
+    init(symbol: String, label: String) {
+        super.init(frame: .zero)
+        isBordered = false
+        imagePosition = .imageOnly
+        controlSize = .small
+        image = Design.Icon.symbol(symbol)?.withSymbolConfiguration(.init(pointSize: Design.Icon.small, weight: .regular))
+        setAccessibilityLabel(label)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: Design.Settings.controlHeight, height: Design.Settings.controlHeight)
+    }
+}
+
+private struct SettingsCompactAction: NSViewRepresentable {
+    @Environment(\.isEnabled) private var isEnabled
+    let symbol: String
+    let title: String
+    let action: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(action) }
+
+    func makeNSView(context: Context) -> SettingsCompactActionButton {
+        let button = SettingsCompactActionButton(symbol: symbol, label: title)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.activateListAction(_:))
+        return button
+    }
+
+    func updateNSView(_ button: SettingsCompactActionButton, context: Context) {
+        context.coordinator.action = action
+        button.setAccessibilityLabel(title)
+        button.isEnabled = isEnabled
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var action: () -> Void
+        init(_ action: @escaping () -> Void) { self.action = action }
+        @objc func activateListAction(_ sender: NSButton) {
+            guard sender.isEnabled else { return }
+            action()
+        }
+    }
+}
+
+/// Compact, edge-to-edge settings list with an optional app menu in place of the add button.
+struct SettingsCompactList<AddButton: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let explanation: String
+    let accessibilityTitle: String
+    let items: [SettingsSecondaryItem]
+    @Binding var selection: String?
+    let layout: SettingsSecondaryList.Layout
+    let removeTitle: String
+    let remove: (String) -> Void
+    var move: ((IndexSet, Int) -> Void)? = nil
+    var canRemove = true
+    var emptyMessage: String? = nil
+    var maximumRows: Int? = nil
+    @ViewBuilder var addButton: AddButton
+
+    private var removableSelection: String? {
+        guard isEnabled, canRemove, let selection, items.contains(where: { $0.id == selection }) else { return nil }
+        return selection
+    }
+
+    private var visibleRows: Int {
+        items.isEmpty ? 3 : min(items.count, maximumRows ?? items.count)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsNote(text: explanation, multiline: true)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Design.Settings.commonLanguageCardInset)
+                .frame(minHeight: Design.Settings.commonLanguageDescriptionHeight)
+            ThemedDivider()
+            Group {
+                if items.isEmpty, let emptyMessage {
+                    Text(emptyMessage)
+                        .font(Design.Settings.rowFont)
+                        .foregroundStyle(ThemeStyle.inkSecondary)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    SettingsSecondaryList(items: items, selection: $selection, move: move,
+                                          allowsEmptySelection: true, layout: layout)
+                        .accessibilityLabel(accessibilityTitle)
+                }
+            }
+            .frame(height: CGFloat(visibleRows) * Design.Settings.commonLanguageRowHeight)
+            .allowsHitTesting(isEnabled)
+            .opacity(isEnabled ? 1 : Design.Opacity.disabled)
+            ThemedDivider()
+            HStack(spacing: Design.Space.xs) {
+                addButton.fixedSize()
+                ThemedDivider(axis: .vertical).frame(height: Design.Icon.small)
+                SettingsCompactAction(symbol: "minus", title: removeTitle) {
+                    guard let id = removableSelection else { return }
+                    remove(id)
+                    selection = nil
+                }
+                .fixedSize()
+                .disabled(removableSelection == nil)
+                Spacer()
+            }
+            .padding(.horizontal, Design.Space.xs)
+            .frame(height: Design.Settings.commonLanguageActionsHeight)
+        }
+        .padding(-Design.Settings.commonLanguageCardInset)
+    }
+}
+
 struct SettingsCommonLanguages: View {
     @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     @ObservedObject var model: TranslationModel
     @State private var selection: String?
     @State private var addingLanguages = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsNote(text: L10n.text("shownFirstInLanguageMenusDragTo"))
-                .padding(.horizontal, Design.Settings.commonLanguageCardInset)
-                .frame(height: Design.Settings.commonLanguageDescriptionHeight)
-            ThemedDivider()
-            SettingsSecondaryList(items: model.commonLanguages.map { SettingsSecondaryItem(id: $0, title: LanguageCatalog.name($0)) },
-                                  selection: $selection, move: model.moveCommonLanguage, allowsEmptySelection: true, compactLanguages: true)
-                .frame(height: CGFloat(model.commonLanguages.count) * Design.Settings.commonLanguageRowHeight)
-                .accessibilityLabel(L10n.text("favoriteLanguagesDragToReorder"))
-            ThemedDivider()
-            HStack(spacing: Design.Space.m) {
-                Button { addingLanguages = true } label: { Image(systemName: "plus") }
-                    .modifier(SettingsHoverStyle())
-                    .disabled(model.otherLanguages.isEmpty)
-                    .accessibilityLabel(L10n.text("addFavoriteLanguages"))
-                ThemedDivider(axis: .vertical).frame(height: Design.Icon.small)
-                Button {
-                    if let code = selection {
-                        model.setCommonLanguage(code, isCommon: false)
-                        selection = nil
-                    }
-                } label: { Image(systemName: "minus") }
-                    .modifier(SettingsHoverStyle())
-                    .disabled(model.commonLanguages.count <= 1 || selection == nil)
-                    .accessibilityLabel(L10n.text("removeSelectedLanguage"))
-                Spacer()
+        SettingsCompactList(
+            explanation: L10n.text("shownFirstInLanguageMenusDragTo"),
+            accessibilityTitle: L10n.text("favoriteLanguagesDragToReorder"),
+            items: model.commonLanguages.map { SettingsSecondaryItem(id: $0, title: LanguageCatalog.name($0)) },
+            selection: $selection, layout: .languages,
+            removeTitle: L10n.text("removeSelectedLanguage"),
+            remove: { model.setCommonLanguage($0, isCommon: false) },
+            move: model.moveCommonLanguage, canRemove: model.commonLanguages.count > 1
+        ) {
+            SettingsCompactAction(symbol: "plus", title: L10n.text("addFavoriteLanguages")) {
+                addingLanguages = true
             }
-            .buttonStyle(.borderless)
-            .controlSize(.small)
-            .padding(.horizontal, Design.Settings.commonLanguageCardInset)
-            .frame(height: Design.Settings.commonLanguageActionsHeight)
+            .disabled(model.otherLanguages.isEmpty)
         }
-        .padding(-Design.Settings.commonLanguageCardInset)
         .sheet(isPresented: $addingLanguages) {
             SettingsLanguageAddition(availableCodes: model.otherLanguages) { codes in
                 for code in codes { model.setCommonLanguage(code, isCommon: true) }
@@ -1088,7 +1183,24 @@ struct SettingsShortcutButton:View {
     }
 }
 
+/// Keep the menu checkboxes aligned even when a shortcut is unset or has four modifiers.
+struct ShortcutColumnTitles: View {
+    static let menuWidth = Design.Settings.toolbarKeyWidth
+    static let keyWidth = max(Design.Settings.toolbarKeyWidth, Design.Text.label.size * 10 + Design.Keycap.spacing * 4)
+
+    var body: some View {
+        HStack(spacing: Design.Space.m) {
+            Text(L10n.text("menu.function")).frame(maxWidth: .infinity, alignment: .leading)
+            Text(L10n.text("keyboardShortcuts")).frame(width: Self.keyWidth, alignment: .trailing)
+            Text(L10n.text("settings.menuBar")).frame(width: Self.menuWidth, alignment: .trailing)
+        }
+        .font(Design.Text.note.font)
+        .foregroundStyle(ThemeStyle.inkSecondary)
+    }
+}
+
 struct SettingsShortcutRow: View {
+    @Environment(\.theme) private var theme
     @ObservedObject private var interfaceLanguage = InterfaceLanguageState.shared
     let title: String
     @ObservedObject var manager: HotKeyManager
@@ -1096,11 +1208,12 @@ struct SettingsShortcutRow: View {
     @Binding var isRecording: Bool
     var explanation: String? = nil
     var explanationHelp: String? = nil
+    var menuVisibility: Binding<Bool>? = nil
     var body: some View {
         HStack(alignment: .center, spacing: Design.Space.m) {
             VStack(alignment: .leading, spacing: Design.Space.xs) {
                 Text(title).font(Design.Settings.rowFont)
-                if let explanation { SettingsNote(text: explanation, help: explanationHelp) }
+                if let explanation { SettingsNote(text: explanation, help: explanationHelp, multiline: menuVisibility != nil) }
                 if let problem = manager.problem {
                     SettingsStatus(text: problem, isError: true)
                 }
@@ -1111,6 +1224,18 @@ struct SettingsShortcutRow: View {
             .fixedSize()
             .popover(isPresented: $isRecording, arrowEdge: .bottom) {
                 ShortcutCaptureView(action: title, manager: manager, allManagers: allManagers)
+            }
+            .frame(width: menuVisibility == nil ? nil : ShortcutColumnTitles.keyWidth, alignment: .trailing)
+            if let menuVisibility {
+                let label = L10n.format("menu.showCommand", title)
+                Toggle(label, isOn: menuVisibility)
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
+                    .accessibilityLabel(label)
+                    .help(label)
+                    .settingsSmartTarget("AXCheckBox")
+                    .frame(width: ShortcutColumnTitles.menuWidth, alignment: .trailing)
             }
         }
     }
@@ -1192,16 +1317,19 @@ struct SettingsSecondaryList: NSViewRepresentable {
     var move: ((IndexSet, Int) -> Void)? = nil
     var minimumDropRow = 0
     var allowsEmptySelection = false
-    var compactLanguages = false
+    enum Layout { case standard, languages, applications }
+    var layout: Layout = .standard
+    private var compact: Bool { layout != .standard }
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
-        let table = NSTableView(); table.style = compactLanguages ? .plain : .inset
+        let table = NSTableView(); table.style = compact ? .plain : .inset
         table.allowsEmptySelection = allowsEmptySelection
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("service"))
         table.addTableColumn(column); table.headerView = nil
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.autoresizingMask = [.width]
-        table.intercellSpacing = NSSize(width: 0, height: compactLanguages ? 0 : Design.Space.xxs)
+        table.intercellSpacing = NSSize(width: 0, height: compact ? 0 : Design.Space.xxs)
         table.selectionHighlightStyle = .regular
         table.backgroundColor = ThemePalette.clear
         table.dataSource = context.coordinator; table.delegate = context.coordinator
@@ -1209,13 +1337,14 @@ struct SettingsSecondaryList: NSViewRepresentable {
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         let scroll = NSScrollView()
         scroll.documentView = table; scroll.hasVerticalScroller = true
-        if compactLanguages { scroll.automaticallyAdjustsContentInsets = false; scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
+        if compact { scroll.automaticallyAdjustsContentInsets = false; scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
+        if layout == .applications { scroll.verticalScrollElasticity = .none }
         scroll.autohidesScrollers = true; scroll.drawsBackground = false; scroll.scrollerStyle = .overlay
         return scroll
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let table = scroll.documentView as? NSTableView else { return }
-        if compactLanguages { table.tableColumns.first?.width = scroll.contentSize.width }
+        if compact { table.tableColumns.first?.width = scroll.contentSize.width }
         let coordinator = context.coordinator
         let old = coordinator.parent.items
         let changed = coordinator.palette != theme || !coordinator.hasLoaded || old.count != items.count || zip(old, items).contains {
@@ -1243,27 +1372,27 @@ struct SettingsSecondaryList: NSViewRepresentable {
         init(_ parent: SettingsSecondaryList) { self.parent = parent }
         func numberOfRows(in tableView: NSTableView) -> Int { parent.items.count }
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-            parent.compactLanguages ? Design.Settings.commonLanguageRowHeight : (parent.items[row].isGroup ? Design.Space.xl : Design.Settings.secondaryRowHeight)
+            parent.compact ? Design.Settings.commonLanguageRowHeight : (parent.items[row].isGroup ? Design.Space.xl : Design.Settings.secondaryRowHeight)
         }
         func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { false }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { !parent.items[row].isGroup }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            let selectionPalette = parent.compactLanguages ? ThemePalette.system : palette
+            let selectionPalette = parent.compact ? ThemePalette.system : palette
             let view = NeutralRow(palette: selectionPalette)
-            if parent.compactLanguages {
-                view.languageRowFill = row.isMultiple(of: 2) ? palette.commonLanguageRowFill : palette.commonLanguageAlternateRowFill
+            if parent.compact {
+                view.compactRowFill = row.isMultiple(of: 2) ? palette.commonLanguageRowFill : palette.commonLanguageAlternateRowFill
             }
             return view
         }
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let item = parent.items[row]
-            let nativeName = parent.compactLanguages ? SettingsLanguageChoice.nativeName(for: item.id) : nil
+            let nativeName = parent.layout == .languages ? SettingsLanguageChoice.nativeName(for: item.id) : nil
             let label = NSTextField(labelWithString: nativeName ?? item.title)
-            if parent.compactLanguages, let nativeName {
+            if let nativeName {
                 label.attributedStringValue = NSAttributedString(string: SettingsLanguageChoice.displayNativeName(nativeName, code: item.id), attributes: [.paragraphStyle: SettingsLanguageChoice.leftToRightParagraph])
                 label.alignment = .left
             }
-            label.font = item.isGroup ? Design.Settings.groupNSFont : (parent.compactLanguages ? Design.Text.settingsRow.nsFont : Design.Text.body.nsFont)
+            label.font = item.isGroup ? Design.Settings.groupNSFont : (parent.compact ? Design.Text.settingsRow.nsFont : Design.Text.body.nsFont)
             label.textColor = item.isGroup ? palette.inkSecondary : palette.ink
             label.lineBreakMode = .byTruncatingTail
             label.setAccessibilityHelp(item.accessibilityStatus)
@@ -1274,16 +1403,18 @@ struct SettingsSecondaryList: NSViewRepresentable {
             if let image = item.image {
                 let icon = NSImageView(image: image); icon.translatesAutoresizingMaskIntoConstraints = false
                 cell.addSubview(icon); cell.imageView = icon
+                let iconSize = parent.compact ? Design.Icon.action : Design.Icon.brand
+                let inset = parent.compact ? Design.Settings.commonLanguageCardInset : 0
                 NSLayoutConstraint.activate([
-                    icon.leadingAnchor.constraint(equalTo: leading),
+                    icon.leadingAnchor.constraint(equalTo: leading, constant: inset),
                     icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                    icon.widthAnchor.constraint(equalToConstant: Design.Icon.brand),
-                    icon.heightAnchor.constraint(equalToConstant: Design.Icon.brand)
+                    icon.widthAnchor.constraint(equalToConstant: iconSize),
+                    icon.heightAnchor.constraint(equalToConstant: iconSize)
                 ])
                 leading = icon.trailingAnchor
             }
             var trailing = cell.trailingAnchor
-            if parent.compactLanguages {
+            if parent.layout == .languages {
                 let name = NSTextField(labelWithString: nativeName == nil ? "" : item.title)
                 name.font = Design.Text.settingsRow.nsFont
                 name.textColor = palette.inkSecondary
@@ -1317,8 +1448,9 @@ struct SettingsSecondaryList: NSViewRepresentable {
                 trailing = button.leadingAnchor
             }
             NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: leading, constant: parent.compactLanguages ? Design.Settings.commonLanguageCardInset : (item.image == nil ? 0 : Design.Space.s)),
-                label.trailingAnchor.constraint(equalTo: trailing, constant: item.enabled == nil ? 0 : -Design.Space.s),
+                label.leadingAnchor.constraint(equalTo: leading, constant: parent.layout == .languages ? Design.Settings.commonLanguageCardInset : (item.image == nil ? 0 : Design.Space.s)),
+                label.trailingAnchor.constraint(equalTo: trailing, constant: parent.layout == .applications
+                    ? -Design.Settings.commonLanguageCardInset : (item.enabled == nil ? 0 : -Design.Space.s)),
                 label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
             ])
             return cell
@@ -1355,10 +1487,10 @@ struct SettingsSecondaryList: NSViewRepresentable {
         }
     }
     private final class NeutralRow: ThemedTableRow {
-        var languageRowFill: NSColor?
+        var compactRowFill: NSColor?
         override func drawBackground(in dirtyRect: NSRect) {
-            guard let languageRowFill else { super.drawBackground(in: dirtyRect); return }
-            languageRowFill.setFill()
+            guard let compactRowFill else { super.drawBackground(in: dirtyRect); return }
+            compactRowFill.setFill()
             dirtyRect.fill()
         }
         override var isEmphasized: Bool { get { false } set {} }
@@ -1835,20 +1967,32 @@ struct SettingsToolbarRow:View {
                 if action == .edit {SettingsNote(text:L10n.text("usedForPinnedImagesAndScrollingScreenshots"))}
             }
             Spacer()
-                Toggle(L10n.text("show2"),isOn:Binding(get:{preferences.item(action).visible},set:{preferences.setVisible($0,for:action)}))
-                    .toggleStyle(.checkbox)
-                    .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
-                    .frame(width:Design.Settings.toolbarVisibilityWidth)
-                    .accessibilityLabel(L10n.format("show3", String(describing: action.title)))
-            HStack(spacing:Design.Space.s) {
+            HStack(spacing: Design.Space.s) {
                 if action.acceptsKey {
-                    SettingsShortcutButton(keys:[preferences.hint(action)],title:action.title) {
+                    SettingsShortcutButton(keys: [preferences.hint(action)], title: action.title) {
                         recordingAction = action
                     }
-                        .popover(isPresented:presented,arrowEdge:.bottom) {ShortcutCaptureView(action:action.title,target:.tool(action,preferences),allManagers:allManagers)}
-                } else if let labels=action.fixedKeyLabels {KeycapRow(keys:labels,style:.fixed)}
-                else {Text(action == .drag ? L10n.text("dragWithMouse"):"—").font(Design.Text.note.font).foregroundStyle(ThemeStyle.inkSecondary)}
-            }.frame(width:Design.Settings.toolbarKeyWidth,alignment:.trailing)
+                    .popover(isPresented: presented, arrowEdge: .bottom) {
+                        ShortcutCaptureView(action: action.title, target: .tool(action, preferences), allManagers: allManagers)
+                    }
+                } else if let labels = action.fixedKeyLabels {
+                    KeycapRow(keys: labels, style: .fixed)
+                } else {
+                    Text(action == .drag ? L10n.text("dragWithMouse") : "—")
+                        .font(Design.Text.note.font)
+                        .foregroundStyle(ThemeStyle.inkSecondary)
+                }
+            }
+            .frame(width: ShortcutColumnTitles.keyWidth, alignment: .trailing)
+            Toggle(L10n.text("show2"), isOn: Binding(
+                get: { preferences.item(action).visible },
+                set: { preferences.setVisible($0, for: action) }
+            ))
+            .toggleStyle(.checkbox)
+            .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
+            .fixedSize()
+            .frame(width: ShortcutColumnTitles.menuWidth, alignment: .trailing)
+            .accessibilityLabel(L10n.format("show3", String(describing: action.title)))
         }
     }
 }

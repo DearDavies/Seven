@@ -5,32 +5,38 @@ extension SettingsView {
     var translationPane: some View {
         SettingsForm {
             SettingsGroup(L10n.text("keyboardShortcuts")) {
-                SettingsShortcutRow(title: L10n.text("translateAndReplace"), manager: replacementHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingReplacementShortcut,
+                ShortcutColumnTitles()
+                SettingsShortcutRow(title: StatusCommand.replace.title, manager: replacementHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingReplacementShortcut,
                                     explanation: L10n.text("replaceTextWithItsTranslationInsideAnother"),
-                                    explanationHelp: L10n.text("sevenReplacesSelectedTextOrTheEntire"))
-                SettingsShortcutRow(title: L10n.text("translateTypedText"), manager: inputHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingInputShortcut)
-                SettingsShortcutRow(title: L10n.text("translateSelection"), manager: hotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingShortcut)
-                SettingsShortcutRow(title: L10n.text("translateScreenshot"), manager: screenshotHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingScreenshotShortcut)
-                SettingsShortcutRow(title: L10n.text("imageTranslation.action"), manager: imageTranslationHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingImageTranslationShortcut)
+                                    explanationHelp: L10n.text("sevenReplacesSelectedTextOrTheEntire"),
+                                    menuVisibility: $menuChoices[.replace])
+                SettingsShortcutRow(title: StatusCommand.input.title, manager: inputHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingInputShortcut,
+                                    menuVisibility: $menuChoices[.input])
+                SettingsShortcutRow(title: StatusCommand.selection.title, manager: hotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingShortcut,
+                                    menuVisibility: $menuChoices[.selection])
+                SettingsShortcutRow(title: StatusCommand.translateScreenshot.title, manager: screenshotHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingScreenshotShortcut,
+                                    menuVisibility: $menuChoices[.translateScreenshot])
+                SettingsShortcutRow(title: StatusCommand.translateImage.title, manager: imageTranslationHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingImageTranslationShortcut,
+                                    menuVisibility: $menuChoices[.translateImage])
+                SettingsShortcutRow(title: L10n.text("history.open"), manager: historyHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingHistoryShortcut,
+                                    menuVisibility: $menuChoices[.history])
             }
             if let selectionBubblePreferences {
                 SelectionBubbleSettingsSection(preferences: selectionBubblePreferences)
             }
-            SettingsGroup(L10n.text("automaticTargetLanguage"), description: L10n.text("whenTheTargetIsSetToChoose")) {
-                SettingsLanguagePickerRow(title: L10n.text("firstLanguage"), model: model, selection: Binding(get: { model.primaryLanguage }, set: model.setPrimaryLanguage))
-                SettingsLanguagePickerRow(title: L10n.text("secondLanguage"), model: model, selection: Binding(get: { model.secondaryLanguage }, set: model.setSecondaryLanguage))
-            }
-            SettingsGroup(L10n.text("languageDetection")) {
-                SettingsPickerRow(L10n.text("detectionMethod"), selection: $model.languageDetectionMode,
-                                  titleNote: L10n.text("ifOnDeviceDetectionIsUncertainSeven")) {
+            SettingsGroup(L10n.text("automaticTargetLanguage")) {
+                SettingsPickerRow(L10n.text("detectionMethod"), selection: $model.languageDetectionMode) {
                     ForEach(LanguageDetectionMode.allCases) { Text($0.title).tag($0) }
                 }
-            }
-            SettingsGroup(L10n.text("translateScreenshot")) {
-                smartSelectionToggle($translationSmartSelectionEnabled)
-            }
-            SettingsGroup(L10n.text("favoriteLanguages")) {
-                SettingsCommonLanguages(model: model)
+                SettingsLanguagePickerRow(title: L10n.text("firstLanguage"), model: model, selection: Binding(get: { model.primaryLanguage }, set: model.setPrimaryLanguage),
+                                          titleNote: L10n.text("whenTheTargetIsSetToChoose"))
+                SettingsLanguagePickerRow(title: L10n.text("secondLanguage"), model: model, selection: Binding(get: { model.secondaryLanguage }, set: model.setSecondaryLanguage))
             }
             SettingsGroup(L10n.text("window")) {
                 SettingsToggleRow(L10n.text("clearTranslationWhenOpeningWindow"), isOn: $model.clearTranslationOnDismiss)
@@ -62,6 +68,19 @@ extension SettingsView {
                     explanation: L10n.text("maximumWindowHeightDescription"),
                     accessibilityValueLabel: L10n.format("ofScreenHeight", String(Int((model.maximumWindowHeightRatio * 100).rounded())))
                 )
+            }
+            SettingsGroup(L10n.text("settings.historyAndFavorites")) {
+                SettingsToggleRow(L10n.text("saveHistory"), isOn: $history.isEnabled)
+                if history.isEnabled {
+                    SettingsFixedPickerRow(
+                        title: L10n.text("history.retention"),
+                        selection: $history.retention,
+                        options: HistoryRetention.allCases.map { ($0, $0.title) }
+                    )
+                }
+            }
+            SettingsGroup(L10n.text("favoriteLanguages")) {
+                SettingsCommonLanguages(model: model)
             }
         }
     }

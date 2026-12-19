@@ -64,10 +64,21 @@ struct ScreenshotSaveOutcome {
 final class ScreenshotSavePreferences {
     static let locationKey="screenshotSave.location.v1",folderKey="screenshotSave.folder.v1",formatKey="screenshotSave.format.v1"
     private let defaults:UserDefaults?
-    init(defaults:UserDefaults? = nil){self.defaults=defaults}
-    var location:ScreenshotSaveLocation {defaults?.string(forKey:Self.locationKey).flatMap(ScreenshotSaveLocation.init(rawValue:)) ?? .ask}
+    private let locationStorageKey: String
+    private let folderStorageKey: String
+    init(defaults: UserDefaults? = nil, locationKey: String = ScreenshotSavePreferences.locationKey,
+         folderKey: String = ScreenshotSavePreferences.folderKey) {
+        self.defaults = defaults
+        locationStorageKey = locationKey
+        folderStorageKey = folderKey
+    }
+    static func recording(in defaults: UserDefaults) -> ScreenshotSavePreferences {
+        ScreenshotSavePreferences(defaults: defaults, locationKey: RecordingOutputPreferences.locationKey,
+                                  folderKey: RecordingOutputPreferences.folderKey)
+    }
+    var location:ScreenshotSaveLocation {defaults?.string(forKey:locationStorageKey).flatMap(ScreenshotSaveLocation.init(rawValue:)) ?? .ask}
     var format:ScreenshotSaveFormat {defaults?.string(forKey:Self.formatKey).flatMap(ScreenshotSaveFormat.init(rawValue:)).flatMap { $0.isEncodable ? $0 : nil } ?? .png}
-    var folder:URL? {defaults?.string(forKey:Self.folderKey).map {URL(filePath: $0, directoryHint: .isDirectory)}}
+    var folder:URL? {defaults?.string(forKey:folderStorageKey).flatMap { $0.isEmpty ? nil : $0 }.map {URL(filePath: $0, directoryHint: .isDirectory)}}
     var directory:URL? {switch location {case .ask:return nil;case .desktop:return FileManager.default.urls(for:.desktopDirectory,in:.userDomainMask).first;case .folder:return folder}}
 }
 

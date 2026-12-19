@@ -15,7 +15,7 @@ import XCTest
         let screen = CGRect(x: -800, y: 200, width: 200, height: 120)
         let suite = "DesktopFallback.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
-        for key in [ScreenshotCapturePreferences.crosshairKey, ScreenshotCapturePreferences.magnifierKey, ScreenshotCapturePreferences.hintsKey] { defaults.set(false, forKey: key) }
+        for key in [ScreenshotCapturePreferences.crosshairKey, ScreenshotCapturePreferences.magnifierKey] { defaults.set(false, forKey: key) }
         for purpose in [FrozenCapturePurpose.screenshot, .ocr, .translation, .scroll] {
             var selected: CGRect?, selectedWindow: FrozenWindowCandidate?
             let view = FrozenSelectionView(frame: CGRect(origin: .zero, size: screen.size), image: try image(), screenFrame: screen, candidates: [], smartSelectionEnabled: true, capturePreferences: ScreenshotCapturePreferences(defaults: defaults), purpose: purpose, fullScreen: {}, previousArea: {}) { selected = $0; selectedWindow = $1 }

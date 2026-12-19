@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import SwiftUI
 import XCTest
 @testable import Seven
 
@@ -23,6 +24,23 @@ import XCTest
                                               ownBundleID: nil))
     }
 
+    func testRemovingDestinationMakesRunningAppEligibleAgainWithoutReaddingIt() throws {
+        let suite = "QuickPasteList.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
+        let chat = "com.example.chat", utility = "com.apple.Preview"
+        preferences.isEnabled = true
+        preferences.allow([chat, utility, chat])
+        XCTAssertFalse(ScreenshotDeliverySuggestions.includes(chat, allowed: preferences.allowedBundleIDs))
+        preferences.setAllowed(false, bundleID: chat)
+        let restored = ScreenshotDeliveryPreferences(defaults: defaults)
+        XCTAssertEqual(restored.allowedBundleIDs, [utility])
+        XCTAssertTrue(ScreenshotDeliverySuggestions.includes(chat, allowed: restored.allowedBundleIDs))
+        XCTAssertFalse(restored.allowsDelivery(to: chat))
+        XCTAssertTrue(restored.allowsDelivery(to: utility))
+    }
+
     func testAllowListRequiresExplicitSelectionAndPersistsChanges() throws {
         let suite = "ScreenshotDeliveryTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -37,24 +55,106 @@ import XCTest
         XCTAssertEqual(reloaded.allowedBundleIDs, Set([apps[0], apps[2], apps[3]]))
     }
 
-    func testDestinationPickerFitsCompleteRowsBeforeScrolling() {
-        let rowHeight = ScreenshotDeliveryPickerLayout.rowHeight
-        let visibleRows = ScreenshotDeliveryPickerLayout.maximumVisibleRows
-        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: 3), rowHeight * 3)
-        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: visibleRows), rowHeight * CGFloat(visibleRows))
-        XCTAssertEqual(ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: 20), rowHeight * CGFloat(visibleRows))
+    func testDestinationButtonHitAreaAndRemovalFollowSelection() throws {
+        _ = NSApplication.shared
+        let suite = "DestinationActions.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
+        preferences.isEnabled = true
+        preferences.allow(["example.chat"])
+        let host = NSHostingView(rootView: SettingsForm {
+            SettingsGroup { ScreenshotDeliverySettingsRow(preferences: preferences) }
+        })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 420),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func update() {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        func button(_ key: String) throws -> NSButton {
+            try XCTUnwrap(screenshotDescendants(of: host).compactMap { $0 as? NSButton }
+                .first { $0.accessibilityLabel() == L10n.text(key) })
+        }
+        update()
+        let add = try button("capture.deliver.addApps")
+        let hitPoint = NSPoint(x: add.frame.midX + Design.Space.s, y: add.frame.midY)
+        XCTAssertTrue(add.hitTest(hitPoint) === add, "The area beside the plus glyph should receive pointer events")
+        let remove = try button("capture.deliver.remove")
+        XCTAssertFalse(remove.isEnabled)
+        let table = try XCTUnwrap(screenshotDescendants(of: host).compactMap { $0 as? NSTableView }.first)
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        update()
+        XCTAssertTrue(remove.isEnabled)
+        table.deselectAll(nil)
+        update()
+        XCTAssertFalse(remove.isEnabled)
+        remove.performClick(nil)
+        XCTAssertEqual(preferences.allowedBundleIDs, ["example.chat"])
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        update()
+        remove.performClick(nil)
+        update()
+        XCTAssertTrue(preferences.allowedBundleIDs.isEmpty)
+        XCTAssertFalse(try button("capture.deliver.remove").isEnabled)
+        preferences.isEnabled = false
+        update()
+        XCTAssertFalse(try button("capture.deliver.addApps").isEnabled)
     }
 
-    func testDefaultSuggestionsHideSystemUtilitiesButKeepManualSelections() {
+    func testDestinationListOnlyScrollsWhenApplicationsOverflow() throws {
+        _ = NSApplication.shared
+        let suite = "QuickPasteScroll.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDeliveryPreferences(defaults: defaults)
+        preferences.isEnabled = true
+        let host = NSHostingView(rootView: SettingsForm {
+            SettingsGroup {
+                ScreenshotDeliverySettingsRow(preferences: preferences)
+            }
+        })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 500),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        let limit = SettingsApplicationList.maximumVisibleRows
+        let ids = (0...limit).map { "example.destination.\($0)" }
+        for count in [1, 2, 5, limit, limit + 1, limit, 3] {
+            for (index, id) in ids.enumerated() { preferences.setAllowed(index < count, bundleID: id) }
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            host.layoutSubtreeIfNeeded()
+            let table = try XCTUnwrap(screenshotDescendants(of: host).compactMap { $0 as? NSTableView }.first)
+            let clip = try XCTUnwrap(table.enclosingScrollView?.contentView)
+            XCTAssertEqual(table.numberOfRows, count)
+            let top = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: -1000))
+            let bottom = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: 1000))
+            let travel = bottom.minY - top.minY
+            if count <= limit {
+                XCTAssertEqual(travel, 0, accuracy: 0.5, "Unexpected scroll range for \(count) destinations")
+            } else {
+                XCTAssertGreaterThan(travel, 0)
+                clip.scroll(to: bottom.origin)
+            }
+        }
+    }
+
+    func testAddMenuExcludesSystemUtilitiesAndAlreadyAddedDestinations() {
         let hidden = ["com.apple.ActivityMonitor", "com.apple.iCal", "com.apple.finder",
                       "com.apple.systempreferences", "com.apple.Preview"]
         for bundleID in hidden {
             XCTAssertFalse(ScreenshotDeliverySuggestions.includes(bundleID, allowed: []), bundleID)
-            XCTAssertTrue(ScreenshotDeliverySuggestions.includes(bundleID, allowed: [bundleID]), bundleID)
+            XCTAssertFalse(ScreenshotDeliverySuggestions.includes(bundleID, allowed: [bundleID]), bundleID)
         }
 
         for bundleID in ["com.apple.Notes", "com.apple.Safari", "com.apple.MobileSMS", "com.example.editor"] {
             XCTAssertTrue(ScreenshotDeliverySuggestions.includes(bundleID, allowed: []), bundleID)
+            XCTAssertFalse(ScreenshotDeliverySuggestions.includes(bundleID, allowed: [bundleID]), bundleID)
         }
     }
 

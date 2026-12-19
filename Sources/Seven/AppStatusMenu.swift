@@ -21,8 +21,8 @@ import AppKit
         row.target = target; row.image = nil; row.keyEquivalentModifierMask = .command
         return row
     }
-    static func build(translation: [NSMenuItem], screenshots: [NSMenuItem], ocr: [NSMenuItem], settings: NSMenuItem, updater: AppUpdater, target: NSObject?) -> NSMenu {
-        let menu = NSMenu()
+    static func build(in menu: NSMenu = NSMenu(), translation: [NSMenuItem], screenshots: [NSMenuItem], ocr: [NSMenuItem], settings: NSMenuItem, updater: AppUpdater, target: NSObject?) -> NSMenu {
+        menu.removeAllItems()
         let update = NSMenuItem(title: L10n.text("about.updateAvailable"), action: nil, keyEquivalent: "")
         update.target = target
         update.tag = updateTag
@@ -31,13 +31,16 @@ import AppKit
         updateSeparator.tag = updateSeparatorTag
         menu.addItem(updateSeparator)
         refreshUpdateShortcut(in: menu, updater: updater)
-        for (index, group) in [(L10n.text("translationGroup"), translation), (L10n.text("screenshot"), screenshots), ("OCR", ocr)].enumerated() {
-            let (title, rows) = group
-            if index > 0 { menu.addItem(.separator()) }
-            menu.addItem(.sectionHeader(title: title))
+        let groups = zip(StatusCommand.groups, [translation, screenshots, ocr])
+        var hasCommands = false
+        for (group, rows) in groups where !rows.isEmpty {
+            if hasCommands { menu.addItem(.separator()) }
+            hasCommands = true
+            menu.addItem(.sectionHeader(title: L10n.text(group.title)))
             for row in rows { menu.addItem(row) }
         }
-        menu.addItem(.separator()); menu.addItem(settings)
+        if hasCommands { menu.addItem(.separator()) }
+        menu.addItem(settings)
         menu.addItem(.separator())
         menu.addItem(quitItem(target: target))
         return menu

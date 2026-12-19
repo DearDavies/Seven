@@ -5,47 +5,57 @@ extension SettingsView {
     var screenshotPane: some View {
         SettingsForm {
             SettingsGroup(L10n.text("keyboardShortcuts")) {
-                SettingsShortcutRow(title:L10n.text("screenshot"),manager:regionCaptureHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingRegionCaptureShortcut)
-                SettingsShortcutRow(title:L10n.text("captureFullScreen"),manager:fullCaptureHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingFullCaptureShortcut)
-                SettingsShortcutRow(title:L10n.text("capture.previousArea"),manager:previousCaptureHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingPreviousCaptureShortcut)
-                SettingsShortcutRow(title:L10n.text("scrollingScreenshot"),manager:imageEntryShortcuts.scroll,allManagers:allHotKeyManagers,isRecording:$recordingLongCaptureShortcut)
-                SettingsShortcutRow(title:L10n.text("openLocalImage2"),manager:imageEntryShortcuts.file,allManagers:allHotKeyManagers,isRecording:$recordingLocalImageShortcut)
-                SettingsShortcutRow(title:L10n.text("openClipboardImage"),manager:imageEntryShortcuts.clipboard,allManagers:allHotKeyManagers,isRecording:$recordingClipboardImageShortcut)
-                if let screenshotShelfPreferences, let screenshotShelfHotKey {
-                    ScreenshotShelfShortcutRow(preferences: screenshotShelfPreferences, manager: screenshotShelfHotKey,
-                                               allManagers: allHotKeyManagers)
+                ShortcutColumnTitles()
+                SettingsShortcutRow(title: StatusCommand.capture.title, manager: regionCaptureHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingRegionCaptureShortcut,
+                                    menuVisibility: $menuChoices[.capture])
+                SettingsShortcutRow(title: StatusCommand.fullScreen.title, manager: fullCaptureHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingFullCaptureShortcut,
+                                    menuVisibility: $menuChoices[.fullScreen])
+                SettingsShortcutRow(title: StatusCommand.previousArea.title, manager: previousCaptureHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingPreviousCaptureShortcut,
+                                    menuVisibility: $menuChoices[.previousArea])
+                SettingsShortcutRow(title: StatusCommand.scroll.title, manager: imageEntryShortcuts.scroll,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingLongCaptureShortcut,
+                                    menuVisibility: $menuChoices[.scroll])
+                SettingsShortcutRow(title: L10n.text("openLocalImage2"), manager: imageEntryShortcuts.file,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingLocalImageShortcut,
+                                    menuVisibility: $menuChoices[.file])
+                SettingsShortcutRow(title: StatusCommand.clipboard.title, manager: imageEntryShortcuts.clipboard,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingClipboardImageShortcut,
+                                    menuVisibility: $menuChoices[.clipboard])
+            }
+            SettingsGroup(L10n.text("capture.actionsAndDisplay")) {
+                SettingsPickerRow(L10n.text("doubleClick"), selection: $screenshotDoubleClick,
+                                  explanation: L10n.text("capture.doubleClickHint")) {
+                    ForEach(ScreenshotDoubleClickAction.allCases) { Text($0.title).tag($0) }
+                }
+                SettingsToggleRow(L10n.text("playCaptureSound"), isOn: $screenshotCompletionSound)
+                SettingsToggleRow(L10n.text("showCrosshair"), isOn: $showScreenshotCrosshair)
+                SettingsToggleRow(L10n.text("showMagnifier"), isOn: $showScreenshotMagnifier)
+                SettingsToggleRow(L10n.text("showShadow"), isOn: $screenshotShadowEnabled,
+                                  explanation: L10n.text("copiesAndSavedImagesIncludeTheShadow"))
+                if screenshotShadowEnabled {
+                    SettingsSliderRow(title: L10n.text("capture.shadowIntensity"), value: $screenshotShadowOpacity, range: 0...1,
+                                      valueLabel: "\(Int(screenshotShadowOpacity * 100))%", widestValueLabel: "100%")
+                    SettingsShadowColorRow(title: L10n.text("capture.shadowColor"), hex: $screenshotShadowColor)
                 }
             }
             SettingsGroup(L10n.text("save")) {
-                SettingsPickerRow(L10n.text("saveLocation"),selection:$screenshotSaveLocation) {ForEach(ScreenshotSaveLocation.allCases){Text($0.title).tag($0)}}
-                if screenshotSaveLocation == .folder {
-                    SettingsFolderRow(path:screenshotSaveFolder) {_ = chooseScreenshotSaveFolder()}
-                }
-                SettingsPickerRow(L10n.text("saveFormat"),selection:$screenshotSaveFormat,explanation:L10n.text("pngPreservesTransparencyJPGUsesAWhite")) {ForEach(ScreenshotSaveFormat.available){Text($0.title).tag($0)}}
+                saveLocationRows(location: $screenshotSaveLocation, folder: $screenshotSaveFolder)
+                SettingsPickerRow(L10n.text("saveFormat"),selection:$screenshotSaveFormat,explanation:L10n.text("capture.saveFormatHint")) {ForEach(ScreenshotSaveFormat.available){Text($0.title).tag($0)}}
             }
-            SettingsGroup(L10n.text("shadow"),description:L10n.text("copiesAndSavedImagesIncludeTheShadow")) {
-                SettingsToggleRow(L10n.text("showShadow"),isOn:$screenshotShadowEnabled)
-                if screenshotShadowEnabled {
-                    SettingsSliderRow(title: L10n.text("intensity"), value: $screenshotShadowOpacity, range: 0...1,
-                                      valueLabel: "\(Int(screenshotShadowOpacity * 100))%", widestValueLabel: "100%")
-                    SettingsShadowColorRow(title:L10n.text("color"),hex:$screenshotShadowColor)
-                }
-            }
+        }
+    }
+
+    var shelfPane: some View {
+        SettingsForm {
             if let screenshotShelfPreferences {
                 ScreenshotShelfSettings(preferences: screenshotShelfPreferences, store: screenshotShelfPreferences.store)
             }
-            SettingsGroup(L10n.text("captureAids")) {
-                SettingsToggleRow(L10n.text("playCaptureSound"),isOn:$screenshotCompletionSound)
-                SettingsToggleRow(L10n.text("showCrosshair"),isOn:$showScreenshotCrosshair)
-                SettingsToggleRow(L10n.text("showMagnifier"),isOn:$showScreenshotMagnifier)
-                SettingsToggleRow(L10n.text("showScreenshotShortcuts"),isOn:$showScreenshotHints,explanation:L10n.text("showsAShortcutCardInTheLower"))
+            SettingsGroup(L10n.text("settings.video")) {
+                SettingsNote(text: L10n.text("settings.videoPlaceholder"), multiline: true)
             }
-            SettingsGroup(L10n.text("actions")) {
-                smartSelectionToggle($smartSelectionEnabled)
-                SettingsPickerRow(L10n.text("doubleClick"),selection:$screenshotDoubleClick) {ForEach(ScreenshotDoubleClickAction.allCases){Text($0.title).tag($0)}}
-            }
-        }.onChange(of:screenshotSaveLocation) {oldValue,newValue in
-            if newValue == .folder,!chooseScreenshotSaveFolder() {screenshotSaveLocation=oldValue}
         }
     }
 
@@ -60,12 +70,10 @@ extension SettingsView {
         )
         return SettingsForm {
             SettingsGroup(L10n.text("keyboardShortcuts")) {
-                SettingsShortcutRow(
-                    title: L10n.text("screenRecording.title"),
-                    manager: imageEntryShortcuts.record,
-                    allManagers: allHotKeyManagers,
-                    isRecording: $recordingScreenRecordingShortcut
-                )
+                ShortcutColumnTitles()
+                SettingsShortcutRow(title: StatusCommand.record.title, manager: imageEntryShortcuts.record,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingScreenRecordingShortcut,
+                                    menuVisibility: $menuChoices[.record])
             }
             SettingsGroup(L10n.text("screenRecording.recordingGroup")) {
                 SettingsPickerRow(L10n.text("screenRecording.microphoneDevice"), selection: micBinding) {
@@ -76,8 +84,10 @@ extension SettingsView {
                     }
                 }
                 SettingsToggleRow(L10n.text("screenRecording.showsCursor"), isOn: $screenRecordingShowsCursor)
+                SettingsToggleRow(L10n.text("settings.recordingSound"), isOn: $recordingSound)
             }
             SettingsGroup(L10n.text("screenRecording.exportGroup")) {
+                saveLocationRows(location: $recordingLocation, folder: $recordingFolder)
                 SettingsPickerRow(L10n.text("screenRecording.mp4Quality"), selection: $screenRecordingMP4Quality) {
                     ForEach(ScreenRecordingMP4Quality.allCases) { tier in
                         Text(tier.title).tag(tier)
@@ -97,21 +107,47 @@ extension SettingsView {
         }
     }
 
-
-    @discardableResult private func chooseScreenshotSaveFolder()->Bool {
-        let panel=NSOpenPanel();panel.canChooseDirectories=true;panel.canChooseFiles=false;panel.allowsMultipleSelection=false;panel.canCreateDirectories=true
-        if !screenshotSaveFolder.isEmpty {panel.directoryURL=URL(filePath: screenshotSaveFolder, directoryHint: .checkFileSystem)}
-        guard panel.runModal() == .OK,let url=panel.url else{return false}
-        screenshotSaveFolder=url.fileSystemPath;return true
+    @ViewBuilder private func saveLocationRows(location: Binding<ScreenshotSaveLocation>, folder: Binding<String>) -> some View {
+        let choice = Binding(get: { location.wrappedValue }, set: { value in
+            if value != .folder || chooseSaveFolder(folder) { location.wrappedValue = value }
+        })
+        SettingsPickerRow(L10n.text("saveLocation"), selection: choice) {
+            ForEach(ScreenshotSaveLocation.allCases) { Text($0.title).tag($0) }
+        }
+        if location.wrappedValue == .folder {
+            SettingsFolderRow(path: folder.wrappedValue) { _ = chooseSaveFolder(folder) }
+        }
     }
-    var toolbarPane:some View {
+
+    private func chooseSaveFolder(_ folder: Binding<String>) -> Bool {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        if !folder.wrappedValue.isEmpty { panel.directoryURL = URL(filePath: folder.wrappedValue, directoryHint: .isDirectory) }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        folder.wrappedValue = url.fileSystemPath
+        return true
+    }
+
+    var deliveryPane: some View {
         @Bindable var deliveryPreferences = ScreenshotDeliveryPreferences.shared
         return SettingsForm {
-            SettingsGroup(L10n.text("capture.deliver.group"), description: L10n.text("capture.deliver.explanation")) {
-                SettingsToggleRow(L10n.text("capture.deliver.enabled"), isOn: $deliveryPreferences.isEnabled)
-                ScreenshotDeliverySettingsRow(preferences: deliveryPreferences)
-                    .disabled(!deliveryPreferences.isEnabled)
+            SettingsGroup {
+                ScreenshotDeliveryIntroduction()
             }
+            SettingsGroup {
+                SettingsToggleRow(L10n.text("capture.deliver.enabled"), isOn: $deliveryPreferences.isEnabled)
+            }
+            SettingsGroup(L10n.text("capture.deliver.setting")) {
+                ScreenshotDeliverySettingsRow(preferences: deliveryPreferences)
+            }
+        }
+    }
+
+    var toolbarPane: some View {
+        SettingsForm {
             SettingsGroup(L10n.text("annotationTools")) {ForEach(ScreenshotToolbarAction.tools){action in SettingsToolbarRow(action:action,preferences:toolbarPreferences,allManagers:allHotKeyManagers,recordingAction:$recordingToolbarAction)}}
             SettingsGroup(L10n.text("actions")) {
                 ForEach(ScreenshotToolbarAction.editableOperations) { action in
@@ -128,42 +164,38 @@ extension SettingsView {
 
     var pinPane: some View {
         SettingsForm {
-            SettingsGroup(L10n.text("defaultShadow"),description:L10n.text("changesOnlyOnScreenAppearanceCopiesAnd")) {
-                SettingsToggleRow(L10n.text("showShadow"),isOn:$pinShadowEnabled)
-                if pinShadowEnabled {
-                    SettingsSliderRow(title: L10n.text("intensity"), value: $pinShadowOpacity, range: 0...1,
-                                      valueLabel: "\(Int(pinShadowOpacity * 100))%", widestValueLabel: "100%")
-                    SettingsShadowColorRow(title:L10n.text("color"),hex:$pinShadowColor)
-                }
-            }
             SettingsGroup(L10n.text("keyboardShortcuts")) {
-                SettingsShortcutRow(title:L10n.text("closePin"),manager:closePinHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingClosePinShortcut)
-                SettingsShortcutRow(title:L10n.text("closeAllPins"),manager:closeAllPinsHotKeyManager,allManagers:allHotKeyManagers,isRecording:$recordingCloseAllPinsShortcut)
-                SettingsShortcutRow(title: L10n.text("showOrHideAllPins"), manager: pinVisibilityHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingPinVisibilityShortcut)
+                ShortcutColumnTitles()
+                SettingsShortcutRow(title: StatusCommand.closePin.title, manager: closePinHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingClosePinShortcut,
+                                    menuVisibility: $menuChoices[.closePin])
+                SettingsShortcutRow(title: StatusCommand.closeAllPins.title, manager: closeAllPinsHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingCloseAllPinsShortcut,
+                                    menuVisibility: $menuChoices[.closeAllPins])
+                SettingsShortcutRow(title: StatusCommand.togglePins.title, manager: pinVisibilityHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingPinVisibilityShortcut,
+                                    menuVisibility: $menuChoices[.togglePins])
+                SettingsShortcutRow(title: StatusCommand.pin.title, manager: clipboardPinHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingClipboardPinShortcut,
+                                    explanation: L10n.text("supportsImagesAndTextImagesTakePriority"),
+                                    menuVisibility: $menuChoices[.pin])
+            }
+            SettingsGroup(L10n.text("capture.actionsAndDisplay")) {
                 SettingsPickerRow(L10n.text("zoom"), selection: $pinZoomWheel) {
                     ForEach(ScreenshotPinWheel.available(excluding: pinOpacityWheel)) { choice in Text(choice.title).tag(choice) }
                 }
                 SettingsPickerRow(L10n.text("opacity"), selection: $pinOpacityWheel) {
                     ForEach(ScreenshotPinWheel.available(excluding: pinZoomWheel)) { choice in Text(choice.title).tag(choice) }
                 }
-                SettingsShortcutRow(title: L10n.text("pinFromClipboard"), manager: clipboardPinHotKeyManager, allManagers: allHotKeyManagers, isRecording: $recordingClipboardPinShortcut, explanation: L10n.text("supportsImagesAndTextImagesTakePriority"))
-            }
-            SettingsGroup {
-                SettingsToggleRow(L10n.text("pin.selectText"), isOn: $pinTextSelection, explanation: L10n.text("pin.selectText.detail"))
-            }
-        }
-    }
-
-    var historyPane: some View {
-        SettingsForm {
-            SettingsGroup {
-                SettingsToggleRow(L10n.text("saveHistory"), isOn: $history.isEnabled)
-                SettingsFixedPickerRow(
-                    title: L10n.text("history.retention"),
-                    selection: $history.retention,
-                    options: HistoryRetention.allCases.map { ($0, $0.title) }
-                )
-                SettingsButtonRow(L10n.text("history.title")) { Button(L10n.text("open")) { model.openHistory() } }
+                SettingsToggleRow(L10n.text("pin.selectText"), isOn: $pinTextSelection,
+                                  explanation: L10n.text("pin.selectText.detail"))
+                SettingsToggleRow(L10n.text("showShadow"), isOn: $pinShadowEnabled,
+                                  explanation: L10n.text("changesOnlyOnScreenAppearanceCopiesAnd"))
+                if pinShadowEnabled {
+                    SettingsSliderRow(title: L10n.text("capture.shadowIntensity"), value: $pinShadowOpacity, range: 0...1,
+                                      valueLabel: "\(Int(pinShadowOpacity * 100))%", widestValueLabel: "100%")
+                    SettingsShadowColorRow(title: L10n.text("capture.shadowColor"), hex: $pinShadowColor)
+                }
             }
         }
     }

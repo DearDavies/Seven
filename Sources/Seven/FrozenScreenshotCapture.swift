@@ -42,10 +42,6 @@ enum FrozenCapturePurpose: String {
     case screenshot, translation, ocr, scroll, record
     var isTextSelection: Bool { self == .translation || self == .ocr }
     var previousAreaKey: String { self == .screenshot ? "screenshotPreviousArea.v1" : "\(rawValue).previousArea.v1" }
-    var smartSelectionKey: String { isTextSelection ? "\(rawValue).smartSelection.v1" : ScreenshotToolPreferences.smartSelectionKey }
-    func smartSelectionEnabled(in defaults: UserDefaults, accessibilityGranted: Bool) -> Bool {
-        accessibilityGranted && (defaults.object(forKey: smartSelectionKey) as? Bool ?? true)
-    }
     func permits(_ command: FrozenSelectionCommand) -> Bool {
         if self == .scroll || self == .record { return command != .copyColor }
         return !isTextSelection || command == .cancel || command == .previousArea
@@ -139,7 +135,7 @@ final class FrozenScreenshotCaptureCoordinator {
             candidates = FrozenWindowCandidate.candidates(from: windowInfo, primaryScreenTop: NSScreen.screens.first?.frame.maxY ?? 0, includingWindowIDs: translationWindows)
         }
         multiSelection = FrozenMultiWindowSelection()
-        let smartSelectionEnabled = purpose.smartSelectionEnabled(in: defaults, accessibilityGranted: hasAccessibilityPermission())
+        let smartSelectionEnabled = hasAccessibilityPermission()
         for frame in frames {
             let panel = ScreenshotEditorOverlayPanel(contentRect: frame.screenFrame,
                                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -430,7 +426,7 @@ final class FrozenSelectionView: ThemedDrawingView {
     private let screenFrame: CGRect
     private let candidates: [FrozenWindowCandidate]
     private var hovered: FrozenWindowCandidate?
-    private let smartSelectionEnabled: Bool
+    let smartSelectionEnabled: Bool
     private let smartSelector: any FrozenSmartSelecting
     private let smartGeometry: FrozenSmartGeometry
     private var smartCache = FrozenSmartSelectionCache()
@@ -485,7 +481,6 @@ final class FrozenSelectionView: ThemedDrawingView {
         super.init(frame: frame)
         autoresizingMask = [.width, .height]
         guides.showsCrosshair = !self.usesTextSelectionGuides && purpose != .record && capturePreferences.crosshair
-        guides.showsHints = self.usesTextSelectionGuides || capturePreferences.hints
         refreshInterfaceLanguage()
         addSubview(guides)
         addSubview(magnifier)

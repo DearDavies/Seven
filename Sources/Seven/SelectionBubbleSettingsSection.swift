@@ -1,6 +1,15 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
+
+@MainActor
+extension SelectionBubblePreferences {
+    func setEnabledFromUser(_ enabled: Bool) {
+        isEnabled = enabled
+        if enabled && !SelectionReader.isAccessibilityTrusted {
+            AppAlert.confirmPermission(.accessibility, present: { AppAlert.runModal($0) }, authorize: nil)
+        }
+    }
+}
 
 @MainActor
 struct SelectionBubbleSettingsSection: View {
@@ -10,28 +19,26 @@ struct SelectionBubbleSettingsSection: View {
         SettingsGroup(L10n.text("selectionBubble.group")) {
             SettingsToggleRow(
                 L10n.text("selectionBubble.enable"),
-                isOn: $preferences.isEnabled
+                isOn: Binding(get: { preferences.isEnabled }, set: { preferences.setEnabledFromUser($0) })
             )
-            .onChange(of: preferences.isEnabled) { _, enabled in
-                if enabled && !SelectionReader.isAccessibilityTrusted {
-                    AppAlert.confirmPermission(.accessibility, present: { AppAlert.runModal($0) }, authorize: nil)
+            Group {
+                SettingsPickerRow(
+                    L10n.text("selectionBubble.triggerMode"),
+                    selection: $preferences.triggerMode
+                ) {
+                    ForEach(SelectionBubbleTriggerMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
                 }
+                SettingsToggleRow(
+                    L10n.text("selectionBubble.clipboardFallback"),
+                    isOn: $preferences.allowsClipboardFallback,
+                    explanation: L10n.text("selectionBubble.clipboardFallbackDescription")
+                )
+                .help(L10n.text("selectionBubble.clipboardFallbackHelp"))
+                SelectionBubbleExcludedAppsRow(preferences: preferences)
             }
-            SettingsPickerRow(
-                L10n.text("selectionBubble.triggerMode"),
-                selection: $preferences.triggerMode
-            ) {
-                ForEach(SelectionBubbleTriggerMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            SettingsToggleRow(
-                L10n.text("selectionBubble.clipboardFallback"),
-                isOn: $preferences.allowsClipboardFallback,
-                explanation: L10n.text("selectionBubble.clipboardFallbackDescription")
-            )
-            .help(L10n.text("selectionBubble.clipboardFallbackHelp"))
-            SelectionBubbleExcludedAppsRow(preferences: preferences)
+            .disabled(!preferences.isEnabled)
         }
     }
 }
@@ -42,7 +49,7 @@ private struct SelectionBubbleExcludedAppsRow: View {
     @State private var choosingApps = false
 
     var body: some View {
-        let selected = SelectionBubbleAppEntry.selected(preferences.excludedBundleIDs)
+        let selected = SettingsApplicationEntry.selected(preferences.excludedBundleIDs)
         let title = L10n.text("capture.deliver.chooseApps")
         let names = selected.map(\.name).joined(separator: "\n")
         return LabeledContent {
@@ -82,33 +89,26 @@ private struct SelectionBubbleExcludedAppsRow: View {
 }
 
 @MainActor
-private struct SelectionBubbleExcludedAppsPicker: View {
-    private static let checkboxScrollerClearance: CGFloat = 3
-
+struct SelectionBubbleExcludedAppsPicker: View {
     @ObservedObject var preferences: SelectionBubblePreferences
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
-    @State private var applications: [SelectionBubbleAppEntry] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Space.m) {
-            VStack(alignment: .leading, spacing: Design.Space.xs) {
-                Text(L10n.text("selectionBubble.excludedApps"))
-                    .font(.headline)
-                SettingsNote(text: L10n.text("selectionBubble.excludedAppsPickerExplanation"), multiline: true)
-            }
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(applications.enumerated()), id: \.element.id) { index, app in
-                        applicationRow(app, shaded: !index.isMultiple(of: 2))
-                    }
-                }
-            }
-            .frame(height: ScreenshotDeliveryPickerLayout.viewportHeight(rowCount: applications.count))
-            .clipShape(RoundedRectangle(cornerRadius: Design.Space.s))
-
+            Text(L10n.text("selectionBubble.excludedApps"))
+                .font(.headline)
+            SettingsApplicationList(
+                bundleIDs: preferences.excludedBundleIDs,
+                title: L10n.text("selectionBubble.excludedApps"),
+                explanation: L10n.text("selectionBubble.excludedAppsPickerExplanation"),
+                emptyMessage: L10n.text("selectionBubble.excludedAppsEmpty"),
+                add: { preferences.exclude($0) },
+                remove: { preferences.setExcluded(false, bundleID: $0) }
+            )
+            .padding(Design.Settings.commonLanguageCardInset)
+            .background(ThemeStyle.formCardFill, in: RoundedRectangle(cornerRadius: Design.Radius.block))
             HStack {
-                Button(L10n.text("capture.deliver.addApps"), action: chooseInstalledApps)
                 Spacer()
                 Button { dismiss() } label: {
                     let label = Text(L10n.text("capture.deliver.done"))
@@ -122,105 +122,5 @@ private struct SelectionBubbleExcludedAppsPicker: View {
         }
         .padding(Design.Space.l)
         .frame(width: Design.PermissionGuide.width)
-        .onAppear(perform: loadApplications)
-    }
-
-    private func applicationRow(_ app: SelectionBubbleAppEntry, shaded: Bool) -> some View {
-        HStack(spacing: Design.Space.m) {
-            Label {
-                Text(app.name)
-                    .lineLimit(1)
-            } icon: {
-                Image(nsImage: app.icon)
-                    .resizable()
-                    .frame(width: Design.Icon.brand, height: Design.Icon.brand)
-            }
-            .accessibilityHidden(true)
-            Spacer(minLength: Design.Space.s)
-            Toggle(app.name, isOn: Binding(
-                get: { preferences.excludedBundleIDs.contains(app.id) },
-                set: { preferences.setExcluded($0, bundleID: app.id) }
-            ))
-            .labelsHidden()
-            .toggleStyle(.checkbox)
-            .controlSize(.small)
-            .tint(theme.usesNativeAccent ? nil : theme.swiftUI.switchFill)
-            .padding(.trailing, Self.checkboxScrollerClearance)
-        }
-        .padding(.horizontal, Design.Space.s)
-        .frame(height: ScreenshotDeliveryPickerLayout.rowHeight)
-        .background(shaded ? theme.swiftUI.ink.opacity(0.04) : Color.clear)
-        .help(app.name)
-    }
-
-    private func loadApplications() {
-        let workspace = NSWorkspace.shared
-        let selected = SelectionBubbleAppEntry.selected(preferences.excludedBundleIDs)
-        var choices = Dictionary(uniqueKeysWithValues: selected.map { ($0.id, $0) })
-        for app in workspace.runningApplications where app.activationPolicy == .regular && !app.isTerminated {
-            guard let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
-                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { continue }
-            choices[id] = SelectionBubbleAppEntry(
-                id: id,
-                name: app.localizedName ?? id,
-                icon: app.icon ?? workspace.icon(for: .application)
-            )
-        }
-        applications = SelectionBubbleAppEntry.sorted(Array(choices.values))
-    }
-
-    private func chooseInstalledApps() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.treatsFilePackagesAsDirectories = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.allowsMultipleSelection = true
-        panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
-        panel.prompt = L10n.text("capture.deliver.addApps")
-        let complete: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK else { return }
-            let picked = panel.urls.compactMap(SelectionBubbleAppEntry.at(_:))
-            preferences.exclude(picked.map(\.id))
-            loadApplications()
-        }
-        if let owner = NSApp.keyWindow {
-            panel.beginSheetModal(for: owner, completionHandler: complete)
-        } else {
-            panel.begin(completionHandler: complete)
-        }
-    }
-}
-
-@MainActor
-private struct SelectionBubbleAppEntry: Identifiable {
-    let id: String
-    let name: String
-    let icon: NSImage
-
-    static func selected(_ ids: Set<String>) -> [Self] {
-        let workspace = NSWorkspace.shared
-        return sorted(ids.map { id in
-            workspace.urlForApplication(withBundleIdentifier: id).flatMap(at)
-                ?? Self(id: id, name: id, icon: workspace.icon(for: .application))
-        })
-    }
-
-    static func sorted(_ applications: [Self]) -> [Self] {
-        applications.sorted {
-            let order = $0.name.localizedStandardCompare($1.name)
-            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
-        }
-    }
-
-    static func at(_ url: URL) -> Self? {
-        guard let bundle = Bundle(url: url),
-              let id = bundle.bundleIdentifier,
-              id != Bundle.main.bundleIdentifier,
-              bundle.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool != true,
-              bundle.object(forInfoDictionaryKey: "LSUIElement") as? Bool != true else { return nil }
-        let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
-            ?? url.deletingPathExtension().lastPathComponent
-        return Self(id: id, name: name, icon: NSWorkspace.shared.icon(forFile: url.path))
     }
 }

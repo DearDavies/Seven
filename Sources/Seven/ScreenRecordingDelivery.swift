@@ -24,7 +24,7 @@ enum ScreenRecordingDelivery {
     /// Resolves the save destination non-blockingly and writes off the main actor so the save panel never deadlocks the UI.
     static func save(
         artifact: ScreenRecordingExportArtifact,
-        preferences: ScreenshotSavePreferences = ScreenshotSavePreferences(defaults: .standard),
+        preferences: ScreenshotSavePreferences = .recording(in: .standard),
         presentingWindow: NSWindow? = nil,
         completed: @escaping @MainActor (Result<URL?, Error>) -> Void
     ) {
@@ -100,7 +100,7 @@ enum ScreenRecordingDelivery {
     private static let completionSound = completionSoundURL.map(CaptureSoundPlayer.init(url:))
 
     static func playCompletionSoundIfEnabled(defaults: UserDefaults = .standard) {
-        if ScreenshotCapturePreferences(defaults: defaults).completionSound {
+        if RecordingOutputPreferences.soundEnabled(in: defaults) {
             completionSound?.play()
         }
     }

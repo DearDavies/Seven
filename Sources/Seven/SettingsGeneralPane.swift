@@ -25,6 +25,7 @@ extension SettingsView {
                 }
                 .settingsSmartTarget("AXRow")
                 .onChange(of: menuBarIcon) { _, icon in onMenuBarIconChange(icon) }
+                .disabled(!showsMenuBarIcon)
                 VStack(alignment: .leading, spacing: Design.Space.xs) {
                     SettingsToggleRow(L10n.text("launchAtLogin"), isOn: Binding(
                         get: { launchAtLogin.enabled }, set: { launchAtLogin.setEnabled($0) }
@@ -50,7 +51,7 @@ extension SettingsView {
                 )
             }
             SettingsGroup(L10n.text("permissions")) {
-                SettingsPermissionRow(title: L10n.text("accessibility"), granted: SelectionReader.isAccessibilityTrusted) {
+                SettingsPermissionRow(title: L10n.text("accessibility"), granted: accessibilityTrusted) {
                     PermissionGuide.shared.authorize(.accessibility)
                 }
                 SettingsPermissionRow(title: L10n.text("screenRecording"), granted: screenCaptureTrusted) {

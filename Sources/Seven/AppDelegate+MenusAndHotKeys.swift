@@ -21,37 +21,117 @@ extension AppDelegate {
     }
 
     private func refreshStatusMenu() {
-        @discardableResult func add(_ title:String,_ action:Selector,_ manager:HotKeyManager? = nil)->NSMenuItem {
-            let row=NSMenuItem(title:title,action:action,keyEquivalent:"")
-            row.target=self;row.representedObject=manager
-            StatusMenuShortcut.apply(manager?.isRegistered == true ? manager?.shortcut:nil,to:row)
-            return row
-        }
-        selectionMenuItem=add(L10n.text("translateSelection"),#selector(selectionTranslate),hotKeyManager)
-        screenshotMenuItem=add(L10n.text("translateScreenshot"),#selector(screenshotTranslate),screenshotHotKeyManager)
-        inputMenuItem=add(L10n.text("translateTypedText"),#selector(showPanel),inputHotKeyManager)
-        replacementMenuItem=add(L10n.text("translateAndReplace"),#selector(translateAndReplace),replacementHotKeyManager)
-        let statusMenu = AppStatusMenu.build(
-            translation: [selectionMenuItem, screenshotMenuItem,
-                add(L10n.text("imageTranslation.action"), #selector(captureImageTranslation), imageTranslationHotKeyManager),
-                inputMenuItem, replacementMenuItem, add(L10n.text("history.title"),#selector(showHistory))],
-            screenshots: [add(L10n.text("screenshot"),#selector(captureScreenshot),regionCaptureHotKeyManager),
-                add(L10n.text("scrollingScreenshot"),#selector(captureLongScreenshot),imageEntryShortcuts.scroll),
-                add(L10n.text("screenRecording.title"),#selector(captureScreenRecording),imageEntryShortcuts.record),
-                add(L10n.text("screenshotShelf.title"), #selector(toggleScreenshotShelf), screenshotShelfHotKey),
-                add(L10n.text("openLocalImage"),#selector(openLocalImage),imageEntryShortcuts.file),
-                add(L10n.text("pinFromClipboard"),#selector(pinFromClipboard),clipboardPinHotKeyManager)],
-            ocr: [add("OCR",#selector(captureOCR),ocrShortcuts.standard),
-                add(L10n.text("clipboardOCR"),#selector(clipboardOCR),ocrShortcuts.clipboard),
-                add(L10n.text("openOCRWindow"),#selector(openOCRWindow),ocrShortcuts.openWindow)],
-            settings: add(L10n.text("settings"),#selector(showSettings)), updater: updater, target: self)
-        statusMenu.delegate = self
-        item.menu = statusMenu
+        let menu = NSMenu()
+        menu.delegate = self
+        menuNeedsUpdate(menu)
+        item.menu = menu
     }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let preferences = UserDefaults.standard.string(forKey: StatusMenuPreferences.key)
+            .map(StatusMenuPreferences.init(rawValue:)) ?? .recommended
+        func rows(_ index: Int) -> [NSMenuItem] {
+            StatusCommand.groups[index].commands.compactMap { command in
+                guard preferences.includes(command, shelfEnabled: screenshotShelfPreferences.isEnabled) else { return nil }
+                return menuRow(for: command)
+            }
+        }
+        let settings = NSMenuItem(title: L10n.text("settings"), action: #selector(showSettings), keyEquivalent: "")
+        settings.target = self
+        _ = AppStatusMenu.build(in: menu, translation: rows(0), screenshots: rows(1), ocr: rows(2),
+                                settings: settings, updater: updater, target: self)
+    }
+
+    private func menuRow(for command: StatusCommand) -> NSMenuItem {
+        func row(_ action: Selector?, _ manager: HotKeyManager? = nil) -> NSMenuItem {
+            let entry = NSMenuItem(title: command.title, action: action, keyEquivalent: "")
+            entry.target = self
+            StatusMenuShortcut.apply(manager?.isRegistered == true ? manager?.shortcut : nil, to: entry)
+            return entry
+        }
+        switch command {
+        case .selection:
+            selectionMenuItem = row(#selector(selectionTranslate), hotKeyManager)
+            return selectionMenuItem
+        case .translateScreenshot:
+            screenshotMenuItem = row(#selector(screenshotTranslate), screenshotHotKeyManager)
+            return screenshotMenuItem
+        case .translateImage: return row(#selector(captureImageTranslation), imageTranslationHotKeyManager)
+        case .input:
+            inputMenuItem = row(#selector(showPanel), inputHotKeyManager)
+            return inputMenuItem
+        case .replace:
+            replacementMenuItem = row(#selector(translateAndReplace), replacementHotKeyManager)
+            return replacementMenuItem
+        case .history: return row(#selector(showHistory), historyHotKeyManager)
+        case .capture: return row(#selector(captureScreenshot), regionCaptureHotKeyManager)
+        case .fullScreen: return row(#selector(captureFullScreen), fullCaptureHotKeyManager)
+        case .previousArea: return row(#selector(capturePreviousArea), previousCaptureHotKeyManager)
+        case .scroll: return row(#selector(captureLongScreenshot), imageEntryShortcuts.scroll)
+        case .record:
+            let state = recordingMenuState
+            let entry = row(state.enabled ? #selector(runRecordingMenuAction(_:)) : nil, imageEntryShortcuts.record)
+            entry.title = L10n.text(state.key)
+            entry.representedObject = state.key
+            entry.isEnabled = state.enabled
+            return entry
+        case .pin: return row(#selector(pinFromClipboard), clipboardPinHotKeyManager)
+        case .togglePins: return row(#selector(toggleAllPins), pinVisibilityHotKeyManager)
+        case .closePin:
+            guard let pin = ScreenshotAuxiliaryWindows.focusedPin else { return row(nil) }
+            let entry = row(#selector(closeFocusedPin(_:)))
+            entry.representedObject = ObjectIdentifier(pin)
+            if closePinHotKeyManager.isEnabled {
+                StatusMenuShortcut.apply(closePinHotKeyManager.shortcut, to: entry)
+            }
+            return entry
+        case .closeAllPins:
+            return row(ScreenshotAuxiliaryWindows.hasPins ? #selector(closeAllPinsFromMenu) : nil, closeAllPinsHotKeyManager)
+        case .file: return row(#selector(openLocalImage), imageEntryShortcuts.file)
+        case .clipboard: return row(#selector(openClipboardImage), imageEntryShortcuts.clipboard)
+        case .shelf: return row(#selector(toggleScreenshotShelf))
+        case .ocr: return row(#selector(captureOCR), ocrShortcuts.standard)
+        case .silentOCR: return row(#selector(runSilentOCR), ocrShortcuts.silent)
+        case .clipboardOCR: return row(#selector(clipboardOCR), ocrShortcuts.clipboard)
+        case .fileOCR: return row(#selector(openLocalImageOCR), ocrShortcuts.file)
+        case .ocrWindow: return row(#selector(openOCRWindow), ocrShortcuts.openWindow)
+        }
+    }
+
+    private var recordingMenuState: (key: String, enabled: Bool) {
+        if screenRecordingPreview != nil { return ("menu.preview", false) }
+        guard let recording = screenRecording else { return ("screenRecording.region", canOpenImageEntry) }
+        if recording.isConfirmCardVisible { return ("menu.confirm", false) }
+        switch recording.phase {
+        case .ready: return ("screenRecording.start", true)
+        case .countdown: return ("menu.skipCountdown", true)
+        case .recording: return ("menu.finishCopy", true)
+        case .finishing: return ("screenRecording.finishing", false)
+        }
+    }
+
+    @objc private func runRecordingMenuAction(_ sender: NSMenuItem) {
+        // A countdown can finish while the menu is open. Never turn "start" into "finish".
+        let state = recordingMenuState
+        guard state.enabled, sender.representedObject as? String == state.key else { return }
+        captureScreenRecording()
+    }
+
+    @objc private func closeFocusedPin(_ sender: NSMenuItem) {
+        // Never redirect a pending close to another pin if focus changed during menu tracking.
+        guard let pin = ScreenshotAuxiliaryWindows.focusedPin,
+              sender.representedObject as? ObjectIdentifier == ObjectIdentifier(pin) else { return }
+        pin.close()
+    }
+
+    @objc private func closeAllPinsFromMenu() { ScreenshotAuxiliaryWindows.closeAllPins() }
+    @objc private func toggleAllPins() { ScreenshotAuxiliaryWindows.togglePins() }
+    @objc private func runSilentOCR() { startOCR(.silent) }
 
     internal func setupHotKeys() {
         hotKeyManager.onHotKey = { [weak self] in self?.handleSelectionHotKey() }
         screenshotHotKeyManager.onHotKey = { [weak self] in self?.startScreenshotTranslation() }
+        historyHotKeyManager.onHotKey = { [weak self] in self?.showHistory() }
         imageTranslationHotKeyManager.onHotKey = { [weak self] in self?.captureImageTranslation() }
         replacementHotKeyManager.onHotKey = { [weak self] in self?.translateAndReplace() }
         inputHotKeyManager.onHotKey = { [weak self] in self?.handleInputHotKey() }
@@ -69,12 +149,11 @@ extension AppDelegate {
         ocrShortcuts.file.onHotKey = { [weak self] in self?.openLocalImageOCR() }
         ocrShortcuts.openWindow.onHotKey = { [weak self] in self?.openOCRWindow() }
         for mode in OCRMode.allCases {ocrShortcuts.manager(mode).onHotKey={ [weak self] in self?.startOCR(mode)}}
-        screenshotShelfHotKey.onHotKey = { [weak self] in self?.toggleScreenshotShelf() }
         updateShortcutConflictNames()
-        if screenshotShelfPreferences.isEnabled { screenshotShelfHotKey.start() }
         hotKeyManager.start()
         screenshotHotKeyManager.start()
         imageTranslationHotKeyManager.start()
+        historyHotKeyManager.start()
         inputHotKeyManager.start()
         replacementHotKeyManager.start()
         regionCaptureHotKeyManager.start();fullCaptureHotKeyManager.start();previousCaptureHotKeyManager.start()
@@ -89,11 +168,11 @@ extension AppDelegate {
             (hotKeyManager, .key("translateSelection")),
             (screenshotHotKeyManager, .key("translateScreenshot")),
             (imageTranslationHotKeyManager, .key("imageTranslation.action")),
+            (historyHotKeyManager, .key("history.open")),
             (replacementHotKeyManager, .key("translateAndReplace")),
             (pinVisibilityHotKeyManager, .key("showOrHideAllPins")),
             (clipboardPinHotKeyManager, .key("pinFromClipboard")),
             (regionCaptureHotKeyManager, .key("screenshot")),
-            (screenshotShelfHotKey, .key("screenshotShelf.title")),
             (fullCaptureHotKeyManager, .key("captureFullScreen")),
             (previousCaptureHotKeyManager, .key("capture.previousArea")),
             (closePinHotKeyManager, .key("closePin")),
@@ -103,7 +182,7 @@ extension AppDelegate {
             (ocrShortcuts.clipboard, .key("clipboardOCR")),
             (ocrShortcuts.file, .key("localImageOCR")),
             (imageEntryShortcuts.scroll, .key("scrollingScreenshot")),
-            (imageEntryShortcuts.record, .key("screenRecording.title")),
+            (imageEntryShortcuts.record, .key("screenRecording.region")),
             (imageEntryShortcuts.file, .key("openLocalImage2")),
             (imageEntryShortcuts.clipboard, .key("openClipboardImage"))
         ]
@@ -205,13 +284,6 @@ extension AppDelegate {
     }
     func menuWillOpen(_ menu: NSMenu) {
         screenshotShelfEdgeWatcher.menuIsTracking = true
-        AppStatusMenu.refreshUpdateShortcut(in: menu, updater: updater)
-        menu.items.first { $0.action == #selector(toggleScreenshotShelf) }?.isHidden = !screenshotShelfPreferences.isEnabled
-        for row in menu.items {
-            if let manager=row.representedObject as? HotKeyManager {
-                StatusMenuShortcut.apply(manager.isRegistered ? manager.shortcut:nil,to:row)
-            }
-        }
     }
 
     func menuDidClose(_ menu: NSMenu) {

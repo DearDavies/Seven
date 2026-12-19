@@ -29,6 +29,9 @@ struct KeyboardShortcut: Codable, Equatable, Sendable {
     static let regionCaptureDefault = KeyboardShortcut(
         keyCode: UInt32(kVK_ANSI_S), carbonModifiers: UInt32(controlKey | optionKey), keyLabel: "S"
     )
+    static let screenRecordingDefault = KeyboardShortcut(
+        keyCode: UInt32(kVK_ANSI_R), carbonModifiers: UInt32(controlKey | optionKey), keyLabel: "R"
+    )
     static let ocrCaptureDefault = KeyboardShortcut(
         keyCode: UInt32(kVK_ANSI_O), carbonModifiers: UInt32(controlKey | optionKey), keyLabel: "O"
     )
@@ -139,6 +142,11 @@ private let sevenHotKeyHandler: EventHandlerUPP = { _, event, userData in
 @MainActor
 final class HotKeyManager: ObservableObject {
     static let regionCaptureStorageKey = "regionCaptureHotKey.v1"
+
+    static func openHistory(defaults: UserDefaults? = .standard, scope: Scope = .global) -> HotKeyManager {
+        HotKeyManager(defaults: defaults, storageKey: "history.openHotKey.v1", identifierID: 23,
+                      actionLabel: "打开历史记录", allowsUnset: true, scope: scope)
+    }
 
     static func regionCapture(defaults: UserDefaults? = .standard, scope: Scope = .global) -> HotKeyManager {
         HotKeyManager(defaults: defaults, storageKey: regionCaptureStorageKey, defaultShortcut: .regionCaptureDefault,
