@@ -179,11 +179,13 @@ extension SettingsView {
                     Button(L10n.text("open")) { NSWorkspace.shared.open(updater.releaseNotesURL) }
                 }
                 SettingsToggleRow(L10n.text("about.automaticDownloads"), isOn: $updater.automaticDownloadsEnabled)
-                SettingsButtonRow(L10n.text("about.diagnostics"), explanation: L10n.text("about.diagnosticsDescription")) {
-                    Button(L10n.text("export")) { DiagnosticExportPresenter.export() }
-                }
                 SettingsButtonRow("GitHub") {
                     Link(L10n.text("about.openGitHub"), destination: AppUpdateConfiguration.repositoryURL)
+                }
+            }
+            SettingsGroup {
+                SettingsButtonRow(L10n.text("about.diagnostics"), explanation: L10n.text("about.diagnosticsDescription")) {
+                    Button(L10n.text("export")) { DiagnosticExportPresenter.export() }
                 }
             }
         }
