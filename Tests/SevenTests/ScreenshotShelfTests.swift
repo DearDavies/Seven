@@ -664,50 +664,22 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: deleted.fileSystemPath))
     }
 
-    func testOldFolderPerScreenshotLayoutMovesIntoOneFilePerEntry() async throws {
+    func testOldFolderPerScreenshotLayoutIsRemovedOnLaunchWithoutTouchingCurrentEntries() async throws {
         let root = try directory()
         let legacy = root.appending(path: "Screenshots", directoryHint: .isDirectory)
-        let old = ScreenshotShelfStore(directory: try directory())
-        old.enqueue(try image(), savedFile: URL(filePath: "/tmp/Saved Shot.png"))
-        await old.waitForWrites()
-        let source = try XCTUnwrap(old.entries.first)
-        let id = UUID(), date = Date(timeIntervalSince1970: 1_800_000_000)
-        let folder = legacy.appending(path: id.uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: source.file, to: folder.appending(path: "Image.png"))
-        try FileManager.default.copyItem(at: old.thumbnailURL(for: source), to: folder.appending(path: "Thumbnail.png"))
-        let record: [String: Any] = ["date": date.timeIntervalSinceReferenceDate, "size": [12, 8], "savedPath": "/tmp/Saved Shot.png"]
-        try JSONSerialization.data(withJSONObject: record).write(to: folder.appending(path: "Record.json"))
-        let broken = legacy.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: broken, withIntermediateDirectories: false)
-
         let catalog = root.appending(path: "Shelf", directoryHint: .isDirectory)
-        let thumbnails = root.appending(path: "Thumbnails", directoryHint: .isDirectory)
-        // A move that fails keeps the old folder intact for the next launch.
-        let blocker = catalog.appending(path: ScreenshotShelfStore.fileName(date: date, id: id, extension: "png"))
-        try FileManager.default.createDirectory(at: blocker, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: blocker.appending(path: "Inner"), withIntermediateDirectories: false)
-        let blocked = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy)
-        XCTAssertTrue(blocked.entries.isEmpty)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "Image.png").fileSystemPath))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: broken.fileSystemPath), "A folder missing its files is dropped.")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: blocker.appending(path: "Inner").fileSystemPath),
-                      "A folder is never taken for an entry, even under an entry's name.")
-        try FileManager.default.removeItem(at: blocker)
+        let store = ScreenshotShelfStore(directory: catalog)
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let entry = try XCTUnwrap(store.entries.first)
+        let folder = legacy.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: entry.file, to: folder.appending(path: "Image.png"))
+        try JSONSerialization.data(withJSONObject: ["date": 0, "size": [12, 8]]).write(to: folder.appending(path: "Record.json"))
 
-        let migrated = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy)
-        let entry = try XCTUnwrap(migrated.entries.first)
-        XCTAssertEqual(migrated.entries.count, 1)
-        XCTAssertEqual(entry.id, id)
-        XCTAssertEqual(entry.date, date)
-        XCTAssertEqual(entry.size, CGSize(width: 12, height: 8))
-        XCTAssertEqual(entry.savedFile?.path(percentEncoded: false), "/tmp/Saved Shot.png")
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: catalog.fileSystemPath),
-                       [ScreenshotShelfStore.fileName(date: date, id: id, extension: "png")])
-        XCTAssertEqual(try Data(contentsOf: entry.file), try Data(contentsOf: source.file))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: migrated.thumbnailURL(for: entry).fileSystemPath))
+        let relaunched = ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy)
+        XCTAssertEqual(relaunched.entries, [entry], "Old screenshots are not carried over.")
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.fileSystemPath))
-        XCTAssertEqual(ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy).entries, [entry])
     }
 
     /// A small animated GIF, or arbitrary bytes standing in for an MP4.
@@ -931,49 +903,10 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: entry.file.fileSystemPath))
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: entry.file.fileSystemPath)
         XCTAssertEqual(ScreenshotShelfStore(directory: root).entries, [entry])
-
-        let legacy = try directory().appending(path: "Screenshots", directoryHint: .isDirectory), catalog = try directory()
-        let folder = legacy.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: entry.file, to: folder.appending(path: "Image.png"))
-        let record = folder.appending(path: "Record.json")
-        try JSONSerialization.data(withJSONObject: ["date": 0, "size": [12, 8]]).write(to: record)
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: record.fileSystemPath)
-        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: record.fileSystemPath) }
-        XCTAssertTrue(ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy).entries.isEmpty)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: record.fileSystemPath), "An unreadable old record is retried later.")
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: record.fileSystemPath)
-        XCTAssertEqual(ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy).entries.count, 1)
-    }
-
-    func testClearAlsoRemovesOldFoldersAFailedMigrationLeftBehind() async throws {
-        let source = ScreenshotShelfStore(directory: try directory())
-        source.enqueue(try image())
-        await source.waitForWrites()
-        let image = try XCTUnwrap(source.entries.first).file
-        let root = try directory()
-        let legacy = root.appending(path: "Screenshots", directoryHint: .isDirectory)
-        let catalog = root.appending(path: "Shelf", directoryHint: .isDirectory)
-        let id = UUID(), date = Date(timeIntervalSince1970: 1_800_000_000)
-        let folder = legacy.appending(path: id.uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: image, to: folder.appending(path: "Image.png"))
-        try JSONSerialization.data(withJSONObject: ["date": date.timeIntervalSinceReferenceDate, "size": [12, 8]])
-            .write(to: folder.appending(path: "Record.json"))
-        let blocker = catalog.appending(path: ScreenshotShelfStore.fileName(date: date, id: id, extension: "png"))
-        try FileManager.default.createDirectory(at: blocker.appending(path: "Inner"), withIntermediateDirectories: true)
-
-        let store = ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy)
-        XCTAssertTrue(store.entries.isEmpty)
-        XCTAssertTrue(store.clear())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.fileSystemPath))
-        XCTAssertTrue(ScreenshotShelfStore(directory: catalog, legacyDirectory: legacy).entries.isEmpty,
-                      "A cleared shelf does not bring old screenshots back on the next launch.")
     }
 
     func testClearRemovesEntriesSkippedAsUnreadableAndLeavesFilesTheShelfDidNotName() async throws {
         let root = try directory()
-        let legacy = root.appending(path: "Screenshots", directoryHint: .isDirectory)
         let catalog = root.appending(path: "Shelf", directoryHint: .isDirectory)
         let thumbnails = root.appending(path: "Thumbnails", directoryHint: .isDirectory)
         let writer = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails)
@@ -981,17 +914,17 @@ final class ScreenshotShelfTests: XCTestCase {
         let hidden = try XCTUnwrap(writer.entries.last)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: hidden.file.fileSystemPath)
         addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: hidden.file.fileSystemPath) }
-        let mine = [legacy.appending(path: "Notes.txt"), catalog.appending(path: "Notes.txt"), thumbnails.appending(path: "Notes.txt")]
-        let ownFolder = legacy.appending(path: "Kept", directoryHint: .isDirectory)
+        let mine = [catalog.appending(path: "Notes.txt"), thumbnails.appending(path: "Notes.txt")]
+        let ownFolder = catalog.appending(path: "Kept", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: ownFolder, withIntermediateDirectories: true)
         for url in mine { try Data("kept".utf8).write(to: url) }
 
-        let store = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy)
+        let store = ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails)
         XCTAssertEqual(store.entries.count, 1, "The unreadable entry is skipped for now.")
         XCTAssertTrue(store.clear())
         XCTAssertFalse(FileManager.default.fileExists(atPath: hidden.file.fileSystemPath), "Clearing also removes the skipped entry.")
         for url in mine + [ownFolder] { XCTAssertTrue(FileManager.default.fileExists(atPath: url.fileSystemPath), url.lastPathComponent) }
-        XCTAssertTrue(ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails, legacyDirectory: legacy).entries.isEmpty)
+        XCTAssertTrue(ScreenshotShelfStore(directory: catalog, thumbnails: thumbnails).entries.isEmpty)
     }
 
     func testClearAndLaunchLeaveLookalikeNamesAlone() async throws {

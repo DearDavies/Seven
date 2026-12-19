@@ -146,7 +146,7 @@ final class ScreenshotShelfStore: ObservableObject {
         self.prepare = prepare ?? { try await Self.prepare($0, stage: $1, limit: $2) }
         self.prepareRecording = prepareRecording ?? { try await Self.prepare($0, stage: $1) }
         self.freeBytes = freeBytes
-        migrateLegacyEntries()
+        removeLegacyDirectory()
         load()
     }
 
@@ -375,8 +375,7 @@ final class ScreenshotShelfStore: ObservableObject {
         for entry in entries {
             if !delete(entry.id) { succeeded = false }
         }
-        // Entry files skipped as unreadable at launch, and old folders a failed migration left behind, would otherwise
-        // return on a later launch. Only names the shelf gave are touched.
+        // Entry files skipped as unreadable at launch would otherwise return on a later launch. Only names the shelf gave are touched.
         switch Self.list(directory) {
         case .items(let items):
             for item in items {
@@ -388,21 +387,6 @@ final class ScreenshotShelfStore: ObservableObject {
             }
         case .missing: break
         case .failed: succeeded = false
-        }
-        if let legacyDirectory {
-            switch Self.list(legacyDirectory) {
-            case .items(let folders):
-                for folder in folders {
-                    switch Self.legacyFolder(folder) {
-                    case .yes: if discard(folder) != .removed { succeeded = false }
-                    case .no: break
-                    case .unknown: succeeded = false
-                    }
-                }
-                rmdir(legacyDirectory.fileSystemPath)
-            case .missing: break
-            case .failed: succeeded = false
-            }
         }
         return succeeded
     }
@@ -664,76 +648,11 @@ final class ScreenshotShelfStore: ObservableObject {
         }
     }
 
-    /// Moves each complete folder of the old layout into the single-file catalog, then removes the old folder.
-    /// Runs before loading, so a launch interrupted midway finishes the remaining folders next time.
-    private func migrateLegacyEntries() {
-        let files = FileManager.default
-        guard let legacyDirectory,
-              let folders = try? files.contentsOfDirectory(at: legacyDirectory, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        else { return }
-        try? files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for folder in folders {
-            let name = folder.lastPathComponent
-            if name.hasPrefix(".pending-") || name.hasPrefix(".deleted-") {
-                try? files.removeItem(at: folder)
-                continue
-            }
-            guard Self.legacyFolder(folder) == .yes, let id = UUID(uuidString: name) else { continue }
-            let image = folder.appending(path: "Image.png")
-            let record: Record, metadata: Data
-            switch legacyRecord(in: folder) {
-            case .record(let read):
-                guard let encoded = try? Self.encode(read) else { fallthrough }
-                (record, metadata) = (read, encoded)
-            case .invalid:
-                // The old layout discarded incomplete folders on launch too; a folder whose image already moved ends here.
-                _ = discard(folder)
-                continue
-            case .unreadable:
-                // A folder that cannot be read right now stays for the next launch.
-                continue
-            }
-            let destination = directory.appending(path: Self.fileName(date: record.date, id: id, extension: "png"))
-            do {
-                try Self.setRecord(metadata, on: image)
-                try files.moveItem(at: image, to: destination)
-            } catch {
-                // Left in place, so the next launch tries again.
-                continue
-            }
-            moveThumbnail(folder.appending(path: "Thumbnail.png"), for: id)
-            _ = discard(folder)
-        }
-        // Removes the old folder only once nothing is left in it.
-        rmdir(legacyDirectory.fileSystemPath)
-    }
-
-    /// Reads an old folder's record and checks its image; a read the system refused is told apart from missing or bad data.
-    private func legacyRecord(in folder: URL) -> RecordRead {
-        func read<T>(_ body: () throws -> T) -> T?? {
-            do { return .some(try body()) } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
-                return .some(nil)
-            } catch {
-                return nil
-            }
-        }
-        let metadataURL = folder.appending(path: "Record.json"), image = folder.appending(path: "Image.png")
-        guard let metadataSize = read({ try Self.fileSize(metadataURL) }), let imageBytes = read({ try Self.fileSize(image) })
-        else { return .unreadable }
-        guard let metadataSize, (1...Self.recordByteLimit).contains(metadataSize),
-              let imageBytes, imageBytes > 0, imageBytes < limits.entryBytes else { return .invalid }
-        guard let data = read({ try Data(contentsOf: metadataURL) }) else { return .unreadable }
-        guard let data, let record = try? JSONDecoder().decode(Record.self, from: data),
-              record.size.width > 0, record.size.height > 0 else { return .invalid }
-        return .record(record)
-    }
-
-    /// An old per-screenshot folder: named by its identifier, a real folder and not a link.
-    nonisolated private static func legacyFolder(_ folder: URL) -> Match {
-        let name = folder.lastPathComponent
-        guard let id = UUID(uuidString: name), name == id.uuidString else { return .no }
-        guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return .unknown }
-        return values.isDirectory == true && values.isSymbolicLink != true ? .yes : .no
+    /// Builds before the single-file layout kept one folder per screenshot. Those entries are not carried over: the shelf
+    /// holds output that was already copied, saved or pinned, so the old folder is removed whole on launch.
+    private func removeLegacyDirectory() {
+        guard let legacyDirectory else { return }
+        try? FileManager.default.removeItem(at: legacyDirectory)
     }
 
     private enum Listing {
