@@ -3,10 +3,8 @@
 "about.automaticDownloads" = "自动下载并安装";
 "about.checkForUpdates" = "检查";
 "about.checkingForUpdates" = "检查更新中…";
-"about.crashReports" = "发送匿名崩溃信息";
-"about.crashReportsDescription" = "用于排查崩溃并统计版本稳定性（含伪匿名安装标识），不包含原文、译文、截图、OCR 内容或密钥。";
-"about.crashReportsDevelopmentUnavailable" = "开发版本不会发送崩溃信息。";
-"about.crashReportsUnconfigured" = "此版本未配置崩溃收集服务。";
+"about.diagnostics" = "诊断信息";
+"about.diagnosticsDescription" = "生成包含版本、系统信息、近期运行日志和崩溃摘要的压缩包。Seven 不会自动发送，由你确认后手动分享。";
 "about.developmentUpdatesUnavailable" = "开发版本不支持自动更新或手动检查。";
 "about.updatesUnconfigured" = "此版本尚未配置更新源。";
 "about.updateAvailable" = "发现新版本";
@@ -174,7 +172,11 @@
 "detectingLanguage" = "正在识别语言…";
 "detectionMethod" = "识别方式";
 "developmentBuild" = "开发版";
-"diagnostics" = "诊断";
+"crashPrompt.dismiss" = "不用了";
+"crashPrompt.message" = "导出诊断信息发给开发者，可以帮助修复问题。诊断信息不会自动发送。";
+"crashPrompt.title" = "Seven 上次意外退出";
+"diagnostics.archiveName" = "Seven-诊断-%@";
+"diagnostics.exportFailed" = "无法导出诊断信息";
 "dictionary.ukLabel" = "英";
 "dictionary.usLabel" = "美";
 "dictionaryContent" = "词典内容";

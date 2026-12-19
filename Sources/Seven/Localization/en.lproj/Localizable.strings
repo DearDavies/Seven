@@ -3,10 +3,8 @@
 "about.automaticDownloads" = "Automatically Download and Install";
 "about.checkForUpdates" = "Check for Updates";
 "about.checkingForUpdates" = "Checking for Updates…";
-"about.crashReports" = "Send Anonymous Crash Reports";
-"about.crashReportsDescription" = "Sends anonymous crash reports and release stability sessions (using a pseudonymous installation ID). Never includes text, translations, screenshots, OCR results, or API keys.";
-"about.crashReportsDevelopmentUnavailable" = "Crash reporting is disabled in development builds.";
-"about.crashReportsUnconfigured" = "Crash reporting is not configured for this build.";
+"about.diagnostics" = "Diagnostics";
+"about.diagnosticsDescription" = "Creates a ZIP with the version, system information, recent activity log and crash summaries. Seven never sends it; share it yourself if you choose.";
 "about.developmentUpdatesUnavailable" = "Update checks and automatic updates are unavailable in development builds.";
 "about.updatesUnconfigured" = "Updates are not configured for this build.";
 "about.updateAvailable" = "Update Available";
@@ -174,7 +172,11 @@
 "detectingLanguage" = "Detecting Language…";
 "detectionMethod" = "Detection Method";
 "developmentBuild" = "Development Build";
-"diagnostics" = "Diagnostics";
+"crashPrompt.dismiss" = "Not Now";
+"crashPrompt.message" = "Export diagnostics and send them to the developer to help fix the problem. Nothing is sent automatically.";
+"crashPrompt.title" = "Seven Quit Unexpectedly Last Time";
+"diagnostics.archiveName" = "Seven-Diagnostics-%@";
+"diagnostics.exportFailed" = "Couldn’t Export Diagnostics";
 "dictionary.ukLabel" = "UK";
 "dictionary.usLabel" = "US";
 "dictionaryContent" = "Dictionary Content";

@@ -32,7 +32,6 @@ extension AppDelegate {
         catch { showImageImportError(error as? ImageImportError ?? .unreadable) }
     }
     private func presentImportedImage(_ image: NSImage, forOCR: Bool, fromLocalFile: Bool) {
-        crashAnalytics.recordCoreFeatureUsage()
         inputReplacement.cancel(); cancelSelectionWork(); cancelScreenshotWork()
         if forOCR { showScreenshotOCR(image); return }
         if fromLocalFile { ocrWindowController?.hideIfUnpinned() }

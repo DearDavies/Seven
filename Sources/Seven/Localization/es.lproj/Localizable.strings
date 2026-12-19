@@ -3,10 +3,8 @@
 "about.automaticDownloads" = "Descargar e instalar automáticamente";
 "about.checkForUpdates" = "Buscar actualizaciones";
 "about.checkingForUpdates" = "Buscando actualizaciones…";
-"about.crashReports" = "Enviar informes anónimos de fallos";
-"about.crashReportsDescription" = "Envía informes anónimos de fallos y sesiones de estabilidad de versión (con un identificador de instalación seudónimo). Nunca incluye texto, traducciones, capturas, resultados de OCR ni claves API.";
-"about.crashReportsDevelopmentUnavailable" = "Los informes de fallos están desactivados en compilaciones de desarrollo.";
-"about.crashReportsUnconfigured" = "Los informes de fallos no están configurados en esta compilación.";
+"about.diagnostics" = "Diagnóstico";
+"about.diagnosticsDescription" = "Crea un ZIP con la versión, la información del sistema, el registro de actividad reciente y resúmenes de fallos. Seven nunca lo envía; compártelo tú si quieres.";
 "about.developmentUpdatesUnavailable" = "Las compilaciones de desarrollo no permiten buscar actualizaciones ni actualizarse automáticamente.";
 "about.updatesUnconfigured" = "Esta compilación no tiene configurada una fuente de actualizaciones.";
 "about.updateAvailable" = "Nueva versión";
@@ -174,7 +172,11 @@
 "detectingLanguage" = "Detectando el idioma…";
 "detectionMethod" = "Método de detección";
 "developmentBuild" = "Compilación de desarrollo";
-"diagnostics" = "Diagnóstico";
+"crashPrompt.dismiss" = "Ahora no";
+"crashPrompt.message" = "Exporta el diagnóstico y envíalo al desarrollador para ayudar a corregir el problema. No se envía nada automáticamente.";
+"crashPrompt.title" = "Seven se cerró inesperadamente la última vez";
+"diagnostics.archiveName" = "Seven-Diagnostico-%@";
+"diagnostics.exportFailed" = "No se pudo exportar el diagnóstico";
 "dictionary.ukLabel" = "GB";
 "dictionary.usLabel" = "EE. UU.";
 "dictionaryContent" = "Contenido del diccionario";

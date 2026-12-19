@@ -193,12 +193,6 @@ if [[ "$configuration" != release || -n "$variant" || "$release_signing" == fals
   # Even if the source includes the production public key, dev and locally signed builds must not be replaced by release updates.
   plutil -remove SUFeedURL "$app/Contents/Info.plist"
   plutil -remove SUPublicEDKey "$app/Contents/Info.plist"
-  /usr/libexec/PlistBuddy -c "Delete :SevenSentryDSN" "$app/Contents/Info.plist" 2>/dev/null || true
-elif [[ -n "${SEVEN_SENTRY_DSN:-}" ]]; then
-  /usr/libexec/PlistBuddy -c "Delete :SevenSentryDSN" "$app/Contents/Info.plist" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c "Add :SevenSentryDSN string $SEVEN_SENTRY_DSN" "$app/Contents/Info.plist"
-else
-  /usr/libexec/PlistBuddy -c "Delete :SevenSentryDSN" "$app/Contents/Info.plist" 2>/dev/null || true
 fi
 if [[ -n "$variant" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_identifier" "$app/Contents/Info.plist"
@@ -218,9 +212,6 @@ mkdir -p "$licenses"
 cp "$project_dir/.build/checkouts/swift-markdown/LICENSE.txt" "$licenses/swift-markdown-LICENSE.txt"
 cp "$project_dir/.build/checkouts/swift-markdown/NOTICE.txt" "$licenses/swift-markdown-NOTICE.txt"
 cp "$project_dir/.build/checkouts/swift-cmark/COPYING" "$licenses/swift-cmark-COPYING.txt"
-if [[ -f "$project_dir/.build/checkouts/sentry-cocoa/LICENSE.md" ]]; then
-  cp "$project_dir/.build/checkouts/sentry-cocoa/LICENSE.md" "$licenses/sentry-cocoa-LICENSE.md"
-fi
 # (N) allows a file pattern to match nothing without zsh raising "no matches found"; treat only a zero total as an error.
 brand_icons=("$project_dir/Resources/BrandIcons/"*.(png|svg)(N))
 if (( ${#brand_icons} == 0 )); then

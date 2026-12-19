@@ -3,10 +3,8 @@
 "about.automaticDownloads" = "自動下載並安裝";
 "about.checkForUpdates" = "檢查";
 "about.checkingForUpdates" = "正在檢查更新…";
-"about.crashReports" = "傳送匿名當機資訊";
-"about.crashReportsDescription" = "用於排查當機並統計版本穩定性（含偽匿名安裝識別碼），不包含原文、譯文、截圖、OCR 內容或金鑰。";
-"about.crashReportsDevelopmentUnavailable" = "開發版本不會傳送當機資訊。";
-"about.crashReportsUnconfigured" = "此版本未設定當機收集服務。";
+"about.diagnostics" = "診斷資訊";
+"about.diagnosticsDescription" = "產生包含版本、系統資訊、近期執行記錄和當機摘要的壓縮檔。Seven 不會自動傳送，由你確認後手動分享。";
 "about.developmentUpdatesUnavailable" = "開發版本不支援自動更新或手動檢查。";
 "about.updatesUnconfigured" = "此版本尚未設定更新來源。";
 "about.updateAvailable" = "發現新版本";
@@ -174,7 +172,11 @@
 "detectingLanguage" = "正在辨識語言…";
 "detectionMethod" = "辨識方式";
 "developmentBuild" = "開發版";
-"diagnostics" = "診斷";
+"crashPrompt.dismiss" = "不用了";
+"crashPrompt.message" = "匯出診斷資訊並傳給開發者，有助於修正問題。診斷資訊不會自動傳送。";
+"crashPrompt.title" = "Seven 上次意外結束";
+"diagnostics.archiveName" = "Seven-診斷-%@";
+"diagnostics.exportFailed" = "無法匯出診斷資訊";
 "dictionary.ukLabel" = "英";
 "dictionary.usLabel" = "美";
 "dictionaryContent" = "詞典內容";

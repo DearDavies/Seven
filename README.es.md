@@ -170,10 +170,10 @@ Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y r
 
 ## Privacidad
 
-- **Diagnósticos anónimos opcionales de fallos y estabilidad** — Las compilaciones oficiales configuradas con Sentry envían por defecto informes anónimos de fallos y sesiones de estabilidad de versión mediante un identificador de instalación seudónimo (excluyendo texto, traducciones, contenido del portapapeles o de OCR, capturas, títulos de ventanas, claves API y rutas con nombres de usuario locales). Puedes desactivarlo en cualquier momento en **Ajustes → Acerca de**, lo que detiene de inmediato el envío y borra la caché local pendiente. Las compilaciones de desarrollo y las compiladas sin DSN no envían nada.
+- **Sin envío automático de fallos** — Seven no incluye ningún servicio de informes de fallos. Si algo va mal, exporta un ZIP de diagnóstico desde **Ajustes → Acerca de** (versión e información del sistema, registro de actividad reciente y resúmenes de fallos) y decide tú si enviarlo. La exportación excluye texto, traducciones, contenido del portapapeles o de OCR, capturas, títulos de ventanas, claves API y rutas con tu nombre de usuario; los hosts de servicios que añadiste tú aparecen como `custom`. Si Seven se cierra inesperadamente, el siguiente arranque ofrece la exportación una vez.
 - **Credenciales en tu Mac** — Las claves API se guardan por instancia de servicio en un archivo local (permisos `0700` en directorio y `0600` en archivo) y se excluyen de exportaciones y registros.
 - **OCR local y envíos opcionales** — El reconocimiento inicial y el OCR silencioso siempre se ejecutan en local con Apple Vision; la imagen actual solo se envía a un endpoint remoto cuando seleccionas un servicio de OCR visual con IA o vuelves a ejecutarlo. La traducción en línea envía el texto únicamente al proveedor elegido. Si la detección local de idioma no es concluyente, el detector en línea seleccionado (Youdao por defecto) puede recibir hasta 500 caracteres de la entrada; puedes cambiar a detección solo local en Ajustes. La síntesis de voz usa Youdao por defecto y solo solicita audio cuando inicias la reproducción.
-- **Diagnósticos técnicos** — El panel de diagnóstico está oculto en las versiones oficiales. Los registros de desarrollo solo guardan eventos y métricas técnicas como tiempos y dimensiones, excluyendo textos del usuario, portapapeles, OCR, imágenes, títulos de ventanas y credenciales.
+- **Diagnósticos técnicos** — El registro de actividad local solo guarda eventos y métricas técnicas como tiempos y dimensiones, excluyendo textos del usuario, portapapeles, OCR, imágenes, títulos de ventanas y credenciales, y solo sale de tu Mac cuando exportas el diagnóstico.
 
 ## Compilar desde el código fuente
 
@@ -212,4 +212,4 @@ Enlace de la comunidad: [LINUX DO](https://linux.do/).
 
 ## Licencia y comentarios
 
-Seven es código abierto bajo la [Licencia MIT](LICENSE). Reporta errores o sugiere mejoras en [GitHub Issues](https://github.com/crismakes/Seven/issues), comparte prompts de IA y preguntas en [Discussions](https://github.com/crismakes/Seven/discussions), o consulta [SECURITY.md](SECURITY.md) para reportes privados de seguridad.
+Seven es código abierto bajo la [Licencia MIT](LICENSE). Reporta errores (adjuntar el diagnóstico exportado desde **Ajustes → Acerca de** ayuda) o sugiere mejoras en [GitHub Issues](https://github.com/crismakes/Seven/issues), comparte prompts de IA y preguntas en [Discussions](https://github.com/crismakes/Seven/discussions), o consulta [SECURITY.md](SECURITY.md) para reportes privados de seguridad.

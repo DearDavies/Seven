@@ -108,7 +108,6 @@ final class TranslationModel: ObservableObject {
     var onOpenSettings: (() -> Void)?
     var onOpenHistory: (() -> Void)?
     var onStartScreenshot: (() -> Void)?
-    var onUsage: (() -> Void)?
 
     init(service: TranslationServing = CompatibleTranslationService(),
          dictionaryService: DictionaryServing = ECDictionaryService(),

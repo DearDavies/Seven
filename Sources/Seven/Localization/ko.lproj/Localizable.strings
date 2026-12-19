@@ -3,10 +3,8 @@
 "about.automaticDownloads" = "자동으로 다운로드 및 설치";
 "about.checkForUpdates" = "업데이트 확인";
 "about.checkingForUpdates" = "업데이트 확인 중…";
-"about.crashReports" = "익명 충돌 정보 보내기";
-"about.crashReportsDescription" = "충돌 원인 파악과 버전 안정성 집계(가명 설치 ID 사용)에만 사용됩니다. 원문, 번역, 스크린샷, OCR 결과 및 API 키는 포함되지 않습니다.";
-"about.crashReportsDevelopmentUnavailable" = "개발 빌드에서는 충돌 정보를 보내지 않습니다.";
-"about.crashReportsUnconfigured" = "이 빌드에는 충돌 수집이 설정되어 있지 않습니다.";
+"about.diagnostics" = "진단 정보";
+"about.diagnosticsDescription" = "버전, 시스템 정보, 최근 동작 로그와 충돌 요약을 담은 ZIP 파일을 만듭니다. Seven은 자동으로 보내지 않으며, 공유 여부는 직접 결정합니다.";
 "about.developmentUpdatesUnavailable" = "개발 빌드에서는 업데이트 확인과 자동 업데이트를 사용할 수 없습니다.";
 "about.updatesUnconfigured" = "이 빌드에는 업데이트 소스가 설정되어 있지 않습니다.";
 "about.updateAvailable" = "새 버전 발견";
@@ -174,7 +172,11 @@
 "detectingLanguage" = "언어 감지 중…";
 "detectionMethod" = "감지 방식";
 "developmentBuild" = "개발 빌드";
-"diagnostics" = "진단";
+"crashPrompt.dismiss" = "나중에";
+"crashPrompt.message" = "진단 정보를 내보내 개발자에게 보내면 문제 해결에 도움이 됩니다. 자동으로 전송되지 않습니다.";
+"crashPrompt.title" = "Seven이 지난번에 예기치 않게 종료되었습니다";
+"diagnostics.archiveName" = "Seven-진단-%@";
+"diagnostics.exportFailed" = "진단 정보를 내보낼 수 없습니다";
 "dictionary.ukLabel" = "영국";
 "dictionary.usLabel" = "미국";
 "dictionaryContent" = "사전 표시 내용";
