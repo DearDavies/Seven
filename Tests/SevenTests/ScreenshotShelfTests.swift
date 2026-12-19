@@ -403,7 +403,8 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(surface.countLabel.stringValue, "1/20", "Recordings are limited by size, not counted against screenshots.")
         XCTAssertEqual(panel.contextMenu(for: clip.id).items.map(\.tag),
                        ScreenshotShelfPanel.Action.recordingMenuActions.map(\.rawValue))
-        XCTAssertEqual(ScreenshotShelfCard.mediaTag(for: clip.kind), "GIF 00:12")
+        XCTAssertEqual(ScreenshotShelfCard.mediaTag(for: clip.kind), "GIF")
+        XCTAssertEqual(ScreenshotShelfCard.duration(for: clip.kind), "00:12")
 
         panel.handleClick(on: clip.id, modifiers: [])
         XCTAssertEqual(copiedFiles, [clip.id])

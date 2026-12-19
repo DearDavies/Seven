@@ -7,11 +7,18 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     var tile: ScreenshotShelfTile? { view as? ScreenshotShelfTile }
     private var url: URL?
     private var mediaTag: String?
+    private var duration: String?
 
-    /// Format and length, such as "MP4 0:12"; the format name reads the same in every language.
+    /// The format alone, such as "MP4"; the format name reads the same in every language. Screenshots carry no tag.
     static func mediaTag(for kind: ScreenshotShelfStore.Kind) -> String? {
-        guard case .recording(let format, let seconds) = kind else { return nil }
-        return "\(format.rawValue.uppercased()) \(ScreenRecordingFormatting.previewDurationText(seconds: seconds))"
+        guard case .recording(let format, _) = kind else { return nil }
+        return format.rawValue.uppercased()
+    }
+
+    /// The length, which VoiceOver still reads even though the card no longer shows it.
+    static func duration(for kind: ScreenshotShelfStore.Kind) -> String? {
+        guard case .recording(_, let seconds) = kind else { return nil }
+        return ScreenRecordingFormatting.previewDurationText(seconds: seconds)
     }
 
     override func loadView() {
@@ -31,6 +38,7 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     func configure(url: URL, entry: ScreenshotShelfStore.Entry, copied: Bool, selectionOrder: Int?) {
         self.url = url
         mediaTag = Self.mediaTag(for: entry.kind)
+        duration = Self.duration(for: entry.kind)
         tile?.refreshLanguage()
         tile?.mediaTagText = mediaTag
         tile?.offersImageActions = !entry.isRecording
@@ -44,10 +52,10 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     func showDimensions(_ size: CGSize?, date: Date) {
         let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
         let pixels = size.map { "\(Int($0.width))×\(Int($0.height))" }
-        let spoken = [mediaTag, time, pixels].compactMap { $0 }.joined(separator: ", ")
+        let spoken = [mediaTag, duration, time, pixels].compactMap { $0 }.joined(separator: ", ")
         tile?.setAccessibilityLabel(spoken)
         let age = date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
-        tile?.setCaption(time: age, size: pixels)
+        tile?.setCaption(time: age, size: duration ?? pixels)
     }
 
     /// False when the cached thumbnail is missing, so the caller can draw it again.
