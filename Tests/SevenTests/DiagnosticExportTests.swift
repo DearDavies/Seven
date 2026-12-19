@@ -140,6 +140,8 @@ final class DiagnosticExportTests: XCTestCase {
             "2026-12-19T02:00:02Z [WARN] selection_read_failed",
             "2026-12-19T02:00:05Z [INFO] app_launched version=0.21.0 build=87"
         ])
+        XCTAssertNotNil(DiagnosticEnvironment.systemVersion().wholeMatch(of: #/\d+\.\d+\.\d+ \([0-9A-Za-z]+\)/#),
+                        "the system version must not follow the interface language")
         XCTAssertTrue(DiagnosticLogExport.builtInHosts.isSuperset(of: ["api.deepseek.com", "translate.google.com", "system"]))
     }
 

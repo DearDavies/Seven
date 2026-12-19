@@ -97,7 +97,7 @@ struct DiagnosticEnvironment: Sendable {
             appVersion: info["CFBundleShortVersionString"] as? String ?? "development",
             build: info["CFBundleVersion"] as? String ?? "development",
             bundleID: Bundle.main.bundleIdentifier ?? "none",
-            macOS: ProcessInfo.processInfo.operatingSystemVersionString,
+            macOS: systemVersion(),
             architecture: architecture,
             screenRecording: CGPreflightScreenCaptureAccess(),
             accessibility: AXIsProcessTrusted(),
@@ -109,6 +109,17 @@ struct DiagnosticEnvironment: Sendable {
             translationServices: (SettingsStore().serviceInstances ?? []).filter(\.enabled).map(\.provider.rawValue),
             ocrServices: OCRAIServiceStore.shared.services.filter(\.enabled).map(\.provider.rawValue)
         )
+    }
+
+    /// `operatingSystemVersionString` follows the interface language, so build the version from numbers and the kernel's build string.
+    static func systemVersion() -> String {
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        var size = 0
+        sysctlbyname("kern.osversion", nil, &size, nil, 0)
+        var build = [CChar](repeating: 0, count: max(size, 1))
+        let hasBuild = size > 0 && sysctlbyname("kern.osversion", &build, &size, nil, 0) == 0
+        let number = "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
+        return hasBuild ? "\(number) (\(String(cString: build)))" : number
     }
 
     func summary(crashes: CrashReportCollection, generated: Date) -> String {
