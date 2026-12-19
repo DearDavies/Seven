@@ -75,18 +75,6 @@ extension AppDelegate {
             entry.representedObject = state.key
             entry.isEnabled = state.enabled
             return entry
-        case .pin: return row(#selector(pinFromClipboard), clipboardPinHotKeyManager)
-        case .togglePins: return row(#selector(toggleAllPins), pinVisibilityHotKeyManager)
-        case .closePin:
-            guard let pin = ScreenshotAuxiliaryWindows.focusedPin else { return row(nil) }
-            let entry = row(#selector(closeFocusedPin(_:)))
-            entry.representedObject = ObjectIdentifier(pin)
-            if closePinHotKeyManager.isEnabled {
-                StatusMenuShortcut.apply(closePinHotKeyManager.shortcut, to: entry)
-            }
-            return entry
-        case .closeAllPins:
-            return row(ScreenshotAuxiliaryWindows.hasPins ? #selector(closeAllPinsFromMenu) : nil, closeAllPinsHotKeyManager)
         case .file: return row(#selector(openLocalImage), imageEntryShortcuts.file)
         case .clipboard: return row(#selector(openClipboardImage), imageEntryShortcuts.clipboard)
         case .shelf: return row(#selector(toggleScreenshotShelf))
@@ -117,15 +105,6 @@ extension AppDelegate {
         captureScreenRecording()
     }
 
-    @objc private func closeFocusedPin(_ sender: NSMenuItem) {
-        // Never redirect a pending close to another pin if focus changed during menu tracking.
-        guard let pin = ScreenshotAuxiliaryWindows.focusedPin,
-              sender.representedObject as? ObjectIdentifier == ObjectIdentifier(pin) else { return }
-        pin.close()
-    }
-
-    @objc private func closeAllPinsFromMenu() { ScreenshotAuxiliaryWindows.closeAllPins() }
-    @objc private func toggleAllPins() { ScreenshotAuxiliaryWindows.togglePins() }
     @objc private func runSilentOCR() { startOCR(.silent) }
 
     internal func setupHotKeys() {

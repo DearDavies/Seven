@@ -66,16 +66,16 @@ import XCTest
 
     func testMenuChoicesAcrossPanesSurviveIndependentChanges() {
         var choices = StatusMenuPreferences(rawValue: "")
-        let selected: Set<StatusCommand> = [.input, .fullScreen, .record, .closePin, .silentOCR, .shelf]
+        let selected: Set<StatusCommand> = [.input, .fullScreen, .record, .previousArea, .silentOCR, .shelf]
         for command in selected {
             choices[command] = true
             choices = StatusMenuPreferences(rawValue: choices.rawValue)
         }
-        choices[.closeAllPins] = true
-        choices[.closePin] = false
+        choices[.clipboard] = true
+        choices[.previousArea] = false
         let restored = StatusMenuPreferences(rawValue: choices.rawValue)
         let visible = Set(StatusCommand.allCases.filter { restored.includes($0, shelfEnabled: true) })
-        XCTAssertEqual(visible, selected.subtracting([.closePin]).union([.closeAllPins]))
+        XCTAssertEqual(visible, selected.subtracting([.previousArea]).union([.clipboard]))
     }
 
     func testMenuMigrationPreservesUserEditsAndTemporaryShelfHiding() throws {

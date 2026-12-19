@@ -254,10 +254,6 @@ extension AppDelegate {
         pins.forEach { $0.refreshInterfaceLanguage() }
     }
 
-    static var focusedPin: ScreenshotPinWindowController? {
-        pins.first { $0.window?.isKeyWindow == true && $0.window?.isVisible == true }
-    }
-    static var hasPins: Bool { !pins.isEmpty }
     static func closeAllPins() { for controller in pins { controller.close() } }
     static func togglePins() {
         let current = pins

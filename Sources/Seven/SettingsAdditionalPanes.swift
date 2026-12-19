@@ -141,20 +141,15 @@ extension SettingsView {
     var pinPane: some View {
         SettingsForm {
             SettingsGroup(L10n.text("keyboardShortcuts")) {
-                ShortcutColumnTitles()
-                SettingsShortcutRow(title: StatusCommand.closePin.title, manager: closePinHotKeyManager,
-                                    allManagers: allHotKeyManagers, isRecording: $recordingClosePinShortcut,
-                                    menuVisibility: $menuChoices[.closePin])
-                SettingsShortcutRow(title: StatusCommand.closeAllPins.title, manager: closeAllPinsHotKeyManager,
-                                    allManagers: allHotKeyManagers, isRecording: $recordingCloseAllPinsShortcut,
-                                    menuVisibility: $menuChoices[.closeAllPins])
-                SettingsShortcutRow(title: StatusCommand.togglePins.title, manager: pinVisibilityHotKeyManager,
-                                    allManagers: allHotKeyManagers, isRecording: $recordingPinVisibilityShortcut,
-                                    menuVisibility: $menuChoices[.togglePins])
-                SettingsShortcutRow(title: StatusCommand.pin.title, manager: clipboardPinHotKeyManager,
+                SettingsShortcutRow(title: L10n.text("closePin"), manager: closePinHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingClosePinShortcut)
+                SettingsShortcutRow(title: L10n.text("closeAllPins"), manager: closeAllPinsHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingCloseAllPinsShortcut)
+                SettingsShortcutRow(title: L10n.text("showOrHideAllPins"), manager: pinVisibilityHotKeyManager,
+                                    allManagers: allHotKeyManagers, isRecording: $recordingPinVisibilityShortcut)
+                SettingsShortcutRow(title: L10n.text("pinFromClipboard"), manager: clipboardPinHotKeyManager,
                                     allManagers: allHotKeyManagers, isRecording: $recordingClipboardPinShortcut,
-                                    explanation: L10n.text("supportsImagesAndTextImagesTakePriority"),
-                                    menuVisibility: $menuChoices[.pin])
+                                    explanation: L10n.text("supportsImagesAndTextImagesTakePriority"))
             }
             SettingsGroup(L10n.text("capture.actionsAndDisplay")) {
                 SettingsPickerRow(L10n.text("zoom"), selection: $pinZoomWheel) {

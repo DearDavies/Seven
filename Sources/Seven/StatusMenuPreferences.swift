@@ -3,12 +3,12 @@ import Foundation
 /// Persist stable action identifiers. The settings page and the native menu use the same groups.
 enum StatusCommand: String, CaseIterable {
     case selection, translateScreenshot, translateImage, input, replace, history
-    case capture, fullScreen, previousArea, scroll, record, pin, togglePins, closePin, closeAllPins, file, clipboard, shelf
+    case capture, fullScreen, previousArea, scroll, record, file, clipboard, shelf
     case ocr, silentOCR, clipboardOCR, fileOCR, ocrWindow
 
     static let groups: [(title: String, commands: [StatusCommand])] = [
         ("translationGroup", [.selection, .translateScreenshot, .translateImage, .input, .replace, .history]),
-        ("settings.group.captureAndRecording", [.capture, .fullScreen, .previousArea, .scroll, .record, .pin, .togglePins, .closePin, .closeAllPins, .file, .clipboard, .shelf]),
+        ("settings.group.captureAndRecording", [.capture, .fullScreen, .previousArea, .scroll, .record, .file, .clipboard, .shelf]),
         ("menu.ocr", [.ocr, .silentOCR, .clipboardOCR, .fileOCR, .ocrWindow])
     ]
 
@@ -25,10 +25,6 @@ enum StatusCommand: String, CaseIterable {
         case .previousArea: "capture.previousArea"
         case .scroll: "scrollingScreenshot"
         case .record: "screenRecording.region"
-        case .pin: "pinFromClipboard"
-        case .togglePins: "showOrHideAllPins"
-        case .closePin: "closePin"
-        case .closeAllPins: "closeAllPins"
         case .file: "openLocalImage"
         case .clipboard: "openClipboardImage"
         case .shelf: "screenshotShelf.title"
