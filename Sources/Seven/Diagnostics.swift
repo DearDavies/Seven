@@ -28,11 +28,26 @@ final class FileDiagnosticLogger: DiagnosticLogging, @unchecked Sendable {
     private let maximumBytes = 512 * 1_024
 
     init(directory: URL? = nil) {
-        let root = directory ?? FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first!.appending(path: "Seven", directoryHint: .isDirectory)
+        // Development variants keep their own log so an exported release log never mixes in their events.
+        let root = directory ?? AppDataPaths.directory(variant: AppDataPaths.variant(bundleIdentifier: Bundle.main.bundleIdentifier))
         fileURL = root.appending(path: "diagnostics.log", directoryHint: .checkFileSystem)
+    }
+
+    private var previousFileURL: URL {
+        fileURL.deletingLastPathComponent().appending(path: "diagnostics.previous.log", directoryHint: .checkFileSystem)
+    }
+
+    /// The rotated log first, then the current one, so exported lines stay in time order.
+    /// Both files are read on the logging queue so a rotation cannot happen between the two reads.
+    func exportText() async -> String {
+        await withCheckedContinuation { continuation in
+            queue.async { [previousFileURL, fileURL] in
+                let text = [previousFileURL, fileURL]
+                    .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+                    .joined(separator: "\n")
+                continuation.resume(returning: text)
+            }
+        }
     }
 
     func record(_ level: DiagnosticLevel, _ event: String, metadata: [String: String] = [:]) async {

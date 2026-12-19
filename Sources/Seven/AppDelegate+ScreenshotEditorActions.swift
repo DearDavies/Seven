@@ -90,7 +90,6 @@ extension AppDelegate {
     }
 
     func startScrollCapture(in rect: CGRect, deliveryTargets: [ScreenshotDeliveryTarget]) {
-        crashAnalytics.recordCoreFeatureUsage()
         hideScreenshotShelf()
         let activeID = UUID()
         let controller = ScreenshotScrollWindowController(rect: rect, sessionID: activeID) { [weak self] image in
@@ -126,7 +125,6 @@ extension AppDelegate {
     }
 
     func startScreenRecording(in rect: CGRect, deliveryTargets: [ScreenshotDeliveryTarget]) {
-        crashAnalytics.recordCoreFeatureUsage()
         hideScreenshotShelf()
         screenshotShelfEdgeWatcher.pauseWhileBusy()
         let activeID = UUID()
@@ -183,7 +181,6 @@ extension AppDelegate {
         }
     }
     func showScreenshotOCR(_ image: NSImage, level: NSWindow.Level? = nil) {
-        crashAnalytics.recordCoreFeatureUsage()
         let controller = ScreenshotOCRWindowController(image: image, contentFontSize: .shared)
         presentOCR(controller,level:level)
     }

@@ -20,7 +20,7 @@ case "${1:-}" in
     ;;
   -h|--help)
     print "用法：./Tools/release.sh [--dmg]"
-    print "需要可用的 Developer ID Application 证书、SEVEN_NOTARY_PROFILE、Sparkle 签名密钥，以及已配置的 sentry-cli。"
+    print "需要可用的 Developer ID Application 证书、SEVEN_NOTARY_PROFILE 与 Sparkle 签名密钥。"
     exit 0
     ;;
   *) fail "用法：./Tools/release.sh [--dmg]" ;;
@@ -37,18 +37,6 @@ identity_record="$(find_signing_identity "${SEVEN_SIGN_IDENTITY:-}" true)"
 [[ -n "$identity_record" ]] || fail "缺少可用的 Developer ID Application 签名身份。请安装证书与私钥，或检查 SEVEN_SIGN_IDENTITY。"
 IFS=$'\t' read -r signing_identity _ <<< "$identity_record"
 [[ -n "${SEVEN_NOTARY_PROFILE:-}" ]] || fail "缺少 SEVEN_NOTARY_PROFILE。请先运行 xcrun notarytool store-credentials 并设置钥匙串配置名。"
-# Every release uploads its dSYM to Sentry, so check sentry-cli before the long build and notarization steps.
-command -v sentry-cli >/dev/null 2>&1 ||
-  fail "缺少 sentry-cli。发版必须上传 dSYM 到 Sentry：请先 brew trust --formula getsentry/tools/sentry-cli@3 && brew install getsentry/tools/sentry-cli@3，再按 Docs/Release.md 配置 ~/.sentryclirc。"
-sentry_status="$(sentry-cli info --config-status-json 2>/dev/null)" || sentry_status=""
-/usr/bin/python3 -c '
-import json, sys
-status = json.load(sys.stdin)
-config, auth = status.get("config") or {}, status.get("auth") or {}
-sys.exit(0 if auth.get("successful") and config.get("org") and config.get("project") else 1)
-' <<< "$sentry_status" 2>/dev/null ||
-  fail "sentry-cli 未配置好：需要有效的 token 以及 org、project。请按 Docs/Release.md 配置 ~/.sentryclirc 后重试。"
-
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
 build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Info.plist)"
 minimum_system="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Info.plist)"
@@ -98,12 +86,11 @@ dsym_bundle="$stage_dir/dsym/Seven.dSYM"
 dwarf_dump="$stage_dir/dsym-info.txt"
 xcrun dwarfdump --debug-info "$dsym_bundle" > "$dwarf_dump" || fail "无法读取 Seven.dSYM 的 DWARF 调试信息。"
 if grep -qE 'DW_AT_comp_dir.*"/Users/' "$dwarf_dump"; then
-  fail "Seven.dSYM 的 DWARF 仍包含本机 /Users/ 路径，已中止归档与上传。"
+  fail "Seven.dSYM 的 DWARF 仍包含本机 /Users/ 路径，已中止归档。"
 fi
 rm -f "$dwarf_dump"
 mkdir -p "$stage_dir/symbols"
 ditto -c -k --keepParent "$dsym_bundle" "$stage_dir/symbols/Seven-$version.dSYM.zip"
-sentry-cli debug-files upload "$dsym_bundle" || fail "dSYM 上传到 Sentry 失败，已中止发布。请检查网络与 ~/.sentryclirc 后重试。"
 # Apple accepts ZIPs for notarization, but the ticket is stapled to the app bundle; repackage the final ZIP from the stapled app.
 ditto -c -k --keepParent "$app" "$stage_dir/notarization.zip"
 notarize "$stage_dir/notarization.zip"

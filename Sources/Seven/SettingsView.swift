@@ -35,9 +35,6 @@ final class SettingsPageFeedback {
 
 enum SettingsSection: String, CaseIterable, Identifiable {
     case translation, service, speech, screenshot, screenRecording, pin, toolbar, delivery, shelf, ocr, ocrService, general, about
-#if DEBUG || SEVEN_DEVELOPMENT
-    case diagnostics
-#endif
 
     var id: Self { self }
     var title: String {
@@ -55,9 +52,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ocrService: return L10n.text("ocr.servicesTitle")
         case .general: return L10n.text("generalSettings")
         case .about: return L10n.text("about")
-#if DEBUG || SEVEN_DEVELOPMENT
-        case .diagnostics: return L10n.text("diagnostics")
-#endif
         }
     }
     private static let serviceIconTint = Color(red: 0.05, green: 0.54, blue: 0.73)
@@ -92,9 +86,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .delivery: return SettingsSidebarIcon("arrow.right.doc.on.clipboard", tint: .blue)
         case .general: return SettingsSidebarIcon("gearshape.fill")
         case .about: return SettingsSidebarIcon("info.circle.fill")
-#if DEBUG || SEVEN_DEVELOPMENT
-        case .diagnostics: return SettingsSidebarIcon("stethoscope")
-#endif
         }
     }
 
@@ -133,11 +124,7 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
         case .screenshot: return [.screenshot, .screenRecording, .toolbar, .pin, .delivery, .shelf]
         case .ocr: return [.ocr, .ocrService]
         case .general:
-#if DEBUG || SEVEN_DEVELOPMENT
-            return [.general, .about, .diagnostics]
-#else
             return [.general, .about]
-#endif
         }
     }
 }
@@ -165,9 +152,7 @@ struct SettingsView: View {
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @ObservedObject var history: HistoryStore
     @ObservedObject var dictionaryManager: ECDictionaryManager
-    let diagnostics: DiagnosticLogging
     @ObservedObject var updater: AppUpdater
-    @ObservedObject var crashAnalytics: CrashAnalyticsController
     let sectionRequests: CurrentValueSubject<SettingsSection?, Never>
     let onMenuBarVisibilityChange: (Bool) -> Void
     let onMenuBarIconChange: (MenuBarIcon) -> Void
@@ -241,18 +226,11 @@ struct SettingsView: View {
     @AppStorage(ScreenshotPinPreferences.zoomKey) var pinZoomWheel = ScreenshotPinWheel.command
     @AppStorage(ScreenshotPinPreferences.opacityWheelKey) var pinOpacityWheel = ScreenshotPinWheel.option
     @AppStorage(ScreenshotPinPreferences.textSelectionKey) var pinTextSelection = ScreenshotPinPreferences.defaultTextSelectionEnabled
-#if DEBUG || SEVEN_DEVELOPMENT
-    @State var diagnosticText = ""
-    @State var confirmingLogClear = false
-#endif
     @State var confirmingDictionaryDelete = false
     @AppStorage(RecordingOutputPreferences.locationKey) var recordingLocation = ScreenshotSaveLocation.ask
     @AppStorage(RecordingOutputPreferences.folderKey) var recordingFolder = ""
     @AppStorage(RecordingOutputPreferences.soundKey) var recordingSound = true
     @State var accessibilityTrusted = SelectionReader.isAccessibilityTrusted
-#if DEBUG || SEVEN_DEVELOPMENT
-    @AppStorage(ScreenshotScrollTrace.enabledKey) var scrollDiagnosticsEnabled = false
-#endif
     @State var screenCaptureTrusted = CGPreflightScreenCaptureAccess()
 
     var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, historyHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers }
@@ -291,17 +269,6 @@ struct SettingsView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
                 if notification.object is SettingsCloseConfirmingWindow { accessibilityTrusted = SelectionReader.isAccessibilityTrusted }
             }
-#if DEBUG || SEVEN_DEVELOPMENT
-            .task(id: selection) {
-                if selection == .diagnostics { await refreshDiagnostics() }
-            }
-            .confirmationDialog("清空本地诊断日志？", isPresented: $confirmingLogClear) {
-                Button("清空日志", role: .destructive) {
-                    Task { await diagnostics.clear(); await refreshDiagnostics() }
-                }
-                Button("取消", role: .cancel) {}
-            }
-#endif
             .confirmationDialog(L10n.text("deleteTheOfflineECDICTDictionary"), isPresented: $confirmingDictionaryDelete) {
                 Button(L10n.text("deleteDictionary"), role: .destructive) {
                     model.setServiceEnabled(.ecdict, enabled: false)
@@ -447,9 +414,6 @@ struct SettingsView: View {
         case .about: aboutPane
         case .service: servicePane
         case .speech: speechPane
-#if DEBUG || SEVEN_DEVELOPMENT
-        case .diagnostics: diagnosticsPane
-#endif
         }
     }
 

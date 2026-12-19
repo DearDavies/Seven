@@ -26,9 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             launchAtLogin: launchAtLogin,
             history: historyStore,
             dictionaryManager: dictionaryManager,
-            diagnostics: logger,
             updater: updater,
-            crashAnalytics: crashAnalytics,
             onMenuBarVisibilityChange: { [weak self] in self?.updateStatusItemVisibility($0) },
             onMenuBarIconChange: { [weak self] in self?.updateStatusItemIcon($0) }
         )
@@ -65,7 +63,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         created.onOpenSettings = { [weak self] in self?.showSettings() }
         created.onOpenHistory = { [weak self] in self?.showHistory() }
         created.onStartScreenshot = { [weak self] in self?.startScreenshotTranslation() }
-        created.onUsage = { [weak self] in self?.crashAnalytics.recordCoreFeatureUsage() }
         modelStorage = created
         return created
     }
@@ -143,7 +140,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private lazy var launchAtLogin = LaunchAtLoginController()
     private let onboarding: OnboardingFlow?
     internal private(set) lazy var updater = AppUpdater.makeForCurrentApp(defaults: .standard)
-    internal private(set) lazy var crashAnalytics = CrashAnalyticsController.makeForCurrentApp(defaults: .standard)
     internal private(set) var onboardingWindowController: OnboardingWindowController?
 
     init(onboarding: OnboardingFlow? = nil, frozenScreenshotCapture: FrozenScreenshotCaptureCoordinator? = nil) {
@@ -158,7 +154,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        crashAnalytics.startIfEligible()
+        let previousLaunch = CrashPrompt.exchange(CrashPrompt.currentLaunch(), defaults: .standard)
+        LegacyCrashReportingCleanup.run(
+            defaults: .standard,
+            dataDirectory: AppDataPaths.directory(variant: AppDataPaths.variant(bundleIdentifier: Bundle.main.bundleIdentifier))
+        )
         NSApp.setActivationPolicy(.accessory)
         ThemeManager.shared.start(observing: NSApp)
         setupMenu()
@@ -174,7 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             name: InterfaceLanguageState.didChange, object: InterfaceLanguageState.shared
         )
         Task { await logger.record(.info, "app_launched", metadata: [
-            "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
+            "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
+            "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "development"
         ]) }
         let images = pendingImageURLs
         let commands = pendingExternalCommands
@@ -184,6 +185,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         openRequestsReady = true
         if shouldShowOnboarding { showOnboarding() }
         handleOpenRequests(images: images, commands: commands)
+        // Onboarding and opened files or commands already own the first window; the export stays available in About.
+        if let previousLaunch, !shouldShowOnboarding, images.isEmpty, commands.isEmpty {
+            offerCrashReport(after: previousLaunch)
+        }
+    }
+
+    private func offerCrashReport(after previousLaunch: CrashPrompt.Launch) {
+        let bundleIdentifier = Bundle.main.bundleIdentifier ?? AppDataPaths.bundleIdentifier
+        Task {
+            guard let crash = await CrashPrompt.findCrash(of: previousLaunch, bundleIdentifier: bundleIdentifier) else { return }
+            CrashPrompt.present { DiagnosticExportPresenter.export(including: crash) }
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -212,7 +225,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        crashAnalytics.endSessionIfActive()
         selectionBubbleController.stop()
         screenshotShelfEdgeWatcher.stop()
         screenshotRecentApplications.stop()

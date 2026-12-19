@@ -109,8 +109,9 @@ final class RepositoryPolicyLintTests: XCTestCase {
     /// counts, durations, pixel sizes, language codes, hosts, enum states or error types.
     /// Never add a key that carries user text, clipboard or OCR text, window titles, images,
     /// credentials, or file paths that may contain the local user name.
+    /// Diagnostics export keeps only `DiagnosticLogExport.allowedKeys`; add a new key to both lists.
     private static let allowedDiagnosticKeys: Set<String> = [
-        "bytes", "characters", "confidence", "elapsed_ms", "enabled", "endpoint", "engine",
+        "bytes", "build", "characters", "confidence", "elapsed_ms", "enabled", "endpoint", "engine",
         "error_type", "errorType", "has_bounds", "host", "language", "primary", "reason",
         "route", "screen_sizes_px", "secondary", "shortcut", "version"
     ]

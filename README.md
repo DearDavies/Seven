@@ -170,10 +170,10 @@ Grant **Accessibility** for cross-app selection, Translate & Replace, and smart 
 
 ## Privacy
 
-- **Optional anonymous crash & release-health diagnostics** — Official release builds configured with Sentry send anonymous crash stack traces and pseudonymous per-installation daily session health counts by default. Payloads exclude text, translations, clipboard and OCR content, screenshots, window titles, API keys, and local username paths. You can turn this off at any time in **Settings → About** (immediately halting uploads and clearing queued local cache). Development builds and self-built binaries without a DSN send nothing.
+- **No automatic crash uploads** — Seven includes no crash-reporting service. When something goes wrong, export a diagnostics ZIP from **Settings → About** (version and system details, the recent activity log and crash summaries) and decide yourself whether to send it. Exports exclude text, translations, clipboard and OCR content, screenshots, window titles, API keys, and paths containing your user name; hosts of services you added yourself appear as `custom`. After Seven quits unexpectedly, the next launch offers the export once if it finds the matching system crash report.
 - **Credentials stay on your Mac** — API keys are stored per service instance in a local file with `0700` directory and `0600` file permissions. Keys are excluded from exports and logs.
 - **On-device OCR & opt-in cloud requests** — Initial recognition and silent OCR always run locally with Apple Vision; the current image is sent to a remote endpoint only when you explicitly switch to an AI vision OCR service or rerun it. Online translation sends text to the chosen provider. If local language detection is uncertain, the selected online detector (Youdao by default) can receive up to 500 characters of translation input. You can choose on-device detection in Settings. Speech synthesis defaults to Youdao and requests audio only when you start playback.
-- **Technical diagnostics** — The diagnostics pane is hidden in official releases. Development logs record technical events and metrics such as timings and dimensions. They exclude user text, clipboard and OCR content, images, window titles, and credentials.
+- **Technical diagnostics** — The local activity log records only technical events and metrics such as timings and dimensions. It excludes user text, clipboard and OCR content, images, window titles, and credentials, and leaves your Mac only when you export diagnostics.
 
 ## Build from source
 

@@ -30,7 +30,7 @@ swift test               # 每次提交前运行，须全部通过
 
 ## 由测试执行的规则
 
-以下规则以测试为准，违反即失败，不在此重复细节：`RepositoryPolicyLintTests`（`try!`/`as!`、已删除旧类型、英文注释、凭据与本机路径、离线测试、诊断字段白名单、README 结构）、`AppDelegateStateLintTests` 与 `TranslationModelStateLintTests`（受保护状态的写入文件）、`InterfaceLocalizationTests`（六种界面语言的键、复数、InfoPlist 与占位符）、`DevelopmentDiagnosticsTests` 与 `ScreenshotScrollTraceTests`（诊断仅限开发渠道）、`DocumentationIntegrityTests`（文档链接与上表路由）、`DesignTokenLintTests`（颜色、字号与动画时长只取自设计令牌或带理由的例外）。
+以下规则以测试为准，违反即失败，不在此重复细节：`RepositoryPolicyLintTests`（`try!`/`as!`、已删除旧类型、英文注释、凭据与本机路径、离线测试、诊断字段白名单、README 结构）、`AppDelegateStateLintTests` 与 `TranslationModelStateLintTests`（受保护状态的写入文件）、`InterfaceLocalizationTests`（六种界面语言的键、复数、InfoPlist 与占位符）、`DevelopmentDiagnosticsTests` 与 `ScreenshotScrollTraceTests`（长截图采样记录仅限开发渠道）、`DocumentationIntegrityTests`（文档链接与上表路由）、`DesignTokenLintTests`（颜色、字号与动画时长只取自设计令牌或带理由的例外）。
 
 ## 需要判断的规则
 
@@ -40,7 +40,7 @@ swift test               # 每次提交前运行，须全部通过
 4. 新增用户可见文案用简体中文并沿用现有界面用语，同时补齐其余五种语言。
 5. 行为变更时原地改该行为的主定义，删除失效描述；历史留在提交记录。模块文档每个列表项只写一个行为，使差异能看出改了哪个行为。
 6. 自动化测试验证可观察的行为契约：核心逻辑、协议解析、状态转换与取消、持久化与迁移、隐私边界，以及导出像素、命中与焦点等影响正确性的约定。优先经生产逻辑断言结果，必经 AppKit 时用最小夹具。不为视觉样式、控件结构、菜单顺序、默认值写测试或一次性快照，这些靠试用验收。用替身代替辅助功能、模拟按键、剪贴板或屏幕捕获的测试只证明 Seven 自身的编排，这些边界在真实应用中的行为以[冒烟清单](Docs/冒烟清单.md)的结果为证据。
-7. 修改用户可见功能、安装方式或链接时同步全部 6 份 README：结构与链接一致由测试检查，内容需人工核对。
+7. 修改用户可见功能、安装方式或链接时，开发与试用期间只改简体中文 README，合并到 `main` 前再同步其余 5 份译本，避免反复翻译。增删章节或链接会使 README 结构测试失败，此时随同一提交补齐其余 5 份的章节与链接。6 份内容是否一致需人工核对。
 
 ## 协作与审查
 

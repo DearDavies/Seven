@@ -1,7 +1,7 @@
 import Foundation
 import CoreFoundation
 
-/// Dictionaries and general diagnostics use the shared directory. Preview variants store credentials, translation history, and favorites in the variant directory.
+/// Dictionaries use the shared directory. Preview variants store the diagnostic log, credentials, translation history, and favorites in the variant directory.
 enum AppDataPaths {
     static let bundleIdentifier = "com.crissun.seven"
 
