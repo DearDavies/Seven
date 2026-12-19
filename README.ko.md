@@ -212,4 +212,4 @@ Seven은 앱 업데이트에 [Sparkle](https://sparkle-project.org/), 네이티�
 
 ## 라이선스 및 피드백
 
-Seven은 [MIT 라이선스](LICENSE)로 배포됩니다. 버그 제보(**설정 → 정보**에서 내보낸 진단 정보를 첨부하면 원인 파악에 도움이 됩니다) 및 기능 제안은 [GitHub Issues](https://github.com/crismakes/Seven/issues), 사용자 지정 AI 프롬프트 공유와 질문은 [Discussions](https://github.com/crismakes/Seven/discussions)를 이용해 주세요. 비공개 보안 취약점 제보는 [SECURITY.md](SECURITY.md)를 참고하시기 바랍니다.
+Seven은 [MIT 라이선스](LICENSE)로 배포됩니다. 버그 제보 및 기능 제안은 [GitHub Issues](https://github.com/crismakes/Seven/issues), 사용자 지정 AI 프롬프트 공유와 질문은 [Discussions](https://github.com/crismakes/Seven/discussions)를 이용해 주세요. 비공개 보안 취약점 제보는 [SECURITY.md](SECURITY.md)를 참고하시기 바랍니다.

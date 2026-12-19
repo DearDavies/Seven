@@ -212,4 +212,4 @@ Seven はアプリアップデートに [Sparkle](https://sparkle-project.org/)�
 
 ## ライセンスとフィードバック
 
-Seven は [MIT ライセンス](LICENSE)のもとで公開されています。バグ報告（「設定 → このアプリについて」で書き出した診断情報を添えると原因を特定しやすくなります）や機能提案は [GitHub Issues](https://github.com/crismakes/Seven/issues)、カスタム AI プロンプトの共有や質問は [Discussions](https://github.com/crismakes/Seven/discussions) へどうぞ。セキュリティに関する非公開の報告手順は [SECURITY.md](SECURITY.md) をご覧ください。
+Seven は [MIT ライセンス](LICENSE)のもとで公開されています。バグ報告や機能提案は [GitHub Issues](https://github.com/crismakes/Seven/issues)、カスタム AI プロンプトの共有や質問は [Discussions](https://github.com/crismakes/Seven/discussions) へどうぞ。セキュリティに関する非公開の報告手順は [SECURITY.md](SECURITY.md) をご覧ください。

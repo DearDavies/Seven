@@ -212,4 +212,4 @@ Community link: [LINUX DO](https://linux.do/).
 
 ## License & Feedback
 
-Seven is open source under the [MIT License](LICENSE). Report bugs (attaching the diagnostics exported from **Settings → About** helps) or request features on [GitHub Issues](https://github.com/crismakes/Seven/issues), share custom AI prompts and questions in [Discussions](https://github.com/crismakes/Seven/discussions), or see [SECURITY.md](SECURITY.md) for private security reporting.
+Seven is open source under the [MIT License](LICENSE). Report bugs or request features on [GitHub Issues](https://github.com/crismakes/Seven/issues), share custom AI prompts and questions in [Discussions](https://github.com/crismakes/Seven/discussions), or see [SECURITY.md](SECURITY.md) for private security reporting.

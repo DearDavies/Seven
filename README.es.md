@@ -212,4 +212,4 @@ Enlace de la comunidad: [LINUX DO](https://linux.do/).
 
 ## Licencia y comentarios
 
-Seven es código abierto bajo la [Licencia MIT](LICENSE). Reporta errores (adjuntar el diagnóstico exportado desde **Ajustes → Acerca de** ayuda) o sugiere mejoras en [GitHub Issues](https://github.com/crismakes/Seven/issues), comparte prompts de IA y preguntas en [Discussions](https://github.com/crismakes/Seven/discussions), o consulta [SECURITY.md](SECURITY.md) para reportes privados de seguridad.
+Seven es código abierto bajo la [Licencia MIT](LICENSE). Reporta errores o sugiere mejoras en [GitHub Issues](https://github.com/crismakes/Seven/issues), comparte prompts de IA y preguntas en [Discussions](https://github.com/crismakes/Seven/discussions), o consulta [SECURITY.md](SECURITY.md) para reportes privados de seguridad.
