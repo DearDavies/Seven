@@ -5,5 +5,14 @@
     <link>https://github.com/crismakes/Seven/releases</link>
     <description>Seven for macOS (Apple Silicon) releases</description>
     <!-- Tools/release.sh adds the signed Apple Silicon enclosure for each split release. -->
+    <item>
+      <title>Seven 0.21.1</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.21.1</link>
+      <pubDate>Sun, 20 Dec 2026 03:42:53 GMT</pubDate>
+      <sparkle:version>88</sparkle:version>
+      <sparkle:shortVersionString>0.21.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.21.1/Seven-0.21.1-arm64.zip" sparkle:edSignature="QVH9GWeY10cM1RaTEPcjhPm3gmlerNe3euCOtNO8wFRseXgSox2sUce2YPbSovtMQaVu1UgrNoWo1958GyruCg==" length="3860705" type="application/octet-stream" />
+    </item>
   </channel>
 </rss>

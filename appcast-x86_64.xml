@@ -5,5 +5,14 @@
     <link>https://github.com/crismakes/Seven/releases</link>
     <description>Seven for macOS (Intel) releases</description>
     <!-- Tools/release.sh adds the signed Intel enclosure for each split release. -->
+    <item>
+      <title>Seven 0.21.1</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.21.1</link>
+      <pubDate>Sun, 20 Dec 2026 03:43:27 GMT</pubDate>
+      <sparkle:version>88</sparkle:version>
+      <sparkle:shortVersionString>0.21.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.21.1/Seven-0.21.1-x86_64.zip" sparkle:edSignature="lA/iXGFpJs28gLMzM5yJ7xGufiJXX5GwnNeZeRDMMo6fh3GiNIytIUwkCiZSo2B6ZV/5oXvCi4cn9ncnXR6tBA==" length="4240875" type="application/octet-stream" />
+    </item>
   </channel>
 </rss>
