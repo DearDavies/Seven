@@ -1648,13 +1648,15 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(panel.backgroundColor, .clear)
         XCTAssertEqual(panel.sharingType, .none)
         let frames = NSScreen.screens.map(\.frame)
-        if let match = NSScreen.screens.compactMap({ screen -> (NSScreen, CGRect)? in
-            guard let rect = ScreenshotShelfGeometry.triggerRect(for: .top, screen: screen.frame, otherScreens: frames) else { return nil }
-            return (screen, rect)
-        }).first {
-            XCTAssertTrue(watcher.activeSensorPanels.contains { $0.frame == match.1.intersection(match.0.frame) },
-                          "Top sensor strip sits flush against the physical top border without being pushed under the menu bar.")
-        }
+        let expected = try XCTUnwrap(frames.compactMap { frame in
+            ScreenshotShelfGeometry.triggerRect(for: .top, screen: frame, otherScreens: frames)?.intersection(frame)
+        }.first)
+        // AppKit rounds fractional thirds horizontally. The strip must still cover exactly the top two points.
+        let installed = watcher.activeSensorPanels.map(\.frame)
+        XCTAssertTrue(installed.contains { frame in
+            frame.minY == expected.minY && frame.maxY == expected.maxY
+                && abs(frame.minX - expected.minX) < 1 && abs(frame.maxX - expected.maxX) < 1
+        }, "Expected a top sensor at \(expected), found \(installed)")
 
         // Reconfiguring while busy without an existing pause must enter busy pause rather than installing strips.
         busy = true

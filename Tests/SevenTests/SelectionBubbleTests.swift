@@ -349,28 +349,26 @@ final class SelectionBubbleTests: XCTestCase {
         let expectedPID: pid_t = 42
         let reader = SelectionReader()
         let menuItem = AXUIElementCreateSystemWide()
+        let menuPressed = expectation(description: "Copy menu pressed")
         let fallbackTask = Task { @MainActor in
             await reader.readBubbleUsingClipboardFallback(
                 applicationPID: expectedPID,
                 command: .init(plan: .menuPress, menuItem: menuItem),
                 waitModifiers: false,
                 pasteboard: pasteboard,
-                menuWait: .milliseconds(300),
-                keyWait: .milliseconds(300),
+                keyWait: .seconds(3),
                 targetIsFrontmost: { frontmostPID == expectedPID },
                 pressMenu: { _ in
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(5))
-                        pasteboard.clearContents()
-                        _ = pasteboard.setString("Copied right before cancel", forType: .string)
-                    }
+                    menuPressed.fulfill()
                     return true
                 }
             )
         }
 
-        // Cancel after the copy landed (5ms) while polling is still sleeping (15ms tick).
-        try await Task.sleep(for: .milliseconds(10))
+        await fulfillment(of: [menuPressed], timeout: 2)
+        // Write and cancel in the same MainActor turn, before the reader can poll again.
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("Copied right before cancel", forType: .string))
         fallbackTask.cancel()
         let result = await fallbackTask.value
         XCTAssertNil(result)
