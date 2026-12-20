@@ -9,9 +9,10 @@ final class AppUpdaterTests: XCTestCase {
     nonisolated private static let publicKey = Data(1...32).base64EncodedString()
 
     private func configuration(identifier: String? = appIdentifier, development: Bool = false,
-                               version: String? = "1.2.3", feed: String? = feed, key: String? = publicKey) -> AppUpdateConfiguration {
+                               version: String? = "1.2.3", feed: String? = feed, key: String? = publicKey,
+                               architecture: AppUpdateArchitecture = .arm64) -> AppUpdateConfiguration {
         AppUpdateConfiguration(bundleIdentifier: identifier, isDevelopmentBuild: development,
-                               version: version, feed: feed, publicKey: key)
+                               version: version, feed: feed, publicKey: key, architecture: architecture)
     }
 
     func testIneligibleBuildsNeverCreateOrStartSparkle() throws {
@@ -184,6 +185,32 @@ final class AppUpdaterTests: XCTestCase {
         XCTAssertEqual(configuration(development: true).releaseNotesURL.absoluteString, releases)
         XCTAssertEqual(configuration(identifier: "com.crissun.seven.sparkle").releaseNotesURL.absoluteString, releases)
         XCTAssertEqual(configuration(version: nil).releaseNotesURL.absoluteString, releases)
+    }
+
+    func testLegacyFeedURLRedirectsToArchitectureFeedAndPreservesExplicitFeeds() {
+        let legacy = "https://raw.githubusercontent.com/crismakes/Seven/main/appcast.xml"
+        XCTAssertEqual(
+            configuration(feed: legacy, architecture: .arm64).feedURL?.absoluteString,
+            "https://raw.githubusercontent.com/crismakes/Seven/main/appcast-arm64.xml"
+        )
+        XCTAssertEqual(
+            configuration(feed: legacy, architecture: .x86_64).feedURL?.absoluteString,
+            "https://raw.githubusercontent.com/crismakes/Seven/main/appcast-x86_64.xml"
+        )
+        XCTAssertEqual(
+            configuration(feed: "https://example.test/appcast.xml?source=migration", architecture: .x86_64).feedURL?.absoluteString,
+            "https://example.test/appcast-x86_64.xml?source=migration"
+        )
+
+        let arm64Feed = "https://raw.githubusercontent.com/crismakes/Seven/main/appcast-arm64.xml"
+        let x86Feed = "https://raw.githubusercontent.com/crismakes/Seven/main/appcast-x86_64.xml"
+        let customFeed = "https://example.test/my-appcast.xml"
+        XCTAssertEqual(configuration(feed: arm64Feed, architecture: .arm64).feedURL?.absoluteString, arm64Feed)
+        XCTAssertEqual(configuration(feed: x86Feed, architecture: .arm64).feedURL?.absoluteString, x86Feed)
+        XCTAssertEqual(configuration(feed: customFeed, architecture: .x86_64).feedURL?.absoluteString, customFeed)
+
+        XCTAssertNil(configuration(development: true, feed: legacy, architecture: .arm64).feedURL)
+        XCTAssertNil(configuration(feed: "http://example.test/appcast.xml", architecture: .arm64).feedURL)
     }
 
     private func withDefaults(_ run: (UserDefaults) throws -> Void) throws {

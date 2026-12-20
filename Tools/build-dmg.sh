@@ -65,6 +65,6 @@ done
 [[ -s "$volume/.DS_Store" ]] || fail "Finder 未保存 DMG 窗口布局。"
 sync
 hdiutil detach "$volume"
-hdiutil convert "$image" -format UDZO -o "$stage_dir/Seven.dmg"
+hdiutil convert "$image" -format ULMO -o "$stage_dir/Seven.dmg"
 mv -f "$stage_dir/Seven.dmg" "$output"
 print -r -- "$output"

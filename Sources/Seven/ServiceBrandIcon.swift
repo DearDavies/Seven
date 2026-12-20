@@ -84,13 +84,13 @@ enum ServiceBrandIconCatalog {
     static let qwen = BrandTile(Design.Palette.brand(0x082DFF), .monochrome("qwen.svg", scale: 0.62))
     static let kimi = BrandTile(Design.Palette.brand(0x000000), .monochrome("kimi.svg", scale: 0.62))
     static let deepl = BrandTile(Design.Palette.brand(0x0F2B46), .monochrome("deepl.svg", scale: 0.7))
-    static let gemini = BrandTile(Design.Palette.brand(0xFFFFFF), .color("gemini.png", scale: 0.72), outlined: true)
-    static let doubao = BrandTile(Design.Palette.brand(0xFFFFFF), .color("doubao.png", scale: 0.75), outlined: true)
+    static let gemini = BrandTile(Design.Palette.brand(0xFFFFFF), .color("gemini.svg", scale: 0.72), outlined: true)
+    static let doubao = BrandTile(Design.Palette.brand(0xFFFFFF), .color("doubao.svg", scale: 0.75), outlined: true)
     static let googleTranslate = BrandTile(
         Design.Palette.brand(0xFFFFFF), .color("google-translate.svg", scale: 0.8), outlined: true
     )
     static let youdao = BrandTile(Design.Palette.brand(0xFFFFFF), .fullBleed("youdao.png"))
-    static let appleTranslate = BrandTile(Design.Palette.brand(0xFFFFFF), .fullBleed("apple-translate.png"))
+    static let appleTranslate = BrandTile(Design.Palette.brand(0xFFFFFF), .fullBleed("apple-translate.webp"))
     /// English-Chinese dictionary (ECDICT) has no official logo: neutral dark gray background with a white dictionary symbol.
     static let dictionary = BrandTile(
         Design.Palette.brand(0x3A3A3C), .symbol("character.book.closed.fill", scale: 0.62)

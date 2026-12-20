@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>Seven (Intel)</title>
+    <link>https://github.com/crismakes/Seven/releases</link>
+    <description>Seven for macOS (Intel) releases</description>
+    <!-- Tools/release.sh adds the signed Intel enclosure for each split release. -->
+  </channel>
+</rss>

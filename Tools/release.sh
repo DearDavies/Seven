@@ -10,21 +10,23 @@ fail() {
 }
 
 make_dmg=false
-case "${1:-}" in
-  '')
-    (( $# == 0 )) || fail "用法：./Tools/release.sh [--dmg]"
-    ;;
-  --dmg)
-    (( $# == 1 )) || fail "用法：./Tools/release.sh [--dmg]"
-    make_dmg=true
-    ;;
-  -h|--help)
-    print "用法：./Tools/release.sh [--dmg]"
-    print "需要可用的 Developer ID Application 证书、SEVEN_NOTARY_PROFILE 与 Sparkle 签名密钥。"
-    exit 0
-    ;;
-  *) fail "用法：./Tools/release.sh [--dmg]" ;;
-esac
+transition=false
+usage="用法：./Tools/release.sh [--transition] [--dmg]"
+while (( $# > 0 )); do
+  case "$1" in
+    --dmg) make_dmg=true ;;
+    --transition) transition=true ;;
+    -h|--help)
+      print "$usage"
+      print "默认构建 Apple 芯片（arm64）与 Intel（x86_64）分架构发布包并更新各自更新源。"
+      print "使用 --transition 构建供旧通用版迁移的 Universal 过渡包并更新 appcast.xml。"
+      print "需要可用的 Developer ID Application 证书、SEVEN_NOTARY_PROFILE 与 Sparkle 签名密钥。"
+      exit 0
+      ;;
+    *) fail "$usage" ;;
+  esac
+  shift
+done
 
 cd "$project_dir"
 mkdir -p "$project_dir/.build"
@@ -49,9 +51,33 @@ public_key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' Info.plist 2>/de
 destination="$project_dir/dist/v$version"
 [[ ! -e "$destination" ]] || fail "dist/v$version 已存在。请先移出已有产物，再重试发布。"
 
+for required_feed in appcast.xml appcast-arm64.xml appcast-x86_64.xml; do
+  [[ -f "$project_dir/$required_feed" ]] || fail "缺少更新源文件 $required_feed。"
+done
+
+# Build 86 (0.20.6) was the last legacy universal release without arch-feed routing;
+# split releases require a universal transition build (>= 87) in appcast.xml first.
+min_transition_build=87
+
+if [[ "$transition" == true ]]; then
+  /usr/bin/python3 "$project_dir/Tools/release_appcast.py" --preflight \
+    --arch universal --feed "$project_dir/appcast.xml" \
+    --forbid-populated-feed "$project_dir/appcast-arm64.xml" \
+    --forbid-populated-feed "$project_dir/appcast-x86_64.xml" \
+    --version "$version" --build "$build"
+else
+  for arch in arm64 x86_64; do
+    /usr/bin/python3 "$project_dir/Tools/release_appcast.py" --preflight \
+      --arch "$arch" --feed "$project_dir/appcast-$arch.xml" \
+      --reference-feed "$project_dir/appcast.xml" \
+      --min-reference-build "$min_transition_build" \
+      --version "$version" --build "$build"
+  done
+fi
+
 swift package resolve
 sparkle_tools="$project_dir/.build/artifacts/sparkle/Sparkle/bin"
-[[ -x "$sparkle_tools/sign_update" && -x "$sparkle_tools/generate_keys" ]] ||
+[[ -x "$sparkle_tools/BinaryDelta" && -x "$sparkle_tools/sign_update" && -x "$sparkle_tools/generate_keys" ]] ||
   fail "SwiftPM 的 Sparkle 工具未找到，请检查依赖下载。"
 key_account="${SEVEN_SPARKLE_KEY_ACCOUNT:-seven}"
 if ! keychain_public_key="$("$sparkle_tools/generate_keys" --account "$key_account" -p)"; then
@@ -62,9 +88,7 @@ fi
 
 stage_dir="$(mktemp -d "$project_dir/.build/seven-release.XXXXXX")"
 trap 'rm -rf "$stage_dir"' EXIT
-mkdir -p "$stage_dir/output"
-app="$stage_dir/Seven.app"
-zip="$stage_dir/output/Seven-$version.zip"
+mkdir -p "$stage_dir/output" "$stage_dir/symbols"
 
 notarize() {
   local archive="$1"
@@ -80,92 +104,104 @@ notarize() {
     fail "Apple 公证状态为 $submission_status。请使用 xcrun notarytool log $submission_id 查看详情。"
 }
 
-SEVEN_BUILD_OUTPUT_DIR="$stage_dir" SEVEN_DSYM_OUTPUT_DIR="$stage_dir/dsym" SEVEN_SIGN_IDENTITY="$signing_identity" ./build-app.sh release --universal
-dsym_bundle="$stage_dir/dsym/Seven.dSYM"
-[[ -d "$dsym_bundle" ]] || fail "未生成 Seven.dSYM 符号表。"
-dwarf_dump="$stage_dir/dsym-info.txt"
-xcrun dwarfdump --debug-info "$dsym_bundle" > "$dwarf_dump" || fail "无法读取 Seven.dSYM 的 DWARF 调试信息。"
-if grep -qE 'DW_AT_comp_dir.*"/Users/' "$dwarf_dump"; then
-  fail "Seven.dSYM 的 DWARF 仍包含本机 /Users/ 路径，已中止归档。"
-fi
-rm -f "$dwarf_dump"
-mkdir -p "$stage_dir/symbols"
-ditto -c -k --keepParent "$dsym_bundle" "$stage_dir/symbols/Seven-$version.dSYM.zip"
-# Apple accepts ZIPs for notarization, but the ticket is stapled to the app bundle; repackage the final ZIP from the stapled app.
-ditto -c -k --keepParent "$app" "$stage_dir/notarization.zip"
-notarize "$stage_dir/notarization.zip"
-xcrun stapler staple "$app"
-xcrun stapler validate "$app"
-ditto -c -k --keepParent "$app" "$zip"
+package_arch() {
+  local arch="$1"
+  local suffix=""
+  local -a build_flags
+  local expected_feed_suffix="/appcast.xml"
+  if [[ "$arch" == universal ]]; then
+    build_flags=(--universal)
+  else
+    suffix="-$arch"
+    build_flags=(--arch "$arch")
+    expected_feed_suffix="/appcast-$arch.xml"
+  fi
 
-if [[ "$make_dmg" == true ]]; then
-  dmg="$stage_dir/output/Seven-$version.dmg"
-  ./Tools/build-dmg.sh "$app" "$dmg"
-  codesign --sign "$signing_identity" --timestamp "$dmg"
-  notarize "$dmg"
-  xcrun stapler staple "$dmg"
-  xcrun stapler validate "$dmg"
-fi
+  local work_dir="$stage_dir/work/$arch"
+  local app="$work_dir/Seven.app"
+  local zip="$stage_dir/output/Seven-$version$suffix.zip"
+  mkdir -p "$work_dir"
 
-if ! signature="$("$sparkle_tools/sign_update" --account "$key_account" -p "$zip")"; then
-  fail "Sparkle ZIP 签名失败。请检查钥匙串中的签名私钥及访问权限。"
-fi
-[[ "$signature" =~ '^[A-Za-z0-9+/]{86}==$' ]] || fail "Sparkle 未返回有效的 EdDSA 签名。"
-"$sparkle_tools/sign_update" --account "$key_account" --verify "$zip" "$signature"
+  # Sparkle requires 0755 on its executable for both creating and selecting deltas.
+  # Limit the packaging umask to the build in our private staging directory.
+  (
+    umask 022
+    SEVEN_BUILD_OUTPUT_DIR="$work_dir" SEVEN_DSYM_OUTPUT_DIR="$work_dir/dsym" \
+      SEVEN_SIGN_IDENTITY="$signing_identity" ./build-app.sh release "${build_flags[@]}"
+  )
+  [[ "$(stat -Lf '%Lp' "$app/Contents/Frameworks/Sparkle.framework/Sparkle")" == 755 ]] ||
+    fail "Sparkle 可执行文件权限必须为 0755，请检查构建目录中的框架副本。"
+  local actual_feed
+  actual_feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")"
+  [[ "$actual_feed" == *"$expected_feed_suffix" ]] ||
+    fail "构建产物 SUFeedURL ($actual_feed) 与目标架构 $arch 不符。"
 
-/usr/bin/python3 - "$version" "$build" "$minimum_system" "$zip" "$signature" "$stage_dir/appcast.xml" <<'PY'
-from datetime import datetime, timezone
-from email.utils import format_datetime
-from pathlib import Path
-import sys
-import xml.etree.ElementTree as ET
+  local dsym_bundle="$work_dir/dsym/Seven.dSYM"
+  [[ -d "$dsym_bundle" ]] || fail "未生成 $arch 的 Seven.dSYM 符号表。"
+  local dwarf_dump="$work_dir/dsym-info.txt"
+  xcrun dwarfdump --debug-info "$dsym_bundle" > "$dwarf_dump" || fail "无法读取 Seven.dSYM 的 DWARF 调试信息。"
+  if grep -qE 'DW_AT_comp_dir.*"/Users/' "$dwarf_dump"; then
+    fail "Seven.dSYM ($arch) 的 DWARF 仍包含本机 /Users/ 路径，已中止归档。"
+  fi
+  rm -f "$dwarf_dump"
+  ditto -c -k --keepParent "$dsym_bundle" "$stage_dir/symbols/Seven-$version$suffix.dSYM.zip"
 
-version, build, minimum_system, archive, signature, output = sys.argv[1:]
-sparkle = "http://www.andymatuschak.org/xml-namespaces/sparkle"
-ET.register_namespace("sparkle", sparkle)
-tree = ET.parse("appcast.xml", parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
-channel = tree.find("channel")
-if channel is None:
-    raise SystemExit("appcast.xml 缺少 RSS channel。")
+  # Apple accepts ZIPs for notarization, but the ticket is stapled to the app bundle; repackage the final ZIP from the stapled app.
+  ditto -c -k --keepParent "$app" "$work_dir/notarization.zip"
+  notarize "$work_dir/notarization.zip"
+  xcrun stapler staple "$app"
+  xcrun stapler validate "$app"
+  ditto -c -k --zlibCompressionLevel 9 --keepParent "$app" "$zip"
 
-existing_builds = [item.findtext(f"{{{sparkle}}}version") for item in channel.findall("item")]
-if any(previous is None or not previous.isascii() or not previous.isdecimal() for previous in existing_builds):
-    raise SystemExit("appcast.xml 存在无法比较的构建号。")
-if any(int(previous) >= int(build) for previous in existing_builds):
-    raise SystemExit("CFBundleVersion 必须大于 appcast.xml 中的所有已有构建号。")
-if any(item.findtext(f"{{{sparkle}}}shortVersionString") == version for item in channel.findall("item")):
-    raise SystemExit("该版本已在 appcast.xml 中发布。请设置新的 CFBundleShortVersionString。")
-
-release_url = "https://github.com/crismakes/Seven/releases"
-item = ET.SubElement(channel, "item")
-ET.SubElement(item, "title").text = f"Seven {version}"
-ET.SubElement(item, "link").text = f"{release_url}/tag/v{version}"
-ET.SubElement(item, "pubDate").text = format_datetime(datetime.now(timezone.utc), usegmt=True)
-ET.SubElement(item, f"{{{sparkle}}}version").text = build
-ET.SubElement(item, f"{{{sparkle}}}shortVersionString").text = version
-ET.SubElement(item, f"{{{sparkle}}}minimumSystemVersion").text = minimum_system
-zip_path = Path(archive)
-ET.SubElement(item, "enclosure", {
-    "url": f"{release_url}/download/v{version}/{zip_path.name}",
-    f"{{{sparkle}}}edSignature": signature,
-    "length": str(zip_path.stat().st_size),
-    "type": "application/octet-stream",
-})
-first_existing = channel.find("item")
-if first_existing is not item:
-    channel.remove(item)
-    channel.insert(list(channel).index(first_existing), item)
-ET.indent(tree, space="  ")
-tree.write(output, encoding="utf-8", xml_declaration=True)
-PY
+  if [[ "$make_dmg" == true ]]; then
+    local dmg="$stage_dir/output/Seven-$version$suffix.dmg"
+    ./Tools/build-dmg.sh "$app" "$dmg"
+    codesign --sign "$signing_identity" --timestamp "$dmg"
+    notarize "$dmg"
+    xcrun stapler staple "$dmg"
+    xcrun stapler validate "$dmg"
+  fi
+}
 
 mkdir -p "$project_dir/dist/symbols"
-mv "$stage_dir/output" "$destination"
-mv "$stage_dir/symbols/Seven-$version.dSYM.zip" "$project_dir/dist/symbols/Seven-$version.dSYM.zip"
-mv "$stage_dir/appcast.xml" "$project_dir/appcast.xml"
-if [[ "$make_dmg" == true ]]; then
-  print "公开发布产物位于 dist/v$version。请仅将 Seven-$version.zip 与 Seven-$version.dmg 上传到 GitHub Release v$version，再提交 appcast.xml。"
+if [[ "$transition" == true ]]; then
+  package_arch universal
+  /usr/bin/python3 "$project_dir/Tools/release_appcast.py" \
+    --arch universal --feed "$project_dir/appcast.xml" \
+    --forbid-populated-feed "$project_dir/appcast-arm64.xml" \
+    --forbid-populated-feed "$project_dir/appcast-x86_64.xml" \
+    --version "$version" --build "$build" --minimum-system "$minimum_system" \
+    --archive "$stage_dir/output/Seven-$version.zip" \
+    --output "$stage_dir/appcast.xml" \
+    --history "$project_dir/dist" \
+    --tools "$sparkle_tools" --account "$key_account"
+
+  mv "$stage_dir/output" "$destination"
+  mv "$stage_dir/symbols/Seven-$version.dSYM.zip" "$project_dir/dist/symbols/Seven-$version.dSYM.zip"
+  mv "$stage_dir/appcast.xml" "$project_dir/appcast.xml"
+  print "通用过渡版产物已生成。请上传以下全部产物到 GitHub Release v$version，确认可下载后再提交 appcast.xml："
+  printf '  %s\n' "$destination"/*(N.)
+  print "私有符号表已归档于 dist/symbols/Seven-$version.dSYM.zip（请勿上传到公开 Release）。"
 else
-  print "公开发布产物位于 dist/v$version。请仅将 Seven-$version.zip 上传到 GitHub Release v$version，再提交 appcast.xml。"
+  for arch in arm64 x86_64; do
+    package_arch "$arch"
+    /usr/bin/python3 "$project_dir/Tools/release_appcast.py" \
+      --arch "$arch" --feed "$project_dir/appcast-$arch.xml" \
+      --reference-feed "$project_dir/appcast.xml" \
+      --min-reference-build "$min_transition_build" \
+      --version "$version" --build "$build" --minimum-system "$minimum_system" \
+      --archive "$stage_dir/output/Seven-$version-$arch.zip" \
+      --output "$stage_dir/appcast-$arch.xml" \
+      --history "$project_dir/dist" \
+      --tools "$sparkle_tools" --account "$key_account"
+  done
+
+  mv "$stage_dir/output" "$destination"
+  mv "$stage_dir/symbols/Seven-$version-arm64.dSYM.zip" "$project_dir/dist/symbols/Seven-$version-arm64.dSYM.zip"
+  mv "$stage_dir/symbols/Seven-$version-x86_64.dSYM.zip" "$project_dir/dist/symbols/Seven-$version-x86_64.dSYM.zip"
+  mv "$stage_dir/appcast-arm64.xml" "$project_dir/appcast-arm64.xml"
+  mv "$stage_dir/appcast-x86_64.xml" "$project_dir/appcast-x86_64.xml"
+  print "分架构发布产物已生成。请上传以下全部产物到 GitHub Release v$version，确认可下载后再提交 appcast-arm64.xml 与 appcast-x86_64.xml："
+  printf '  %s\n' "$destination"/*(N.)
+  print "私有符号表已归档于 dist/symbols/Seven-$version-arm64.dSYM.zip 与 dist/symbols/Seven-$version-x86_64.dSYM.zip（请勿上传到公开 Release）。"
 fi
-print "私有符号表已归档于 dist/symbols/Seven-$version.dSYM.zip（请勿上传到公开 Release）。"

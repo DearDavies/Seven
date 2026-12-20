@@ -1017,9 +1017,18 @@ final class ScreenRecordingTests: XCTestCase {
 
     @MainActor
     func testRecordingFeedbackHasItsOwnPlayableResource() throws {
-        let url = try XCTUnwrap(ScreenRecordingDelivery.completionSoundURL)
+        let url = try XCTUnwrap(ScreenRecordingDelivery.completionSoundURL())
         XCTAssertNotEqual(url, ScreenshotCompletionSound.fileURL)
         XCTAssertGreaterThan(try AVAudioPlayer(contentsOf: url).duration, 0)
+    }
+
+    @MainActor
+    func testRecordingSoundFallsBackWhenSystemResourceIsMissing() {
+        let preferred = ScreenRecordingDelivery.completionSoundURL { _ in true }
+        XCTAssertEqual(preferred?.lastPathComponent, "recordingDidFinish.wav")
+        let fallback = ScreenRecordingDelivery.completionSoundURL { $0.hasSuffix("/Glass.aiff") }
+        XCTAssertEqual(fallback?.lastPathComponent, "Glass.aiff")
+        XCTAssertNil(ScreenRecordingDelivery.completionSoundURL { _ in false })
     }
 
     @MainActor

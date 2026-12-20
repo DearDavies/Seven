@@ -1,5 +1,6 @@
 import Foundation
-import Markdown
+import cmark_gfm
+import cmark_gfm_extensions
 
 struct ResultMarkdownDocument: Equatable, Sendable {
     struct Style: OptionSet, Equatable, Sendable {
@@ -52,14 +53,41 @@ struct ResultMarkdownDocument: Equatable, Sendable {
 
     static let maximumSourceBytes = 48 * 1024
 
+    // Register GFM extensions once via dispatch_once so concurrent background parses stay safe.
+    private static let registerGFMExtensions: Void = {
+        cmark_gfm_core_extensions_ensure_registered()
+    }()
+
     static func parse(_ source: String) throws -> Self {
         guard source.utf8.prefix(maximumSourceBytes + 1).count <= maximumSourceBytes else { throw Fallback.sourceSize }
-        let document = Document(parsing: source)
+        _ = registerGFMExtensions
+
+        let options = CMARK_OPT_TABLE_SPANS | CMARK_OPT_SMART | CMARK_OPT_SOURCEPOS
+        guard let parser = cmark_parser_new(options) else { throw Fallback.complexity }
+        defer { cmark_parser_free(parser) }
+
+        for name in ["table", "strikethrough", "tasklist"] {
+            if let ext = cmark_find_syntax_extension(name) {
+                cmark_parser_attach_syntax_extension(parser, ext)
+            }
+        }
+
+        let utf8 = Array(source.utf8)
+        utf8.withUnsafeBufferPointer { buffer in
+            if let base = buffer.baseAddress {
+                base.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
+                    cmark_parser_feed(parser, $0, buffer.count)
+                }
+            }
+        }
+        guard let document = cmark_parser_finish(parser) else { throw Fallback.complexity }
+        defer { cmark_node_free(document) }
+
         let sourceLines = source.contains("**") ? source.split(omittingEmptySubsequences: false) {
             $0 == "\n" || $0 == "\r" || $0 == "\r\n"
         } : []
-        var parser = Parser(sourceLines: sourceLines)
-        let blocks = try parser.blocks(document.children)
+        var walker = Walker(sourceLines: sourceLines)
+        let blocks = try walker.blocks(of: document)
         return Self(blocks: blocks, speechText: spokenText(blocks))
     }
 
@@ -92,7 +120,8 @@ struct ResultMarkdownDocument: Equatable, Sendable {
         }.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
-    private struct Parser {
+    private struct Walker {
+        typealias Node = UnsafeMutablePointer<cmark_node>
         private static let boldLabel = #/^\*\*([\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\p{Zs}]{0,23}[:：])([\p{Zs}\t]*)\*\*/#
         let sourceLines: [Substring]
         var remainingNodes = 3500
@@ -103,44 +132,71 @@ struct ResultMarkdownDocument: Equatable, Sendable {
             guard depth < 24, remainingNodes >= 0 else { throw Fallback.complexity }
         }
 
-        mutating func blocks(_ nodes: MarkupChildren, indent: Int = 0, quote: Int = 0, depth: Int = 0) throws -> [Block] {
+        private func typeName(_ node: Node) -> String {
+            cmark_node_get_type_string(node).map(String.init(cString:)) ?? ""
+        }
+
+        private func literal(_ node: Node) -> String {
+            cmark_node_get_literal(node).map(String.init(cString:)) ?? ""
+        }
+
+        private func children(of parent: Node) -> [Node] {
+            var result: [Node] = []
+            var cursor = cmark_node_first_child(parent)
+            while let current = cursor {
+                result.append(current)
+                cursor = cmark_node_next(current)
+            }
+            return result
+        }
+
+        mutating func blocks(of parent: Node, indent: Int = 0, quote: Int = 0, depth: Int = 0) throws -> [Block] {
             var blocks: [Block] = []
-            for node in nodes {
+            for node in children(of: parent) {
                 try checkBudget(depth)
                 let content: Block.Content
-                switch node {
-                case let item as Paragraph:
-                    content = .paragraph(try runs(item.children, depth: depth + 1, repairsLeadingLabels: true))
-                case let item as Heading: content = .heading(item.level, try runs(item.children, depth: depth + 1))
-                case let item as CodeBlock: content = .code(ResultMarkdownCode(text: item.code, language: item.language))
-                case let item as HTMLBlock: content = .paragraph([Run(text: item.rawHTML, speaks: false)])
-                case is ThematicBreak: content = .rule
-                case let item as Table: content = try table(item, depth: depth + 1)
-                case is BlockQuote:
-                    blocks += try self.blocks(node.children, indent: indent, quote: quote + 1, depth: depth + 1)
+                switch typeName(node) {
+                case "paragraph":
+                    content = .paragraph(try runs(of: node, depth: depth + 1, repairsLeadingLabels: true))
+                case "heading":
+                    content = .heading(Int(cmark_node_get_heading_level(node)), try runs(of: node, depth: depth + 1))
+                case "code_block":
+                    let rawLanguage = cmark_node_get_fence_info(node).map(String.init(cString:)) ?? ""
+                    content = .code(ResultMarkdownCode(text: literal(node),
+                                                       language: rawLanguage.isEmpty ? nil : rawLanguage))
+                case "html_block":
+                    content = .paragraph([Run(text: literal(node), speaks: false)])
+                case "thematic_break":
+                    content = .rule
+                case "table":
+                    content = try table(node, depth: depth + 1)
+                case "block_quote":
+                    blocks += try self.blocks(of: node, indent: indent, quote: quote + 1, depth: depth + 1)
                     continue
-                case is OrderedList, is UnorderedList:
-                    let start = (node as? OrderedList)?.startIndex
-                    for (offset, item) in node.children.enumerated() {
+                case "list":
+                    let isOrdered = cmark_node_get_list_type(node) == CMARK_ORDERED_LIST
+                    let start: UInt? = isOrdered ? UInt(max(0, Int(cmark_node_get_list_start(node)))) : nil
+                    for (offset, item) in children(of: node).enumerated() {
                         try checkBudget(depth + 1)
-                        var children = try self.blocks(item.children, indent: indent + 1, quote: quote, depth: depth + 2)
-                        let marker = switch (item as? ListItem)?.checkbox {
-                        case .checked: "☑"
-                        case .unchecked: "☐"
-                        case nil: start.map { "\($0 + UInt(offset))." } ?? "•"
-                        }
-                        if let first = children.first, first.indent == indent + 1,
-                           case .paragraph = first.content, first.quoteDepth == quote {
-                            children[0].listMarker = marker
+                        var childBlocks = try self.blocks(of: item, indent: indent + 1, quote: quote, depth: depth + 2)
+                        let marker: String
+                        if typeName(item) == "tasklist" {
+                            marker = cmark_gfm_extensions_get_tasklist_item_checked(item) ? "☑" : "☐"
                         } else {
-                            children.insert(Block(content: .paragraph([]), indent: indent + 1,
-                                                  quoteDepth: quote, listMarker: marker), at: 0)
+                            marker = start.map { "\($0 + UInt(offset))." } ?? "•"
                         }
-                        blocks += children
+                        if let first = childBlocks.first, first.indent == indent + 1,
+                           case .paragraph = first.content, first.quoteDepth == quote {
+                            childBlocks[0].listMarker = marker
+                        } else {
+                            childBlocks.insert(Block(content: .paragraph([]), indent: indent + 1,
+                                                     quoteDepth: quote, listMarker: marker), at: 0)
+                        }
+                        blocks += childBlocks
                     }
                     continue
                 default:
-                    blocks += try self.blocks(node.children, indent: indent, quote: quote, depth: depth + 1)
+                    blocks += try self.blocks(of: node, indent: indent, quote: quote, depth: depth + 1)
                     continue
                 }
                 blocks.append(Block(content: content, indent: indent, quoteDepth: quote))
@@ -148,50 +204,67 @@ struct ResultMarkdownDocument: Equatable, Sendable {
             return blocks
         }
 
-        mutating func table(_ table: Table, depth: Int) throws -> Block.Content {
-            let alignments = table.columnAlignments.map { alignment -> Alignment in
-                switch alignment {
-                case .center: return .center
-                case .right: return .right
+        mutating func table(_ tableNode: Node, depth: Int) throws -> Block.Content {
+            let columns = Int(cmark_gfm_extensions_get_table_columns(tableNode))
+            guard columns > 0, columns <= 24,
+                  let rawAlignments = cmark_gfm_extensions_get_table_alignments(tableNode) else {
+                throw Fallback.complexity
+            }
+            let alignments = (0..<columns).map { column -> Alignment in
+                switch rawAlignments[column] {
+                case UInt8(ascii: "c"): return .center
+                case UInt8(ascii: "r"): return .right
                 default: return .left
                 }
             }
-            let columns = alignments.count
-            guard columns > 0, columns <= 24,
-                  table.body.childCount < remainingCells / columns else { throw Fallback.complexity }
-            remainingCells -= (table.body.childCount + 1) * columns
-            var rows = [try table.head.cells.map { try runs($0.children, depth: depth) }]
-            rows += try table.body.rows.map { row in try row.cells.map { try runs($0.children, depth: depth) } }
+
+            let tableChildren = children(of: tableNode)
+            var headCells: [Node] = []
+            var bodyRows: [Node] = []
+            for row in tableChildren {
+                let kind = typeName(row)
+                if kind == "table_header", headCells.isEmpty {
+                    headCells = children(of: row)
+                } else if kind == "table_row" {
+                    bodyRows.append(row)
+                }
+            }
+            guard bodyRows.count < remainingCells / columns else { throw Fallback.complexity }
+            remainingCells -= (bodyRows.count + 1) * columns
+
+            var rows = [try headCells.map { try runs(of: $0, depth: depth) }]
+            rows += try bodyRows.map { row in try children(of: row).map { try runs(of: $0, depth: depth) } }
             return .table(rows, alignments)
         }
 
         mutating func runs(
-            _ nodes: MarkupChildren, style: Style = [], depth: Int, repairsLeadingLabels: Bool = false
+            of parent: Node, style: Style = [], depth: Int, repairsLeadingLabels: Bool = false
         ) throws -> [Run] {
             var runs: [Run] = []
             var isAtLineStart = repairsLeadingLabels
-            for node in nodes {
+            for node in children(of: parent) {
                 try checkBudget(depth)
                 let repairLabel = isAtLineStart
-                isAtLineStart = repairsLeadingLabels && (node is SoftBreak || node is LineBreak)
-                switch node {
-                case let value as Markdown.Text:
-                    if repairLabel, let label = repairedBoldLabel(value, style: style) {
+                let kind = typeName(node)
+                isAtLineStart = repairsLeadingLabels && (kind == "softbreak" || kind == "linebreak")
+                switch kind {
+                case "text":
+                    if repairLabel, let label = repairedBoldLabel(node, style: style) {
                         runs += label
                     } else {
-                        runs.append(Run(text: value.string, style: style))
+                        runs.append(Run(text: literal(node), style: style))
                     }
-                case let value as InlineCode:
-                    runs.append(Run(text: value.code, style: style.union(.code)))
-                case let value as InlineHTML:
-                    runs.append(Run(text: value.rawHTML, style: style, speaks: false))
-                case is SoftBreak, is LineBreak:
+                case "code":
+                    runs.append(Run(text: literal(node), style: style.union(.code)))
+                case "html_inline":
+                    runs.append(Run(text: literal(node), style: style, speaks: false))
+                case "softbreak", "linebreak":
                     runs.append(Run(text: "\n", style: style))
-                case let value as Link:
-                    var label = try self.runs(node.children, style: style, depth: depth + 1)
-                    if let destination = value.destination {
-                        let link = ResultMarkdownDocument.safeLink(destination)
-                        let labelIsURL = label.map(\.text).joined() == destination
+                case "link":
+                    var label = try self.runs(of: node, style: style, depth: depth + 1)
+                    if let rawURL = cmark_node_get_url(node).map(String.init(cString:)), !rawURL.isEmpty {
+                        let link = ResultMarkdownDocument.safeLink(rawURL)
+                        let labelIsURL = label.map(\.text).joined() == rawURL
                         for index in label.indices {
                             label[index].link = link
                             if labelIsURL { label[index].speaks = false }
@@ -200,11 +273,11 @@ struct ResultMarkdownDocument: Equatable, Sendable {
                     runs += label
                 default:
                     var childStyle = style
-                    if node is Strong { childStyle.insert(.bold) }
-                    if node is Emphasis { childStyle.insert(.italic) }
-                    if node is Strikethrough { childStyle.insert(.strike) }
+                    if kind == "strong" { childStyle.insert(.bold) }
+                    if kind == "emph" { childStyle.insert(.italic) }
+                    if kind == "strikethrough" { childStyle.insert(.strike) }
                     // Keep only alt text for images; parsed results do not retain image URLs.
-                    runs += try self.runs(node.children, style: childStyle, depth: depth + 1)
+                    runs += try self.runs(of: node, style: childStyle, depth: depth + 1)
                 }
             }
             return runs
@@ -212,12 +285,14 @@ struct ResultMarkdownDocument: Equatable, Sendable {
 
         /// Model responses sometimes leave a space inside the closing stars or omit the
         /// separator after a bold label. Only repair literal prose with unescaped source markers.
-        private func repairedBoldLabel(_ value: Markdown.Text, style: Style) -> [Run]? {
-            let text = value.string
+        private func repairedBoldLabel(_ node: Node, style: Style) -> [Run]? {
+            let text = literal(node)
+            let startLine = Int(cmark_node_get_start_line(node))
+            let startColumn = Int(cmark_node_get_start_column(node))
             guard text.hasPrefix("**"), let match = text.prefixMatch(of: Self.boldLabel),
-                  let start = value.range?.lowerBound,
-                  sourceLines.indices.contains(start.line - 1), start.column > 0,
-                  sourceLines[start.line - 1].utf8.dropFirst(start.column - 1)
+                  startLine > 0, startColumn > 0,
+                  sourceLines.indices.contains(startLine - 1),
+                  sourceLines[startLine - 1].utf8.dropFirst(startColumn - 1)
                     .starts(with: text[match.range].utf8) else { return nil }
             let remainder = text[match.range.upperBound...]
             guard remainder.first != "*" else { return nil }

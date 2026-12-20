@@ -1,6 +1,30 @@
 import Combine
+import Darwin
 import Foundation
 import Sparkle
+
+enum AppUpdateArchitecture: String, Equatable {
+    case arm64
+    case x86_64
+
+    static var currentHost: Self {
+        #if arch(arm64)
+        return .arm64
+        #else
+        // Under Rosetta 2 on Apple Silicon, route legacy universal builds to the native arm64 feed.
+        var translated: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        if sysctlbyname("sysctl.proc_translated", &translated, &size, nil, 0) == 0, translated == 1 {
+            return .arm64
+        }
+        return .x86_64
+        #endif
+    }
+
+    var feedFileName: String {
+        "appcast-\(rawValue).xml"
+    }
+}
 
 struct AppUpdateConfiguration {
     static let repositoryURL = URL(string: "https://github.com/crismakes/Seven")!
@@ -13,8 +37,10 @@ struct AppUpdateConfiguration {
 
     let availability: Availability
     let releaseNotesURL: URL
+    let feedURL: URL?
 
-    init(bundleIdentifier: String?, isDevelopmentBuild: Bool, version: String?, feed: String?, publicKey: String?) {
+    init(bundleIdentifier: String?, isDevelopmentBuild: Bool, version: String?, feed: String?,
+         publicKey: String?, architecture: AppUpdateArchitecture = .currentHost) {
         let releases = Self.repositoryURL.appendingPathComponent("releases")
         // Only the official main bundle uses Sparkle; all other builds fall back to the releases list.
         let development = isDevelopmentBuild || bundleIdentifier != AppDataPaths.bundleIdentifier
@@ -28,12 +54,27 @@ struct AppUpdateConfiguration {
 
         if development {
             availability = .development
+            feedURL = nil
         } else if let feed, let url = URL(string: feed), url.scheme == "https", url.host?.isEmpty == false,
                   let publicKey, let key = Data(base64Encoded: publicKey), key.count == 32, key.contains(where: { $0 != 0 }) {
             availability = .supported
+            feedURL = Self.resolvedFeedURL(from: url, architecture: architecture)
         } else {
             availability = .unconfigured
+            feedURL = nil
         }
+    }
+
+    static func resolvedFeedURL(from url: URL, architecture: AppUpdateArchitecture) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        let legacySuffix = "/appcast.xml"
+        guard components.path.hasSuffix(legacySuffix) else {
+            return url
+        }
+        components.path = String(components.path.dropLast(legacySuffix.count)) + "/\(architecture.feedFileName)"
+        return components.url ?? url
     }
 
     static var current: Self {
@@ -122,7 +163,10 @@ final class AppUpdater: ObservableObject {
     }
 
     static func makeForCurrentApp(defaults: UserDefaults) -> AppUpdater {
-        AppUpdater(defaults: defaults, configuration: .current) { SparkleUpdateBackend() }
+        let configuration = AppUpdateConfiguration.current
+        return AppUpdater(defaults: defaults, configuration: configuration) {
+            SparkleUpdateBackend(feedURL: configuration.feedURL)
+        }
     }
 
     func checkForUpdates() {
@@ -155,12 +199,18 @@ final class AppUpdater: ObservableObject {
 
 @MainActor
 private final class SparkleUpdateBackend: NSObject, AppUpdateBackend, SPUUpdaterDelegate {
+    private let feedURL: URL?
     private lazy var controller = SPUStandardUpdaterController(
         startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil
     )
     private var checkObservation: NSKeyValueObservation?
     private var downloadsObservation: NSKeyValueObservation?
     var onChange: ((AppUpdateEvent) -> Void)?
+
+    init(feedURL: URL?) {
+        self.feedURL = feedURL
+        super.init()
+    }
 
     var canCheckForUpdates: Bool { controller.updater.canCheckForUpdates }
     var automaticallyChecksForUpdates: Bool {
@@ -192,6 +242,10 @@ private final class SparkleUpdateBackend: NSObject, AppUpdateBackend, SPUUpdater
     func checkForUpdates() {
         // Sparkle resumes an already-downloaded update or brings an existing install prompt to the front.
         controller.updater.checkForUpdates()
+    }
+
+    func feedURLString(for updater: SPUUpdater) -> String? {
+        feedURL?.absoluteString
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {

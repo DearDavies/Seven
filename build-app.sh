@@ -6,10 +6,11 @@ source "$project_dir/Tools/signing.sh"
 
 configuration="release"
 variant=""
+target_arch=""
 universal=false
 local_signing=false
 usage() {
-  print -u2 "用法：./build-app.sh [release|debug] [--variant <name>] [--universal] [--local-signing]"
+  print -u2 "用法：./build-app.sh [release|debug] [--variant <name>] [--arch arm64|x86_64 | --universal] [--local-signing]"
   exit 2
 }
 if (( $# > 0 )) && [[ "$1" == release || "$1" == debug ]]; then
@@ -24,12 +25,21 @@ while (( $# > 0 )); do
       variant="$2"
       shift
       ;;
+    --arch)
+      (( $# >= 2 )) || usage
+      [[ -z "$target_arch" && ( "$2" == arm64 || "$2" == x86_64 ) ]] || usage
+      target_arch="$2"
+      shift
+      ;;
     --universal) universal=true ;;
     --local-signing) local_signing=true ;;
     *) usage ;;
   esac
   shift
 done
+if [[ "$universal" == true && -n "$target_arch" ]]; then
+  usage
+fi
 
 cd "$project_dir"
 mkdir -p "$project_dir/.build"
@@ -113,7 +123,11 @@ if [[ -n "$variant" ]]; then
   build_arguments+=(-Xswiftc -DSEVEN_DEVELOPMENT)
 fi
 if [[ "$configuration" == release ]]; then
+  # The app has no public library API. Keep statically linked Markdown symbols private.
   build_arguments+=(
+    -Xswiftc -Osize
+    -Xswiftc -cross-module-optimization
+    -Xlinker -exported_symbol -Xlinker _main
     -Xswiftc -debug-prefix-map -Xswiftc "$project_dir=/seven"
     -Xcc "-fdebug-prefix-map=$project_dir=/seven"
   )
@@ -148,6 +162,13 @@ if [[ "$universal" == true ]]; then
   build_slice "$tmp_dir/Seven-x86_64" --arch x86_64
   xcrun lipo -create "$tmp_dir/Seven-arm64" "$tmp_dir/Seven-x86_64" -output "$tmp_dir/Seven"
   xcrun lipo "$tmp_dir/Seven" -verify_arch arm64 x86_64
+elif [[ -n "$target_arch" ]]; then
+  build_slice "$tmp_dir/Seven" --arch "$target_arch"
+  xcrun lipo "$tmp_dir/Seven" -verify_arch "$target_arch"
+  if [[ "$(xcrun lipo -archs "$tmp_dir/Seven")" != "$target_arch" ]]; then
+    print -u2 "构建产物架构与 --arch $target_arch 不符。"
+    exit 1
+  fi
 else
   build_slice "$tmp_dir/Seven"
 fi
@@ -163,7 +184,7 @@ if [[ -n "${SEVEN_DSYM_OUTPUT_DIR:-}" ]]; then
 fi
 if [[ "$configuration" == release ]]; then
   codesign --remove-signature "$tmp_dir/Seven" 2>/dev/null || true
-  xcrun strip -x "$tmp_dir/Seven"
+  xcrun strip "$tmp_dir/Seven"
 fi
 sparkle_source="$binary_dir/Sparkle.framework"
 if [[ ! -f "$sparkle_source/Versions/Current/Sparkle" ]]; then
@@ -171,28 +192,58 @@ if [[ ! -f "$sparkle_source/Versions/Current/Sparkle" ]]; then
   exit 1
 fi
 
-# actool generates both layered icons for macOS 26 and flat fallback icons for macOS 14/15.
+# Keep the app icon in a standalone ICNS so the catalog contains only in-app assets.
 compiled_assets="$tmp_dir/compiled"
 mkdir -p "$compiled_assets"
-xcrun actool "$project_dir/Resources/AppIcon.icon" "$project_dir/Resources/Assets.xcassets" \
+xcrun actool "$project_dir/Resources/Assets.xcassets" \
   "$project_dir/Resources/Symbols.xcassets" --compile "$compiled_assets" \
-  --platform macosx --minimum-deployment-target 14.0 \
-  --product-type com.apple.product-type.application --app-icon AppIcon \
+  --platform macosx --minimum-deployment-target 14.0 --optimization space \
+  --product-type com.apple.product-type.application \
   --output-partial-info-plist "$tmp_dir/assets.plist" --errors --warnings \
   --output-format human-readable-text
-if [[ ! -s "$compiled_assets/Assets.car" || ! -s "$compiled_assets/AppIcon.icns" ]]; then
-  print -u2 "actool 未生成应用图标，请使用 Xcode 26 或更新版本。"
+if [[ ! -s "$compiled_assets/Assets.car" || ! -s "$project_dir/Resources/AppIcon.icns" ]]; then
+  print -u2 "打包缺少 Assets.car 或 Resources/AppIcon.icns。"
   exit 1
 fi
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/BrandIcons" "$app/Contents/Frameworks"
 cp "$tmp_dir/Seven" "$app/Contents/MacOS/Seven"
 framework="$app/Contents/Frameworks/Sparkle.framework"
-cp -RP "$sparkle_source" "$framework"
+# Match the framework and its nested helpers to the app before re-signing.
+if [[ "$universal" == true ]]; then
+  cp -RP "$sparkle_source" "$framework"
+else
+  app_arch="$(xcrun lipo -archs "$tmp_dir/Seven")"
+  ditto --arch "$app_arch" "$sparkle_source" "$framework"
+fi
+# Keep the build-time headers, module maps, unused sandbox XPC services, and unsupported localizations out of the embedded copy.
+# Non-sandboxed Seven does not enable SUEnableInstallerLauncherService or SUEnableDownloaderService; restore XPCServices if App Sandbox is ever enabled.
+sparkle_version="$framework/Versions/Current"
+chmod 755 "$sparkle_version/Sparkle"
+for item in Headers PrivateHeaders Modules; do
+  rm -rf "$framework/$item" "$sparkle_version/$item"
+done
+rm -rf "$sparkle_version/XPCServices"
+for sparkle_lproj in \
+  "$sparkle_version"/Resources/*.lproj(N/) \
+  "$sparkle_version"/Updater.app/Contents/Resources/*.lproj(N/); do
+  case "${sparkle_lproj:t}" in
+    Base.lproj|en.lproj|zh_CN.lproj|zh_TW.lproj|ja.lproj|ko.lproj|es.lproj) ;;
+    *) rm -rf "$sparkle_lproj" ;;
+  esac
+done
 cp "$project_dir/Info.plist" "$app/Contents/Info.plist"
 if [[ "$configuration" != release || -n "$variant" || "$release_signing" == false ]]; then
   # Even if the source includes the production public key, dev and locally signed builds must not be replaced by release updates.
   plutil -remove SUFeedURL "$app/Contents/Info.plist"
   plutil -remove SUPublicEDKey "$app/Contents/Info.plist"
+elif [[ "$universal" == false ]]; then
+  # Single-architecture release bundles point directly at their matching architecture feed.
+  feed_url="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$app/Contents/Info.plist")"
+  if [[ "$feed_url" != */appcast.xml ]]; then
+    print -u2 "Info.plist 的 SUFeedURL 必须以 /appcast.xml 结尾。"
+    exit 1
+  fi
+  /usr/libexec/PlistBuddy -c "Set :SUFeedURL ${feed_url%/appcast.xml}/appcast-$app_arch.xml" "$app/Contents/Info.plist"
 fi
 if [[ -n "$variant" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_identifier" "$app/Contents/Info.plist"
@@ -204,26 +255,30 @@ fi
 for localization in "$project_dir/Sources/Seven/Localization/"*.lproj; do
   cp -R "$localization" "$app/Contents/Resources/"
 done
-cp "$compiled_assets/Assets.car" "$compiled_assets/AppIcon.icns" "$app/Contents/Resources/"
-cp "$project_dir/Sources/Seven/Art/RecordingComplete.wav" "$app/Contents/Resources/"
-# Distribute the statically linked Markdown parser's license and copyright notice with the app.
+if [[ "$configuration" == release ]]; then
+  for strings_file in "$app/Contents/Resources/"*.lproj/*.strings(N) "$app/Contents/Resources/"*.lproj/*.stringsdict(N); do
+    binary_file="$tmp_dir/strings.plist"
+    plutil -convert binary1 -o "$binary_file" "$strings_file"
+    if (( $(stat -f %z "$binary_file") < $(stat -f %z "$strings_file") )); then
+      mv -f "$binary_file" "$strings_file"
+    else
+      rm -f "$binary_file"
+    fi
+  done
+fi
+cp "$compiled_assets/Assets.car" "$project_dir/Resources/AppIcon.icns" "$app/Contents/Resources/"
+# Distribute the statically linked Markdown parser's license with the app.
 licenses="$app/Contents/Resources/Licenses"
 mkdir -p "$licenses"
-cp "$project_dir/.build/checkouts/swift-markdown/LICENSE.txt" "$licenses/swift-markdown-LICENSE.txt"
-cp "$project_dir/.build/checkouts/swift-markdown/NOTICE.txt" "$licenses/swift-markdown-NOTICE.txt"
 cp "$project_dir/.build/checkouts/swift-cmark/COPYING" "$licenses/swift-cmark-COPYING.txt"
 # (N) allows a file pattern to match nothing without zsh raising "no matches found"; treat only a zero total as an error.
-brand_icons=("$project_dir/Resources/BrandIcons/"*.(png|svg)(N))
+brand_icons=("$project_dir/Resources/BrandIcons/"*.(png|svg|webp)(N))
 if (( ${#brand_icons} == 0 )); then
   print -u2 "No brand icons found in Resources/BrandIcons."
   exit 1
 fi
 cp "${brand_icons[@]}" "$app/Contents/Resources/BrandIcons/"
 chmod 755 "$app/Contents/MacOS/Seven"
-sparkle_version="$framework/Versions/Current"
-# Sparkle's Downloader may carry network entitlements; preserve its signing entitlements separately.
-codesign "${signing_arguments[@]}" "$sparkle_version/XPCServices/Installer.xpc"
-codesign "${signing_arguments[@]}" --preserve-metadata=entitlements "$sparkle_version/XPCServices/Downloader.xpc"
 codesign "${signing_arguments[@]}" "$sparkle_version/Autoupdate"
 codesign "${signing_arguments[@]}" "$sparkle_version/Updater.app"
 codesign "${signing_arguments[@]}" "$framework"
