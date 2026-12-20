@@ -105,12 +105,18 @@ enum ScreenRecordingDelivery {
         }
     }
 
-    static var completionSoundURL: URL? {
-        let bundle = Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main : Bundle.module
-        return bundle.url(forResource: "RecordingComplete", withExtension: "wav")
+    static func completionSoundURL(
+        isReadable: (String) -> Bool = FileManager.default.isReadableFile(atPath:)
+    ) -> URL? {
+        // The voice banking resource may be absent on other macOS versions.
+        let paths = [
+            "/System/Library/PrivateFrameworks/TextToSpeechVoiceBankingSupport.framework/Resources/recordingDidFinish.wav",
+            "/System/Library/Sounds/Glass.aiff"
+        ]
+        return paths.first(where: isReadable).map { URL(filePath: $0, directoryHint: .notDirectory) }
     }
 
-    private static let completionSound = completionSoundURL.map(CaptureSoundPlayer.init(url:))
+    private static let completionSound = completionSoundURL().map(CaptureSoundPlayer.init(url:))
 
     static func playCompletionSoundIfEnabled(defaults: UserDefaults = .standard) {
         if RecordingOutputPreferences.soundEnabled(in: defaults) {
