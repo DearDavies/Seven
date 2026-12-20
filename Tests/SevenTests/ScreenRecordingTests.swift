@@ -1347,20 +1347,31 @@ final class ScreenRecordingTests: XCTestCase {
 
     @MainActor
     func testProcessingDelaysFeedbackAndDisablesOnlyDeliveryUntilReady() async throws {
+        // Keep export pending until the delayed feedback has actually been observed.
+        let exportGate = ReproGate()
         let controller = try await makePreviewController { clip, request in
-            try await Task.sleep(for: .milliseconds(900))
+            await exportGate.pause()
             return try await ScreenRecordingExporter.export(clip: clip, request: request)
         }
-        defer { controller.close() }
+        defer {
+            controller.close()
+            exportGate.release()
+        }
+        let started = ContinuousClock.now
         XCTAssertFalse(controller.canDeliver)
         XCTAssertFalse(controller.showsProcessing)
         controller.setPlaybackSpeed(2)
         controller.togglePlayPause()
         XCTAssertEqual(controller.playbackRate, 2)
         controller.togglePlayPause()
-        try await Task.sleep(for: .milliseconds(520))
+        let deadline = started.advanced(by: .seconds(3))
+        while !controller.showsProcessing && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         XCTAssertTrue(controller.showsProcessing)
+        XCTAssertGreaterThanOrEqual(started.duration(to: .now), .milliseconds(400))
         XCTAssertFalse(controller.canDeliver)
+        exportGate.release()
         for _ in 0..<100 where !controller.canDeliver { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(controller.canDeliver)
         XCTAssertFalse(controller.showsProcessing)
