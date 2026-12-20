@@ -35,7 +35,7 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
 
 ### Translate and rewrite across apps
 
-- **Selection, input, and screenshot translation** — Select text in any app and translate it with a shortcut or by clicking the translate icon that appears beside it (Mouse Selection). You can also open the input panel or capture text from images and subtitles, with automatic switching between your two preferred languages.
+- **Selection, input, and screenshot translation** — Select text in any app and translate it with a shortcut or optional Mouse Selection. You can also open the input panel or capture text from images and subtitles, with automatic switching between your two preferred languages.
 - **Translate in place** — Put the translation back into the image in place, compare it with the original, then copy, save, or keep editing.
 - **Translate & Replace** — Draft in your own language in a chat or editor, then replace it with the translation in one step.
 - **Multiple services, AI prompts, and history** — Apple Translation, Youdao, Google, and an offline English–Chinese dictionary are built in. Connect OpenAI, Claude, Gemini, DeepSeek, and other compatible APIs, with custom prompts, read-aloud, history, and favorites.
@@ -70,9 +70,9 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
 - **Scrolling capture** — Stitch and preview as you scroll, up to 60,000 pixels, then output directly or keep annotating in the editor.
 - **Screen recording** — Record a selected area as MP4 or GIF, annotate or pause while recording, then trim in the preview and copy, save, or send it to another app in one click.
 - **Floating pins** — Keep screenshots, clipboard images, or text on top of every window, with resizing, opacity, and re-annotation.
-- **Shelf** — Screenshots and recordings are kept automatically. Open the shelf from a screen edge, click to copy, drag out to use, or multi-select and right-click for OCR and translation.
-- **Send to recent apps** — The toolbar shows the apps you used most recently. Click one to paste your screenshot or recording straight into it. [Learn more](https://appseven.top/features/#quick-paste)
-- **Redact sensitive info** — Detect credentials, email addresses, and phone numbers on your Mac and mask them automatically, then adjust each block or undo them all at once.
+- **Shelf** — Screenshots and recordings are kept automatically. Open the shelf from a screen edge, click to copy, drag out to use, or multi-select; screenshots also offer OCR and translation from the right-click menu.
+- **Send to recent apps** — The toolbar shows the apps you added. Click one to send your screenshot or recording to it and try to paste. [Learn more](https://appseven.top/features/#quick-paste)
+- **Redact sensitive info** — Detect credentials, email addresses, and phone numbers on your Mac and mask them automatically, then adjust each block or press ⌘Z to undo the whole batch.
 
 <table>
   <tr>
@@ -106,7 +106,7 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
 ### On-device OCR and customization
 
 - **On-device OCR and smart layout** — Apple Vision recognizes text offline, no internet needed. Select text directly on the original image, get multi-column layouts sorted automatically, and send the result to translation in one click. Silent OCR copies straight to the clipboard, QR codes are recognized, and images can come from Finder, drag and drop, or the clipboard.
-- **Optional AI vision OCR** — When on-device results fall short, connect a vision model to recognize again. The current image is uploaded only when you switch to it.
+- **Optional AI vision OCR** — When on-device results fall short, connect a vision model to recognize again. The current image is sent to the chosen service only when you switch to an AI source or run recognition again.
 - **Themes and other preferences** — Choose separate built-in themes for Light and Dark, and pick one of four menu bar icons or hide it. Set your own shortcuts, translation and OCR service order, screenshot toolbar buttons, and menu bar commands, in any of six interface languages.
 
 <table>
@@ -172,7 +172,7 @@ brew install --cask crismakes/tap/seven
 
 Seven checks for updates automatically, or you can check manually in **Settings → About**. Update feeds: [Apple Silicon](appcast-arm64.xml), [Intel](appcast-x86_64.xml), [legacy universal](appcast.xml).
 
-Follow the first-launch guide to grant permissions: selection translation, Translate & Replace, and smart selection need **Accessibility**; screenshots, recording, and OCR need **Screen Recording**.
+Follow the first-launch guide to grant permissions: selection translation, Translate & Replace, and smart selection need **Accessibility**; screenshots, recording, and screenshot OCR need **Screen Recording**.
 
 ## Privacy
 

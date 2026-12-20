@@ -35,10 +35,10 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 
 ### Traduce y reescribe en cualquier app
 
-- **Traducción de selección, entrada y captura** — Selecciona texto en cualquier app y tradúcelo con un atajo o haciendo clic en el icono de traducción que aparece al lado (selección con el ratón). También puedes abrir el panel de entrada o seleccionar imágenes y subtítulos, con cambio automático entre tus dos idiomas preferidos.
+- **Traducción de selección, entrada y captura** — Selecciona texto en cualquier app y tradúcelo con un atajo o con la selección con el ratón opcional. También puedes abrir el panel de entrada o seleccionar imágenes y subtítulos, con cambio automático entre tus dos idiomas preferidos.
 - **Traducción sobre la imagen** — Coloca la traducción en su sitio dentro de la imagen, compárala con el original y cópiala, guárdala o sigue editando.
-- **Traducir y reemplazar** — Redacta en tu idioma en un chat o editor y reemplázalo por la traducción con un clic.
-- **Varios servicios, prompts de IA e historial** — Incluye Apple Traducir, Youdao, Google y un diccionario inglés-chino sin conexión. Conecta OpenAI, Claude, Gemini, DeepSeek y otras API compatibles, con prompts personalizados, lectura en voz alta, historial y favoritos.
+- **Traducir y reemplazar** — Redacta en tu idioma en un chat o editor y reemplázalo por la traducción con un solo atajo.
+- **Varios servicios, prompts de IA e historial** — Incluye Traducción de Apple, Youdao, Google y un diccionario inglés-chino sin conexión. Conecta OpenAI, Claude, Gemini, DeepSeek y otras API compatibles, con prompts personalizados, lectura en voz alta, historial y favoritos.
 
 <table>
   <tr>
@@ -70,9 +70,9 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 - **Captura con desplazamiento** — Une y previsualiza mientras te desplazas, hasta 60 000 píxeles, y exporta directamente o sigue anotando en el editor.
 - **Grabación de pantalla** — Graba un área como MP4 o GIF, anota o pausa durante la grabación y, al terminar, recorta en la vista previa y copia, guarda o envía a otra app con un clic.
 - **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto por encima de todo, con zoom, opacidad y nuevas anotaciones.
-- **Bandeja temporal** — Las capturas y grabaciones se guardan solas. Abre la bandeja desde un borde de la pantalla, haz clic para copiar, arrastra para usar o selecciona varias y usa el clic derecho para OCR y traducción.
-- **Enviar a apps recientes** — La barra muestra las apps que usaste hace poco; haz clic en una para pegar ahí tu captura o grabación. [Más información](https://appseven.top/features/#quick-paste)
-- **Ocultar datos sensibles** — Detecta en tu Mac credenciales, correos y teléfonos y los oculta automáticamente; ajusta cada bloque o deshazlos todos a la vez.
+- **Bandeja temporal** — Las capturas y grabaciones se guardan solas. Abre la bandeja desde un borde de la pantalla, haz clic para copiar, arrastra para usar o selecciona varias; las capturas también ofrecen OCR y traducción con el clic derecho.
+- **Enviar a apps recientes** — La barra muestra las apps que añadiste; haz clic en una para enviarle tu captura o grabación e intentar pegarla. [Más información](https://appseven.top/features/#quick-paste)
+- **Ocultar datos sensibles** — Detecta en tu Mac credenciales, correos y teléfonos y los oculta automáticamente; ajusta cada bloque o pulsa ⌘Z para deshacer todo el lote.
 
 <table>
   <tr>
@@ -106,7 +106,7 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 ### OCR local y personalización
 
 - **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión. Selecciona texto directamente sobre la imagen original, ordena las columnas automáticamente y envía el resultado a traducir con un clic. El OCR silencioso copia directo al portapapeles, reconoce códigos QR e importa imágenes desde Finder, arrastrándolas o desde el portapapeles.
-- **OCR visual con IA (opcional)** — Si el resultado local no basta, conecta un modelo de visión para reconocer de nuevo; la imagen solo se envía cuando cambias tú a ese servicio.
+- **OCR visual con IA (opcional)** — Si el resultado local no basta, conecta un modelo de visión para reconocer de nuevo; la imagen actual solo se envía al servicio elegido cuando cambias a una fuente de IA o vuelves a reconocer.
 - **Temas y otras preferencias** — Elige temas integrados distintos para el modo claro y el oscuro, y uno de cuatro iconos de la barra de menús, o ocúltalo. Define tus atajos, el orden de los servicios de traducción y OCR, los botones de la barra de captura y los comandos del menú, en cualquiera de seis idiomas de interfaz.
 
 <table>
@@ -172,7 +172,7 @@ brew install --cask crismakes/tap/seven
 
 Seven busca actualizaciones automáticamente, y también puedes comprobarlo en **Ajustes → Acerca de**. Feeds de actualización: [Apple Silicon](appcast-arm64.xml), [Intel](appcast-x86_64.xml), [universal anterior](appcast.xml).
 
-Sigue la guía del primer inicio para conceder permisos: la traducción de selección, Traducir y reemplazar y la selección inteligente necesitan **Accesibilidad**; las capturas, la grabación y el OCR necesitan **Grabación de pantalla**.
+Sigue la guía del primer inicio para conceder permisos: la traducción de selección, Traducir y reemplazar y la selección inteligente necesitan **Accesibilidad**; las capturas, la grabación y el OCR de captura necesitan **Grabación de pantalla**.
 
 ## Privacidad
 
