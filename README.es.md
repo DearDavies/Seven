@@ -35,10 +35,10 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 
 ### Traduce y reescribe en cualquier app
 
-- **Traducción de selección, entrada y captura** — Resalta texto en cualquier app mediante un atajo o la selección con el ratón opcional (muestra un icono de traducción al seleccionar, con clic o cursor encima, compatibilidad con más apps y apps excluidas), abre el panel de entrada o captura texto de imágenes y subtítulos, alternando automáticamente entre tus dos idiomas preferidos. La compatibilidad con más apps al seleccionar texto está desactivada por omisión. Si la activas, Seven intenta copiar el texto cuando no puede leerlo directamente. Esto puede modificar el portapapeles y los gestores de historial pueden guardar el texto. En Apps excluidas, pulsa ＋ para añadir una app. Selecciónala y pulsa − para volver a mostrar el icono de traducción en esa app.
-- **Traducción sobre la imagen** — Selecciona un área directamente o desde la barra de captura para superponer la traducción sobre la imagen; alterna entre el original y el resultado, copia, guarda o sigue editando.
-- **Traducir y reemplazar** — Redacta en tu idioma dentro de un chat o campo editable y reemplázalo en el mismo sitio por la traducción.
-- **Varios servicios, prompts de IA e historial** — Incluye Apple Translation, Youdao, Google y un diccionario offline inglés–chino descargable, además de OpenAI, Claude, Gemini, DeepSeek o endpoints compatibles con prompts personalizados, Markdown, lectura en voz alta y exportación a JSON/Markdown. En Configuración de traducción → Historial y favoritos, activa Guardar historial para elegir el límite de registros. Si lo desactivas, podrás seguir consultando el historial y los favoritos existentes. Asigna un atajo a Abrir historial en Configuración de traducción o elige Historial en la barra de menús.
+- **Traducción de selección, entrada y captura** — Selecciona texto en cualquier app y tradúcelo con un atajo o haciendo clic en el icono de traducción que aparece al lado (selección con el ratón). También puedes abrir el panel de entrada o seleccionar imágenes y subtítulos, con cambio automático entre tus dos idiomas preferidos.
+- **Traducción sobre la imagen** — Coloca la traducción en su sitio dentro de la imagen, compárala con el original y cópiala, guárdala o sigue editando.
+- **Traducir y reemplazar** — Redacta en tu idioma en un chat o editor y reemplázalo por la traducción con un clic.
+- **Varios servicios, prompts de IA e historial** — Incluye Apple Traducir, Youdao, Google y un diccionario inglés-chino sin conexión. Conecta OpenAI, Claude, Gemini, DeepSeek y otras API compatibles, con prompts personalizados, lectura en voz alta, historial y favoritos.
 
 <table>
   <tr>
@@ -65,14 +65,14 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 
 ### Captura, anota y fija en pantalla
 
-- **Regiones, ventanas y selección inteligente** — Congela la pantalla para seleccionar áreas, ventanas o controles de la interfaz, combinar varias ventanas, restaurar la última región o copiar colores HEX. En Acciones y visualización puedes ajustar la acción al hacer doble clic en una zona sin anotaciones de la selección, el sonido, las guías en cruz, la lupa y la sombra. En la barra de captura, la casilla Mostrar a la derecha de cada atajo controla la visibilidad del botón. Los atajos se muestran al seleccionar un área y se ocultan si el puntero se acerca o la selección los cubre.
-- **Anotación no destructiva** — Añade flechas, formas, llamadas numeradas, texto, pixelado o foco destacado con deshacer/rehacer, exportación PNG/JPG a resolución original con los colores de la pantalla y menú Compartir de macOS con la opción de copiar una sola imagen PNG a resolución original. En el editor de capturas con desplazamiento puedes recorrer la imagen. Las anotaciones se recortan al área seleccionada en el editor y al exportar.
-- **Captura con desplazamiento** — Desplázate arriba o abajo para unir una captura larga con vista previa en vivo y dimensiones en píxeles, hasta 60.000 píxeles de alto. Cuando cabe a la derecha, la vista previa se alinea con el borde superior de la selección y puede crecer hasta alcanzar su altura si la selección es alta. Copiar, Guardar o el icono de una app envían la imagen directamente sin abrir el editor; también puedes abrir el editor para anotar, fijar o extraer texto.
-- **Grabación de pantalla** — Inicia la grabación desde la barra de capturas o usa Grabar área desde la barra de menús o con un atajo global. En Ajustes de grabación → Guardar y exportar, elige la ubicación, la calidad y los fotogramas por segundo del MP4 y la calidad del GIF. Las áreas pequeñas se amplían automáticamente hasta un mínimo de 100 × 100 pt. Ajusta el área, elige MP4 (15/24/30/60 fps) o GIF diferencial, y mezcla opcionalmente el audio del sistema con el micrófono elegido, pausa y reanuda, dibuja anotaciones en vivo con desvanecimiento automático, o muestra ondas al hacer clic y atajos en pantalla sin registrar texto ni contraseñas. Si activas las ondas y la captura del puntero, el puntero se encoge al pulsar y rebota suavemente al soltar el botón en la grabación. Pulsa la marca de verificación o repite el atajo para detener la grabación y copiarla. También puedes guardarla directamente. Cuando el sonido de grabación completada está activado, un sonido propio del sistema macOS confirma la copia o el guardado. MP4 no tiene límite de duración. La frecuencia de fotogramas del GIF depende de la calidad. Las grabaciones GIF muestran una cuenta atrás durante los últimos 10 segundos y, al llegar a 60 segundos, se detienen y se abren en el editor. Pulsa las tijeras para previsualizar y recortar. Arriba a la derecha se muestran las dimensiones en píxeles para la calidad elegida. El tamaño del archivo aparece a la derecha de la duración de la selección, sobre la barra de recorte. La reproducción y el recorte comparten una barra. La duración se redondea al segundo más cercano o muestra «< 1 s» para clips más breves, sin afectar a la precisión del recorte. La velocidad de 0,5× a 2× solo se aplica a la vista previa. Elige la calidad en Ajustes antes de grabar. La vista previa muestra el formato y la calidad sin permitir cambios. Si el procesamiento tarda más de 400 ms, aparece un indicador. Puedes reproducir, recortar o cerrar la vista previa mientras esperas. Cuando esté listo, comparte mediante macOS (AirDrop), guarda, copia o envía a apps recientes.
-- **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto sobre otras ventanas con zoom, opacidad y reanotación en el sitio. Arrastra cualquier borde o esquina para cambiar el tamaño sin alterar las proporciones. Fijar una captura desde el editor es silencioso. En Acciones y visualización de las imágenes fijadas puedes ajustar la rueda, la selección y copia de texto y las sombras.
-- **Bandeja temporal** — Seven guarda en este Mac las capturas normales y con desplazamiento después de copiarlas, guardarlas o fijarlas, y las grabaciones de pantalla (MP4 o GIF) después de copiarlas, pegarlas con el pegado rápido o guardarlas. Abre la bandeja temporal desde la barra de menús o el borde superior, izquierdo o derecho de la pantalla. Las tarjetas muestran cuándo se tomó cada captura y su tamaño en píxeles. Haz clic en una tarjeta para copiarla y cerrar el panel, arrástrala para exportarla como PNG, usa el círculo de la esquina o ⌘-clic para seleccionar varias y arrastrarlas o eliminarlas juntas, o haz clic derecho para aplicar OCR, traducir la imagen o mostrarla en el Finder. Las tarjetas de grabación muestran el formato y la duración; al hacer clic se copia el archivo. En Ajustes → Bandeja temporal puedes desactivar la bandeja temporal, elegir qué borde de la pantalla la abre, elegir cuántas capturas conservar y cuánto espacio pueden ocupar las grabaciones, o vaciarla.
-- **Enviar a apps recientes** — Activa Pegado rápido en Ajustes → Captura y grabación. Pulsa ＋ para añadir una app en ejecución u Otras apps… para elegir varias instaladas. Selecciona una app y pulsa − para quitarla. La barra muestra hasta tres apps en ejecución por orden de uso reciente. Al hacer clic en un icono, Seven copia la captura o grabación, cambia a la app e intenta pegarla. Sin permiso de Accesibilidad, pulsa ⌘V. [Más información](https://appseven.top/features/#quick-paste)
-- **Ocultar datos sensibles** — Ejecuta la detección local desde las opciones de mosaico al editar una captura normal, una captura con desplazamiento terminada o una imagen fijada. Cubre credenciales comunes, correos electrónicos y teléfonos con el pixelado o desenfoque actual. Ajusta o elimina cada bloque, o deshaz el lote con ⌘Z.
+- **Regiones, ventanas y selección inteligente** — Congela la pantalla y arrastra un área, haz clic en una ventana o deja que Seven detecte los controles. También puedes tomar un color y copiar su HEX.
+- **Anotación no destructiva** — Flechas, formas, números, texto, mosaico y foco, exportados a resolución original en PNG / JPG o con el menú Compartir de macOS.
+- **Captura con desplazamiento** — Une y previsualiza mientras te desplazas, hasta 60 000 píxeles, y exporta directamente o sigue anotando en el editor.
+- **Grabación de pantalla** — Graba un área como MP4 o GIF, anota o pausa durante la grabación y, al terminar, recorta en la vista previa y copia, guarda o envía a otra app con un clic.
+- **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto por encima de todo, con zoom, opacidad y nuevas anotaciones.
+- **Bandeja temporal** — Las capturas y grabaciones se guardan solas. Abre la bandeja desde un borde de la pantalla, haz clic para copiar, arrastra para usar o selecciona varias y usa el clic derecho para OCR y traducción.
+- **Enviar a apps recientes** — La barra muestra las apps que usaste hace poco; haz clic en una para pegar ahí tu captura o grabación. [Más información](https://appseven.top/features/#quick-paste)
+- **Ocultar datos sensibles** — Detecta en tu Mac credenciales, correos y teléfonos y los oculta automáticamente; ajusta cada bloque o deshazlos todos a la vez.
 
 <table>
   <tr>
@@ -105,9 +105,9 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 
 ### OCR local y personalización
 
-- **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión, con selección directa sobre la imagen original, reorganización de párrafos, copia silenciosa al portapapeles e importación desde Finder, arrastrar y soltar o portapapeles. En los ajustes de OCR puedes desactivar la detección automática de códigos QR, la copia automática de resultados o la selección de texto en la imagen original. Las capturas pueden incluir la ventana de OCR. Al iniciar OCR de forma independiente o abrir una imagen local para editarla, la ventana de OCR permanece visible si está fijada. En Reconocimiento y resultados puedes ajustar el sonido del OCR silencioso. Elige el idioma en OCR → Servicio, en el OCR local.
-- **OCR visual con IA (opcional)** — El reconocimiento inicial y el OCR silencioso siempre usan Apple Vision en local; también puedes añadir modelos con visión en Ajustes y la imagen actual solo se envía al endpoint elegido cuando seleccionas ese servicio o vuelves a ejecutarlo.
-- **Temas y preferencias** — Configura atajos globales, orden de servicios de traducción y OCR, barra de captura y seis idiomas de interfaz; elige temas distintos para modo claro y oscuro mientras Ajustes conserva el aspecto nativo de macOS con el color de acento del tema, también en los botones principales de los diálogos de Ajustes de Seven; puedes centrar la ventana de traducción en la pantalla del puntero. En Básicos puedes elegir uno de cuatro iconos de la barra de menús u ocultarlo. La columna Barra de menús en los ajustes de atajos de traducción, capturas, grabación y OCR permite mostrar u ocultar cada comando sin cambiar su atajo. Las capturas y las grabaciones tienen destinos y sonidos de finalización independientes. Elige el método de detección y los dos idiomas en la sección de idioma de destino automático de los ajustes de traducción.
+- **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión. Selecciona texto directamente sobre la imagen original, ordena las columnas automáticamente y envía el resultado a traducir con un clic. El OCR silencioso copia directo al portapapeles, reconoce códigos QR e importa imágenes desde Finder, arrastrándolas o desde el portapapeles.
+- **OCR visual con IA (opcional)** — Si el resultado local no basta, conecta un modelo de visión para reconocer de nuevo; la imagen solo se envía cuando cambias tú a ese servicio.
+- **Temas y otras preferencias** — Elige temas integrados distintos para el modo claro y el oscuro, y uno de cuatro iconos de la barra de menús, o ocúltalo. Define tus atajos, el orden de los servicios de traducción y OCR, los botones de la barra de captura y los comandos del menú, en cualquiera de seis idiomas de interfaz.
 
 <table>
   <tr>
@@ -135,9 +135,9 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 | `seven://pin-clipboard` | Fijar desde el portapapeles |
 | `seven://settings` | Abrir Ajustes |
 
-Codifica `text` como UTF-8 con porcentajes. Seven admite hasta 20 000 bytes después de decodificarlo. Los parámetros opcionales `from` y `to` aceptan códigos compatibles como `en`, `zh-Hans`, `zh-Hant` o `ja`, además de `auto`. Al omitir un parámetro, se usa el idioma actual de ese lado. Los parámetros se aplican a la sesión actual de la ventana y conservan las preferencias de idioma guardadas.
+Codifica `text` como UTF-8 con porcentajes. `from` y `to` son opcionales y aceptan códigos como `en`, `zh-Hans`, `ja` o `auto`; si los omites, se usan tus ajustes actuales.
 
-- **PopClip** — Selecciona el fragmento siguiente (o descarga [Seven.popcliptxt](Tools/Seven.popcliptxt)) y elige instalar la extensión en PopClip. La extensión envía a Seven el texto seleccionado con codificación URL. [PopClip](https://www.popclip.app/dev/url-actions)
+- **PopClip** — Selecciona el fragmento siguiente (o descarga [Seven.popcliptxt](Tools/Seven.popcliptxt)) e instala la extensión en PopClip.
 
   ```yaml
   #popclip
@@ -146,10 +146,10 @@ Codifica `text` como UTF-8 con porcentajes. Seven admite hasta 20 000 bytes desp
   url: "seven://translate?text=***"
   ```
 
-- **Raycast** — Abre Create Quicklink en Raycast. Usa `seven://ocr` para iniciar OCR de captura o `seven://translate?text={argument name="Text"}` para escribir en Raycast el texto que quieres traducir. [Raycast Quicklinks](https://manual.raycast.com/quicklinks)
+- **Raycast** — Crea un Quicklink con `seven://ocr` o `seven://translate?text={argument name="Text"}`.
 - **Atajos** — Añade la acción **Abrir URL** con cualquiera de las direcciones `seven://` anteriores.
 
-Ejecuta el siguiente ejemplo en Terminal. Una versión de prueba compilada con `--variant <name>` usa `seven-<name>://`.
+Ejemplo:
 
 ```sh
 open 'seven://translate?text=Hello%20Seven&from=en&to=ja'
@@ -170,18 +170,16 @@ brew install --cask crismakes/tap/seven
 1. En **Assets**, descarga y abre el archivo `.dmg`, o descarga y descomprime el `.zip`. [Última versión en GitHub](https://github.com/crismakes/Seven/releases/latest)
 2. Arrastra **Seven** a **Aplicaciones** y ábrela desde allí.
 
-Seven busca actualizaciones automáticamente. En **Ajustes → Acerca de**, puedes comprobar manualmente o activar **Descargar e instalar automáticamente**. Las versiones firmadas y notarizadas aparecen en los feeds de actualizaciones ([Apple Silicon](appcast-arm64.xml), [Intel](appcast-x86_64.xml), [universal anterior](appcast.xml)).
+Seven busca actualizaciones automáticamente, y también puedes comprobarlo en **Ajustes → Acerca de**. Feeds de actualización: [Apple Silicon](appcast-arm64.xml), [Intel](appcast-x86_64.xml), [universal anterior](appcast.xml).
 
-Al abrir Seven por primera vez, puedes configurar los permisos y el inicio de sesión o hacer clic directamente en Continuar. Inicio rápido muestra los atajos de traducción, captura, grabación y OCR. Haz clic en Listo para cerrar la guía y accede a Seven desde la barra de menús.
-
-Concede permiso de **Accesibilidad** para la selección entre apps, Traducir y reemplazar y la selección inteligente. Concede **Grabación de pantalla** para capturas, captura con desplazamiento, grabación, traducción de capturas y OCR de captura. Con permiso de accesibilidad, Seven detecta los controles automáticamente. Sin él puedes seleccionar un área o una ventana completa.
+Sigue la guía del primer inicio para conceder permisos: la traducción de selección, Traducir y reemplazar y la selección inteligente necesitan **Accesibilidad**; las capturas, la grabación y el OCR necesitan **Grabación de pantalla**.
 
 ## Privacidad
 
-- **Sin envío automático de fallos** — Seven no incluye ningún servicio de informes de fallos. Si algo va mal, exporta un ZIP de diagnóstico desde **Ajustes → Acerca de** (versión e información del sistema, registro de actividad reciente y resúmenes de fallos) y decide tú si enviarlo. La exportación excluye texto, traducciones, contenido del portapapeles o de OCR, capturas, títulos de ventanas, claves API y rutas con tu nombre de usuario; los hosts de servicios que añadiste tú aparecen como `custom`. Si Seven se cierra inesperadamente y el siguiente arranque encuentra el informe de fallo correspondiente del sistema, ofrece la exportación una vez.
-- **Credenciales en tu Mac** — Las claves API se guardan por instancia de servicio en un archivo local (permisos `0700` en directorio y `0600` en archivo) y se excluyen de exportaciones y registros.
-- **OCR local y envíos opcionales** — El reconocimiento inicial y el OCR silencioso siempre se ejecutan en local con Apple Vision; la imagen actual solo se envía a un endpoint remoto cuando seleccionas un servicio de OCR visual con IA o vuelves a ejecutarlo. La traducción en línea envía el texto únicamente al proveedor elegido. Si la detección local de idioma no es concluyente, el detector en línea seleccionado (Youdao por defecto) puede recibir hasta 500 caracteres de la entrada; puedes cambiar a detección solo local en Ajustes. La síntesis de voz usa Youdao por defecto y solo solicita audio cuando inicias la reproducción.
-- **Diagnósticos técnicos** — El registro de actividad local solo guarda eventos y métricas técnicas como tiempos y dimensiones, excluyendo textos del usuario, portapapeles, OCR, imágenes, títulos de ventanas y credenciales, y solo sale de tu Mac cuando exportas el diagnóstico.
+- **Sin envío automático de fallos** — Seven no incluye informes de fallos. Si algo falla, exporta un paquete de diagnóstico en **Ajustes → Acerca de**; no contiene texto original, traducciones, capturas ni claves API, y tú decides si lo envías.
+- **Credenciales en tu Mac** — Las claves API se guardan en archivos locales que solo tú puedes leer y nunca aparecen en exportaciones ni registros.
+- **OCR local y envíos opcionales** — El reconocimiento de texto se hace en tu Mac por defecto. El contenido solo se envía a los servicios que elijas para traducción en línea, lectura en voz alta o visión con IA. Si el idioma es difícil de identificar, hasta 500 caracteres pueden ir al servicio de detección en línea; puedes cambiar a detección local en Ajustes.
+- **Diagnósticos técnicos** — El registro local solo guarda métricas técnicas como tiempos y tamaños, nunca tu contenido, y solo sale de tu Mac cuando exportas el diagnóstico.
 
 ## Compilar desde el código fuente
 
