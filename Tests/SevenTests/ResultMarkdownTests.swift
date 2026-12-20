@@ -316,6 +316,81 @@ final class ResultMarkdownTests: XCTestCase {
         XCTAssertTrue(clipboard.string(forType: .string)?.contains(selection + "\nnext") == true)
     }
 
+    func testParserPreservesStructuredASTAcrossListsQuotesTablesSmartPunctuationAndEdgeCases() throws {
+        let source = """
+            ## "Smart" --- Section
+
+            > > Nested **bold *and italic* ~~strike~~** with `code` and <span>tag</span>
+
+            - [x] Checked item
+            - [ ] Unchecked item
+
+              2. Ordered start
+              3. Next ordered
+
+            <div class="raw">block html</div>
+
+            ```
+            plain fence
+            ```
+
+            | Left | Center | Right | Default |
+            | :--- | :---: | ---: | --- |
+            | a | **b** | [site](https://example.com) | `c` |
+
+            First line
+            **提示： **紧跟软换行后的粗体标签。
+            """
+        let doc = try ResultMarkdownDocument.parse(source)
+
+        XCTAssertEqual(doc.blocks.count, 10)
+        guard case .heading(2, let hRuns) = doc.blocks[0].content else {
+            return XCTFail("Expected level-2 heading")
+        }
+        XCTAssertEqual(hRuns.map(\.text).joined(), "\u{201C}Smart\u{201D} \u{2014} Section")
+
+        XCTAssertEqual(doc.blocks[1].quoteDepth, 2)
+        guard case .paragraph(let qRuns) = doc.blocks[1].content else {
+            return XCTFail("Expected nested quote paragraph")
+        }
+        XCTAssertTrue(qRuns.contains { $0.text == "and italic" && $0.style == [.bold, .italic] })
+        XCTAssertTrue(qRuns.contains { $0.text == "strike" && $0.style == [.bold, .strike] })
+        XCTAssertTrue(qRuns.contains { $0.text == "code" && $0.style == [.code] })
+        XCTAssertTrue(qRuns.contains { $0.text == "<span>" && !$0.speaks })
+
+        XCTAssertEqual(doc.blocks[2].quoteDepth, 0)
+        XCTAssertEqual(doc.blocks[2].indent, 1)
+        XCTAssertEqual(doc.blocks[2].listMarker, "☑")
+        XCTAssertEqual(doc.blocks[3].listMarker, "☐")
+        XCTAssertEqual(doc.blocks[4].indent, 2)
+        XCTAssertEqual(doc.blocks[4].listMarker, "2.")
+        XCTAssertEqual(doc.blocks[5].listMarker, "3.")
+
+        guard case .paragraph(let htmlRuns) = doc.blocks[6].content else {
+            return XCTFail("Expected HTML block paragraph")
+        }
+        XCTAssertEqual(htmlRuns, [ResultMarkdownDocument.Run(text: "<div class=\"raw\">block html</div>\n", speaks: false)])
+
+        guard case .code(let code) = doc.blocks[7].content else {
+            return XCTFail("Expected unlabeled fenced code block")
+        }
+        XCTAssertNil(code.language)
+        XCTAssertEqual(code.text, "plain fence\n")
+
+        guard case .table(let rows, let alignments) = doc.blocks[8].content else {
+            return XCTFail("Expected 4-column table")
+        }
+        XCTAssertEqual(alignments, [.left, .center, .right, .left])
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows[1][2].first?.link, URL(string: "https://example.com"))
+
+        guard case .paragraph(let repairRuns) = doc.blocks[9].content else {
+            return XCTFail("Expected repaired bold label paragraph")
+        }
+        XCTAssertTrue(repairRuns.contains { $0.text == "提示：" && $0.style == [.bold] })
+        XCTAssertTrue(repairRuns.contains { $0.text == " 紧跟软换行后的粗体标签。" && $0.style == [] })
+    }
+
     func testParserBoundsLargeInputAndPathologicalTable() throws {
         let text = String(repeating: "译", count: ResultMarkdownDocument.maximumSourceBytes)
         XCTAssertThrowsError(try ResultMarkdownDocument.parse(text)) {
