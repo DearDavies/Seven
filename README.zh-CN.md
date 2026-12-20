@@ -95,6 +95,12 @@ Seven 把日常高频衔接的屏幕工作流——翻译、截图、标注、�
       <sub><b>快捷粘贴</b> —— 点击工具条上的最近活跃 App 图标，一键复制并粘贴截图到目标应用</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screen-recording.gif" width="400" alt="录屏演示" /><br />
+      <sub><b>轻量录屏</b> —— 框选区域录制，录中标注，结束后裁剪并复制或保存为 MP4 / GIF</sub>
+    </td>
+  </tr>
 </table>
 
 ### 本机 OCR 与个性化设置

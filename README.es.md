@@ -95,6 +95,12 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
       <sub><b>Pegado rápido</b> — haz clic en un icono de app reciente en la barra para copiar y pegar la captura directamente en ella</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screen-recording.gif" width="400" alt="Demostración de grabación de pantalla" /><br />
+      <sub><b>Grabación de pantalla</b> — Graba un área seleccionada, anota mientras grabas y luego recorta y copia o guarda en MP4 / GIF</sub>
+    </td>
+  </tr>
 </table>
 
 ### OCR local y personalización

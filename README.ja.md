@@ -95,6 +95,12 @@ AI がますます強力になる時代、重く複雑な機能の多くはも�
       <sub><b>クイック貼り付け</b> —— ツールバーの最近使ったアプリアイコンをクリックし、ワンクリックで対象アプリへコピー＆貼り付け</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screen-recording.gif" width="400" alt="画面収録のデモ" /><br />
+      <sub><b>画面収録</b> —— 範囲を選んで収録し、収録中に注釈を加え、トリミングして MP4 / GIF でコピーまたは保存</sub>
+    </td>
+  </tr>
 </table>
 
 ### オンデバイス OCR とカスタマイズ
