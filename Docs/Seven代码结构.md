@@ -10,7 +10,7 @@
 
 ## 共享数据与系统边界
 
-- [AppUpdater](../Sources/Seven/AppUpdater.swift) 管理更新资格、「自动下载并安装」偏好（含旧版设置迁移）及可用版本状态，使用协议隔离 Sparkle。设置窗与状态菜单读取同一状态。
+- [AppUpdater](../Sources/Seven/AppUpdater.swift) 管理更新资格、按芯片架构路由更新源（旧通用源 `appcast.xml` 按本机芯片重定向至 `appcast-arm64.xml` 或 `appcast-x86_64.xml`，含 Rosetta 2 识别）、「自动下载并安装」偏好（含旧版设置迁移）及可用版本状态，使用协议隔离 Sparkle。设置窗与状态菜单读取同一状态。
 - [AppDataPaths](../Sources/Seven/AppDataPaths.swift) 管理 Application Support 下的 Seven 数据目录。ECDICT 词库沿用共享目录。开发变体的诊断日志、凭据、翻译历史、收藏夹和暂存架使用 `Seven-<name>` 目录。用户偏好存于当前应用域。
 - [FileCredentialStore](../Sources/Seven/FileCredentialStore.swift) 按服务实例 ID 在本地 credentials.json 分槽，通过文件锁与原子替换协调跨进程更新。
 - [HistoryStore](../Sources/Seven/HistoryStore.swift) 分别按需加载历史和收藏夹，由 [HistoryArchive](../Sources/Seven/HistoryArchive.swift) 独立管理原子写入、损坏归档与恢复。关闭历史窗口后保留视图选择和搜索条件，释放已落盘的超预算快照，保留写入失败的快照供下次写入重试。
