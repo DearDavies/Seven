@@ -95,6 +95,12 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
       <sub><b>Quick Paste</b> — click a recent app icon on the toolbar to copy and paste captures straight into it</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screen-recording.gif" width="400" alt="Screen recording demo" /><br />
+      <sub><b>Screen recording</b> — record a selected area, annotate while recording, then trim and copy or save as MP4 / GIF</sub>
+    </td>
+  </tr>
 </table>
 
 ### On-device OCR and customization

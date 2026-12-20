@@ -95,6 +95,12 @@ AI가 점점 더 강력해지는 시대에 무겁고 복잡한 기능의 상당�
       <sub><b>빠른 붙여넣기</b> — 도구 막대의 최근 사용한 앱 아이콘을 클릭해 대상 앱으로 한 번에 복사 및 붙여넣기</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="Docs/assets/demo-screen-recording.gif" width="400" alt="화면 녹화 데모" /><br />
+      <sub><b>화면 녹화</b> — 영역을 선택해 녹화하고 녹화 중 주석을 추가한 뒤, 다듬어서 MP4 / GIF로 복사하거나 저장</sub>
+    </td>
+  </tr>
 </table>
 
 ### 온디바이스 OCR 및 개인화 설정
