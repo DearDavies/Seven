@@ -17,6 +17,10 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     var onTear: (NSEvent) -> Void = { _ in }
     /// The peg itself was clicked, which lets the card drop.
     var onUnclip: () -> Void = {}
+    /// How far the pointer has taken the card sideways along the line.
+    var onSlide: (CGFloat) -> Void = { _ in }
+    /// The slide ended; `kept` is false when the card came off instead.
+    var onSlideEnd: (_ kept: Bool) -> Void = { _ in }
     /// Pull needed before the card comes off the line.
     var tearDistance = Token.tearDistance
     private(set) var pulled = CGVector.zero
@@ -32,6 +36,8 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     private var palette = ThemePalette.system
     private var mouseDownPoint: CGPoint?
     private var isPulling = false
+    private var frameAtPress = CGRect.zero
+    private(set) var isSliding = false
     private var pressedClip = false
 
     var clipHovered = false { didSet { if clipHovered != oldValue { clip.setOpen(clipHovered, animated: true) } } }
@@ -174,6 +180,8 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         mouseDownPoint = event.locationInWindow
         pressedClip = isOnClip(event.locationInWindow) && !isOnBadge(event.locationInWindow)
         isPulling = false
+        isSliding = false
+        frameAtPress = frame
         pulled = .zero
     }
 
@@ -183,13 +191,26 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         let distance = hypot(offset.dx, offset.dy)
         if distance >= Design.ScreenshotShelf.dragThreshold { isPulling = true }
         guard isPulling else { return }
-        pulled = offset
-        if distance >= tearDistance {
+        if !isSliding, abs(offset.dx) > abs(offset.dy), abs(offset.dx) >= min(tearDistance, Token.slideDistance) {
+            isSliding = true
+            onPull(nil)
+        }
+        if isSliding, offset.dy < Token.slideTearDistance {
+            onSlide(offset.dx)
+        } else if isSliding || distance >= tearDistance {
+            // The card may have slid along with the pointer already.
+            pulled = CGVector(dx: offset.dx - (frame.minX - frameAtPress.minX), dy: offset.dy)
             mouseDownPoint = nil
             isPulling = false
-            onPull(nil)
+            if isSliding {
+                isSliding = false
+                onSlideEnd(false)
+            } else {
+                onPull(nil)
+            }
             onTear(event)
         } else {
+            pulled = offset
             onPull(offset)
         }
     }
@@ -197,6 +218,12 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     override func mouseUp(with event: NSEvent) {
         guard let start = mouseDownPoint else { return }
         mouseDownPoint = nil
+        if isSliding {
+            isSliding = false
+            isPulling = false
+            onSlideEnd(true)
+            return
+        }
         // A card pulled but not torn off springs back; that is not a click.
         if isPulling {
             isPulling = false

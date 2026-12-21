@@ -22,6 +22,8 @@ struct ScreenshotClotheslineMotion {
         fileprivate(set) var lift: CGFloat = 0
         /// Height left to drop before a newly hung card reaches the line; negative is above it.
         fileprivate(set) var drop: CGFloat = 0
+        /// How much the card weighs on the line right now; it grows and fades so the line never jumps.
+        fileprivate(set) var load: CGFloat = 0
         fileprivate var xVelocity: CGFloat = 0
         fileprivate var angleVelocity: CGFloat = 0
         fileprivate var dipVelocity: CGFloat = 0
@@ -34,10 +36,16 @@ struct ScreenshotClotheslineMotion {
 
         var rotation: CGFloat { angle + tilt }
 
-        fileprivate mutating func rest(at target: CGFloat, tilt: CGFloat, lift: CGFloat) {
+        /// Larger cards weigh more, against an ordinary one of 1.
+        var weight: CGFloat {
+            min(1.8, max(0.3, size.width * size.height / (Token.pictureWidth * Token.pictureHeight)))
+        }
+
+        fileprivate mutating func rest(at target: CGFloat, tilt: CGFloat, lift: CGFloat, load: CGFloat) {
             x = target
             self.tilt = tilt
             self.lift = lift
+            self.load = load
             angle = 0
             dip = 0
             drop = 0
@@ -61,6 +69,12 @@ struct ScreenshotClotheslineMotion {
     var straightened: UUID?
     /// The card being tugged and how far the pointer has pulled it.
     var pull: (id: UUID, offset: CGVector)?
+    /// A card being slid along the line and where on screen its center should be.
+    private(set) var carried: (id: UUID, x: CGFloat)?
+    /// Cards dragged elsewhere, which do not weigh on the line meanwhile.
+    var unloaded: Set<UUID> = []
+    /// Weight of removed cards, still fading, at their place along the line.
+    private var fadingLoads: [(x: CGFloat, load: CGFloat)] = []
     /// Reduce Motion places everything at rest at once.
     var isStill = false
     private var scrollTarget: CGFloat = 0
@@ -99,11 +113,27 @@ struct ScreenshotClotheslineMotion {
 
     func screenX(of peg: Peg) -> CGFloat { peg.x - scroll }
 
-    /// The line's height at `x`: a shallow parabola from edge to edge, pulled down around cards that weigh on it.
+    /// How far cards of the given places and weights pull a taut line down at `x`, all as parts of its width.
+    private func loadedSag(at part: CGFloat) -> CGFloat {
+        func pull(_ x: CGFloat, _ load: CGFloat) -> CGFloat {
+            let place = (x - scroll) / width
+            guard place > 0, place < 1 else { return 0 }
+            return load * min(part, place) * (1 - max(part, place))
+        }
+        var total: CGFloat = 0
+        for peg in pegs { total += pull(peg.x, peg.load) }
+        for fading in fadingLoads { total += pull(fading.x, fading.load) }
+        // The more it carries, the less it gives, so it never sags past its limit.
+        let limit = Token.sag(width: width) - Token.bareSag
+        return limit * (1 - exp(-total * Token.loadSag / limit))
+    }
+
+    /// The line's height at `x`: nearly straight when bare, bent by the number, places and sizes of its cards, and pulled
+    /// down further where one is being tugged.
     func lineY(at x: CGFloat) -> CGFloat {
         guard width > 0 else { return Token.lineTop }
-        let part = x / width
-        var y = Token.lineTop + Token.sag(width: width) * 4 * part * (1 - part)
+        let part = min(1, max(0, x / width))
+        var y = Token.lineTop + Token.bareSag * 4 * part * (1 - part) + loadedSag(at: part)
         for peg in pegs where peg.dip != 0 {
             let distance = (x - screenX(of: peg)) / Token.dipReach
             if abs(distance) < 3 { y += peg.dip * exp(-distance * distance) }
@@ -125,6 +155,8 @@ struct ScreenshotClotheslineMotion {
         let neighbors = pegs.indices.filter { !removed.contains(pegs[$0].id) }.filter { index in
             (index > 0 && removed.contains(pegs[index - 1].id)) || (index + 1 < pegs.count && removed.contains(pegs[index + 1].id))
         }.map { pegs[$0].id }
+        if !isStill { fadingLoads += pegs.filter { removed.contains($0.id) }.map { ($0.x, $0.load) } }
+        if let carried, removed.contains(carried.id) { self.carried = nil }
         pegs = items.map { item in
             var peg = old[item.id] ?? Peg(id: item.id, size: item.size)
             peg.size = item.size
@@ -132,10 +164,12 @@ struct ScreenshotClotheslineMotion {
         }
         let centers = restingCenters
         for index in pegs.indices where old[pegs[index].id] == nil {
-            pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index]), lift: restingLift(pegs[index]))
+            pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index]), lift: restingLift(pegs[index]),
+                             load: restingLoad(pegs[index]))
             guard arriving, !isStill else { continue }
             pegs[index].angle = Token.swing * 1.6
             pegs[index].drop = -Token.arrivalDrop
+            pegs[index].load = 0
             pegs[index].dipVelocity = Token.arrivalImpulse
         }
         if !isStill {
@@ -170,6 +204,55 @@ struct ScreenshotClotheslineMotion {
         guard !isStill, let index = pegs.firstIndex(where: { $0.id == id }) else { return }
         pegs[index].angleVelocity += pegs[index].lean < 0 ? -spin : spin
         pegs[index].dipVelocity += dip
+    }
+
+    // MARK: Sliding
+
+    /// Slides a card so its center follows `x` on screen; the others make room as it passes them.
+    mutating func carry(_ id: UUID, to x: CGFloat) {
+        guard let index = pegs.firstIndex(where: { $0.id == id }) else { return }
+        let x = min(max(0, x), trailingLimit)
+        if !isStill { pegs[index].angleVelocity += (x - (carried?.x ?? x)) * Token.slideSwing }
+        carried = (id, x)
+        if isStill {
+            scrollWhileCarrying(for: 1.0 / 60)
+            scroll = scrollTarget
+        }
+        makeRoom()
+    }
+
+    /// Lets the carried card settle into the place it reached.
+    mutating func letGo() { carried = nil }
+
+    /// Lets go and puts the cards back in `order`.
+    mutating func letGo(restoring order: [UUID]) {
+        carried = nil
+        let places = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        pegs.sort { places[$0.id, default: 0] < places[$1.id, default: 0] }
+    }
+
+    private mutating func makeRoom() {
+        guard let carried, var index = pegs.firstIndex(where: { $0.id == carried.id }) else { return }
+        let x = carried.x + scroll
+        var centers = restingCenters
+        while index + 1 < pegs.count, x > centers[index + 1] {
+            pegs.swapAt(index, index + 1)
+            index += 1
+            centers = restingCenters
+        }
+        while index > 0, x < centers[index - 1] {
+            pegs.swapAt(index, index - 1)
+            index -= 1
+            centers = restingCenters
+        }
+    }
+
+    private mutating func scrollWhileCarrying(for time: CGFloat) {
+        guard let carried else { return }
+        let zone = Token.slideScrollZone
+        let pressure = carried.x < zone ? carried.x / zone - 1 : max(0, (carried.x - trailingLimit) / zone + 1)
+        scrollTarget += pressure * Token.slideScrollSpeed * time
+        clampScroll()
     }
 
     // MARK: Tag
@@ -229,15 +312,21 @@ struct ScreenshotClotheslineMotion {
 
     // MARK: Time
 
-    private func restingTilt(_ peg: Peg) -> CGFloat { peg.id == straightened ? 0 : peg.lean * Token.tilt }
+    private func restingTilt(_ peg: Peg) -> CGFloat { peg.id == straightened || peg.id == carried?.id ? 0 : peg.lean * Token.tilt }
 
-    private func restingLift(_ peg: Peg) -> CGFloat { peg.id == straightened ? 1 : 0 }
+    private func restingLift(_ peg: Peg) -> CGFloat { peg.id == straightened || peg.id == carried?.id ? 1 : 0 }
+
+    private func restingLoad(_ peg: Peg) -> CGFloat { unloaded.contains(peg.id) ? 0 : peg.weight }
 
     /// Puts everything where it would come to rest.
     mutating func settle() {
         let centers = restingCenters
-        for index in pegs.indices { pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index]), lift: restingLift(pegs[index])) }
         scroll = scrollTarget
+        for index in pegs.indices {
+            let place = pegs[index].id == carried?.id ? (carried?.x ?? 0) + scroll : centers[index]
+            pegs[index].rest(at: place, tilt: restingTilt(pegs[index]), lift: restingLift(pegs[index]), load: restingLoad(pegs[index]))
+        }
+        fadingLoads = []
         scrollVelocity = 0
         tagAngle = 0
         tagVelocity = 0
@@ -256,6 +345,7 @@ struct ScreenshotClotheslineMotion {
         // Swings fade to a twentieth over the settling time.
         let damping = 3 / Token.settleTime
 
+        scrollWhileCarrying(for: time)
         let previous = scroll
         scroll += (scrollTarget - scroll) * (1 - exp(-time * Token.scrollFollow))
         if abs(scrollTarget - scroll) < 0.2 { scroll = scrollTarget }
@@ -264,9 +354,17 @@ struct ScreenshotClotheslineMotion {
         scrollVelocity = velocity
         var moving = scroll != scrollTarget || abs(velocity) > 1
 
+        makeRoom()
+        for index in fadingLoads.indices { fadingLoads[index].load *= exp(-time * Token.loadFollow) }
+        fadingLoads.removeAll { $0.load < 0.01 }
+        if !fadingLoads.isEmpty { moving = true }
+
         let centers = restingCenters
         for index in pegs.indices {
             var peg = pegs[index]
+            let load = restingLoad(peg)
+            peg.load += (load - peg.load) * (1 - exp(-time * Token.loadFollow))
+            if abs(peg.load - load) < 0.01 { peg.load = load } else { moving = true }
             let tug = pull.flatMap { $0.id == peg.id ? $0.offset : nil }
             let tilt = tug == nil ? restingTilt(peg) : 0
             peg.tilt += (tilt - peg.tilt) * (1 - exp(-time * 14))
@@ -277,9 +375,17 @@ struct ScreenshotClotheslineMotion {
             peg.angleVelocity += change * Token.scrollSwing
             let stiffness = Token.swingStiffness * Token.referenceHeight / max(70, peg.size.height)
             let drag = 2 * damping + (peg.id == straightened ? 8 : 0)
+            let isCarried = peg.id == carried?.id
+            if isCarried, let carried {
+                peg.x += (carried.x + scroll - peg.x) * (1 - exp(-time * Token.slideFollow))
+                peg.xVelocity = 0
+                moving = true
+            }
             for _ in 0..<steps {
-                peg.xVelocity += (-170 * (peg.x - centers[index]) - 24 * peg.xVelocity) * step
-                peg.x += peg.xVelocity * step
+                if !isCarried {
+                    peg.xVelocity += (-170 * (peg.x - centers[index]) - 24 * peg.xVelocity) * step
+                    peg.x += peg.xVelocity * step
+                }
                 if let tug {
                     peg.angle += (min(22, max(-22, -tug.dx * 0.6)) - peg.angle) * step * 30
                     peg.dip += (max(-8, tug.dy * 0.7) - peg.dip) * step * 34
@@ -295,7 +401,7 @@ struct ScreenshotClotheslineMotion {
             peg.angle = min(Token.maximumSwing, max(-Token.maximumSwing, peg.angle))
             peg.drop *= exp(-time * 11)
             if abs(peg.tilt - tilt) < 0.03 { peg.tilt = tilt } else { moving = true }
-            if abs(peg.x - centers[index]) < 0.1, abs(peg.xVelocity) < 1 {
+            if !isCarried, abs(peg.x - centers[index]) < 0.1, abs(peg.xVelocity) < 1 {
                 peg.x = centers[index]
                 peg.xVelocity = 0
             } else { moving = true }

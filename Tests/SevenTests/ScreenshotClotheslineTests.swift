@@ -114,6 +114,51 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertTrue(motion.reservesTagZone)
     }
 
+    func testASlidCardTakesThePlaceItReachesAndTheOthersMakeRoom() {
+        var motion = line(widths: [158, 60, 158, 100])
+        let ids = motion.pegs.map(\.id)
+        let third = motion.restingCenters[2]
+        motion.carry(ids[0], to: motion.screenX(of: motion.pegs[0]))
+        motion.carry(ids[0], to: third + 10)
+        for _ in 0..<60 { _ = motion.advance(by: 1.0 / 60) }
+        XCTAssertEqual(motion.pegs.map(\.id), [ids[1], ids[2], ids[0], ids[3]])
+        XCTAssertEqual(motion.screenX(of: motion.pegs[2]), third + 10, accuracy: 0.5, "It stays under the pointer.")
+        motion.letGo()
+        XCTAssertLessThan(run(&motion), 4)
+        XCTAssertEqual(motion.pegs.map(\.x), motion.restingCenters)
+
+        motion.carry(ids[3], to: 0)
+        XCTAssertEqual(motion.pegs.first?.id, ids[3])
+        motion.letGo(restoring: ids)
+        XCTAssertEqual(motion.pegs.map(\.id), ids)
+    }
+
+    func testHoldingACardAtTheEndScrollsTheLine() {
+        var motion = line(widths: Array(repeating: 158, count: 20))
+        let id = motion.pegs[0].id
+        motion.carry(id, to: motion.trailingLimit)
+        for _ in 0..<600 { _ = motion.advance(by: 1.0 / 60) }
+        XCTAssertEqual(motion.scroll, motion.maxScroll, accuracy: 1)
+        XCTAssertEqual(motion.pegs.last?.id, id)
+    }
+
+    func testTheLineSagsWithItsCardsWithoutJumpingOrLeavingItsBand() {
+        func depth(_ motion: ScreenshotClotheslineMotion) -> CGFloat {
+            stride(from: 0, through: motion.width, by: 10).map { motion.lineY(at: $0) }.max() ?? 0
+        }
+        let bare = depth(line(widths: [])), one = depth(line(widths: [158])), many = depth(line(widths: Array(repeating: 158, count: 6)))
+        XCTAssertLessThan(bare, one)
+        XCTAssertLessThan(one, many)
+        XCTAssertLessThan(depth(line(widths: [40])), one, "A small card weighs less.")
+        XCTAssertLessThanOrEqual(depth(line(widths: Array(repeating: 158, count: 50))), Token.lineTop + Token.sag(width: 1_200))
+
+        var motion = line(widths: Array(repeating: 158, count: 6))
+        motion.hang([], arriving: true)
+        XCTAssertEqual(depth(motion), many, accuracy: 0.5, "The line rises gradually once its cards are gone.")
+        XCTAssertLessThan(run(&motion), 4)
+        XCTAssertEqual(depth(motion), bare, accuracy: 0.01)
+    }
+
     // MARK: Style preference
 
     func testEachStyleKeepsItsOwnEdge() throws {
@@ -209,6 +254,55 @@ final class ScreenshotClotheslineTests: XCTestCase {
         peg.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: 50, y: 50)))
         peg.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: 51, y: 50)))
         XCTAssertEqual(clicks, 1)
+    }
+
+    func testDraggingSidewaysReordersAndDraggingDownTakesTheCardOff() async throws {
+        let store = try await makeStore(count: 3)
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        let ids = store.entries.map(\.id)
+        var orders: [[UUID]] = [], copies = 0, torn = 0
+        panel.didReorderClothesline = { orders.append($0) }
+        let card = try peg(0, in: line)
+        card.onClick = { _ in copies += 1 }
+        card.onTear = { _ in torn += 1 }
+        let start = CGPoint(x: 500, y: 500)
+        let across = line.motion.restingCenters[2] - line.motion.restingCenters[0] + 5
+
+        card.mouseDown(with: try mouse(.leftMouseDown, at: start))
+        card.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: start.x + across, y: start.y - 20)))
+        XCTAssertTrue(line.isCardSliding)
+        card.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: start.x + across, y: start.y - 20)))
+        let moved = [ids[1], ids[2], ids[0]]
+        XCTAssertEqual(orders, [moved])
+        XCTAssertEqual([copies, torn], [0, 0])
+        XCTAssertEqual(store.entries.map(\.id), ids, "Limits still go by age.")
+
+        card.mouseDown(with: try mouse(.leftMouseDown, at: start))
+        card.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: start.x - across, y: start.y)))
+        card.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: start.x - across, y: start.y - Token.slideTearDistance)))
+        XCTAssertEqual(torn, 1)
+        XCTAssertEqual(line.motion.pegs.map(\.id), moved, "Taking the card off leaves the order alone.")
+        XCTAssertEqual(orders.count, 1)
+
+        panel.dismiss()
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        XCTAssertEqual(line.motion.pegs.map(\.id), moved)
+    }
+
+    func testNewCardsHangFirstAndRestoredOnesGoByAgeInAnOrderMadeByHand() async throws {
+        let entries = try await makeStore(count: 5).entries
+        let ids = entries.map(\.id)
+        // Arranged by hand before the newest came and while the third was deleted.
+        let order = [ids[4], ids[1], ids[3]]
+        XCTAssertEqual(ScreenshotShelfPanel.arrange(entries, by: order).map(\.id), [ids[0], ids[2], ids[4], ids[1], ids[3]])
+        XCTAssertEqual(ScreenshotShelfPanel.arrange(entries, by: []), entries)
+
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let store = ScreenshotShelfStore(directory: try directory())
+        ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineOrder = order
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineOrder, order)
     }
 
     func testDraggingTheTagMovesItWithoutPressingItsButtons() async throws {

@@ -386,7 +386,12 @@ enum Design {
             static let lineShadowOffset: CGFloat = 1.6
             /// How far the line hangs in the middle; wider screens get a little more so the curve still reads.
             static func sag(width: CGFloat) -> CGFloat { min(28, max(20, width * 0.018)) }
-            /// How far along the line a card's weight reaches.
+            /// The empty line's own sag; cards weigh it down further, up to the sag above.
+            static let bareSag: CGFloat = 8
+            /// How far one ordinary card hung in the middle would pull it, times four.
+            static let loadSag: CGFloat = 24
+            static let loadFollow: CGFloat = 9
+            /// How far along the line a tugged card pulls it down.
             static let dipReach: CGFloat = 58
             static let lineColor = NSColor(srgbRed: 0.55, green: 0.55, blue: 0.58, alpha: 1)
             static let shadowColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.2)
@@ -490,6 +495,15 @@ enum Design {
             static let scrollHold: TimeInterval = 0.25
             /// How far a card is pulled before it comes off the line.
             static let tearDistance: CGFloat = 22
+            /// Sideways, a card starts to slide along the line this early.
+            static let slideDistance: CGFloat = 8
+            /// A sliding card pulled this far down comes off after all.
+            static let slideTearDistance: CGFloat = 48
+            static let slideFollow: CGFloat = 45
+            static let slideSwing: CGFloat = 1.2
+            /// Holding a card this close to an end scrolls the line, at this speed in points per second.
+            static let slideScrollZone: CGFloat = 60
+            static let slideScrollSpeed: CGFloat = 520
             static let arrivalDrop: CGFloat = 60
             static let arrivalImpulse: CGFloat = 130
             static let releaseImpulse: CGFloat = 50

@@ -102,7 +102,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private(set) var isPresented = false
     private var blocksPointerDismissal: Bool {
         keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil
-            || clothesline?.isTagPressed == true
+            || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
@@ -115,6 +115,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         set { clothesline?.tagPosition = newValue }
     }
     var didMoveClotheslineTag: (CGFloat?) -> Void = { _ in }
+    /// The clothesline's order by hand, kept by the owner between openings.
+    var clotheslineOrder: [UUID] = []
+    var didReorderClothesline: ([UUID]) -> Void = { _ in }
 
     init(store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, copyImage: ((NSImage) -> Bool)? = nil,
          copyFiles: (([ScreenshotShelfStore.Entry]) -> Bool)? = nil,
@@ -184,7 +187,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         pointerAtLastArrow = nil
         leftAt = nil
         if keyWindow !== self { previousKeyWindow = keyWindow }
-        entries = store.entries
+        entries = arranged(store.entries)
         updateCount()
         updatePlacement(count: store.entries.count)
         if let clothesline {
@@ -372,6 +375,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         clothesline.pixelDimensions = { [store] in store.pixelDimensions(for: $0) }
         clothesline.onClick = { [weak self] id, modifiers in self?.handleClick(on: id, modifiers: modifiers) }
         clothesline.onAction = { [weak self] action, id in self?.perform(action, for: id) }
+        clothesline.onReorder = { [weak self] order in
+            guard let self else { return }
+            clotheslineOrder = order
+            entries = arranged(entries)
+            didReorderClothesline(order)
+        }
         clothesline.onTagMove = { [weak self] in self?.didMoveClotheslineTag($0) }
         clothesline.onDrag = { [weak self] id, peg, event in
             let frame = peg.pictureFrame.offsetBy(dx: peg.pulled.dx, dy: peg.pulled.dy)
@@ -599,11 +608,26 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         entries.indices.contains(index) ? entries[index] : nil
     }
 
+    private func arranged(_ entries: [ScreenshotShelfStore.Entry]) -> [ScreenshotShelfStore.Entry] {
+        clothesline == nil ? entries : Self.arrange(entries, by: clotheslineOrder)
+    }
+
+    /// Puts entries, given newest first, in the order cards were left in by hand. Any that order does not know go in front
+    /// of the first older one, so new ones start at the front and one brought back by undo lands near its age.
+    static func arrange(_ entries: [ScreenshotShelfStore.Entry], by order: [UUID]) -> [ScreenshotShelfStore.Entry] {
+        let places = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        var result = entries.filter { places[$0.id] != nil }.sorted { places[$0.id, default: 0] < places[$1.id, default: 0] }
+        for entry in entries.reversed() where places[entry.id] == nil {
+            result.insert(entry, at: result.firstIndex { $0.date <= entry.date } ?? result.count)
+        }
+        return result
+    }
+
     private func reload(_ newEntries: [ScreenshotShelfStore.Entry]) {
         let id = focusedID
         let previousIndex = focusedIndex
         let countChanged = entries.count != newEntries.count
-        entries = newEntries
+        entries = arranged(newEntries)
         let present = Set(newEntries.map(\.id))
         selection.removeAll { !present.contains($0) }
         if let anchor = selectionAnchor, !present.contains(anchor) { selectionAnchor = nil }

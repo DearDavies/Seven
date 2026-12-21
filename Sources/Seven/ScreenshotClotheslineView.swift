@@ -16,6 +16,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     var onAction: (ScreenshotShelfPanel.Action, UUID) -> Void = { _, _ in }
     /// The tag was let go at a new place; nil is its usual one at the trailing end.
     var onTagMove: (CGFloat?) -> Void = { _ in }
+    /// A card was slid to another place; gives every card in its new order.
+    var onReorder: ([UUID]) -> Void = { _ in }
     var onDrag: (UUID, ScreenshotClotheslinePeg, NSEvent) -> Void = { _, _, _ in }
     /// The entry's cached thumbnail, or nil when it has to be drawn again.
     var thumbnail: (ScreenshotShelfStore.Entry) -> NSImage? = { _ in nil }
@@ -45,6 +47,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     /// Where the tag hangs between openings; see `ScreenshotClotheslineMotion.tagPosition`.
     var tagPosition: CGFloat? { didSet { motion.hangTag(at: tagPosition) } }
     private var tagStart: CGFloat = 0
+    /// Where the sliding card started and the order before it.
+    private var slide: (center: CGFloat, order: [UUID])?
     var animates = true { didSet { motion.isStill = !animates } }
 
     override var isFlipped: Bool { true }
@@ -154,6 +158,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         setHovered(nil)
         pegs.values.forEach(refresh)
         motion.release(ids)
+        motion.unloaded = heldIDs
         wake()
     }
 
@@ -161,6 +166,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     func returnHeld(clipping: Bool) {
         let ids = Array(heldIDs)
         heldIDs = []
+        motion.unloaded = []
         pegs.values.forEach(refresh)
         if clipping { motion.clipBack(ids) }
         wake()
@@ -210,6 +216,22 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         peg.onPull = { [weak self] offset in
             guard let self else { return }
             motion.pull = offset.map { (id, $0) }
+            wake()
+        }
+        peg.onSlide = { [weak self] distance in
+            guard let self, let model = motion.pegs.first(where: { $0.id == id }) else { return }
+            let start = slide ?? (motion.screenX(of: model), motion.pegs.map(\.id))
+            slide = start
+            motion.carry(id, to: start.center + distance)
+            place()
+            wake()
+        }
+        peg.onSlideEnd = { [weak self] kept in
+            guard let self, let start = slide else { return }
+            slide = nil
+            if kept { motion.letGo() } else { motion.letGo(restoring: start.order) }
+            let order = motion.pegs.map(\.id)
+            if order != start.order { onReorder(order) }
             wake()
         }
         peg.onTear = { [weak self, weak peg] event in
@@ -326,6 +348,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         motion.isStill = !animates
         motion.hangTag(at: tagPosition)
         tagView.cancelPress()
+        slide = nil
         selection = []
         heldIDs = []
         copiedIDs = []
@@ -384,7 +407,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
             let origin = CGPoint(x: (x * scale).rounded() / scale, y: (y * scale).rounded() / scale)
             if peg.frame.origin != origin { peg.setFrameOrigin(origin) }
             peg.swing(by: model.rotation, offset: CGVector(dx: 0, dy: model.drop), lift: model.lift)
-            peg.layer?.zPosition = model.drop != 0 ? 2 : model.id == hoveredID || model.id == focusID ? 1 : 0
+            peg.layer?.zPosition = model.id == motion.carried?.id ? 3 : model.drop != 0 ? 2 : model.id == hoveredID || model.id == focusID ? 1 : 0
         }
         line.update { motion.lineY(at: $0) }
         rail.reservesTagZone = motion.reservesTagZone
@@ -425,6 +448,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     /// The tag follows the pointer sideways even when the pointer strays from the line.
     var isTagPressed: Bool { tagView.isPressed }
+
+    /// So does a card being slid.
+    var isCardSliding: Bool { pegs.values.contains { $0.isSliding } }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)

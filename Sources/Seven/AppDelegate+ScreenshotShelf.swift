@@ -53,6 +53,8 @@ extension AppDelegate {
             )
             screenshotShelfPanel?.playDeletionSound = { ScreenshotDeletionSound.play() }
             screenshotShelfPanel?.clotheslineTagPosition = screenshotShelfPreferences.clotheslineTagPosition
+            screenshotShelfPanel?.clotheslineOrder = screenshotShelfPreferences.clotheslineOrder
+            screenshotShelfPanel?.didReorderClothesline = { [weak self] in self?.screenshotShelfPreferences.clotheslineOrder = $0 }
             screenshotShelfPanel?.didMoveClotheslineTag = { [weak self] in self?.screenshotShelfPreferences.clotheslineTagPosition = $0 }
         }
         screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.activePosition, fromEdge: fromEdge)

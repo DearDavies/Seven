@@ -28,6 +28,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let styleKey = "screenshotShelf.style.v1"
     private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
     private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
+    private static let clotheslineOrderKey = "screenshotShelf.clotheslineOrder.v1"
     private static let retentionKey = "screenshotShelf.retentionDays.v1"
     private static let countKey = "screenshotShelf.retainedCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
@@ -57,6 +58,12 @@ final class ScreenshotShelfPreferences: ObservableObject {
     var clotheslineTagPosition: CGFloat? {
         get { (defaults.object(forKey: Self.clotheslineTagPositionKey) as? Double).flatMap { (0...1).contains($0) ? CGFloat($0) : nil } }
         set { defaults.set(newValue.map(Double.init), forKey: Self.clotheslineTagPositionKey) }
+    }
+
+    /// The clothesline's cards as last arranged by hand; see `ScreenshotShelfPanel.arrange`.
+    var clotheslineOrder: [UUID] {
+        get { (defaults.stringArray(forKey: Self.clotheslineOrderKey) ?? []).compactMap(UUID.init) }
+        set { defaults.set(newValue.map(\.uuidString), forKey: Self.clotheslineOrderKey) }
     }
 
     /// Days offered before entries are deleted by themselves; 0 keeps them.
