@@ -1421,6 +1421,24 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(store.canUndoRemoval, "What expired cannot come back.")
     }
 
+    func testASharedCopyIsKeptOnlyOnceSomethingWasChosen() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        var results: [Bool] = []
+        for chooses in [false, true] {
+            let exports = try store.makeExports(for: store.entries.map(\.id))
+            let files = exports.map(\.stagedFile)
+            defer { files.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+            let session = ScreenshotShelfShareSession(exports: exports) { results.append($0) }
+            let picker = NSSharingServicePicker(items: files)
+            let service = NSSharingService(title: "Test", image: NSImage(), alternateImage: nil) {}
+            session.sharingServicePicker(picker, didChoose: chooses ? service : nil)
+            session.cancel()
+            XCTAssertEqual(files.map { FileManager.default.fileExists(atPath: $0.fileSystemPath) }, [chooses, chooses])
+        }
+        XCTAssertEqual(results, [false, true])
+    }
+
     func testLowSpaceGivesUpUndoBeforeSkippingAScreenshot() async throws {
         let folder = try directory()
         let store = ScreenshotShelfStore(directory: folder, freeBytes: { url in
@@ -1475,7 +1493,8 @@ final class ScreenshotShelfTests: XCTestCase {
         let pictures = panel.dragImages(for: panel.dragIDs(startingAt: ids[0]), grabbed: ids[0], grabbedImage: grabbed)
         XCTAssertEqual(pictures.map { $0 === grabbed }, [false, true, false], "Each dragged file shows its own picture.")
         XCTAssertFalse(pictures.contains { $0 == nil })
-        XCTAssertEqual(panel.contextMenu(for: ids[3]).items.count, 1, "A selection offers only deletion.")
+        XCTAssertEqual(panel.contextMenu(for: ids[3]).items.filter { $0.action != nil }.map(\.title),
+                       [L10n.format("screenshotShelf.shareSelected", 3), L10n.format("screenshotShelf.deleteSelected", 3)])
         XCTAssertEqual(panel.contextMenu(for: ids[1]).items.map(\.tag),
                        ScreenshotShelfPanel.Action.menuActions.map(\.rawValue),
                        "The card menu leaves edit, pin and delete to the hover buttons.")

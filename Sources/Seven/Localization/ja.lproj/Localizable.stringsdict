@@ -170,6 +170,20 @@
 			<string>期限切れの %lld 件を削除しますか？</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.shareSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 件を共有…</string>
+		</dict>
+	</dict>
 	<key>screenshotShelf.confirmLimit</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

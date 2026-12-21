@@ -194,6 +194,22 @@
 			<string>¿Eliminar %lld elementos caducados?</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.shareSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Compartir %lld elemento…</string>
+			<key>other</key>
+			<string>Compartir %lld elementos…</string>
+		</dict>
+	</dict>
 	<key>screenshotShelf.confirmLimit</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

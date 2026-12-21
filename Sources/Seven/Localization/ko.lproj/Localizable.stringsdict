@@ -170,6 +170,20 @@
 			<string>기간이 지난 %lld개 항목을 삭제할까요?</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.shareSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld개 공유…</string>
+		</dict>
+	</dict>
 	<key>screenshotShelf.confirmLimit</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

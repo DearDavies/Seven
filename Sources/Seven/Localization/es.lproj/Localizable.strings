@@ -798,6 +798,7 @@
 "screenshotShelf.countOfLimit" = "Bandeja temporal: %lld de %lld guardadas";
 "screenshotShelf.recordingLimit" = "Límite de grabaciones";
 "screenshotShelf.recordingUsage" = "En uso: %@";
+"screenshotShelf.share" = "Compartir…";
 "screenshotShelf.retention" = "Eliminar automáticamente";
 "screenshotShelf.retention.never" = "Nunca";
 "screenshotShelf.retention.hint" = "Se cuenta desde que se añadió el elemento. No afecta a los archivos guardados en otros lugares.";

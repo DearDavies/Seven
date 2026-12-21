@@ -798,6 +798,7 @@
 "screenshotShelf.countOfLimit" = "임시 보관함: %lld/%lld장";
 "screenshotShelf.recordingLimit" = "화면 녹화 한도";
 "screenshotShelf.recordingUsage" = "사용 중: %@";
+"screenshotShelf.share" = "공유…";
 "screenshotShelf.retention" = "자동 삭제";
 "screenshotShelf.retention.never" = "안 함";
 "screenshotShelf.retention.hint" = "추가한 시간부터 계산하며 다른 위치에 저장한 파일에는 영향을 주지 않습니다.";

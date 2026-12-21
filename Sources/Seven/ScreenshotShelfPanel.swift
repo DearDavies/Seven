@@ -5,7 +5,7 @@ import QuartzCore
 @MainActor
 final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate, NSDraggingSource {
     enum Action: Int, CaseIterable {
-        case copy, pin, edit, recognize, delete, translate, reveal
+        case copy, pin, edit, recognize, delete, translate, reveal, share
         var key: String {
             switch self {
             case .copy: "copy"
@@ -15,16 +15,17 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             case .delete: "delete"
             case .translate: "imageTranslation.action"
             case .reveal: "screenshotShelf.reveal"
+            case .share: "screenshotShelf.share"
             }
         }
 
         /// Card menu items; edit, pin and delete live only on the card's hover buttons.
-        static let menuActions: [Action] = [.copy, .recognize, .translate, .reveal]
+        static let menuActions: [Action] = [.copy, .recognize, .translate, .share, .reveal]
         /// A recording's menu leaves out the picture-only actions.
-        static let recordingMenuActions: [Action] = [.copy, .reveal]
+        static let recordingMenuActions: [Action] = [.copy, .share, .reveal]
         /// The clothesline has no hover buttons, so its menu holds everything, in groups.
-        static let clotheslineMenuActions: [[Action]] = [[.copy, .edit, .pin], [.recognize, .translate, .reveal], [.delete]]
-        static let clotheslineRecordingMenuActions: [[Action]] = [[.copy, .reveal], [.delete]]
+        static let clotheslineMenuActions: [[Action]] = [[.copy, .edit, .pin], [.recognize, .translate, .share, .reveal], [.delete]]
+        static let clotheslineRecordingMenuActions: [[Action]] = [[.copy, .share, .reveal], [.delete]]
     }
 
     private let store: ScreenshotShelfStore
@@ -89,6 +90,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var feedback: Task<Void, Never>?
     private var copiedIDs: Set<UUID> = []
     private var preview: ScreenshotShelfPreview?
+    private var sharing: ScreenshotShelfShareSession?
     /// Where the pointer rested when an arrow key last moved the focus; until it moves, the keyboard's card is meant.
     private var pointerAtLastArrow: CGPoint?
     private var presentationID = UUID()
@@ -99,7 +101,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// False from the moment a close begins, while the bar may still be fading out.
     private(set) var isPresented = false
     private var blocksPointerDismissal: Bool {
-        keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || clothesline?.isTagPressed == true
+        keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil
+            || clothesline?.isTagPressed == true
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
@@ -232,6 +235,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         feedback = nil
         copiedIDs = []
         closePreview()
+        sharing?.cancel()
         hoverResume?.cancel()
         hoverResume = nil
         hoverSuspended = false
@@ -555,7 +559,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func updateClotheslinePointer() {
         guard isPresented, let clothesline else { return }
         guard activeDrags.isEmpty else { ignoresMouseEvents = true; return }
-        guard menuDepth == 0, !showingConfirmation, attachedSheet == nil else { ignoresMouseEvents = false; return }
+        guard menuDepth == 0, !showingConfirmation, attachedSheet == nil, sharing == nil else { ignoresMouseEvents = false; return }
         let point = clothesline.convert(convertPoint(fromScreen: pointerLocation()), from: nil)
         clothesline.trackPointer(clothesline.isInteractive(at: point) ? point : nil)
         let takesMouse = clothesline.isInteractive(at: point) || clothesline.holdsPointer
@@ -685,6 +689,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let menu = NSMenu()
         menu.autoenablesItems = false
         if let id, selection.count > 1, selection.contains(id) {
+            let share = NSMenuItem(title: L10n.format("screenshotShelf.shareSelected", Int64(selection.count)),
+                                   action: #selector(shareSelection(_:)), keyEquivalent: "")
+            share.representedObject = id
+            share.target = self
+            menu.addItem(share)
+            menu.addItem(.separator())
             let item = NSMenuItem(title: L10n.format("screenshotShelf.deleteSelected", Int64(selection.count)),
                                   action: #selector(confirmDeleteSelection), keyEquivalent: "")
             item.target = self
@@ -744,6 +754,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             if store.remove([id]) > 0 { playDeletionSound() } else { presentDeleteFailure() }
             return
         }
+        if action == .share { share([id], from: id); return }
         if action == .reveal {
             guard let file = store.revealableFile(for: id) else { NSSound.beep(); return }
             dismiss()
@@ -766,7 +777,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         case .edit: dismiss(); editImage(image)
         case .recognize: dismiss(); recognizeImage(image)
         case .translate: dismiss(); translateImage(image)
-        case .delete, .reveal: break
+        case .delete, .reveal, .share: break
         }
     }
 
@@ -790,6 +801,38 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             do { try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay) } catch { return }
             self?.finishCopyFeedback()
         }
+    }
+
+    @objc private func shareSelection(_ item: NSMenuItem) {
+        if let id = item.representedObject as? UUID { share(selection, from: id) }
+    }
+
+    /// Opens the system's Share menu under a card. The shelf stays until something is chosen there.
+    private func share(_ ids: [UUID], from id: UUID) {
+        guard sharing == nil, let exports = try? store.makeExports(for: ids), !exports.isEmpty else { NSSound.beep(); return }
+        closePreview()
+        let session = ScreenshotShelfShareSession(exports: exports) { [weak self] chosen in
+            guard let self else { return }
+            sharing = nil
+            leftAt = nil
+            guard isPresented else { return }
+            if chosen, !keepsOpen { dismiss(restoreFocus: false, animated: true) } else { makeKey() }
+        }
+        sharing = session
+        // The menu that asked for this must close first.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, sharing === session, isPresented, let card = cardView(for: id) ?? contentView else {
+                session.cancel()
+                return
+            }
+            session.show(from: card)
+        }
+    }
+
+    private func cardView(for id: UUID) -> NSView? {
+        if let clothesline { return clothesline.pegs[id] }
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return nil }
+        return (collection.item(at: IndexPath(item: index, section: 0)) as? ScreenshotShelfCard)?.tile
     }
 
     private func markCopied(_ ids: Set<UUID>, _ copied: Bool) {

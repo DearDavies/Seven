@@ -798,6 +798,7 @@
 "screenshotShelf.countOfLimit" = "暫存架：%lld / %lld 張";
 "screenshotShelf.recordingLimit" = "錄影上限";
 "screenshotShelf.recordingUsage" = "已用 %@";
+"screenshotShelf.share" = "共享…";
 "screenshotShelf.retention" = "自動清理";
 "screenshotShelf.retention.never" = "永不";
 "screenshotShelf.retention.hint" = "按收錄時間計算，不影響已儲存到其他位置的檔案。";

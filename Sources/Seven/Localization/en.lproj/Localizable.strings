@@ -798,6 +798,7 @@
 "screenshotShelf.countOfLimit" = "Shelf: %lld of %lld kept";
 "screenshotShelf.recordingLimit" = "Recording Limit";
 "screenshotShelf.recordingUsage" = "Using %@";
+"screenshotShelf.share" = "Share…";
 "screenshotShelf.retention" = "Delete Automatically";
 "screenshotShelf.retention.never" = "Never";
 "screenshotShelf.retention.hint" = "Counted from when an item was added. Files saved elsewhere are not affected.";
