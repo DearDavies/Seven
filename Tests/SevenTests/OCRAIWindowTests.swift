@@ -300,7 +300,7 @@ private struct FixedLocalTranscription: TextRecognizing {
     }
 
     func testEmptyResultCannotOpenLayoutAndOnlyLocalSourceCanOpenItsMenu() throws {
-        let empty = ScreenshotOCRWindowController(defaults: nil)
+        let empty = ScreenshotOCRWindowController(defaults: nil, copy: { _ in true })
         defer { empty.close() }
         let emptyContent = try XCTUnwrap(empty.window?.contentView)
         let layout = try XCTUnwrap(screenshotDescendants(of: emptyContent).compactMap { $0 as? NSButton }
@@ -328,7 +328,7 @@ private struct FixedLocalTranscription: TextRecognizing {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let seed = RecognizedOCRText(text: "Existing text", averageConfidence: 1)
-        let controller = ScreenshotOCRWindowController(result: seed, defaults: defaults)
+        let controller = ScreenshotOCRWindowController(result: seed, defaults: defaults, copy: { _ in true })
         defer { controller.close() }
         let window = try XCTUnwrap(controller.window)
         let initialSize = try XCTUnwrap(controller.textView.font).pointSize
@@ -350,7 +350,7 @@ private struct FixedLocalTranscription: TextRecognizing {
         XCTAssertEqual(controller.textView.string, seed.text)
         XCTAssertFalse(controller.textView.undoManager?.canUndo == true)
 
-        let reopened = ScreenshotOCRWindowController(result: seed, defaults: defaults)
+        let reopened = ScreenshotOCRWindowController(result: seed, defaults: defaults, copy: { _ in true })
         defer { reopened.close() }
         XCTAssertEqual(reopened.textView.font?.pointSize, largeSize)
 

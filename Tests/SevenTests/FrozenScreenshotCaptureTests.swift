@@ -959,7 +959,7 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
             ("scroll", { $0.captureLongScreenshot() }), ("screenshot translation", { $0.screenshotTranslate() })
         ]
         for pinned in [false, true] {
-            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            let ocr = ScreenshotOCRWindowController(defaults: nil, copy: { _ in true })
             defer { ocr.close() }
             if pinned { ocr.togglePin() }
             delegate.ocrWindowController = ocr
@@ -988,7 +988,7 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
             defaults: try XCTUnwrap(isolatedDefaults()))
         let delegate = AppDelegate(frozenScreenshotCapture: coordinator)
         for pinned in [false, true] {
-            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            let ocr = ScreenshotOCRWindowController(defaults: nil, copy: { _ in true })
             defer { ocr.close() }
             if pinned { ocr.togglePin() }
             delegate.ocrWindowController = ocr
@@ -1020,7 +1020,7 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         backdrop.install(selection)
 
         for pinned in [false, true] {
-            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            let ocr = ScreenshotOCRWindowController(defaults: nil, copy: { _ in true })
             defer { ocr.close() }
             if pinned { ocr.togglePin() }
             ocr.showWindow(nil)

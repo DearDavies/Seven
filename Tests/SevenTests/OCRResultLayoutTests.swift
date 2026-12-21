@@ -29,7 +29,7 @@ final class OCRResultLayoutTests: XCTestCase {
     private func image() -> NSImage { NSImage(size: NSSize(width: 80, height: 60), flipped: false) { _ in true } }
     func testLayoutTransformsCurrentEditsAndUndoRestoresOneWholeOperation() throws {
         _ = NSApplication.shared
-        let controller = ScreenshotOCRWindowController(result: .init(text: "first\nsecond", averageConfidence: 1), defaults: nil)
+        let controller = ScreenshotOCRWindowController(result: .init(text: "first\nsecond", averageConfidence: 1), defaults: nil, copy: { _ in true })
         defer { controller.close() }
         let window = try XCTUnwrap(controller.window)
         window.makeFirstResponder(controller.textView)
@@ -43,7 +43,7 @@ final class OCRResultLayoutTests: XCTestCase {
         XCTAssertEqual(controller.textView.string, "edited content")
     }
     func testModeSwitchCanRestoreOriginalLineStructureBeforeManualEdit() {
-        let controller = ScreenshotOCRWindowController(result: .init(text: "原始\n折行", averageConfidence: 1), defaults: nil)
+        let controller = ScreenshotOCRWindowController(result: .init(text: "原始\n折行", averageConfidence: 1), defaults: nil, copy: { _ in true })
         defer { controller.close() }
         controller.applyLayout(.merged)
         XCTAssertEqual(controller.textView.string, "原始折行")
@@ -57,7 +57,7 @@ final class OCRResultLayoutTests: XCTestCase {
             OCRTextLine(text: text, boundingBox: CGRect(x: 0.1, y: 0.8 - Double(index) * 0.12, width: 0.5, height: 0.03))
         }
         let raw = rows.joined(separator: "\n")
-        let controller = ScreenshotOCRWindowController(result: .init(text: raw, averageConfidence: 1, lines: lines), defaults: nil)
+        let controller = ScreenshotOCRWindowController(result: .init(text: raw, averageConfidence: 1, lines: lines), defaults: nil, copy: { _ in true })
         defer { controller.close() }
         controller.showWindow(nil)
         let editor = controller.textView
@@ -81,7 +81,7 @@ final class OCRResultLayoutTests: XCTestCase {
             OCRTextLine(text: text, boundingBox: CGRect(x: 0.1, y: 0.8 - Double(index) * 0.12, width: 0.5, height: 0.03))
         }
         let raw = rows.joined(separator: "\n")
-        let controller = ScreenshotOCRWindowController(result: .init(text: raw, averageConfidence: 1, lines: lines), defaults: nil)
+        let controller = ScreenshotOCRWindowController(result: .init(text: raw, averageConfidence: 1, lines: lines), defaults: nil, copy: { _ in true })
         defer { controller.close() }
         controller.showWindow(nil)
         let undo = try XCTUnwrap(controller.textView.undoManager)
@@ -104,7 +104,7 @@ final class OCRResultLayoutTests: XCTestCase {
         XCTAssertEqual(copied, "current edit")
     }
     func testUnpinnedOutsideClickHidesButPinnedWindowStays() {
-        let controller = ScreenshotOCRWindowController(result: .init(text: "a", averageConfidence: 1), defaults: nil)
+        let controller = ScreenshotOCRWindowController(result: .init(text: "a", averageConfidence: 1), defaults: nil, copy: { _ in true })
         defer { controller.close() }
         XCTAssertFalse((controller.window as? NSPanel)?.hidesOnDeactivate ?? true, "系统不得在应用失活时绕过钉住状态自动隐藏面板")
         controller.showWindow(nil)
@@ -135,7 +135,7 @@ extension OCRResultWindowTests {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name)); defer { defaults.removePersistentDomain(forName: name) }
         let old = OCRLanguageGate(), new = OCRLanguageGate()
         let controller = ScreenshotOCRWindowController(image: image(), result: .init(text: "edited text", averageConfidence: 1),
-            recognizerFactory: { $0 == "ja-JP" ? new : old }, defaults: defaults, supportedLanguages: ["en-US", "ja-JP"])
+            recognizerFactory: { $0 == "ja-JP" ? new : old }, defaults: defaults, supportedLanguages: ["en-US", "ja-JP"], copy: { _ in true })
         defer { controller.close() }
         controller.togglePin()
         defaults.set("en-US", forKey: OCRRecognitionLanguages.preferenceKey)
@@ -160,7 +160,7 @@ extension OCRResultWindowTests {
         let name = "OCRWindowPreferences.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name)); defer { defaults.removePersistentDomain(forName: name) }
         let result = RecognizedOCRText(text: "原始\n换行", averageConfidence: 1)
-        let first = ScreenshotOCRWindowController(image: image(), result: result, defaults: defaults)
+        let first = ScreenshotOCRWindowController(image: image(), result: result, defaults: defaults, copy: { _ in true })
         first.showWindow(nil)
         first.applyLayout(.merged)
         first.toggleOriginal()
@@ -174,7 +174,7 @@ extension OCRResultWindowTests {
         let leftWidth = try XCTUnwrap(first.imagePreview).frame.width
         let frame = try XCTUnwrap(first.window).frame
         first.close()
-        let reopened = ScreenshotOCRWindowController(image: image(), result: result, defaults: defaults)
+        let reopened = ScreenshotOCRWindowController(image: image(), result: result, defaults: defaults, copy: { _ in true })
         defer { reopened.close() }
         XCTAssertTrue(reopened.showsOriginal)
         XCTAssertEqual(reopened.layoutMode, .merged)
@@ -184,7 +184,7 @@ extension OCRResultWindowTests {
         let stored = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("ocr.") }
         XCTAssertFalse(stored.values.contains { String(describing: $0).contains(result.text) })
         reopened.showWindow(nil); reopened.toggleOriginal(); reopened.close()
-        let hidden = ScreenshotOCRWindowController(image: image(), result: result, defaults: defaults)
+        let hidden = ScreenshotOCRWindowController(image: image(), result: result, defaults: defaults, copy: { _ in true })
         defer { hidden.close() }
         XCTAssertFalse(hidden.showsOriginal)
     }
@@ -452,7 +452,7 @@ extension OCRResultLayoutTests {
 
 extension OCRResultWindowTests {
     func testOutsideClickHidesAndReopenRestoresSameTextImageAndUndoHistory() throws {
-        let controller = ScreenshotOCRWindowController(image: image(), result: .init(text: "before", averageConfidence: 1), defaults: nil)
+        let controller = ScreenshotOCRWindowController(image: image(), result: .init(text: "before", averageConfidence: 1), defaults: nil, copy: { _ in true })
         defer { controller.close() }
         controller.showWindow(nil)
         let window = try XCTUnwrap(controller.window)
@@ -478,9 +478,9 @@ extension OCRResultWindowTests {
 
 extension OCRResultWindowTests {
     func testReplacingImageKeepsPinnedStateAndOutsideClicksDoNotHideNewResult() throws {
-        let previous = ScreenshotOCRWindowController(image: image(), result: .init(text: "old image", averageConfidence: 1), defaults: nil)
+        let previous = ScreenshotOCRWindowController(image: image(), result: .init(text: "old image", averageConfidence: 1), defaults: nil, copy: { _ in true })
         previous.showWindow(nil); previous.togglePin(); previous.hide()
-        let replacement = ScreenshotOCRWindowController(image: image(), result: .init(text: "new image", averageConfidence: 1), defaults: nil)
+        let replacement = ScreenshotOCRWindowController(image: image(), result: .init(text: "new image", averageConfidence: 1), defaults: nil, copy: { _ in true })
         defer { replacement.close() }
         replacement.inheritPinState(from: previous)
         previous.close()
@@ -500,9 +500,9 @@ extension OCRResultWindowTests {
     func testReplacingUnpinnedResultStaysUnpinnedAndDoesNotPersistPinAsContentPreference() throws {
         let suite = "OCRPinSession.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
-        let previous = ScreenshotOCRWindowController(result: .init(text: "old", averageConfidence: 1), defaults: defaults)
+        let previous = ScreenshotOCRWindowController(result: .init(text: "old", averageConfidence: 1), defaults: defaults, copy: { _ in true })
         previous.togglePin(); previous.togglePin()
-        let replacement = ScreenshotOCRWindowController(result: .init(text: "new", averageConfidence: 1), defaults: defaults)
+        let replacement = ScreenshotOCRWindowController(result: .init(text: "new", averageConfidence: 1), defaults: defaults, copy: { _ in true })
         defer { replacement.close() }
         replacement.inheritPinState(from: previous); previous.close()
         replacement.showWindow(nil)
@@ -511,7 +511,7 @@ extension OCRResultWindowTests {
         XCTAssertFalse(replacement.window?.isVisible == true)
         replacement.togglePin()
         XCTAssertTrue(replacement.isPinned)
-        let newSession = ScreenshotOCRWindowController(result: .init(text: "new session", averageConfidence: 1), defaults: defaults)
+        let newSession = ScreenshotOCRWindowController(result: .init(text: "new session", averageConfidence: 1), defaults: defaults, copy: { _ in true })
         defer { newSession.close() }
         XCTAssertFalse(newSession.isPinned)
     }
