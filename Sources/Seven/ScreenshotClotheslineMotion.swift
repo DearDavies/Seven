@@ -273,18 +273,19 @@ struct ScreenshotClotheslineMotion {
 
     // MARK: Sizes
 
-    /// The picture's size on the line: never enlarged, tall pages longer than the rest, and never too thin to grab.
-    static func pictureSize(for size: CGSize) -> CGSize {
+    /// The picture's size on the line: its own shape however thin, never enlarged, and tall pages longer than the rest.
+    static func pictureSize(for size: CGSize, isRecording: Bool = false) -> CGSize {
         guard size.width > 0, size.height > 0 else { return CGSize(width: Token.pictureWidth, height: Token.pictureHeight) }
         let height = size.height > size.width * 2 ? Token.tallPictureHeight : Token.pictureHeight
         let scale = min(Token.pictureWidth / size.width, height / size.height, 1)
-        return CGSize(width: max(Token.minimumPicture.width, (size.width * scale).rounded()),
-                      height: max(Token.minimumPicture.height, (size.height * scale).rounded()))
+        let minimum = isRecording ? Token.minimumRecording : CGSize(width: Token.minimumPicture, height: Token.minimumPicture)
+        return CGSize(width: max(minimum.width, (size.width * scale).rounded()),
+                      height: max(minimum.height, (size.height * scale).rounded()))
     }
 
     /// The card around the picture; a recording's film edges take more room at the sides.
     static func cardSize(for size: CGSize, isRecording: Bool) -> CGSize {
-        let picture = pictureSize(for: size)
+        let picture = pictureSize(for: size, isRecording: isRecording)
         return CGSize(width: picture.width + 2 * (isRecording ? Token.filmInset : Token.glassInset),
                       height: picture.height + 2 * (isRecording ? Token.cardInset : Token.glassInset))
     }

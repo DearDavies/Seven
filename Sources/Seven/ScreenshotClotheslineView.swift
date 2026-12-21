@@ -344,8 +344,10 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         guard let hoveredID, let peg = pegs[hoveredID], !motion.isScrolling else { detail.isHidden = true; return }
         detail.isHidden = false
         let margin = Design.Space.s
+        // A thin strip would disappear under the full overlap.
+        let overlap = min(Token.detailOverlap, peg.frame.height / 8)
         let x = min(max(margin, peg.frame.midX - detail.frame.width / 2), bounds.width - Token.tagZone + margin - detail.frame.width)
-        detail.setFrameOrigin(CGPoint(x: x.rounded(), y: (peg.frame.maxY - Token.detailOverlap).rounded()))
+        detail.setFrameOrigin(CGPoint(x: x.rounded(), y: (peg.frame.maxY - overlap).rounded()))
     }
 
     // MARK: Pointer
@@ -353,8 +355,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     /// The card under `point`; the one in focus wins where cards overlap.
     func entryID(at point: CGPoint) -> UUID? {
         guard point.x < bounds.width - Token.tagZone + Token.trailingFade else { return nil }
-        if let hoveredID, pegs[hoveredID]?.frame.contains(point) == true { return hoveredID }
-        return motion.pegs.last { pegs[$0.id]?.frame.contains(point) == true }?.id
+        if let hoveredID, pegs[hoveredID]?.grabFrame.contains(point) == true { return hoveredID }
+        return motion.pegs.last { pegs[$0.id]?.grabFrame.contains(point) == true }?.id
     }
 
     private func isOnDetail(_ point: CGPoint) -> Bool { !detail.isHidden && detail.frame.contains(point) }

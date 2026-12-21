@@ -72,7 +72,25 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(ScreenshotClotheslineMotion.pictureSize(for: CGSize(width: 80, height: 60)), CGSize(width: 80, height: 60))
         XCTAssertEqual(ScreenshotClotheslineMotion.pictureSize(for: CGSize(width: 800, height: 2400)).height, Token.tallPictureHeight)
         let sliver = ScreenshotClotheslineMotion.pictureSize(for: CGSize(width: 900, height: 60_000))
-        XCTAssertEqual(sliver.width, Token.minimumPicture.width, "A very long page stays wide enough to grab.")
+        XCTAssertEqual(sliver, CGSize(width: Token.minimumPicture, height: Token.tallPictureHeight))
+        XCTAssertEqual(ScreenshotClotheslineMotion.cardSize(for: CGSize(width: 1500, height: 60), isRecording: false),
+                       CGSize(width: 150 + 2 * Token.glassInset, height: 6 + 2 * Token.glassInset), "The glass hugs a thin strip.")
+    }
+
+    func testAThinStripTakesThePointerALittleOutsideItsCard() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try picture(width: 6_000))
+        await store.waitForWrites()
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        let card = try peg(0, in: line).frame
+        XCTAssertLessThan(card.height, Token.minimumGrab)
+        let reach = (Token.minimumGrab - card.height) / 2
+        let below = CGPoint(x: card.midX, y: card.maxY + reach - 1)
+        XCTAssertTrue(line.isInteractive(at: below))
+        XCTAssertTrue(line.hitTest(line.convert(below, to: line.superview)) === (try peg(0, in: line)))
+        XCTAssertFalse(line.isInteractive(at: CGPoint(x: card.midX, y: card.maxY + reach + 1)))
     }
 
     // MARK: Style preference
@@ -203,7 +221,8 @@ final class ScreenshotClotheslineTests: XCTestCase {
         let panel = try await makePanel(count: 30)
         defer { panel.dismiss() }
         let line = try clothesline(in: panel)
-        let capacity = Int(line.bounds.width / (Token.minimumPicture.width + Token.spacing)) + 2
+        let narrowest = try XCTUnwrap(line.motion.pegs.map(\.size.width).min())
+        let capacity = Int(line.bounds.width / (narrowest + Token.spacing)) + 2
         XCTAssertEqual(line.motion.pegs.count, 30)
         XCTAssertLessThanOrEqual(line.pegs.count, capacity)
         panel.dismiss()

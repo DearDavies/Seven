@@ -383,7 +383,13 @@ enum Design {
             static let pictureWidth: CGFloat = 150
             static let pictureHeight: CGFloat = 104
             static let tallPictureHeight: CGFloat = 142
-            static let minimumPicture = CGSize(width: 44, height: 30)
+            /// The thinnest a screenshot gets; the glass still hugs it.
+            static let minimumPicture: CGFloat = 2
+            /// A recording stays large enough for its tag.
+            static let minimumRecording = CGSize(width: 44, height: 30)
+            /// Thinner cards take the pointer in an area at least this large. Under half the spacing on each side, so
+            /// neighbours never compete for it.
+            static let minimumGrab: CGFloat = 28
             static let cardInset = ScreenshotShelf.wellInset
             static let cardRadius = Space.m
             static let spacing: CGFloat = 20
