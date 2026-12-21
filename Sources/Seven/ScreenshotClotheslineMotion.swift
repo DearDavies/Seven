@@ -1,0 +1,291 @@
+import CoreGraphics
+import Foundation
+
+/// Where everything on the clothesline hangs and how it swings, without any views.
+/// Coordinates have y pointing down from the top of the line's band. Angles are degrees, positive clockwise on screen.
+struct ScreenshotClotheslineMotion {
+    typealias Token = Design.ScreenshotShelf.Clothesline
+
+    struct Peg: Identifiable {
+        let id: UUID
+        /// The whole card, frame included.
+        var size: CGSize
+        /// The resting tilt from -1 to 1. It follows the entry's identifier, so a card hangs the same way every time.
+        let lean: CGFloat
+        /// Distance along the line before scrolling.
+        fileprivate(set) var x: CGFloat = 0
+        fileprivate(set) var angle: CGFloat = 0
+        fileprivate(set) var tilt: CGFloat = 0
+        /// How far this card pulls the line down.
+        fileprivate(set) var dip: CGFloat = 0
+        /// Height left to drop before a newly hung card reaches the line; negative is above it.
+        fileprivate(set) var drop: CGFloat = 0
+        fileprivate var xVelocity: CGFloat = 0
+        fileprivate var angleVelocity: CGFloat = 0
+        fileprivate var dipVelocity: CGFloat = 0
+
+        init(id: UUID, size: CGSize) {
+            self.id = id
+            self.size = size
+            lean = CGFloat(id.uuid.0) / 127.5 - 1
+        }
+
+        var rotation: CGFloat { angle + tilt }
+
+        fileprivate mutating func rest(at target: CGFloat, tilt: CGFloat) {
+            x = target
+            self.tilt = tilt
+            angle = 0
+            dip = 0
+            drop = 0
+            xVelocity = 0
+            angleVelocity = 0
+            dipVelocity = 0
+        }
+    }
+
+    private(set) var pegs: [Peg] = []
+    private(set) var scroll: CGFloat = 0
+    private(set) var tagAngle: CGFloat = 0
+    /// The card under the pointer or the keyboard hangs straight.
+    var straightened: UUID?
+    /// The card being tugged and how far the pointer has pulled it.
+    var pull: (id: UUID, offset: CGVector)?
+    /// Reduce Motion places everything at rest at once.
+    var isStill = false
+    private var scrollTarget: CGFloat = 0
+    private var scrollVelocity: CGFloat = 0
+    private var tagVelocity: CGFloat = 0
+
+    var width: CGFloat = 0 { didSet { if width != oldValue { clampScroll() } } }
+
+    // MARK: Layout
+
+    /// Where cards must end so none hides behind the tag at the trailing end.
+    var trailingLimit: CGFloat { max(0, width - Token.tagZone) }
+
+    private var contentWidth: CGFloat {
+        pegs.reduce(2 * Token.leadingInset) { $0 + $1.size.width } + CGFloat(max(0, pegs.count - 1)) * Token.spacing
+    }
+
+    var maxScroll: CGFloat { max(0, contentWidth - trailingLimit) }
+
+    /// Centers of the cards at rest: newest first from the leading end, centered while they all fit.
+    var restingCenters: [CGFloat] {
+        var x = Token.leadingInset + max(0, (trailingLimit - contentWidth) / 2)
+        return pegs.map { peg in
+            defer { x += peg.size.width + Token.spacing }
+            return x + peg.size.width / 2
+        }
+    }
+
+    func screenX(of peg: Peg) -> CGFloat { peg.x - scroll }
+
+    /// The line's height at `x`: a shallow parabola from edge to edge, pulled down around cards that weigh on it.
+    func lineY(at x: CGFloat) -> CGFloat {
+        guard width > 0 else { return Token.lineTop }
+        let part = x / width
+        var y = Token.lineTop + Token.sag(width: width) * 4 * part * (1 - part)
+        for peg in pegs where peg.dip != 0 {
+            let distance = (x - screenX(of: peg)) / Token.dipReach
+            if abs(distance) < 3 { y += peg.dip * exp(-distance * distance) }
+        }
+        return y
+    }
+
+    // MARK: Changes
+
+    /// Replaces what hangs on the line. Cards already there keep moving from where they are. `arriving` cards clip on
+    /// from above; otherwise new cards appear in place.
+    mutating func hang(_ items: [(id: UUID, size: CGSize)], arriving: Bool) {
+        let old = Dictionary(uniqueKeysWithValues: pegs.map { ($0.id, $0) })
+        let removed = Set(old.keys).subtracting(items.map(\.id))
+        let neighbors = pegs.indices.filter { !removed.contains(pegs[$0].id) }.filter { index in
+            (index > 0 && removed.contains(pegs[index - 1].id)) || (index + 1 < pegs.count && removed.contains(pegs[index + 1].id))
+        }.map { pegs[$0].id }
+        pegs = items.map { item in
+            var peg = old[item.id] ?? Peg(id: item.id, size: item.size)
+            peg.size = item.size
+            return peg
+        }
+        let centers = restingCenters
+        for index in pegs.indices where old[pegs[index].id] == nil {
+            pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index]))
+            guard arriving, !isStill else { continue }
+            pegs[index].angle = Token.swing * 1.6
+            pegs[index].drop = -Token.arrivalDrop
+            pegs[index].dipVelocity = Token.arrivalImpulse
+        }
+        if !isStill {
+            for index in pegs.indices where neighbors.contains(pegs[index].id) {
+                pegs[index].dipVelocity -= Token.releaseImpulse
+                pegs[index].angleVelocity += pegs[index].lean * Token.swing * 3
+            }
+        }
+        if let pull, !pegs.contains(where: { $0.id == pull.id }) { self.pull = nil }
+        clampScroll()
+        if isStill { settle() }
+    }
+
+    /// The swing left over from the line coming down.
+    mutating func swingOnOpening() {
+        guard !isStill else { settle(); return }
+        for index in pegs.indices {
+            let sign: CGFloat = index.isMultiple(of: 2) ? 1 : -1
+            pegs[index].angle = sign * Token.swing * (0.3 + 0.35 * abs(pegs[index].lean))
+        }
+        tagAngle = Token.swing * 0.3
+    }
+
+    /// A nudge after copying a card.
+    mutating func nudge(_ id: UUID) { push(id, spin: Token.swing * 3, dip: Token.nudgeImpulse) }
+    /// The line springs up when cards are torn off it.
+    mutating func release(_ ids: [UUID]) { ids.forEach { push($0, spin: 0, dip: -Token.tearImpulse) } }
+    /// Cards clip back on after a drag that nobody accepted.
+    mutating func clipBack(_ ids: [UUID]) { ids.forEach { push($0, spin: Token.swing * 5, dip: Token.arrivalImpulse) } }
+
+    private mutating func push(_ id: UUID, spin: CGFloat, dip: CGFloat) {
+        guard !isStill, let index = pegs.firstIndex(where: { $0.id == id }) else { return }
+        pegs[index].angleVelocity += pegs[index].lean < 0 ? -spin : spin
+        pegs[index].dipVelocity += dip
+    }
+
+    // MARK: Scrolling
+
+    mutating func scroll(by distance: CGFloat) {
+        scrollTarget += distance
+        clampScroll()
+        if isStill { scroll = scrollTarget }
+    }
+
+    /// Scrolls just enough to bring a whole card into view.
+    mutating func reveal(_ id: UUID) {
+        guard let index = pegs.firstIndex(where: { $0.id == id }) else { return }
+        let center = restingCenters[index]
+        let reach = pegs[index].size.width / 2 + Token.leadingInset
+        if center - reach < scrollTarget { scrollTarget = center - reach }
+        if center + reach - scrollTarget > trailingLimit { scrollTarget = center + reach - trailingLimit }
+        clampScroll()
+        if isStill { scroll = scrollTarget }
+    }
+
+    mutating func scrollToStart() {
+        scrollTarget = 0
+        scroll = 0
+        scrollVelocity = 0
+    }
+
+    private mutating func clampScroll() { scrollTarget = min(max(0, scrollTarget), maxScroll) }
+
+    /// Cards sliding under a still pointer must not light up one after another.
+    var isScrolling: Bool { abs(scrollVelocity) > Token.hoverScrollSpeed }
+
+    // MARK: Time
+
+    private func restingTilt(_ peg: Peg) -> CGFloat { peg.id == straightened ? 0 : peg.lean * Token.tilt }
+
+    /// Puts everything where it would come to rest.
+    mutating func settle() {
+        let centers = restingCenters
+        for index in pegs.indices { pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index])) }
+        scroll = scrollTarget
+        scrollVelocity = 0
+        tagAngle = 0
+        tagVelocity = 0
+        pull = nil
+    }
+
+    /// Moves time forward and reports whether anything is still moving.
+    mutating func advance(by elapsed: TimeInterval) -> Bool {
+        guard !isStill else { settle(); return false }
+        // A long gap, such as a busy main thread, must not fling the cards.
+        let time = CGFloat(min(max(elapsed, 0.001), 0.034))
+        let steps = max(1, Int((time * 240).rounded(.up)))
+        let step = time / CGFloat(steps)
+        // Swings fade to a twentieth over the settling time.
+        let damping = 3 / Token.settleTime
+
+        let previous = scroll
+        scroll += (scrollTarget - scroll) * (1 - exp(-time * Token.scrollFollow))
+        if abs(scrollTarget - scroll) < 0.2 { scroll = scrollTarget }
+        let velocity = (scroll - previous) / time
+        let change = velocity - scrollVelocity
+        scrollVelocity = velocity
+        var moving = scroll != scrollTarget || abs(velocity) > 1
+
+        let centers = restingCenters
+        for index in pegs.indices {
+            var peg = pegs[index]
+            let tug = pull.flatMap { $0.id == peg.id ? $0.offset : nil }
+            let tilt = tug == nil ? restingTilt(peg) : 0
+            peg.tilt += (tilt - peg.tilt) * (1 - exp(-time * 14))
+            // Moving the line sideways leaves the bottom of the cards behind.
+            peg.angleVelocity += change * Token.scrollSwing
+            let stiffness = Token.swingStiffness * Token.referenceHeight / max(70, peg.size.height)
+            let drag = 2 * damping + (peg.id == straightened ? 8 : 0)
+            for _ in 0..<steps {
+                peg.xVelocity += (-170 * (peg.x - centers[index]) - 24 * peg.xVelocity) * step
+                peg.x += peg.xVelocity * step
+                if let tug {
+                    peg.angle += (min(22, max(-22, -tug.dx * 0.6)) - peg.angle) * step * 30
+                    peg.dip += (max(-8, tug.dy * 0.7) - peg.dip) * step * 34
+                    peg.angleVelocity = 0
+                    peg.dipVelocity = 0
+                } else {
+                    peg.angleVelocity += (-stiffness * peg.angle - drag * peg.angleVelocity) * step
+                    peg.angle += peg.angleVelocity * step
+                    peg.dipVelocity += (-420 * peg.dip - 13 * peg.dipVelocity) * step
+                    peg.dip += peg.dipVelocity * step
+                }
+            }
+            peg.angle = min(Token.maximumSwing, max(-Token.maximumSwing, peg.angle))
+            peg.drop *= exp(-time * 11)
+            if abs(peg.tilt - tilt) < 0.03 { peg.tilt = tilt } else { moving = true }
+            if abs(peg.x - centers[index]) < 0.1, abs(peg.xVelocity) < 1 {
+                peg.x = centers[index]
+                peg.xVelocity = 0
+            } else { moving = true }
+            if abs(peg.drop) < 0.2 { peg.drop = 0 } else { moving = true }
+            if tug != nil {
+                moving = true
+            } else {
+                if abs(peg.angle) < 0.05, abs(peg.angleVelocity) < 0.4 {
+                    peg.angle = 0
+                    peg.angleVelocity = 0
+                } else { moving = true }
+                if abs(peg.dip) < 0.05, abs(peg.dipVelocity) < 1 {
+                    peg.dip = 0
+                    peg.dipVelocity = 0
+                } else { moving = true }
+            }
+            pegs[index] = peg
+        }
+        for _ in 0..<steps {
+            tagVelocity += (-60 * tagAngle - 2 * damping * tagVelocity) * step
+            tagAngle += tagVelocity * step
+        }
+        if abs(tagAngle) < 0.05, abs(tagVelocity) < 0.4 {
+            tagAngle = 0
+            tagVelocity = 0
+        } else { moving = true }
+        return moving
+    }
+
+    // MARK: Sizes
+
+    /// The picture's size on the line: never enlarged, tall pages longer than the rest, and never too thin to grab.
+    static func pictureSize(for size: CGSize) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return CGSize(width: Token.pictureWidth, height: Token.pictureHeight) }
+        let height = size.height > size.width * 2 ? Token.tallPictureHeight : Token.pictureHeight
+        let scale = min(Token.pictureWidth / size.width, height / size.height, 1)
+        return CGSize(width: max(Token.minimumPicture.width, (size.width * scale).rounded()),
+                      height: max(Token.minimumPicture.height, (size.height * scale).rounded()))
+    }
+
+    /// The card around the picture; a recording's film edges take more room at the sides.
+    static func cardSize(for size: CGSize, isRecording: Bool) -> CGSize {
+        let picture = pictureSize(for: size)
+        return CGSize(width: picture.width + 2 * (isRecording ? Token.filmInset : Token.cardInset),
+                      height: picture.height + 2 * Token.cardInset)
+    }
+}

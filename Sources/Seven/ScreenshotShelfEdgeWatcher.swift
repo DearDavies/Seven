@@ -56,7 +56,7 @@ final class ScreenshotShelfEdgeWatcher {
 
     func start(preferences: ScreenshotShelfPreferences) {
         // With the feature off no edge opens the shelf, so no sensor strip is installed.
-        positionObservation = preferences.$position.combineLatest(preferences.$isEnabled)
+        positionObservation = preferences.$activePosition.combineLatest(preferences.$isEnabled)
             .map { position, enabled in enabled ? position : .manual }
             .removeDuplicates()
             .sink { [weak self] position in self?.configure(position) }

@@ -777,6 +777,9 @@
 "screenshotShelf.confirmClear" = "一時保管棚をすべて消去しますか？";
 "screenshotShelf.deleteFailed" = "一部の項目を削除できませんでした。";
 "screenshotShelf.enabled" = "一時保管棚を使用";
+"screenshotShelf.style" = "スタイル";
+"screenshotShelf.style.cards" = "標準カード";
+"screenshotShelf.style.clothesline" = "物干しロープ";
 "screenshotShelf.position" = "画面端から開く";
 "screenshotShelf.position.top" = "上端";
 "screenshotShelf.position.left" = "左端";

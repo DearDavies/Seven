@@ -777,6 +777,9 @@
 "screenshotShelf.confirmClear" = "清空暫存架？";
 "screenshotShelf.deleteFailed" = "部分項目無法刪除。";
 "screenshotShelf.enabled" = "啟用暫存架";
+"screenshotShelf.style" = "樣式";
+"screenshotShelf.style.cards" = "標準卡片";
+"screenshotShelf.style.clothesline" = "晾衣架";
 "screenshotShelf.position" = "從螢幕邊緣打開";
 "screenshotShelf.position.top" = "頂邊";
 "screenshotShelf.position.left" = "左邊";

@@ -13,10 +13,22 @@ enum ScreenshotShelfPosition: String, CaseIterable, Identifiable {
     var title: String { L10n.text("screenshotShelf.position.\(rawValue)") }
 }
 
+/// How the shelf shows its entries. Both styles share one set of entries, limits and actions.
+enum ScreenshotShelfStyle: String, CaseIterable, Identifiable {
+    case cards, clothesline
+
+    var id: Self { self }
+    /// The clothesline hangs from the top of the screen only.
+    var positions: [ScreenshotShelfPosition] { self == .cards ? ScreenshotShelfPosition.allCases : [.top, .manual] }
+    var title: String { L10n.text("screenshotShelf.style.\(rawValue)") }
+}
+
 @MainActor
 final class ScreenshotShelfPreferences: ObservableObject {
     private static let enabledKey = "screenshotShelf.enabled.v1"
     private static let positionKey = "screenshotShelf.position.v1"
+    private static let styleKey = "screenshotShelf.style.v1"
+    private static let clotheslineOpensFromEdgeKey = "screenshotShelf.clotheslineOpensFromEdge.v1"
     private static let countKey = "screenshotShelf.retainedCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
     private let defaults: UserDefaults
@@ -33,8 +45,45 @@ final class ScreenshotShelfPreferences: ObservableObject {
         }
     }
 
+    @Published var style: ScreenshotShelfStyle {
+        didSet {
+            defaults.set(style.rawValue, forKey: Self.styleKey)
+            refreshActivePosition()
+        }
+    }
+
+    /// The edge chosen for the standard cards; it stays as it is while the clothesline is in use.
     @Published var position: ScreenshotShelfPosition {
-        didSet { defaults.set(position.rawValue, forKey: Self.positionKey) }
+        didSet {
+            defaults.set(position.rawValue, forKey: Self.positionKey)
+            refreshActivePosition()
+        }
+    }
+
+    /// The edge the current style opens from.
+    @Published private(set) var activePosition: ScreenshotShelfPosition = .top
+
+    /// Whether the clothesline opens from the top edge. Until chosen, it follows whether the cards open from any edge.
+    private var clotheslineOpensFromEdge: Bool {
+        defaults.object(forKey: Self.clotheslineOpensFromEdgeKey) as? Bool ?? (position != .manual)
+    }
+
+    /// Changes the edge for the current style only.
+    func setActivePosition(_ newPosition: ScreenshotShelfPosition) {
+        switch style {
+        case .cards: position = newPosition
+        case .clothesline:
+            defaults.set(newPosition != .manual, forKey: Self.clotheslineOpensFromEdgeKey)
+            refreshActivePosition()
+        }
+    }
+
+    private func refreshActivePosition() {
+        let next: ScreenshotShelfPosition = switch style {
+        case .cards: position
+        case .clothesline: clotheslineOpensFromEdge ? .top : .manual
+        }
+        if next != activePosition { activePosition = next }
     }
 
     /// How many screenshots the shelf keeps; lowering it removes the oldest at once.
@@ -58,10 +107,12 @@ final class ScreenshotShelfPreferences: ObservableObject {
         self.defaults = defaults
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
+        style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
         let count = Self.storedCount(defaults)
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
         let bytes = Self.storedRecordingBytes(defaults)
         recordingByteLimit = bytes ?? ScreenshotShelfStore.Limits.defaultRecordingBytes
+        refreshActivePosition()
         store.setAcceptingWrites(isEnabled)
         // Only a saved choice overrides the store's own limits, so a store built with custom limits keeps them.
         if let count { store.setCountLimit(count) }

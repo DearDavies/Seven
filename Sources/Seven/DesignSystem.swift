@@ -365,6 +365,111 @@ enum Design {
         static let feedbackDelay: Duration = .milliseconds(600)
         /// Quiet time after the row stops moving before hover follows the pointer again.
         static let hoverResumeDelay: Duration = .milliseconds(150)
+
+        /// The clothesline style: cards pegged to a line across the top of the screen.
+        enum Clothesline {
+            // Line
+            static let lineTop: CGFloat = 13
+            static let lineWidth: CGFloat = 1.5
+            static let lineShadowOffset: CGFloat = 1.6
+            /// How far the line hangs in the middle; wider screens get a little more so the curve still reads.
+            static func sag(width: CGFloat) -> CGFloat { min(28, max(20, width * 0.018)) }
+            /// How far along the line a card's weight reaches.
+            static let dipReach: CGFloat = 58
+            static let lineColor = NSColor(srgbRed: 0.55, green: 0.55, blue: 0.58, alpha: 1)
+            static let shadowColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.2)
+
+            // Cards
+            static let pictureWidth: CGFloat = 150
+            static let pictureHeight: CGFloat = 104
+            static let tallPictureHeight: CGFloat = 142
+            static let minimumPicture = CGSize(width: 44, height: 30)
+            static let cardInset = ScreenshotShelf.wellInset
+            static let cardRadius = Space.m
+            static let spacing: CGFloat = 20
+            static let leadingInset: CGFloat = 26
+            /// From the line down to the card's top edge.
+            static let cardOffset: CGFloat = 7
+            /// Room around a card for its shadow and peg.
+            static let cardBleed: CGFloat = 28
+            static let cardShadowOpacity: CGFloat = 0.22
+            static let cardShadowBlur: CGFloat = 14
+            static let cardShadowOffset: CGFloat = 5
+            /// What stays on the line while a card is being dragged.
+            static let heldOpacity: CGFloat = 0.28
+
+            // Film edges of a recording
+            static let filmInset: CGFloat = 11
+            static let filmHole = CGSize(width: 5, height: 5)
+            static let filmHoleSpacing: CGFloat = 10
+            static let filmColor = NSColor(srgbRed: 0.14, green: 0.14, blue: 0.15, alpha: 1)
+            static let filmHoleColor = NSColor(srgbRed: 0.95, green: 0.95, blue: 0.96, alpha: 0.75)
+
+            // Pegs keep their metal in every theme, as real ones would.
+            static let pegSize = CGSize(width: 9, height: 25)
+            static let pegRadius: CGFloat = 3.5
+            /// How much of the peg shows above the line.
+            static let pegRise: CGFloat = 9
+            static let pegSlot = CGRect(x: 2, y: 8, width: 5, height: 1.5)
+            static let pegColors = [
+                NSColor(srgbRed: 0.68, green: 0.68, blue: 0.71, alpha: 1), NSColor(srgbRed: 0.94, green: 0.94, blue: 0.95, alpha: 1),
+                NSColor(srgbRed: 0.82, green: 0.82, blue: 0.84, alpha: 1), NSColor(srgbRed: 0.60, green: 0.60, blue: 0.62, alpha: 1)
+            ]
+            static let pegColorStops: [CGFloat] = [0, 0.35, 0.65, 1]
+            static let pegSlotColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
+            static let pegEdgeColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7)
+
+            // Tag with the count and buttons at the trailing end
+            static let tagWidth: CGFloat = 46
+            /// The tag's center from the trailing end of the line.
+            static let tagInset: CGFloat = 40
+            /// Kept free of cards, so none rests behind the tag.
+            static let tagZone: CGFloat = 122
+            static let tagString: CGFloat = 20
+            static let tagHoleSize: CGFloat = 5
+            static let tagRadius = Space.s
+            /// Cards fade out over this length before the tag, and over a shorter one at the leading edge.
+            static let trailingFade: CGFloat = 48
+            static let leadingFade: CGFloat = 22
+
+            // Details under the card in focus
+            static let detailOverlap: CGFloat = 9
+            static let detailRadius = Space.s
+
+            // Motion
+            static let swing: CGFloat = 10
+            static let maximumSwing: CGFloat = 32
+            /// Resting tilt of the most crooked card.
+            static let tilt: CGFloat = 2
+            /// Time for a swing to die down; one full swing takes about a second, so much less would not read as swinging.
+            static let settleTime: CGFloat = 1.3
+            static let swingStiffness: CGFloat = 43
+            /// Taller cards swing more slowly than this height.
+            static let referenceHeight: CGFloat = 104
+            static let scrollSwing: CGFloat = 0.045
+            static let scrollFollow: CGFloat = 16
+            static let hoverScrollSpeed: CGFloat = 60
+            /// A wheel or trackpad keeps the line for this long after its last movement, so a gap passing under the
+            /// pointer does not hand the rest of the scroll to the app behind.
+            static let scrollHold: TimeInterval = 0.25
+            /// How far a card is pulled before it comes off the line.
+            static let tearDistance: CGFloat = 22
+            static let arrivalDrop: CGFloat = 60
+            static let arrivalImpulse: CGFloat = 130
+            static let releaseImpulse: CGFloat = 50
+            static let nudgeImpulse: CGFloat = 60
+            static let tearImpulse: CGFloat = 170
+            static let fallDuration: TimeInterval = 0.55
+            static let fallStagger: TimeInterval = 0.055
+            /// Longest wait before the last of many cards starts to fall.
+            static let fallStaggerLimit: TimeInterval = 0.5
+            static let fallDistance: CGFloat = 320
+            static let fallAngle: CGFloat = 38
+            static let showDuration: TimeInterval = 0.42
+            static let hideDuration: TimeInterval = 0.22
+            /// How often the open line checks what is under the pointer, so gaps between cards stay clickable.
+            static let pointerInterval: TimeInterval = 1.0 / 60
+        }
     }
 
     enum ScreenshotPin {

@@ -279,7 +279,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         updateSelection()
     }
 
-    private static func miniButton(_ symbol: String) -> ScreenshotToolbarButton {
+    static func miniButton(_ symbol: String) -> ScreenshotToolbarButton {
         let shelf = Design.ScreenshotShelf.self
         return ScreenshotToolbarButton(symbol: symbol, title: "", target: nil, action: nil, size: shelf.miniButtonSize,
                                        symbolSize: shelf.miniSymbolSize, cornerRadius: shelf.miniButtonRadius)
@@ -361,7 +361,7 @@ private final class ScreenshotShelfPicture: NSView {
 
 /// A recording's format and length in the corner of its cover, legible on bright and dark frames alike.
 @MainActor
-private final class ScreenshotShelfMediaTag: NSView {
+final class ScreenshotShelfMediaTag: NSView {
     var text = "" { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -388,7 +388,7 @@ private final class ScreenshotShelfMediaTag: NSView {
 
 /// The accent disc that numbers a card's place in the multi-selection.
 @MainActor
-private final class ScreenshotShelfBadge: NSView {
+final class ScreenshotShelfBadge: NSView {
     var text = "" { didSet { needsDisplay = true } }
     var palette = ThemePalette.system { didSet { needsDisplay = true } }
 

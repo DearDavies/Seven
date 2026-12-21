@@ -777,6 +777,9 @@
 "screenshotShelf.confirmClear" = "¿Vaciar la bandeja temporal?";
 "screenshotShelf.deleteFailed" = "No se pudieron eliminar algunos elementos.";
 "screenshotShelf.enabled" = "Usar la bandeja temporal";
+"screenshotShelf.style" = "Estilo";
+"screenshotShelf.style.cards" = "Tarjetas estándar";
+"screenshotShelf.style.clothesline" = "Cuerda de tender";
 "screenshotShelf.position" = "Abrir desde el borde";
 "screenshotShelf.position.top" = "Borde superior";
 "screenshotShelf.position.left" = "Borde izquierdo";

@@ -50,12 +50,18 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     }
 
     func showDimensions(_ size: CGSize?, date: Date) {
+        let caption = Self.caption(mediaTag: mediaTag, duration: duration, pixels: size, date: date)
+        tile?.setAccessibilityLabel(caption.spoken)
+        tile?.setCaption(time: caption.age, size: caption.size)
+    }
+
+    /// What a card says about its entry: everything for VoiceOver, and its age and size or length for the eye.
+    static func caption(mediaTag: String?, duration: String?, pixels: CGSize?, date: Date) -> (spoken: String, age: String, size: String?) {
         let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
-        let pixels = size.map { "\(Int($0.width))×\(Int($0.height))" }
+        let pixels = pixels.map { "\(Int($0.width))×\(Int($0.height))" }
         let spoken = [mediaTag, duration, time, pixels].compactMap { $0 }.joined(separator: ", ")
-        tile?.setAccessibilityLabel(spoken)
         let age = date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
-        tile?.setCaption(time: age, size: duration ?? pixels)
+        return (spoken, age, duration ?? pixels)
     }
 
     /// False when the cached thumbnail is missing, so the caller can draw it again.

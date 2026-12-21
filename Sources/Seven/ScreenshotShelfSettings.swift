@@ -13,12 +13,16 @@ struct ScreenshotShelfSettings: View {
     var body: some View {
         SettingsGroup() {
             SettingsToggleRow(L10n.text("screenshotShelf.enabled"), isOn: $preferences.isEnabled)
-            SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: $preferences.position, explanation: edgeExplanation) {
-                ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
+            SettingsPickerRow(L10n.text("screenshotShelf.style"), selection: $preferences.style) {
+                ForEach(ScreenshotShelfStyle.allCases) { style in Text(style.title).tag(style) }
+            }
+            .disabled(!preferences.isEnabled)
+            SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: positionSelection, explanation: edgeExplanation) {
+                ForEach(preferences.style.positions) { position in Text(position.title).tag(position) }
             }
             .disabled(!preferences.isEnabled)
         }
-        .onChange(of: preferences.position, initial: true) { refreshConflict() }
+        .onChange(of: preferences.activePosition, initial: true) { refreshConflict() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
         SettingsGroup(L10n.text("screenshotShelf.capacity")) {
             Group {
@@ -67,7 +71,11 @@ struct ScreenshotShelfSettings: View {
 
     /// A conflict with the Dock or Stage Manager matters more than how the edge works, so it takes the line.
     private var edgeExplanation: String? {
-        edgeConflict ?? (preferences.position == .manual ? nil : L10n.text("screenshotShelf.position.hint"))
+        edgeConflict ?? (preferences.activePosition == .manual ? nil : L10n.text("screenshotShelf.position.hint"))
+    }
+
+    private var positionSelection: Binding<ScreenshotShelfPosition> {
+        Binding(get: { preferences.activePosition }, set: { preferences.setActivePosition($0) })
     }
 
     /// Raising the limit applies at once; a limit that would remove screenshots asks first.
@@ -111,7 +119,7 @@ struct ScreenshotShelfSettings: View {
     }
 
     private func refreshConflict() {
-        edgeConflict = ScreenshotShelfPreferences.edgeConflict(for: preferences.position)
+        edgeConflict = ScreenshotShelfPreferences.edgeConflict(for: preferences.activePosition)
     }
 
     private func clear() {

@@ -32,9 +32,13 @@ extension AppDelegate {
 
     private func showScreenshotShelf(on screen: NSScreen, fromEdge: Bool = false) {
         guard screenshotShelfPreferences.isEnabled, canOpenScreenshotShelf else { return }
+        if let panel = screenshotShelfPanel, panel.style != screenshotShelfPreferences.style {
+            panel.dismiss()
+            screenshotShelfPanel = nil
+        }
         if screenshotShelfPanel == nil {
             screenshotShelfPanel = ScreenshotShelfPanel(
-                store: screenshotShelfPreferences.store,
+                store: screenshotShelfPreferences.store, style: screenshotShelfPreferences.style,
                 pinImage: { [weak self] image in self?.showScreenshotPin(image) },
                 editImage: { [weak self] image in self?.editScreenshotFromShelf(image) },
                 recognizeImage: { [weak self] image in self?.showScreenshotOCR(image) },
@@ -46,7 +50,7 @@ extension AppDelegate {
                 }
             )
         }
-        screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.position, fromEdge: fromEdge)
+        screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.activePosition, fromEdge: fromEdge)
     }
 
     /// `translate` opens the editor straight into image translation, as the capture shortcut does.

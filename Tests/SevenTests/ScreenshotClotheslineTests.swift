@@ -1,0 +1,295 @@
+import AppKit
+import XCTest
+@testable import Seven
+
+@MainActor
+final class ScreenshotClotheslineTests: XCTestCase {
+    private typealias Token = Design.ScreenshotShelf.Clothesline
+    private var directories: [URL] = []
+
+    override func tearDown() async throws {
+        for directory in directories { try? FileManager.default.removeItem(at: directory) }
+        directories = []
+    }
+
+    // MARK: Motion
+
+    func testSwingsDieDownAndEverythingComesToRestInPlace() {
+        var motion = line(widths: [158, 60, 158])
+        motion.swingOnOpening()
+        XCTAssertGreaterThan(motion.pegs.map { abs($0.angle) }.max() ?? 0, 1)
+        motion.nudge(motion.pegs[1].id)
+        motion.release([motion.pegs[2].id])
+        XCTAssertLessThan(run(&motion), 4, "A line left alone stops, so it costs nothing while it is open.")
+        XCTAssertEqual(motion.pegs.map(\.angle), [0, 0, 0])
+        XCTAssertEqual(motion.pegs.map(\.dip), [0, 0, 0])
+        XCTAssertEqual(motion.pegs.map(\.x), motion.restingCenters)
+    }
+
+    func testReduceMotionPlacesCardsAtRestAtOnce() {
+        var motion = line(widths: Array(repeating: 158, count: 20))
+        motion.isStill = true
+        motion.swingOnOpening()
+        motion.nudge(motion.pegs[0].id)
+        motion.scroll(by: 300)
+        XCTAssertFalse(motion.advance(by: 0.016))
+        XCTAssertEqual(motion.scroll, 300, "Scrolling follows the wheel directly.")
+        XCTAssertTrue(motion.pegs.allSatisfy { $0.angle == 0 && $0.dip == 0 && $0.drop == 0 })
+        motion.hang([(UUID(), CGSize(width: 100, height: 80))], arriving: true)
+        XCTAssertEqual(motion.pegs[0].drop, 0)
+        XCTAssertEqual(motion.pegs[0].x, motion.restingCenters[0])
+    }
+
+    func testNoCardRestsBehindTheTagAndKeyboardRevealShowsWholeCards() throws {
+        var motion = line(widths: Array(repeating: 158, count: 20))
+        motion.scroll(by: 100_000)
+        _ = run(&motion)
+        let last = try XCTUnwrap(motion.pegs.last)
+        XCTAssertLessThanOrEqual(motion.screenX(of: last) + last.size.width / 2, motion.trailingLimit)
+        motion.reveal(motion.pegs[0].id)
+        _ = run(&motion)
+        XCTAssertEqual(motion.scroll, 0)
+        motion.reveal(motion.pegs[9].id)
+        _ = run(&motion)
+        let shown = motion.pegs[9]
+        XCTAssertGreaterThanOrEqual(motion.screenX(of: shown) - shown.size.width / 2, 0)
+        XCTAssertLessThanOrEqual(motion.screenX(of: shown) + shown.size.width / 2, motion.trailingLimit)
+    }
+
+    func testRemovingACardClosesTheGapAndShortensTheScroll() {
+        var motion = line(widths: Array(repeating: 158, count: 12))
+        motion.scroll(by: 100_000)
+        _ = run(&motion)
+        let kept = Array(motion.pegs.prefix(2))
+        motion.hang(kept.map { ($0.id, $0.size) }, arriving: true)
+        _ = run(&motion)
+        XCTAssertEqual(motion.scroll, 0)
+        XCTAssertEqual(motion.pegs[1].x - motion.pegs[0].x, 158 + Token.spacing, accuracy: 0.01)
+    }
+
+    func testPicturesKeepTheirShapeAndAreNeverEnlarged() {
+        XCTAssertEqual(ScreenshotClotheslineMotion.pictureSize(for: CGSize(width: 1500, height: 1000)), CGSize(width: 150, height: 100))
+        XCTAssertEqual(ScreenshotClotheslineMotion.pictureSize(for: CGSize(width: 80, height: 60)), CGSize(width: 80, height: 60))
+        XCTAssertEqual(ScreenshotClotheslineMotion.pictureSize(for: CGSize(width: 800, height: 2400)).height, Token.tallPictureHeight)
+        let sliver = ScreenshotClotheslineMotion.pictureSize(for: CGSize(width: 900, height: 60_000))
+        XCTAssertEqual(sliver.width, Token.minimumPicture.width, "A very long page stays wide enough to grab.")
+    }
+
+    // MARK: Style preference
+
+    func testClotheslineOpensOnlyFromTheTopAndCardsGetTheirEdgeBack() throws {
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let store = ScreenshotShelfStore(directory: try directory())
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        XCTAssertEqual(preferences.style, .cards)
+        preferences.setActivePosition(.right)
+        preferences.style = .clothesline
+        XCTAssertEqual(preferences.style.positions, [.top, .manual])
+        XCTAssertEqual(preferences.activePosition, .top)
+        preferences.setActivePosition(.manual)
+        XCTAssertEqual(preferences.activePosition, .manual)
+
+        let relaunched = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        XCTAssertEqual(relaunched.style, .clothesline)
+        XCTAssertEqual(relaunched.activePosition, .manual)
+        relaunched.style = .cards
+        XCTAssertEqual(relaunched.activePosition, .right, "Turning the line's edge off leaves the cards' edge alone.")
+        relaunched.setActivePosition(.manual)
+        relaunched.style = .clothesline
+        relaunched.setActivePosition(.top)
+        relaunched.style = .cards
+        XCTAssertEqual(relaunched.activePosition, .manual)
+    }
+
+    // MARK: Pointer
+
+    func testGapsLetClicksThroughAndCloseWhileCardsAndTagTakeThem() async throws {
+        let panel = try await makePanel(count: 3)
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        var pointer = CGPoint.zero
+        panel.pointerLocation = { pointer }
+        func moveTo(_ point: CGPoint) {
+            pointer = panel.convertPoint(toScreen: line.convert(point, to: nil))
+            panel.updateClotheslinePointer()
+        }
+        let first = try peg(0, in: line).frame, second = try peg(1, in: line).frame
+
+        moveTo(CGPoint(x: first.midX, y: first.midY))
+        XCTAssertFalse(panel.ignoresMouseEvents)
+        XCTAssertEqual(line.hoveredEntryID, line.motion.pegs[0].id)
+        panel.handleOutsideClick()
+        XCTAssertTrue(panel.isVisible, "A click on a card is not outside.")
+        moveTo(CGPoint(x: line.bounds.width - Token.tagInset, y: Token.lineTop + Token.tagString + 30))
+        XCTAssertFalse(panel.ignoresMouseEvents)
+
+        moveTo(CGPoint(x: (first.maxX + second.minX) / 2, y: first.midY))
+        XCTAssertTrue(panel.ignoresMouseEvents, "The app behind gets the click between two cards.")
+        XCTAssertNil(line.hoveredEntryID)
+        panel.handleOutsideClick()
+        XCTAssertFalse(panel.isVisible)
+    }
+
+    func testLeavingTheBandClosesTheLineAlthoughTheWindowReachesFurther() async throws {
+        let panel = try await makePanel(count: 2)
+        defer { panel.dismiss() }
+        var pointer = CGPoint(x: panel.frame.midX, y: panel.frame.maxY - 40)
+        panel.pointerLocation = { pointer }
+        let now = ContinuousClock.now
+        panel.updatePointerDismissal(at: now)
+        pointer.y = panel.frame.maxY - ScreenshotClotheslineView.bandHeight(width: panel.frame.width) - 20
+        XCTAssertTrue(panel.frame.contains(pointer))
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(1)))
+        XCTAssertFalse(panel.isVisible)
+    }
+
+    func testAShortPullSpringsBackAndOnlyALongerOneTearsTheCardOff() async throws {
+        let store = try await makeStore(count: 1)
+        let entry = try XCTUnwrap(store.entries.first)
+        let peg = ScreenshotClotheslinePeg(entry: entry, size: CGSize(width: 158, height: 112))
+        var clicks = 0, tears = 0
+        var pulls: [CGVector?] = []
+        peg.onClick = { _ in clicks += 1 }
+        peg.onTear = { _ in tears += 1 }
+        peg.onPull = { pulls.append($0) }
+
+        peg.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: 50, y: 50)))
+        peg.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: 50, y: 40)))
+        peg.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: 50, y: 40)))
+        XCTAssertEqual(pulls.first??.dy, 10, "Pulling down stretches the line down.")
+        XCTAssertNil(try XCTUnwrap(pulls.last))
+        XCTAssertEqual([clicks, tears], [0, 0])
+
+        peg.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: 50, y: 50)))
+        peg.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: 50, y: 50 - Token.tearDistance)))
+        XCTAssertEqual(tears, 1)
+        XCTAssertFalse(peg.isPressed)
+
+        peg.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: 50, y: 50)))
+        peg.mouseUp(with: try mouse(.leftMouseUp, at: CGPoint(x: 51, y: 50)))
+        XCTAssertEqual(clicks, 1)
+    }
+
+    // MARK: Shared actions
+
+    func testCopySelectionDeleteAndKeyboardWorkAsOnTheCards() async throws {
+        let store = try await makeStore(count: 4)
+        var copies = 0
+        let panel = makePanel(store: store, copy: { _ in copies += 1; return true })
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        let ids = store.entries.map(\.id)
+
+        try press(124, on: panel, characters: "\u{F703}")
+        XCTAssertTrue(try peg(1, in: line).hasKeyboardFocus, "Arrow keys move along the line.")
+        try peg(2, in: line).onClick(.command)
+        try peg(0, in: line).onClick(.command)
+        XCTAssertEqual(panel.selection, [ids[2], ids[0]])
+        XCTAssertEqual(try peg(0, in: line).selectionOrder, 2)
+        XCTAssertEqual(line.clearButton.toolTip, L10n.format("screenshotShelf.deleteSelected", 2))
+        panel.deleteEntries(panel.selection)
+        XCTAssertEqual(store.entries.map(\.id), [ids[1], ids[3]])
+        XCTAssertEqual(line.motion.pegs.map(\.id), [ids[1], ids[3]])
+        XCTAssertEqual(line.countLabel.stringValue, "2/50")
+
+        panel.toggleKeepOpen()
+        try peg(0, in: line).onClick([])
+        XCTAssertEqual(copies, 1)
+        XCTAssertTrue(try peg(0, in: line).isCopied)
+    }
+
+    func testOnlyCardsNearTheScreenHaveViews() async throws {
+        let panel = try await makePanel(count: 30)
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        let capacity = Int(line.bounds.width / (Token.minimumPicture.width + Token.spacing)) + 2
+        XCTAssertEqual(line.motion.pegs.count, 30)
+        XCTAssertLessThanOrEqual(line.pegs.count, capacity)
+        panel.dismiss()
+        XCTAssertTrue(line.pegs.isEmpty, "A closed shelf keeps no decoded thumbnails.")
+        XCTAssertFalse(line.isMoving)
+    }
+
+    func testAnOpenLineStopsDrawingOnceItIsStill() async throws {
+        guard !Design.Motion.reduced else { throw XCTSkip("Reduce Motion never starts moving.") }
+        let panel = ScreenshotShelfPanel(store: try await makeStore(count: 3), style: .clothesline, pinImage: { _ in }, didDismiss: {})
+        defer { panel.dismiss() }
+        panel.pointerLocation = { .zero }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let line = try clothesline(in: panel)
+        XCTAssertTrue(line.isMoving)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        while line.isMoving, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(line.isMoving)
+        XCTAssertTrue(panel.isVisible)
+    }
+
+    // MARK: Helpers
+
+    private func line(widths: [CGFloat]) -> ScreenshotClotheslineMotion {
+        var motion = ScreenshotClotheslineMotion()
+        motion.width = 1_200
+        motion.hang(widths.map { (UUID(), CGSize(width: $0, height: 112)) }, arriving: false)
+        return motion
+    }
+
+    /// Runs until the line is at rest and returns the seconds it took.
+    private func run(_ motion: inout ScreenshotClotheslineMotion) -> TimeInterval {
+        var time: TimeInterval = 0
+        while motion.advance(by: 1.0 / 60), time < 20 { time += 1.0 / 60 }
+        return time
+    }
+
+    private func directory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "Seven-ClotheslineTests-\(UUID().uuidString)")
+        directories.append(url)
+        return url
+    }
+
+    private func makeStore(count: Int) async throws -> ScreenshotShelfStore {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for index in 0..<count {
+            store.enqueue(try picture(width: 300 + index * 10))
+            await store.waitForWrites()
+        }
+        return store
+    }
+
+    private func picture(width: Int) throws -> NSImage {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        return NSImage(cgImage: try XCTUnwrap(context.makeImage()), size: CGSize(width: width, height: 200))
+    }
+
+    private func makePanel(count: Int) async throws -> ScreenshotShelfPanel { makePanel(store: try await makeStore(count: count)) }
+
+    private func makePanel(store: ScreenshotShelfStore, copy: ((NSImage) -> Bool)? = nil) -> ScreenshotShelfPanel {
+        _ = NSApplication.shared
+        let panel = ScreenshotShelfPanel(store: store, style: .clothesline, copyImage: copy, pinImage: { _ in }, didDismiss: {})
+        panel.animationsEnabled = false
+        panel.pointerLocation = { .zero }
+        if let screen = NSScreen.main { panel.show(on: screen, position: .top) }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return panel
+    }
+
+    private func clothesline(in panel: ScreenshotShelfPanel) throws -> ScreenshotClotheslineView {
+        try XCTUnwrap(panel.contentView?.subviews.compactMap { $0 as? ScreenshotClotheslineView }.first)
+    }
+
+    private func peg(_ index: Int, in line: ScreenshotClotheslineView) throws -> ScreenshotClotheslinePeg {
+        try XCTUnwrap(line.pegs[line.motion.pegs[index].id])
+    }
+
+    private func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+
+    private func press(_ keyCode: UInt16, on panel: ScreenshotShelfPanel, characters: String) throws {
+        panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: keyCode)))
+    }
+}

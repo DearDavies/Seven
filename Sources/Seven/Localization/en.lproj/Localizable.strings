@@ -777,6 +777,9 @@
 "screenshotShelf.confirmClear" = "Clear the Shelf?";
 "screenshotShelf.deleteFailed" = "Some items couldn’t be deleted.";
 "screenshotShelf.enabled" = "Use Shelf";
+"screenshotShelf.style" = "Style";
+"screenshotShelf.style.cards" = "Standard Cards";
+"screenshotShelf.style.clothesline" = "Clothesline";
 "screenshotShelf.position" = "Open from Screen Edge";
 "screenshotShelf.position.top" = "Top Edge";
 "screenshotShelf.position.left" = "Left Edge";
