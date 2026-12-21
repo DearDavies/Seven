@@ -780,11 +780,11 @@
 "screenshotShelf.style" = "Estilo";
 "screenshotShelf.style.cards" = "Tarjetas estándar";
 "screenshotShelf.style.clothesline" = "Cuerda de tender";
-"screenshotShelf.position" = "Abrir desde el borde";
+"screenshotShelf.position" = "Cómo abrirla";
 "screenshotShelf.position.top" = "Borde superior";
 "screenshotShelf.position.left" = "Borde izquierdo";
 "screenshotShelf.position.right" = "Borde derecho";
-"screenshotShelf.position.manual" = "Desactivado";
+"screenshotShelf.position.manual" = "Solo barra de menús";
 "screenshotShelf.position.hint" = "Deja el puntero un momento en el borde elegido para abrirlo.";
 "screenshotShelf.clearRow" = "Vaciar la bandeja temporal";
 "screenshotShelf.dockConflict" = "Si el Dock está en este lado, deja el puntero en el borde de la pantalla por encima o por debajo de él.";
@@ -801,7 +801,7 @@
 "screenshotShelf.share" = "Compartir…";
 "screenshotShelf.retention" = "Eliminar automáticamente";
 "screenshotShelf.retention.never" = "Nunca";
-"screenshotShelf.retention.hint" = "Se cuenta desde que se añadió el elemento. No afecta a los archivos guardados en otros lugares.";
+"screenshotShelf.retention.hint" = "Los elementos se eliminan automáticamente cuando llevan en la bandeja más tiempo del elegido.";
 "screenshotShelf.recordingCopyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar el archivo.";
 "screenshotShelf.clearSummary" = "Se eliminarán %1$@ y %2$@.";
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";

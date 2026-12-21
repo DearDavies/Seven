@@ -780,11 +780,11 @@
 "screenshotShelf.style" = "Style";
 "screenshotShelf.style.cards" = "Standard Cards";
 "screenshotShelf.style.clothesline" = "Clothesline";
-"screenshotShelf.position" = "Open from Screen Edge";
+"screenshotShelf.position" = "How to Open";
 "screenshotShelf.position.top" = "Top Edge";
 "screenshotShelf.position.left" = "Left Edge";
 "screenshotShelf.position.right" = "Right Edge";
-"screenshotShelf.position.manual" = "Off";
+"screenshotShelf.position.manual" = "Menu Bar Only";
 "screenshotShelf.position.hint" = "Rest the pointer on the chosen edge for a moment to open it.";
 "screenshotShelf.clearRow" = "Clear Shelf";
 "screenshotShelf.dockConflict" = "With the Dock on this side, rest the pointer on the screen edge above or below it.";
@@ -801,7 +801,7 @@
 "screenshotShelf.share" = "Share…";
 "screenshotShelf.retention" = "Delete Automatically";
 "screenshotShelf.retention.never" = "Never";
-"screenshotShelf.retention.hint" = "Counted from when an item was added. Files saved elsewhere are not affected.";
+"screenshotShelf.retention.hint" = "Items are deleted automatically once they have been on the shelf longer than the chosen time.";
 "screenshotShelf.recordingCopyHint" = "Click to copy. ⌘-click to select several. Drag to export the file.";
 "screenshotShelf.clearSummary" = "This deletes %1$@ and %2$@.";
 "screenshotShelf.copyHint" = "Click to copy. ⌘-click to select several. Drag to export PNGs.";

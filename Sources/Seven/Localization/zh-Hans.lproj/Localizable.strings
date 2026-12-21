@@ -780,11 +780,11 @@
 "screenshotShelf.style" = "样式";
 "screenshotShelf.style.cards" = "标准卡片";
 "screenshotShelf.style.clothesline" = "晾衣架";
-"screenshotShelf.position" = "从屏幕边缘打开";
+"screenshotShelf.position" = "唤醒方式";
 "screenshotShelf.position.top" = "顶边";
 "screenshotShelf.position.left" = "左边";
 "screenshotShelf.position.right" = "右边";
-"screenshotShelf.position.manual" = "关闭";
+"screenshotShelf.position.manual" = "仅菜单栏";
 "screenshotShelf.position.hint" = "指针移到所选边缘停留片刻即可打开。";
 "screenshotShelf.clearRow" = "清空暂存架";
 "screenshotShelf.dockConflict" = "程序坞也在这一侧时，停在程序坞上方或下方的屏幕边缘。";
@@ -801,7 +801,7 @@
 "screenshotShelf.share" = "共享…";
 "screenshotShelf.retention" = "自动清理";
 "screenshotShelf.retention.never" = "永不";
-"screenshotShelf.retention.hint" = "按收录时间计算，不影响已保存到其他位置的文件。";
+"screenshotShelf.retention.hint" = "放入暂存架超过所选时间后自动删除。";
 "screenshotShelf.recordingCopyHint" = "单击复制，⌘ 单击多选，拖动导出文件。";
 "screenshotShelf.clearSummary" = "将删除 %1$@和 %2$@。";
 "screenshotShelf.copyHint" = "单击复制，⌘ 单击多选，拖动导出 PNG。";
