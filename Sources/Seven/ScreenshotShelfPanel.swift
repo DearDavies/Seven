@@ -22,6 +22,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         static let menuActions: [Action] = [.copy, .recognize, .translate, .reveal]
         /// A recording's menu leaves out the picture-only actions.
         static let recordingMenuActions: [Action] = [.copy, .reveal]
+        /// The clothesline has no hover buttons, so its menu holds everything, in groups.
+        static let clotheslineMenuActions: [[Action]] = [[.copy, .edit, .pin], [.recognize, .translate, .reveal], [.delete]]
+        static let clotheslineRecordingMenuActions: [[Action]] = [[.copy, .reveal], [.delete]]
     }
 
     private let store: ScreenshotShelfStore
@@ -91,13 +94,19 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// False from the moment a close begins, while the bar may still be fading out.
     private(set) var isPresented = false
     private var blocksPointerDismissal: Bool {
-        keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil
+        keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || clothesline?.isTagPressed == true
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
     var animationsEnabled = true
     /// Played once per deletion that removed anything, however many cards it took.
     var playDeletionSound: () -> Void = {}
+    /// Where the clothesline's tag hangs, kept by the owner between openings.
+    var clotheslineTagPosition: CGFloat? {
+        get { clothesline?.tagPosition }
+        set { clothesline?.tagPosition = newValue }
+    }
+    var didMoveClotheslineTag: (CGFloat?) -> Void = { _ in }
 
     init(store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, copyImage: ((NSImage) -> Bool)? = nil,
          copyFile: ((ScreenshotShelfStore.Entry) -> Bool)? = nil,
@@ -346,6 +355,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         clothesline.pixelDimensions = { [store] in store.pixelDimensions(for: $0) }
         clothesline.onClick = { [weak self] id, modifiers in self?.handleClick(on: id, modifiers: modifiers) }
         clothesline.onAction = { [weak self] action, id in self?.perform(action, for: id) }
+        clothesline.onTagMove = { [weak self] in self?.didMoveClotheslineTag($0) }
         clothesline.onDrag = { [weak self] id, peg, event in
             let frame = peg.pictureFrame.offsetBy(dx: peg.pulled.dx, dy: peg.pulled.dy)
             self?.startDrag(id, from: peg, frame: frame, image: peg.image, event: event)
@@ -528,7 +538,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     /// Lets clicks through wherever nothing hangs, and lights up the card under the pointer. The line is a transparent
-    /// window across the whole screen, so it takes the mouse only over a card, its details or the tag.
+    /// window across the whole screen, so it takes the mouse only over a card or the tag.
     func updateClotheslinePointer() {
         guard isPresented, let clothesline else { return }
         guard activeDrags.isEmpty else { ignoresMouseEvents = true; return }
@@ -660,18 +670,35 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             item.target = self
             menu.addItem(item)
         } else if let id {
-            let isRecording = entries.first { $0.id == id }?.isRecording == true
-            for action in isRecording ? Action.recordingMenuActions : Action.menuActions {
-                let item = NSMenuItem(title: L10n.text(action.key), action: #selector(runMenuAction(_:)), keyEquivalent: "")
-                item.tag = action.rawValue
-                item.representedObject = id
-                item.target = self
-                menu.addItem(item)
+            let entry = entries.first { $0.id == id }
+            let isRecording = entry?.isRecording == true
+            guard let entry, clothesline != nil else {
+                addActions(isRecording ? Action.recordingMenuActions : Action.menuActions, for: id, to: menu)
+                return menu
+            }
+            let caption = ScreenshotShelfCard.caption(mediaTag: nil, duration: ScreenshotShelfCard.duration(for: entry.kind),
+                                                      pixels: store.pixelDimensions(for: id), date: entry.date)
+            let details = NSMenuItem(title: [caption.age, caption.size].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: "")
+            details.isEnabled = false
+            menu.addItem(details)
+            for group in isRecording ? Action.clotheslineRecordingMenuActions : Action.clotheslineMenuActions {
+                menu.addItem(.separator())
+                addActions(group, for: id, to: menu)
             }
         } else {
             menu.addItem(clearItem())
         }
         return menu
+    }
+
+    private func addActions(_ actions: [Action], for id: UUID, to menu: NSMenu) {
+        for action in actions {
+            let item = NSMenuItem(title: L10n.text(action.key), action: #selector(runMenuAction(_:)), keyEquivalent: "")
+            item.tag = action.rawValue
+            item.representedObject = id
+            item.target = self
+            menu.addItem(item)
+        }
     }
 
     private func clearItem() -> NSMenuItem {

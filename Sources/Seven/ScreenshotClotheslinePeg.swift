@@ -1,5 +1,6 @@
 import AppKit
 import QuartzCore
+import SwiftUI
 
 /// One entry pegged to the clothesline. The view's frame is the card itself; the peg and the shadow draw outside it, and
 /// swinging only turns the layers.
@@ -49,7 +50,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     init(entry: ScreenshotShelfStore.Entry, size: CGSize) {
         self.entry = entry
         let isSolid = entry.isRecording || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        glass = isSolid ? nil : ScreenshotClotheslineGlass(frame: CGRect(origin: .zero, size: size))
+        glass = isSolid ? nil : ScreenshotClotheslineGlass(size: size)
         canvas = ScreenshotClotheslineCanvas(isRecording: entry.isRecording, isGlass: !isSolid)
         super.init(frame: CGRect(origin: .zero, size: size))
         wantsLayer = true
@@ -92,19 +93,23 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         frame.insetBy(dx: min(0, (frame.width - Token.minimumGrab) / 2), dy: min(0, (frame.height - Token.minimumGrab) / 2))
     }
 
-    /// Turns the whole card around the spot where its peg grips the line, and shifts it by `offset`.
-    func swing(by degrees: CGFloat, offset: CGVector) {
-        layer?.sublayerTransform = Self.turn(in: self, by: degrees, around: CGPoint(x: bounds.midX, y: -Token.cardOffset), offset: offset)
+    /// Turns the whole card around the spot where its peg grips the line, shifts it by `offset`, and brings it closer by
+    /// `lift` from 0 to 1.
+    func swing(by degrees: CGFloat, offset: CGVector, lift: CGFloat = 0) {
+        layer?.sublayerTransform = Self.turn(in: self, by: degrees, around: CGPoint(x: bounds.midX, y: -Token.cardOffset), offset: offset,
+                                             scale: 1 + Token.liftScale * lift)
     }
 
     /// A turn around a point of a flipped view, in the space its layer applies a sublayer transform in.
-    static func turn(in view: NSView, by degrees: CGFloat, around pivot: CGPoint, offset: CGVector) -> CATransform3D {
+    static func turn(in view: NSView, by degrees: CGFloat, around pivot: CGPoint, offset: CGVector,
+                     scale: CGFloat = 1) -> CATransform3D {
         guard let layer = view.layer else { return CATransform3DIdentity }
         let origin = CGPoint(x: layer.bounds.minX + layer.anchorPoint.x * layer.bounds.width,
                              y: layer.bounds.minY + layer.anchorPoint.y * layer.bounds.height)
         let x = pivot.x - origin.x, y = pivot.y - origin.y
         var transform = CATransform3DMakeTranslation(x + offset.dx, y + offset.dy, 0)
         transform = CATransform3DRotate(transform, degrees * .pi / 180, 0, 0, 1)
+        transform = CATransform3DScale(transform, scale, scale, 1)
         return CATransform3DTranslate(transform, -x, -y, 0)
     }
 
@@ -136,9 +141,10 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
 
     private func refreshState() {
         badge.text = selectionOrder.map(String.init) ?? ""
-        badge.isHidden = selectionOrder == nil && !selectionActive && !hovered
-        // Hover and selection share the accent; keyboard focus alone uses the focus colour.
-        canvas.highlight = selectionOrder != nil || hovered ? palette.accent : hasKeyboardFocus ? palette.focusStroke : nil
+        // Selecting starts with a ⌘-click; only then do the circles show.
+        badge.isHidden = selectionOrder == nil && !selectionActive
+        canvas.isLifted = hovered || hasKeyboardFocus
+        canvas.highlight = selectionOrder != nil ? palette.accent : hasKeyboardFocus ? palette.focusStroke : nil
         canvas.pegTint = selectionOrder != nil || isCopied ? palette.accent : nil
     }
 
@@ -195,27 +201,23 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     }
 }
 
-/// The frosted backing of a screenshot. It blurs what is behind the shelf, so it takes on the desktop's colours.
+/// The frosted backing of a screenshot. It blurs what is behind the shelf, so it takes on the desktop's colours. SwiftUI's
+/// thinnest material lets more of them through than any material AppKit offers.
 @MainActor
-private final class ScreenshotClotheslineGlass: NSVisualEffectView {
-    typealias Token = Design.ScreenshotShelf.Clothesline
+private final class ScreenshotClotheslineGlass: NSHostingView<ScreenshotClotheslineGlass.Pane> {
+    struct Pane: View {
+        let radius: CGFloat
+        var body: some View { RoundedRectangle(cornerRadius: radius, style: .circular).fill(.ultraThinMaterial) }
+    }
 
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        material = .popover
-        blendingMode = .behindWindow
-        // The shelf is never the active app's window, and the glass must not turn grey for that.
-        state = .active
-        // Cards never change size, so the mask is simply the card's shape.
-        maskImage = NSImage(size: frameRect.size, flipped: false) { rect in
-            let radius = min(Token.glassRadius, rect.width / 2, rect.height / 2)
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
+    init(size: CGSize) {
+        super.init(rootView: Pane(radius: min(Design.ScreenshotShelf.Clothesline.glassRadius, size.width / 2, size.height / 2)))
+        sizingOptions = []
+        frame = CGRect(origin: .zero, size: size)
         setAccessibilityElement(false)
     }
 
+    required init(rootView: Pane) { super.init(rootView: rootView) }
     required init?(coder: NSCoder) { nil }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -231,6 +233,7 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     private let isGlass: Bool
     var image: NSImage? { didSet { needsDisplay = true } }
     var highlight: NSColor? { didSet { if highlight != oldValue { needsDisplay = true } } }
+    var isLifted = false { didSet { if isLifted != oldValue { needsDisplay = true } } }
     /// Replaces the metal while the card is selected or was just copied.
     var pegTint: NSColor? { didSet { if pegTint != oldValue { needsDisplay = true } } }
     var isHeld = false { didSet { if isHeld != oldValue { needsDisplay = true } } }
@@ -278,8 +281,9 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
             context.clip(using: .evenOdd)
         }
         // Shadow offsets are in base space, unaffected by the flipped view, so a negative height points down.
-        context.setShadow(offset: CGSize(width: 0, height: -Token.cardShadowOffset), blur: Token.cardShadowBlur,
-                          color: Token.shadowColor.withAlphaComponent(Token.cardShadowOpacity).cgColor)
+        context.setShadow(offset: CGSize(width: 0, height: -(isLifted ? Token.liftShadowOffset : Token.cardShadowOffset)),
+                          blur: isLifted ? Token.liftShadowBlur : Token.cardShadowBlur,
+                          color: Token.shadowColor.withAlphaComponent(isLifted ? Token.liftShadowOpacity : Token.cardShadowOpacity).cgColor)
         context.addPath(body)
         context.setFillColor((isRecording ? Token.filmColor : theme.surfaceRaised).cgColor)
         context.fillPath()
@@ -361,76 +365,4 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
         Token.pegSlotColor.setFill()
         NSBezierPath(rect: Token.pegSlot.offsetBy(dx: peg.minX, dy: peg.minY)).fill()
     }
-}
-
-/// Age, size and the hover buttons, hanging below the card in focus. One is shared by the whole line.
-@MainActor
-final class ScreenshotClotheslineDetail: NSView, ThemeApplying {
-    var onEdit: () -> Void = {}
-    var onPin: () -> Void = {}
-    var onDelete: () -> Void = {}
-    private let backing = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.Clothesline.detailRadius)
-    private let label = NSTextField(labelWithString: "")
-    private let editButton = ScreenshotShelfTile.miniButton("pencil")
-    private let pinButton = ScreenshotShelfTile.miniButton("pin")
-    private let deleteButton = ScreenshotShelfTile.miniButton("trash")
-
-    override var isFlipped: Bool { true }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        let shadow = NSShadow()
-        shadow.shadowColor = Design.ScreenshotShelf.Clothesline.shadowColor
-        shadow.shadowBlurRadius = Design.ScreenshotEditor.toolbarShadowBlur
-        shadow.shadowOffset = Design.ScreenshotEditor.toolbarShadowOffset
-        self.shadow = shadow
-        label.font = Design.Text.noteDigits.nsFont
-        label.setAccessibilityElement(false)
-        addSubview(backing)
-        addSubview(label)
-        for (button, action) in [(editButton, #selector(edit)), (pinButton, #selector(pin)), (deleteButton, #selector(remove))] {
-            button.target = self
-            button.action = action
-            button.translatesAutoresizingMaskIntoConstraints = true
-            addSubview(button)
-        }
-        refreshLanguage()
-        ThemeManager.shared.register(self)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func refreshLanguage() {
-        for (button, key) in [(editButton, "edit"), (pinButton, "screenshotShelf.pin"), (deleteButton, "delete")] {
-            let title = L10n.text(key)
-            button.toolTip = title
-            button.setAccessibilityLabel(title)
-        }
-    }
-
-    /// Editing and pinning apply to screenshots only.
-    func show(_ text: String, offersImageActions: Bool) {
-        label.stringValue = text
-        editButton.isHidden = !offersImageActions
-        pinButton.isHidden = !offersImageActions
-        let shelf = Design.ScreenshotShelf.self
-        // The cell keeps a little room beside the glyphs that its intrinsic size leaves out.
-        let text = CGSize(width: label.attributedStringValue.size().width + Design.Space.xs, height: label.intrinsicContentSize.height)
-        let height = shelf.miniButtonSize + 2 * shelf.miniBarInset
-        label.frame = CGRect(x: Design.Space.s, y: (height - ceil(text.height)) / 2, width: ceil(text.width), height: ceil(text.height))
-        var x = label.frame.maxX + Design.Space.xs
-        for button in [editButton, pinButton, deleteButton] where !button.isHidden {
-            button.frame = CGRect(x: x, y: shelf.miniBarInset, width: shelf.miniButtonSize, height: shelf.miniButtonSize)
-            x += shelf.miniButtonSize
-        }
-        setFrameSize(CGSize(width: x + shelf.miniBarInset, height: height))
-        backing.frame = bounds
-    }
-
-    func applyTheme(_ palette: ThemePalette) { label.textColor = palette.inkSecondary }
-
-    @objc private func edit() { onEdit() }
-    @objc private func pin() { onPin() }
-    @objc private func remove() { onDelete() }
 }

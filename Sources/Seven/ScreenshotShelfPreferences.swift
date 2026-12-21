@@ -29,6 +29,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let positionKey = "screenshotShelf.position.v1"
     private static let styleKey = "screenshotShelf.style.v1"
     private static let clotheslineOpensFromEdgeKey = "screenshotShelf.clotheslineOpensFromEdge.v1"
+    private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
     private static let countKey = "screenshotShelf.retainedCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
     private let defaults: UserDefaults
@@ -50,6 +51,12 @@ final class ScreenshotShelfPreferences: ObservableObject {
             defaults.set(style.rawValue, forKey: Self.styleKey)
             refreshActivePosition()
         }
+    }
+
+    /// Where the clothesline's tag was left, as a part of the line's width; nil is its usual place at the trailing end.
+    var clotheslineTagPosition: CGFloat? {
+        get { (defaults.object(forKey: Self.clotheslineTagPositionKey) as? Double).flatMap { (0...1).contains($0) ? CGFloat($0) : nil } }
+        set { defaults.set(newValue.map(Double.init), forKey: Self.clotheslineTagPositionKey) }
     }
 
     /// The edge chosen for the standard cards; it stays as it is while the clothesline is in use.

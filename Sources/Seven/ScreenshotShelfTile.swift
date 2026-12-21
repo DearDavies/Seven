@@ -279,7 +279,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         updateSelection()
     }
 
-    static func miniButton(_ symbol: String) -> ScreenshotToolbarButton {
+    private static func miniButton(_ symbol: String) -> ScreenshotToolbarButton {
         let shelf = Design.ScreenshotShelf.self
         return ScreenshotToolbarButton(symbol: symbol, title: "", target: nil, action: nil, size: shelf.miniButtonSize,
                                        symbolSize: shelf.miniSymbolSize, cornerRadius: shelf.miniButtonRadius)

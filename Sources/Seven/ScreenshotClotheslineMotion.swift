@@ -18,6 +18,8 @@ struct ScreenshotClotheslineMotion {
         fileprivate(set) var tilt: CGFloat = 0
         /// How far this card pulls the line down.
         fileprivate(set) var dip: CGFloat = 0
+        /// How far the card has come toward the viewer, from 0 to 1.
+        fileprivate(set) var lift: CGFloat = 0
         /// Height left to drop before a newly hung card reaches the line; negative is above it.
         fileprivate(set) var drop: CGFloat = 0
         fileprivate var xVelocity: CGFloat = 0
@@ -32,9 +34,10 @@ struct ScreenshotClotheslineMotion {
 
         var rotation: CGFloat { angle + tilt }
 
-        fileprivate mutating func rest(at target: CGFloat, tilt: CGFloat) {
+        fileprivate mutating func rest(at target: CGFloat, tilt: CGFloat, lift: CGFloat) {
             x = target
             self.tilt = tilt
+            self.lift = lift
             angle = 0
             dip = 0
             drop = 0
@@ -47,7 +50,14 @@ struct ScreenshotClotheslineMotion {
     private(set) var pegs: [Peg] = []
     private(set) var scroll: CGFloat = 0
     private(set) var tagAngle: CGFloat = 0
-    /// The card under the pointer or the keyboard hangs straight.
+    /// Where the tag hangs, as a part of the line's width; nil is its place at the trailing end on every display.
+    private(set) var tagPosition: CGFloat?
+    private(set) var isTagHeld = false
+    /// Whether cards keep clear of the trailing end for the tag. It changes only once the tag is let go.
+    private(set) var reservesTagZone = true
+    private(set) var tagDip: CGFloat = 0
+    private var tagDipVelocity: CGFloat = 0
+    /// The card under the pointer or the keyboard hangs straight and comes a little closer.
     var straightened: UUID?
     /// The card being tugged and how far the pointer has pulled it.
     var pull: (id: UUID, offset: CGVector)?
@@ -57,12 +67,20 @@ struct ScreenshotClotheslineMotion {
     private var scrollVelocity: CGFloat = 0
     private var tagVelocity: CGFloat = 0
 
-    var width: CGFloat = 0 { didSet { if width != oldValue { clampScroll() } } }
+    var width: CGFloat = 0 { didSet { if width != oldValue { updateTagZone() } } }
 
     // MARK: Layout
 
-    /// Where cards must end so none hides behind the tag at the trailing end.
-    var trailingLimit: CGFloat { max(0, width - Token.tagZone) }
+    /// Where cards must end so none hides behind the tag at the trailing end. Elsewhere on the line they pass behind it.
+    var trailingLimit: CGFloat { max(0, width - (reservesTagZone ? Token.tagZone : 0)) }
+
+    private var lastTagCenter: CGFloat { max(Token.tagInset, width - Token.tagInset) }
+    var tagCenter: CGFloat { tagPosition.map { min(max(Token.tagInset, $0 * width), lastTagCenter) } ?? lastTagCenter }
+
+    private mutating func updateTagZone() {
+        reservesTagZone = tagCenter - Token.tagWidth / 2 >= width - Token.tagZone
+        clampScroll()
+    }
 
     private var contentWidth: CGFloat {
         pegs.reduce(2 * Token.leadingInset) { $0 + $1.size.width } + CGFloat(max(0, pegs.count - 1)) * Token.spacing
@@ -90,6 +108,10 @@ struct ScreenshotClotheslineMotion {
             let distance = (x - screenX(of: peg)) / Token.dipReach
             if abs(distance) < 3 { y += peg.dip * exp(-distance * distance) }
         }
+        if tagDip != 0 {
+            let distance = (x - tagCenter) / Token.dipReach
+            y += tagDip * exp(-distance * distance)
+        }
         return y
     }
 
@@ -110,7 +132,7 @@ struct ScreenshotClotheslineMotion {
         }
         let centers = restingCenters
         for index in pegs.indices where old[pegs[index].id] == nil {
-            pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index]))
+            pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index]), lift: restingLift(pegs[index]))
             guard arriving, !isStill else { continue }
             pegs[index].angle = Token.swing * 1.6
             pegs[index].drop = -Token.arrivalDrop
@@ -150,6 +172,31 @@ struct ScreenshotClotheslineMotion {
         pegs[index].dipVelocity += dip
     }
 
+    // MARK: Tag
+
+    mutating func hangTag(at position: CGFloat?) {
+        tagPosition = position
+        updateTagZone()
+        if isStill { settle() }
+    }
+
+    mutating func holdTag() { isTagHeld = true }
+
+    /// Slides the held tag; the bottom of it lags behind.
+    mutating func slideTag(to x: CGFloat) {
+        guard width > 0 else { return }
+        let previous = tagCenter
+        // At the very end it returns to its usual place, which holds on displays of any width.
+        tagPosition = x >= lastTagCenter ? nil : max(Token.tagInset, x) / width
+        if !isStill { tagVelocity += (tagCenter - previous) * Token.tagSwing }
+    }
+
+    mutating func releaseTag() {
+        isTagHeld = false
+        updateTagZone()
+        if isStill { settle() }
+    }
+
     // MARK: Scrolling
 
     mutating func scroll(by distance: CGFloat) {
@@ -184,14 +231,18 @@ struct ScreenshotClotheslineMotion {
 
     private func restingTilt(_ peg: Peg) -> CGFloat { peg.id == straightened ? 0 : peg.lean * Token.tilt }
 
+    private func restingLift(_ peg: Peg) -> CGFloat { peg.id == straightened ? 1 : 0 }
+
     /// Puts everything where it would come to rest.
     mutating func settle() {
         let centers = restingCenters
-        for index in pegs.indices { pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index])) }
+        for index in pegs.indices { pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index]), lift: restingLift(pegs[index])) }
         scroll = scrollTarget
         scrollVelocity = 0
         tagAngle = 0
         tagVelocity = 0
+        tagDip = 0
+        tagDipVelocity = 0
         pull = nil
     }
 
@@ -219,6 +270,9 @@ struct ScreenshotClotheslineMotion {
             let tug = pull.flatMap { $0.id == peg.id ? $0.offset : nil }
             let tilt = tug == nil ? restingTilt(peg) : 0
             peg.tilt += (tilt - peg.tilt) * (1 - exp(-time * 14))
+            let lift = tug == nil ? restingLift(peg) : 0
+            peg.lift += (lift - peg.lift) * (1 - exp(-time * 16))
+            if abs(peg.lift - lift) < 0.01 { peg.lift = lift } else { moving = true }
             // Moving the line sideways leaves the bottom of the cards behind.
             peg.angleVelocity += change * Token.scrollSwing
             let stiffness = Token.swingStiffness * Token.referenceHeight / max(70, peg.size.height)
@@ -263,7 +317,16 @@ struct ScreenshotClotheslineMotion {
         for _ in 0..<steps {
             tagVelocity += (-60 * tagAngle - 2 * damping * tagVelocity) * step
             tagAngle += tagVelocity * step
+            tagDipVelocity += (-420 * (tagDip - (isTagHeld ? Token.tagPull : 0)) - 26 * tagDipVelocity) * step
+            tagDip += tagDipVelocity * step
         }
+        tagAngle = min(Token.maximumSwing, max(-Token.maximumSwing, tagAngle))
+        if isTagHeld {
+            moving = true
+        } else if abs(tagDip) < 0.05, abs(tagDipVelocity) < 1 {
+            tagDip = 0
+            tagDipVelocity = 0
+        } else { moving = true }
         if abs(tagAngle) < 0.05, abs(tagVelocity) < 0.4 {
             tagAngle = 0
             tagVelocity = 0

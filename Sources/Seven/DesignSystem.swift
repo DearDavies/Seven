@@ -401,6 +401,11 @@ enum Design {
             static let cardShadowOpacity: CGFloat = 0.22
             static let cardShadowBlur: CGFloat = 14
             static let cardShadowOffset: CGFloat = 5
+            /// The card in focus comes a little closer, with a deeper shadow.
+            static let liftScale: CGFloat = 0.035
+            static let liftShadowOpacity: CGFloat = 0.34
+            static let liftShadowBlur: CGFloat = 18
+            static let liftShadowOffset: CGFloat = 8
 
             // Frosted glass around a screenshot, with a thin edge lit from above
             static let glassInset: CGFloat = 5
@@ -434,11 +439,11 @@ enum Design {
             static let pegSlotColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
             static let pegEdgeColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7)
 
-            // Tag with the count and buttons at the trailing end
+            // Tag with the count and buttons; it starts at the trailing end and slides along the line
             static let tagWidth: CGFloat = 46
             /// The tag's center from the trailing end of the line.
             static let tagInset: CGFloat = 40
-            /// Kept free of cards, so none rests behind the tag.
+            /// Kept free of cards while the tag is inside it, so none rests behind the tag.
             static let tagZone: CGFloat = 122
             static let tagString: CGFloat = 20
             static let tagHoleSize: CGFloat = 5
@@ -446,10 +451,6 @@ enum Design {
             /// Cards fade out over this length before the tag, and over a shorter one at the leading edge.
             static let trailingFade: CGFloat = 48
             static let leadingFade: CGFloat = 22
-
-            // Details under the card in focus
-            static let detailOverlap: CGFloat = 9
-            static let detailRadius = Space.s
 
             // Motion
             static let swing: CGFloat = 10
@@ -472,6 +473,9 @@ enum Design {
             static let arrivalDrop: CGFloat = 60
             static let arrivalImpulse: CGFloat = 130
             static let releaseImpulse: CGFloat = 50
+            /// How far the line sags under the tag while it is held, and how much sliding it along swings it.
+            static let tagPull: CGFloat = 7
+            static let tagSwing: CGFloat = 1.6
             static let nudgeImpulse: CGFloat = 60
             static let tearImpulse: CGFloat = 170
             static let fallDuration: TimeInterval = 0.55

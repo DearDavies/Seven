@@ -93,6 +93,27 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertFalse(line.isInteractive(at: CGPoint(x: card.midX, y: card.maxY + reach + 1)))
     }
 
+    func testCardsKeepClearOfTheTagOnlyWhileItHangsAtTheEnd() {
+        var motion = line(widths: Array(repeating: 158, count: 20))
+        let usual = motion.tagCenter
+        motion.holdTag()
+        motion.slideTag(to: 400)
+        XCTAssertTrue(motion.reservesTagZone, "Cards stay put while the tag is still in the hand.")
+        motion.releaseTag()
+        XCTAssertLessThan(run(&motion), 4)
+        XCTAssertEqual(motion.tagCenter, 400, accuracy: 0.01)
+        XCTAssertEqual(motion.trailingLimit, motion.width)
+        motion.width = 600
+        XCTAssertEqual(motion.tagCenter, 200, accuracy: 0.01, "The tag keeps its place on a narrower display.")
+        motion.width = 1_200
+        motion.holdTag()
+        motion.slideTag(to: 5_000)
+        motion.releaseTag()
+        XCTAssertNil(motion.tagPosition)
+        XCTAssertEqual(motion.tagCenter, usual)
+        XCTAssertTrue(motion.reservesTagZone)
+    }
+
     // MARK: Style preference
 
     func testClotheslineOpensOnlyFromTheTopAndCardsGetTheirEdgeBack() throws {
@@ -189,7 +210,96 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(clicks, 1)
     }
 
+    func testDraggingTheTagMovesItWithoutPressingItsButtons() async throws {
+        let panel = try await makePanel(count: 3)
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        let tag = try XCTUnwrap(line.keepOpenButton.superview)
+        var saved: [CGFloat?] = []
+        panel.didMoveClotheslineTag = { saved.append($0) }
+        let start = tag.frame.midX
+        func onKeepOpen() -> CGPoint {
+            line.keepOpenButton.convert(CGPoint(x: line.keepOpenButton.bounds.midX, y: line.keepOpenButton.bounds.midY), to: nil)
+        }
+        let press = onKeepOpen()
+        let far = CGPoint(x: press.x - 500, y: press.y - 400)
+        tag.mouseDown(with: try mouse(.leftMouseDown, at: press))
+        tag.mouseDragged(with: try mouse(.leftMouseDragged, at: far))
+        panel.pointerLocation = { panel.convertPoint(toScreen: far) }
+        let now = ContinuousClock.now
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(1)))
+        XCTAssertTrue(panel.isPresented, "Straying from the line does not close it under a held tag.")
+        tag.mouseUp(with: try mouse(.leftMouseUp, at: far))
+        XCTAssertFalse(panel.keepsOpen)
+        XCTAssertEqual(tag.frame.midX, start - 500, accuracy: 1)
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(try XCTUnwrap(saved.last ?? nil) * line.bounds.width, start - 500, accuracy: 1)
+        XCTAssertNil(line.entryID(at: CGPoint(x: tag.frame.midX, y: tag.frame.midY)), "The tag is in front of the cards.")
+
+        let click = onKeepOpen()
+        tag.mouseDown(with: try mouse(.leftMouseDown, at: click))
+        tag.mouseUp(with: try mouse(.leftMouseUp, at: click))
+        XCTAssertTrue(panel.keepsOpen)
+        XCTAssertEqual(saved.count, 1)
+    }
+
+    func testTheTagIsBackWhereItWasLeftAfterReopening() async throws {
+        let panel = try await makePanel(count: 1)
+        let line = try clothesline(in: panel)
+        panel.clotheslineTagPosition = 0.25
+        panel.dismiss()
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        defer { panel.dismiss() }
+        XCTAssertEqual(line.motion.tagCenter, line.bounds.width / 4, accuracy: 0.01)
+
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let store = ScreenshotShelfStore(directory: try directory())
+        ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition = 0.25
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition, 0.25)
+        ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition = nil
+        XCTAssertNil(ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition)
+    }
+
     // MARK: Shared actions
+
+    func testTheMenuOffersEveryActionOnTheLine() async throws {
+        let store = try await makeStore(count: 2)
+        var edited = 0
+        let panel = ScreenshotShelfPanel(store: store, style: .clothesline, pinImage: { _ in }, editImage: { _ in edited += 1 }, didDismiss: {})
+        panel.animationsEnabled = false
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let id = store.entries[0].id
+        func item(_ action: ScreenshotShelfPanel.Action) throws -> Int {
+            try XCTUnwrap(panel.contextMenu(for: id).items.firstIndex { $0.action != nil && $0.tag == action.rawValue })
+        }
+        for action in ScreenshotShelfPanel.Action.allCases { _ = try item(action) }
+        let details = try XCTUnwrap(panel.contextMenu(for: id).items.first)
+        XCTAssertFalse(details.isEnabled)
+        XCTAssertTrue(details.title.hasSuffix("×200"))
+        panel.contextMenu(for: id).performActionForItem(at: try item(.delete))
+        XCTAssertFalse(store.entries.contains { $0.id == id })
+        let other = store.entries[0].id
+        let menu = panel.contextMenu(for: other)
+        menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.action != nil && $0.tag == ScreenshotShelfPanel.Action.edit.rawValue }))
+        XCTAssertEqual(edited, 1)
+    }
+
+    func testDeletingSoundsOnceHoweverManyCardsGoAndNotWhenNothingDid() async throws {
+        let store = try await makeStore(count: 4)
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        var sounds = 0
+        panel.playDeletionSound = { sounds += 1 }
+        panel.deleteEntries(store.entries.prefix(3).map(\.id))
+        XCTAssertEqual(sounds, 1)
+        panel.deleteEntries([])
+        XCTAssertEqual(sounds, 1)
+        try press(51, on: panel, characters: "\u{7F}")
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertEqual(sounds, 2)
+    }
 
     func testCopySelectionDeleteAndKeyboardWorkAsOnTheCards() async throws {
         let store = try await makeStore(count: 4)
