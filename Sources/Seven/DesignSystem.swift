@@ -385,11 +385,11 @@ enum Design {
             static let lineWidth: CGFloat = 1.5
             static let lineShadowOffset: CGFloat = 1.6
             /// How far the line hangs in the middle; wider screens get a little more so the curve still reads.
-            static func sag(width: CGFloat) -> CGFloat { min(28, max(20, width * 0.018)) }
+            static func sag(width: CGFloat) -> CGFloat { min(62, max(42, width * 0.036)) }
             /// The empty line's own sag; cards weigh it down further, up to the sag above.
             static let bareSag: CGFloat = 8
             /// How far one ordinary card hung in the middle would pull it, times four.
-            static let loadSag: CGFloat = 24
+            static let loadSag: CGFloat = 70
             static let loadFollow: CGFloat = 9
             /// How far along the line a tugged card pulls it down.
             static let dipReach: CGFloat = 58
