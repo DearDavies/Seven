@@ -395,6 +395,15 @@ enum Design {
             static let cardShadowOpacity: CGFloat = 0.22
             static let cardShadowBlur: CGFloat = 14
             static let cardShadowOffset: CGFloat = 5
+
+            // Frosted glass around a screenshot, with a thin edge lit from above
+            static let glassInset: CGFloat = 5
+            static let glassRadius: CGFloat = 13
+            static let glassEdgeColors = [
+                NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.15)
+            ]
+            static let glassOutlineColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.14)
+
             /// What stays on the line while a card is being dragged.
             static let heldOpacity: CGFloat = 0.28
 

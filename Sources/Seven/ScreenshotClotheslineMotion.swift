@@ -285,7 +285,7 @@ struct ScreenshotClotheslineMotion {
     /// The card around the picture; a recording's film edges take more room at the sides.
     static func cardSize(for size: CGSize, isRecording: Bool) -> CGSize {
         let picture = pictureSize(for: size)
-        return CGSize(width: picture.width + 2 * (isRecording ? Token.filmInset : Token.cardInset),
-                      height: picture.height + 2 * Token.cardInset)
+        return CGSize(width: picture.width + 2 * (isRecording ? Token.filmInset : Token.glassInset),
+                      height: picture.height + 2 * (isRecording ? Token.cardInset : Token.glassInset))
     }
 }

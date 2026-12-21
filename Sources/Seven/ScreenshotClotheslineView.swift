@@ -66,7 +66,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     /// The strip the line, its cards and their details take up; leaving it closes the shelf.
     static func bandHeight(width: CGFloat) -> CGFloat {
         let shelf = Design.ScreenshotShelf.self
-        return ceil(Token.lineTop + Token.sag(width: width) + Token.cardOffset + Token.tallPictureHeight + 2 * Token.cardInset
+        return ceil(Token.lineTop + Token.sag(width: width) + Token.cardOffset + Token.tallPictureHeight + 2 * Token.glassInset
             - Token.detailOverlap + shelf.miniButtonSize + 2 * shelf.miniBarInset + Design.Space.s)
     }
 

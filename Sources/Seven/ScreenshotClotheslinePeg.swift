@@ -19,6 +19,8 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     private(set) var pulled = CGVector.zero
 
     private let canvas: ScreenshotClotheslineCanvas
+    /// Behind a screenshot; nil for recordings, and with Reduce Transparency, where the card is a solid colour.
+    private let glass: ScreenshotClotheslineGlass?
     private let badge = ScreenshotShelfBadge()
     private let mediaTag = ScreenshotShelfMediaTag()
     private let check = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.checkSize / 2)
@@ -35,13 +37,20 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     var selectionActive = false { didSet { if selectionActive != oldValue { refreshState() } } }
     private(set) var isCopied = false
     /// A faded trace stays on the line while the card is being dragged elsewhere.
-    var isHeld = false { didSet { canvas.isHeld = isHeld } }
+    var isHeld = false {
+        didSet {
+            canvas.isHeld = isHeld
+            glass?.alphaValue = isHeld ? Token.heldOpacity : 1
+        }
+    }
 
     override var isFlipped: Bool { true }
 
     init(entry: ScreenshotShelfStore.Entry, size: CGSize) {
         self.entry = entry
-        canvas = ScreenshotClotheslineCanvas(isRecording: entry.isRecording)
+        let isSolid = entry.isRecording || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        glass = isSolid ? nil : ScreenshotClotheslineGlass(frame: CGRect(origin: .zero, size: size))
+        canvas = ScreenshotClotheslineCanvas(isRecording: entry.isRecording, isGlass: !isSolid)
         super.init(frame: CGRect(origin: .zero, size: size))
         wantsLayer = true
         canvas.frame = bounds.insetBy(dx: -Token.cardBleed, dy: -Token.cardBleed)
@@ -62,6 +71,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         let glyph = shelf.checkGlyphSize
         checkmark.frame = CGRect(x: (shelf.checkSize - glyph) / 2, y: (shelf.checkSize - glyph) / 2, width: glyph, height: glyph)
         check.addSubview(checkmark)
+        if let glass { addSubview(glass) }
         for view in [canvas, mediaTag, badge, check] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -74,7 +84,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
 
     /// The picture inside the card, for the image that follows the pointer in a drag.
     var pictureFrame: CGRect {
-        bounds.insetBy(dx: entry.isRecording ? Token.filmInset : Token.cardInset, dy: Token.cardInset)
+        ScreenshotClotheslineCanvas.pictureFrame(in: bounds, isRecording: entry.isRecording)
     }
 
     /// Turns the whole card around the spot where its peg grips the line, and shifts it by `offset`.
@@ -180,12 +190,43 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     }
 }
 
+/// The frosted backing of a screenshot. It blurs what is behind the shelf, so it takes on the desktop's colours.
+@MainActor
+private final class ScreenshotClotheslineGlass: NSVisualEffectView {
+    typealias Token = Design.ScreenshotShelf.Clothesline
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        material = .popover
+        blendingMode = .behindWindow
+        // The shelf is never the active app's window, and the glass must not turn grey for that.
+        state = .active
+        let radius = Token.glassRadius
+        let mask = NSImage(size: CGSize(width: 2 * radius + 1, height: 2 * radius + 1), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        mask.resizingMode = .stretch
+        maskImage = mask
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// Draws the card, the picture and the peg. Redrawn only when its look changes, never while it swings.
 @MainActor
 private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
 
     private let isRecording: Bool
+    /// The card itself is the glass view below; only its shadow and edge are drawn here.
+    private let isGlass: Bool
+    private var radius: CGFloat { isRecording ? Token.cardRadius : Token.glassRadius }
     var image: NSImage? { didSet { needsDisplay = true } }
     var highlight: NSColor? { didSet { if highlight != oldValue { needsDisplay = true } } }
     /// Replaces the metal while the card is selected or was just copied.
@@ -195,13 +236,18 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    init(isRecording: Bool) {
+    init(isRecording: Bool, isGlass: Bool) {
         self.isRecording = isRecording
+        self.isGlass = isGlass
         super.init(frame: .zero)
         wantsLayer = true
     }
 
     required init?(coder: NSCoder) { nil }
+
+    static func pictureFrame(in card: CGRect, isRecording: Bool) -> CGRect {
+        card.insetBy(dx: isRecording ? Token.filmInset : Token.glassInset, dy: isRecording ? Token.cardInset : Token.glassInset)
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
@@ -219,8 +265,14 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
 
     private func drawCard(_ card: CGRect, in context: CGContext) {
         let shelf = Design.ScreenshotShelf.self
-        let body = RoundedRectPath.make(card, cornerRadius: Token.cardRadius)
+        let body = RoundedRectPath.make(card, cornerRadius: radius)
         context.saveGState()
+        if isGlass {
+            // Only the shadow around the card is wanted; inside, it would darken the glass.
+            context.addRect(bounds)
+            context.addPath(body)
+            context.clip(using: .evenOdd)
+        }
         // Shadow offsets are in base space, unaffected by the flipped view, so a negative height points down.
         context.setShadow(offset: CGSize(width: 0, height: -Token.cardShadowOffset), blur: Token.cardShadowBlur,
                           color: Token.shadowColor.withAlphaComponent(Token.cardShadowOpacity).cgColor)
@@ -229,14 +281,14 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
         context.fillPath()
         context.restoreGState()
 
-        let frame = card.insetBy(dx: isRecording ? Token.filmInset : Token.cardInset, dy: Token.cardInset)
+        let frame = Self.pictureFrame(in: card, isRecording: isRecording)
         if isRecording { drawFilmHoles(beside: frame, in: card) }
         if let image, image.size.width > 0, image.size.height > 0 {
             // Very thin pictures get a wider card, so they are fitted rather than stretched.
             let scale = min(frame.width / image.size.width, frame.height / image.size.height)
             let size = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
             let picture = CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height)
-            let radius = min(Token.cardRadius - Token.cardInset, size.width / 2, size.height / 2)
+            let radius = min(radius - (isRecording ? Token.cardInset : Token.glassInset), size.width / 2, size.height / 2)
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(roundedRect: picture, xRadius: radius, yRadius: radius).addClip()
             image.draw(in: picture, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
@@ -244,12 +296,31 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
             NSGraphicsContext.restoreGraphicsState()
         }
 
+        if isGlass, highlight == nil {
+            drawGlassEdge(card, in: context)
+            return
+        }
         let line = highlight == nil ? shelf.hairline : shelf.ringWidth
         let edge = NSBezierPath(roundedRect: card.insetBy(dx: line / 2, dy: line / 2),
-                                xRadius: Token.cardRadius - line / 2, yRadius: Token.cardRadius - line / 2)
+                                xRadius: radius - line / 2, yRadius: radius - line / 2)
         edge.lineWidth = line
         (highlight ?? theme.separator).setStroke()
         edge.stroke()
+    }
+
+    /// A dark hairline outside keeps the glass visible on white; the light one inside it fades from top to bottom.
+    private func drawGlassEdge(_ card: CGRect, in context: CGContext) {
+        let line = Design.ScreenshotShelf.hairline
+        let outline = NSBezierPath(roundedRect: card.insetBy(dx: -line / 2, dy: -line / 2), xRadius: radius + line / 2, yRadius: radius + line / 2)
+        outline.lineWidth = line
+        Token.glassOutlineColor.setStroke()
+        outline.stroke()
+        context.saveGState()
+        context.addPath(RoundedRectPath.make(card, cornerRadius: radius))
+        context.addPath(RoundedRectPath.make(card.insetBy(dx: line, dy: line), cornerRadius: radius - line))
+        context.clip(using: .evenOdd)
+        NSGradient(colors: Token.glassEdgeColors)?.draw(from: CGPoint(x: card.midX, y: card.minY), to: CGPoint(x: card.midX, y: card.maxY), options: [])
+        context.restoreGState()
     }
 
     private func drawFilmHoles(beside picture: CGRect, in card: CGRect) {
