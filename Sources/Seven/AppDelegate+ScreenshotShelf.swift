@@ -49,6 +49,7 @@ extension AppDelegate {
                     self.screenshotShelfPanel = nil
                 }
             )
+            screenshotShelfPanel?.playDeletionSound = { ScreenshotDeletionSound.play() }
         }
         screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.activePosition, fromEdge: fromEdge)
     }

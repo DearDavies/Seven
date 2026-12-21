@@ -124,5 +124,6 @@ struct ScreenshotShelfSettings: View {
 
     private func clear() {
         deleteFailed = !store.clear()
+        if !deleteFailed { ScreenshotDeletionSound.play() }
     }
 }

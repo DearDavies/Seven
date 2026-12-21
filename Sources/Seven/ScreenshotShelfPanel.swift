@@ -96,6 +96,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
     var animationsEnabled = true
+    /// Played once per deletion that removed anything, however many cards it took.
+    var playDeletionSound: () -> Void = {}
 
     init(store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, copyImage: ((NSImage) -> Bool)? = nil,
          copyFile: ((ScreenshotShelfStore.Entry) -> Bool)? = nil,
@@ -692,7 +694,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func perform(_ action: Action, for id: UUID) {
         guard isPresented, feedback == nil else { return }
         if action == .delete {
-            if !store.delete(id) { presentDeleteFailure() }
+            if store.delete(id) { playDeletionSound() } else { presentDeleteFailure() }
             return
         }
         if action == .reveal {
@@ -860,10 +862,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     /// Deletes each record and reports one failure for the batch.
     func deleteEntries(_ ids: [UUID]) {
-        var failed = false
-        for id in ids where !store.delete(id) { failed = true }
+        let deleted = ids.filter { store.delete($0) }.count
         clearSelection()
-        if failed { presentDeleteFailure() }
+        if deleted > 0 { playDeletionSound() }
+        if deleted < ids.count { presentDeleteFailure() }
     }
 
     @objc private func confirmClear() {
@@ -882,6 +884,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             // on screen while it leaves: following each deletion would shrink the bar to its empty frame mid-exit.
             self.observation = nil
             if self.store.clear() {
+                self.playDeletionSound()
                 self.leaveAfterClearing()
             } else {
                 self.observeEntries()
