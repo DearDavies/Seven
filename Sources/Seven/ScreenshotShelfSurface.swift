@@ -336,6 +336,8 @@ final class ScreenshotShelfScrollView: NSScrollView {
         scroll(toOffset: offset + CGFloat(direction) * cards * stride, animated: true)
     }
 
+    func nudge(by distance: CGFloat) { scroll(toOffset: offset + distance, animated: false) }
+
     private func scroll(toOffset value: CGFloat, animated: Bool) {
         let clamped = min(max(0, value), maxOffset)
         let target = isVertical ? CGPoint(x: contentView.bounds.minX, y: clamped) : CGPoint(x: clamped, y: contentView.bounds.minY)

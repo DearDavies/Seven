@@ -101,7 +101,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// False from the moment a close begins, while the bar may still be fading out.
     private(set) var isPresented = false
     private var blocksPointerDismissal: Bool {
-        keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil
+        keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil || slidingID != nil
             || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true
     }
 
@@ -115,9 +115,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         set { clothesline?.tagPosition = newValue }
     }
     var didMoveClotheslineTag: (CGFloat?) -> Void = { _ in }
-    /// The clothesline's order by hand, kept by the owner between openings.
-    var clotheslineOrder: [UUID] = []
-    var didReorderClothesline: ([UUID]) -> Void = { _ in }
+    /// The order entries were put in by hand, shared by both styles and kept by the owner between openings.
+    var order: [UUID] = []
+    var didReorder: ([UUID]) -> Void = { _ in }
+    private var slidingID: UUID?
 
     init(store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, copyImage: ((NSImage) -> Bool)? = nil,
          copyFiles: (([ScreenshotShelfStore.Entry]) -> Bool)? = nil,
@@ -377,9 +378,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         clothesline.onAction = { [weak self] action, id in self?.perform(action, for: id) }
         clothesline.onReorder = { [weak self] order in
             guard let self else { return }
-            clotheslineOrder = order
+            self.order = order
             entries = arranged(entries)
-            didReorderClothesline(order)
+            didReorder(order)
         }
         clothesline.onTagMove = { [weak self] in self?.didMoveClotheslineTag($0) }
         clothesline.onDrag = { [weak self] id, peg, event in
@@ -609,7 +610,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     private func arranged(_ entries: [ScreenshotShelfStore.Entry]) -> [ScreenshotShelfStore.Entry] {
-        clothesline == nil ? entries : Self.arrange(entries, by: clotheslineOrder)
+        Self.arrange(entries, by: order)
     }
 
     /// Puts entries, given newest first, in the order cards were left in by hand. Any that order does not know go in front
@@ -1124,6 +1125,61 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         try beginDragExports(for: [id], temporaryDirectory: temporaryDirectory).first
     }
 
+    // MARK: Sliding cards along the row
+
+    private func slideCard(_ id: UUID, tile: ScreenshotShelfTile, event: NSEvent) {
+        guard isPresented, feedback == nil, activeDrags.isEmpty, slidingID == nil else { return }
+        closePreview()
+        suspendHover()
+        let focused = focusedID, image = tile.image
+        let slide = ScreenshotShelfCardSlide(tile: tile, grab: surface.convert(event.locationInWindow, from: nil),
+                                             surface: surface, collection: collection)
+        slidingID = id
+        tile.isPlaceholder = true
+        let ending = slide.track(from: event, isValid: { [weak self] in
+            self?.isPresented == true && self?.entries.contains { $0.id == id } == true
+        }, move: { [weak self] in self?.moveCard(id, to: $0) })
+        slidingID = nil
+        leftAt = nil
+        let place = cardView(for: id) as? ScreenshotShelfTile
+        switch ending {
+        case .placed:
+            commitOrder()
+            slide.finish(over: place, animated: animationsEnabled && !Design.Motion.reduced) { place?.isPlaceholder = false }
+        case .tornOff(let event):
+            let frame = slide.picture.frame
+            slide.finish(over: nil, animated: false) {}
+            place?.isPlaceholder = false
+            entries = arranged(entries)
+            collection.reloadData()
+            startDrag(id, from: surface, frame: frame, image: image, event: event)
+        case .interrupted:
+            slide.finish(over: nil, animated: false) {}
+            place?.isPlaceholder = false
+        }
+        if isPresented, let index = entries.firstIndex(where: { $0.id == focused }) { focus(index, scrollIntoView: false) }
+    }
+
+    /// Moves a card within the row for now; `commitOrder` makes it last.
+    func moveCard(_ id: UUID, to index: Int) {
+        let index = max(0, min(entries.count - 1, index))
+        guard let current = entries.firstIndex(where: { $0.id == id }), current != index else { return }
+        entries.insert(entries.remove(at: current), at: index)
+        let from = IndexPath(item: current, section: 0), to = IndexPath(item: index, section: 0)
+        guard animationsEnabled, !Design.Motion.reduced else { collection.moveItem(at: from, to: to); return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Design.Motion.fast
+            collection.animator().moveItem(at: from, to: to)
+        }
+    }
+
+    func commitOrder() {
+        let current = entries.map(\.id)
+        guard current != arranged(store.entries).map(\.id) else { return }
+        order = current
+        didReorder(current)
+    }
+
     private func startDrag(_ id: UUID, from view: NSView, frame: CGRect, image: NSImage?, event: NSEvent) {
         let ids = dragIDs(startingAt: id)
         do {
@@ -1188,6 +1244,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             card.tile?.onPin = { [weak self] in self?.perform(.pin, for: entry.id) }
             card.tile?.onDelete = { [weak self] in self?.perform(.delete, for: entry.id) }
             card.tile?.onDrag = { [weak self] tile, event in self?.startDrag(entry.id, from: tile, frame: tile.bounds, image: tile.image, event: event) }
+            card.tile?.slidesVertically = edge.isVertical
+            card.tile?.isPlaceholder = slidingID == entry.id
+            card.tile?.onSlide = { [weak self] tile, event in self?.slideCard(entry.id, tile: tile, event: event) }
             card.tile?.onToggleSelection = { [weak self] in self?.handleClick(on: entry.id, modifiers: .command) }
             card.tile?.selectionActive = !selection.isEmpty
             card.tile?.hoverSuppressed = hoverSuspended

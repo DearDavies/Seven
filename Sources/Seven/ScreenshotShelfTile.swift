@@ -26,6 +26,12 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     var onPin: () -> Void = {}
     var onDelete: () -> Void = {}
     var onDrag: (ScreenshotShelfTile, NSEvent) -> Void = { _, _ in }
+    /// Dragged along the row, which moves the card to another place in it.
+    var onSlide: (ScreenshotShelfTile, NSEvent) -> Void = { _, _ in }
+    /// True in a column, where cards slide up and down.
+    var slidesVertically = false
+    /// Keeps the card's place free while its picture follows the pointer. A mask, since the row's layout sets the opacity.
+    var isPlaceholder = false { didSet { if isPlaceholder != oldValue { layer?.mask = isPlaceholder ? CALayer() : nil } } }
     /// Clicking the selection circle adds or removes the card, like a Command-click.
     var onToggleSelection: () -> Void = {}
     /// True while any card is selected, so every card shows its circle.
@@ -201,7 +207,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         let point = convert(event.locationInWindow, from: nil)
         guard hypot(point.x - start.x, point.y - start.y) >= Design.ScreenshotShelf.dragThreshold else { return }
         mouseDownPoint = nil
-        onDrag(self, event)
+        let isSideways = abs(point.x - start.x) > abs(point.y - start.y)
+        if isSideways != slidesVertically { onSlide(self, event) } else { onDrag(self, event) }
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -229,6 +236,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 
     func reset() {
         mouseDownPoint = nil
+        isPlaceholder = false
         hovered = false
         miniBar.alphaValue = 0
         selectionOrder = nil

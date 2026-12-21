@@ -195,7 +195,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
             isSliding = true
             onPull(nil)
         }
-        if isSliding, offset.dy < Token.slideTearDistance {
+        if isSliding, offset.dy < Design.ScreenshotShelf.slideTearDistance {
             onSlide(offset.dx)
         } else if isSliding || distance >= tearDistance {
             // The card may have slid along with the pointer already.

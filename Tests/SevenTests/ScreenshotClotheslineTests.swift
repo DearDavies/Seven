@@ -263,7 +263,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         let line = try clothesline(in: panel)
         let ids = store.entries.map(\.id)
         var orders: [[UUID]] = [], copies = 0, torn = 0
-        panel.didReorderClothesline = { orders.append($0) }
+        panel.didReorder = { orders.append($0) }
         let card = try peg(0, in: line)
         card.onClick = { _ in copies += 1 }
         card.onTear = { _ in torn += 1 }
@@ -281,7 +281,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
 
         card.mouseDown(with: try mouse(.leftMouseDown, at: start))
         card.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: start.x - across, y: start.y)))
-        card.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: start.x - across, y: start.y - Token.slideTearDistance)))
+        card.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: start.x - across, y: start.y - Design.ScreenshotShelf.slideTearDistance)))
         XCTAssertEqual(torn, 1)
         XCTAssertEqual(line.motion.pegs.map(\.id), moved, "Taking the card off leaves the order alone.")
         XCTAssertEqual(orders.count, 1)
@@ -301,8 +301,8 @@ final class ScreenshotClotheslineTests: XCTestCase {
 
         let defaults = try XCTUnwrap(isolatedDefaults())
         let store = ScreenshotShelfStore(directory: try directory())
-        ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineOrder = order
-        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineOrder, order)
+        ScreenshotShelfPreferences(store: store, defaults: defaults).order = order
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).order, order)
     }
 
     func testDraggingTheTagMovesItWithoutPressingItsButtons() async throws {

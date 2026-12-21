@@ -348,6 +348,12 @@ enum Design {
         /// Points moved per line of a classic mouse wheel, which reports lines rather than pixels.
         static let wheelLineStep: CGFloat = 12
         static let dragThreshold = Space.xs
+        /// A card sliding along the row comes off when pulled this far away from it.
+        static let slideTearDistance: CGFloat = 48
+        static let slideShadowBlur: CGFloat = 18
+        /// Holding a sliding card this close to an end scrolls the row, by up to this much per frame.
+        static let slideScrollZone: CGFloat = 40
+        static let slideScrollStep: CGFloat = 9
         /// Perceived length of the bounce-free spring that brings the bar in from its edge.
         static let showDuration: TimeInterval = 0.3
         /// How far the bar travels in from its edge while it fades in; short enough to read as arriving, not sliding.
@@ -497,8 +503,6 @@ enum Design {
             static let tearDistance: CGFloat = 22
             /// Sideways, a card starts to slide along the line this early.
             static let slideDistance: CGFloat = 8
-            /// A sliding card pulled this far down comes off after all.
-            static let slideTearDistance: CGFloat = 48
             static let slideFollow: CGFloat = 45
             static let slideSwing: CGFloat = 1.2
             /// Holding a card this close to an end scrolls the line, at this speed in points per second.

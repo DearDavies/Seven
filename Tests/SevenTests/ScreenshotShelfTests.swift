@@ -1417,6 +1417,61 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(store.canUndoRemoval, "What expired cannot come back.")
     }
 
+    func testCardsSlideAlongTheRowIntoAnOrderBothStylesShare() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30, 40, 50] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        let ids = store.entries.map(\.id)
+        let panel = try makePanel(store: store)
+        defer { panel.dismiss() }
+        var saved: [[UUID]] = []
+        panel.didReorder = { saved.append($0) }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let surface = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?.compactMap { $0 as? ScreenshotShelfSurface }.first)
+        let collection = try XCTUnwrap(surface.scroll.documentView as? NSCollectionView)
+        let first = try XCTUnwrap(tile(for: 0, in: panel)), third = try XCTUnwrap(tile(for: 2, in: panel))
+        let grab = surface.convert(CGPoint(x: first.bounds.midX, y: first.bounds.midY), from: first)
+        let goal = surface.convert(CGPoint(x: third.bounds.midX, y: third.bounds.midY), from: third)
+        let slide = ScreenshotShelfCardSlide(tile: first, grab: grab, surface: surface, collection: collection)
+        XCTAssertEqual(slide.follow(grab), 0)
+        XCTAssertEqual(slide.follow(goal), 2)
+        XCTAssertFalse(slide.isTornOff(at: goal))
+        XCTAssertTrue(slide.isTornOff(at: CGPoint(x: goal.x, y: goal.y + Design.ScreenshotShelf.slideTearDistance)))
+        slide.finish(over: nil, animated: false) {}
+
+        panel.commitOrder()
+        XCTAssertTrue(saved.isEmpty, "A card put back where it was changes nothing.")
+        panel.moveCard(ids[0], to: 2)
+        panel.commitOrder()
+        let moved = [ids[1], ids[2], ids[0], ids[3]]
+        XCTAssertEqual(saved, [moved])
+        XCTAssertEqual(store.entries.map(\.id), ids, "Limits still go by age.")
+        panel.dismiss()
+
+        let line = ScreenshotShelfPanel(store: store, style: .clothesline, pinImage: { _ in }, didDismiss: {})
+        line.animationsEnabled = false
+        line.order = moved
+        defer { line.dismiss() }
+        line.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let view = try XCTUnwrap(line.contentView?.subviews.compactMap { $0 as? ScreenshotClotheslineView }.first)
+        XCTAssertEqual(view.motion.pegs.map(\.id), moved)
+    }
+
+    func testDraggingACardAlongTheRowSlidesItAndAcrossTakesItOut() throws {
+        for isVertical in [false, true] {
+            let tile = ScreenshotShelfTile(frame: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize))
+            tile.slidesVertically = isVertical
+            var events: [String] = []
+            tile.onSlide = { _, _ in events.append("slide") }
+            tile.onDrag = { _, _ in events.append("drag") }
+            for end in [CGPoint(x: 60, y: 42), CGPoint(x: 42, y: 60)] {
+                tile.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: 40, y: 40)))
+                tile.mouseDragged(with: try mouse(.leftMouseDragged, at: end))
+            }
+            XCTAssertEqual(events, isVertical ? ["drag", "slide"] : ["slide", "drag"])
+        }
+    }
+
     func testASharedCopyIsKeptOnlyOnceSomethingWasChosen() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         for width in [20, 30] { store.enqueue(try image(width: width)); await store.waitForWrites() }
@@ -2030,5 +2085,10 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(held, held.rounded(), accuracy: 0.01, "The column is cut to whole cards.")
         XCTAssertTrue(scroll.canScroll(by: 1))
         XCTAssertFalse(scroll.hasVerticalScroller)
+    }
+
+    private func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
 }
