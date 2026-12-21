@@ -798,6 +798,9 @@
 "screenshotShelf.countOfLimit" = "임시 보관함: %lld/%lld장";
 "screenshotShelf.recordingLimit" = "화면 녹화 한도";
 "screenshotShelf.recordingUsage" = "사용 중: %@";
+"screenshotShelf.retention" = "자동 삭제";
+"screenshotShelf.retention.never" = "안 함";
+"screenshotShelf.retention.hint" = "추가한 시간부터 계산하며 다른 위치에 저장한 파일에는 영향을 주지 않습니다.";
 "screenshotShelf.recordingCopyHint" = "클릭하여 복사하고 ⌘-클릭으로 여러 개를 선택하며 드래그하여 파일로 내보냅니다.";
 "screenshotShelf.clearSummary" = "%1$@과(와) %2$@을(를) 삭제합니다.";
 "screenshotShelf.copyHint" = "클릭하여 복사하고 ⌘-클릭으로 여러 개를 선택하며 드래그하여 PNG로 내보냅니다.";

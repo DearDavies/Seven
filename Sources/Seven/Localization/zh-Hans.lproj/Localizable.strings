@@ -798,6 +798,9 @@
 "screenshotShelf.countOfLimit" = "暂存架：%lld / %lld 张";
 "screenshotShelf.recordingLimit" = "录屏上限";
 "screenshotShelf.recordingUsage" = "已用 %@";
+"screenshotShelf.retention" = "自动清理";
+"screenshotShelf.retention.never" = "永不";
+"screenshotShelf.retention.hint" = "按收录时间计算，不影响已保存到其他位置的文件。";
 "screenshotShelf.recordingCopyHint" = "单击复制，⌘ 单击多选，拖动导出文件。";
 "screenshotShelf.clearSummary" = "将删除 %1$@和 %2$@。";
 "screenshotShelf.copyHint" = "单击复制，⌘ 单击多选，拖动导出 PNG。";

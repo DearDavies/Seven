@@ -142,6 +142,34 @@
 			<string>%lld 张</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.retentionDays</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 天后</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmRetention</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>删除已过期的 %lld 项？</string>
+		</dict>
+	</dict>
 	<key>screenshotShelf.confirmLimit</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

@@ -38,7 +38,7 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     struct Limits: Sendable {
-        /// Counts offered in settings; the default keeps 50. Retention is by count alone, so the user sees the whole rule.
+        /// Counts offered in settings; the default keeps 50. Settings show every rule that removes entries.
         static let countOptions = [10, 20, 30, 40, 50]
         static let defaultCount = 50
         var count = defaultCount
@@ -136,6 +136,9 @@ final class ScreenshotShelfStore: ObservableObject {
     private var draining = false
     /// Deletions that can be undone, latest last; each holds the entries that went together. Lives until the app quits.
     private var removals: [[Removed]] = []
+    private var lifetime: TimeInterval?
+    private var expiryTimer: Timer?
+    private static let expiryInterval: TimeInterval = 60 * 60
 
     /// `thumbnails` defaults to a hidden folder beside the catalog, which suits stores outside the app's own data.
     init(
@@ -186,6 +189,37 @@ final class ScreenshotShelfStore: ObservableObject {
     func setRecordingByteLimit(_ bytes: Int64) {
         limits.recordingBytes = bytes
         trim()
+    }
+
+    /// Entries a lifetime would remove now.
+    func entriesBeyond(lifetime: TimeInterval, at now: Date = Date()) -> Int {
+        entries.count { now.timeIntervalSince($0.date) >= lifetime }
+    }
+
+    /// How long entries stay after they were added; nil keeps them. Checked at once and then every hour.
+    func setLifetime(_ lifetime: TimeInterval?) {
+        self.lifetime = lifetime
+        expiryTimer?.invalidate()
+        expiryTimer = nil
+        guard lifetime != nil else { return }
+        removeExpired()
+        let timer = Timer(timeInterval: Self.expiryInterval, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                self.removeExpired()
+            }
+        }
+        timer.tolerance = Self.expiryInterval / 10
+        RunLoop.main.add(timer, forMode: .common)
+        expiryTimer = timer
+    }
+
+    /// Deletes entries past their lifetime for good, deleted ones that could still be undone included.
+    func removeExpired(at now: Date = Date()) {
+        guard let lifetime else { return }
+        let isExpired: (Entry) -> Bool = { now.timeIntervalSince($0.date) >= lifetime }
+        for entry in entries where isExpired(entry) { delete(entry.id) }
+        forgetRemovals(where: isExpired)
     }
 
     /// Free space for important use on the volume holding `url`, measured at its nearest existing folder.
@@ -429,12 +463,12 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     /// Gives up on undoing and frees the space the deleted files take.
-    private func forgetRemovals() {
-        for item in removals.joined() {
+    private func forgetRemovals(where matches: (Entry) -> Bool = { _ in true }) {
+        for item in removals.joined() where matches(item.entry) {
             try? FileManager.default.removeItem(at: item.held)
             try? FileManager.default.removeItem(at: thumbnailFile(item.entry.id))
         }
-        removals = []
+        removals = removals.map { $0.filter { !matches($0.entry) } }.filter { !$0.isEmpty }
     }
 
     nonisolated private static func isNewer(_ first: Entry, _ second: Entry) -> Bool {

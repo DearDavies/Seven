@@ -1395,6 +1395,32 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(relaunched.undoRemoval().isEmpty)
     }
 
+    func testEntriesPastTheirLifetimeGoAndStayWhileTheShelfIsOff() async throws {
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        XCTAssertEqual(preferences.retentionDays, 0)
+        let day: TimeInterval = 24 * 60 * 60
+        let later = Date().addingTimeInterval(day + 60)
+        store.removeExpired(at: later)
+        XCTAssertEqual(store.entries.count, 2, "Nothing goes by itself unless chosen.")
+
+        preferences.retentionDays = 1
+        XCTAssertEqual(store.entriesBeyond(lifetime: day), 0)
+        XCTAssertEqual(store.entriesBeyond(lifetime: day, at: later), 2)
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).retentionDays, 1)
+        preferences.isEnabled = false
+        store.removeExpired(at: later)
+        XCTAssertEqual(store.entries.count, 2)
+        preferences.isEnabled = true
+
+        XCTAssertEqual(store.remove([store.entries[0].id]), 1)
+        store.removeExpired(at: later)
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertFalse(store.canUndoRemoval, "What expired cannot come back.")
+    }
+
     func testLowSpaceGivesUpUndoBeforeSkippingAScreenshot() async throws {
         let folder = try directory()
         let store = ScreenshotShelfStore(directory: folder, freeBytes: { url in
@@ -1521,7 +1547,8 @@ final class ScreenshotShelfTests: XCTestCase {
         await Task.yield()
         XCTAssertEqual(store.entries.count, 3)
 
-        panel.contextMenu(for: ids[2]).performActionForItem(at: 0)
+        let menu = panel.contextMenu(for: ids[2])
+        menu.performActionForItem(at: menu.numberOfItems - 1)
         sheet = try XCTUnwrap(panel.attachedSheet)
         panel.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         await Task.yield()

@@ -798,6 +798,9 @@
 "screenshotShelf.countOfLimit" = "一時保管棚：%lld / %lld 枚";
 "screenshotShelf.recordingLimit" = "画面収録の上限";
 "screenshotShelf.recordingUsage" = "使用中：%@";
+"screenshotShelf.retention" = "自動削除";
+"screenshotShelf.retention.never" = "しない";
+"screenshotShelf.retention.hint" = "追加した日時から数えます。別の場所に保存したファイルには影響しません。";
 "screenshotShelf.recordingCopyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグでファイルを書き出します。";
 "screenshotShelf.clearSummary" = "%1$@と%2$@を削除します。";
 "screenshotShelf.copyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグで PNG を書き出します。";

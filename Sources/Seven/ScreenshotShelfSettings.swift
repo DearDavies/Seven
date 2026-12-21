@@ -9,6 +9,7 @@ struct ScreenshotShelfSettings: View {
     @State private var edgeConflict: String?
     @State private var pendingCount: Int?
     @State private var pendingRecordingBytes: Int64?
+    @State private var pendingRetention: Int?
 
     var body: some View {
         SettingsGroup() {
@@ -40,6 +41,13 @@ struct ScreenshotShelfSettings: View {
                 }
             }
             .disabled(!preferences.isEnabled)
+            SettingsPickerRow(L10n.text("screenshotShelf.retention"), selection: retentionSelection,
+                              explanation: L10n.text("screenshotShelf.retention.hint")) {
+                ForEach(ScreenshotShelfPreferences.retentionOptions, id: \.self) { days in
+                    Text(days == 0 ? L10n.text("screenshotShelf.retention.never") : L10n.format("screenshotShelf.retentionDays", Int64(days))).tag(days)
+                }
+            }
+            .disabled(!preferences.isEnabled)
             // Clearing stays available while the feature is off, since the shelf itself cannot open then.
             SettingsButtonRow(L10n.text("screenshotShelf.clearRow")) {
                 Button(L10n.text("screenshotShelf.clear")) { confirming = true }
@@ -58,6 +66,13 @@ struct ScreenshotShelfSettings: View {
             Button(L10n.text("delete"), role: .destructive) {
                 if let pendingRecordingBytes { preferences.recordingByteLimit = pendingRecordingBytes }
                 pendingRecordingBytes = nil
+            }
+        }
+        .alert(L10n.format("screenshotShelf.confirmRetention", Int64(pendingRetention.map(expired(after:)) ?? 0)), isPresented: confirmingRetention) {
+            Button(L10n.text("cancel"), role: .cancel) { pendingRetention = nil }
+            Button(L10n.text("delete"), role: .destructive) {
+                if let pendingRetention { preferences.retentionDays = pendingRetention }
+                pendingRetention = nil
             }
         }
         .alert(L10n.format("screenshotShelf.confirmLimit", Int64(pendingRemovals)), isPresented: confirmingCount) {
@@ -83,6 +98,21 @@ struct ScreenshotShelfSettings: View {
         Binding(get: { preferences.retainedCount }, set: { count in
             if store.entriesBeyond(countLimit: count) > 0 { pendingCount = count } else { preferences.retainedCount = count }
         })
+    }
+
+    /// A lifetime that would remove entries right away asks first.
+    private var retentionSelection: Binding<Int> {
+        Binding(get: { preferences.retentionDays }, set: { days in
+            if expired(after: days) > 0 { pendingRetention = days } else { preferences.retentionDays = days }
+        })
+    }
+
+    private func expired(after days: Int) -> Int {
+        ScreenshotShelfPreferences.lifetime(days: days).map { store.entriesBeyond(lifetime: $0) } ?? 0
+    }
+
+    private var confirmingRetention: Binding<Bool> {
+        Binding(get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } })
     }
 
     private var pendingRemovals: Int { pendingCount.map { store.entriesBeyond(countLimit: $0) } ?? 0 }

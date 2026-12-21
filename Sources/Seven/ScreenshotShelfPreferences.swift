@@ -28,6 +28,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let styleKey = "screenshotShelf.style.v1"
     private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
     private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
+    private static let retentionKey = "screenshotShelf.retentionDays.v1"
     private static let countKey = "screenshotShelf.retainedCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
     private let defaults: UserDefaults
@@ -40,6 +41,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         didSet {
             defaults.set(isEnabled, forKey: Self.enabledKey)
             store.setAcceptingWrites(isEnabled)
+            applyRetention()
             if isEnabled != oldValue { enabledChanged(isEnabled) }
         }
     }
@@ -56,6 +58,21 @@ final class ScreenshotShelfPreferences: ObservableObject {
         get { (defaults.object(forKey: Self.clotheslineTagPositionKey) as? Double).flatMap { (0...1).contains($0) ? CGFloat($0) : nil } }
         set { defaults.set(newValue.map(Double.init), forKey: Self.clotheslineTagPositionKey) }
     }
+
+    /// Days offered before entries are deleted by themselves; 0 keeps them.
+    static let retentionOptions = [0, 1, 7, 30]
+
+    @Published var retentionDays: Int {
+        didSet {
+            defaults.set(retentionDays, forKey: Self.retentionKey)
+            applyRetention()
+        }
+    }
+
+    static func lifetime(days: Int) -> TimeInterval? { days > 0 ? TimeInterval(days) * 24 * 60 * 60 : nil }
+
+    /// While the shelf is off nothing is deleted: turning it off promises to leave its entries alone.
+    private func applyRetention() { store.setLifetime(isEnabled ? Self.lifetime(days: retentionDays) : nil) }
 
     /// The edge chosen for the standard cards; it stays as it is while the clothesline is in use.
     @Published var position: ScreenshotShelfPosition {
@@ -118,11 +135,13 @@ final class ScreenshotShelfPreferences: ObservableObject {
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
         let bytes = Self.storedRecordingBytes(defaults)
         recordingByteLimit = bytes ?? ScreenshotShelfStore.Limits.defaultRecordingBytes
+        retentionDays = (defaults.object(forKey: Self.retentionKey) as? Int).flatMap { Self.retentionOptions.contains($0) ? $0 : nil } ?? 0
         refreshActivePosition()
         store.setAcceptingWrites(isEnabled)
         // Only a saved choice overrides the store's own limits, so a store built with custom limits keeps them.
         if let count { store.setCountLimit(count) }
         if let bytes { store.setRecordingByteLimit(bytes) }
+        applyRetention()
     }
 
     /// The saved limits, for building the store: it trims while loading, before these preferences exist.

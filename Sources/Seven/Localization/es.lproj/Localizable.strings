@@ -798,6 +798,9 @@
 "screenshotShelf.countOfLimit" = "Bandeja temporal: %lld de %lld guardadas";
 "screenshotShelf.recordingLimit" = "Límite de grabaciones";
 "screenshotShelf.recordingUsage" = "En uso: %@";
+"screenshotShelf.retention" = "Eliminar automáticamente";
+"screenshotShelf.retention.never" = "Nunca";
+"screenshotShelf.retention.hint" = "Se cuenta desde que se añadió el elemento. No afecta a los archivos guardados en otros lugares.";
 "screenshotShelf.recordingCopyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar el archivo.";
 "screenshotShelf.clearSummary" = "Se eliminarán %1$@ y %2$@.";
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";
