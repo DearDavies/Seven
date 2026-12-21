@@ -47,8 +47,7 @@ struct ScreenshotShelfSettings: View {
                     Text(days == 0 ? L10n.text("screenshotShelf.retention.never") : L10n.format("screenshotShelf.retentionDays", Int64(days))).tag(days)
                 }
             }
-            .disabled(!preferences.isEnabled)
-            // Clearing stays available while the feature is off, since the shelf itself cannot open then.
+            // Expiry goes on while the feature is off, and clearing stays available since the shelf itself cannot open then.
             SettingsButtonRow(L10n.text("screenshotShelf.clearRow")) {
                 Button(L10n.text("screenshotShelf.clear")) { confirming = true }
                     .disabled(store.entries.isEmpty)

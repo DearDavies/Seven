@@ -37,12 +37,11 @@ final class ScreenshotShelfPreferences: ObservableObject {
     /// Lets the app close the panel and release the shortcut when the feature is turned off.
     var enabledChanged: (Bool) -> Void = { _ in }
 
-    /// Turning Screenshot History off stops collecting and opening it; existing screenshots stay until cleared.
+    /// Turning Screenshot History off stops collecting and opening it; existing entries stay until cleared or expired.
     @Published var isEnabled: Bool {
         didSet {
             defaults.set(isEnabled, forKey: Self.enabledKey)
             store.setAcceptingWrites(isEnabled)
-            applyRetention()
             if isEnabled != oldValue { enabledChanged(isEnabled) }
         }
     }
@@ -78,8 +77,8 @@ final class ScreenshotShelfPreferences: ObservableObject {
 
     static func lifetime(days: Int) -> TimeInterval? { days > 0 ? TimeInterval(days) * 24 * 60 * 60 : nil }
 
-    /// While the shelf is off nothing is deleted: turning it off promises to leave its entries alone.
-    private func applyRetention() { store.setLifetime(isEnabled ? Self.lifetime(days: retentionDays) : nil) }
+    /// Applies while the shelf is off too: what was meant to go after a while must not outstay it.
+    private func applyRetention() { store.setLifetime(Self.lifetime(days: retentionDays)) }
 
     /// The edge chosen for the standard cards; it stays as it is while the clothesline is in use.
     @Published var position: ScreenshotShelfPosition {

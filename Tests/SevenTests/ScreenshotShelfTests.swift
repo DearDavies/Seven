@@ -1395,7 +1395,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(relaunched.undoRemoval().isEmpty)
     }
 
-    func testEntriesPastTheirLifetimeGoAndStayWhileTheShelfIsOff() async throws {
+    func testEntriesPastTheirLifetimeGoEvenWhileTheShelfIsOff() async throws {
         let defaults = try XCTUnwrap(isolatedDefaults())
         let store = ScreenshotShelfStore(directory: try directory())
         for width in [20, 30] { store.enqueue(try image(width: width)); await store.waitForWrites() }
@@ -1411,10 +1411,6 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(store.entriesBeyond(lifetime: day, at: later), 2)
         XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).retentionDays, 1)
         preferences.isEnabled = false
-        store.removeExpired(at: later)
-        XCTAssertEqual(store.entries.count, 2)
-        preferences.isEnabled = true
-
         XCTAssertEqual(store.remove([store.entries[0].id]), 1)
         store.removeExpired(at: later)
         XCTAssertTrue(store.entries.isEmpty)
