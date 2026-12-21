@@ -63,6 +63,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var anchorScreen: NSScreen?
     private var edgeEntryPoint: CGPoint?
     private var armed = false
+    /// Opened from a side edge while it hangs at the top, so the pointer still has a way to go.
+    private var awaitsPointer = false
     private var leftAt: ContinuousClock.Instant?
     private var hoverTimer: Timer?
     private var localClick: Any?
@@ -170,8 +172,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         selection = []
         selectionAnchor = nil
         anchorScreen = screen
-        edgeEntryPoint = fromEdge ? pointerLocation() : nil
-        armed = fromEdge
+        awaitsPointer = fromEdge && clothesline != nil && position.isVertical
+        edgeEntryPoint = fromEdge && !awaitsPointer ? pointerLocation() : nil
+        armed = fromEdge && !awaitsPointer
         leftAt = nil
         if keyWindow !== self { previousKeyWindow = keyWindow }
         entries = store.entries
@@ -557,11 +560,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func updatePointerDismissal(at now: ContinuousClock.Instant = .now) {
         guard isPresented else { return }
         let pointer = pointerLocation()
-        if targetFrame.contains(pointer) { armed = true }
-        guard armed, !blocksPointerDismissal, feedback == nil, !safeFrame.contains(pointer) else { leftAt = nil; return }
+        if targetFrame.contains(pointer) {
+            armed = true
+            awaitsPointer = false
+        }
+        guard armed || awaitsPointer, !blocksPointerDismissal, feedback == nil, !safeFrame.contains(pointer) else { leftAt = nil; return }
         let since = leftAt ?? now
         leftAt = since
-        if since.duration(to: now) >= Design.ScreenshotShelf.leaveDelay { dismiss(animated: true) }
+        if since.duration(to: now) >= (awaitsPointer ? Design.ScreenshotShelf.arrivalDelay : Design.ScreenshotShelf.leaveDelay) { dismiss(animated: true) }
     }
 
     func handleOutsideClick() {

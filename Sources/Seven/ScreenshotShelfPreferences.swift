@@ -18,8 +18,6 @@ enum ScreenshotShelfStyle: String, CaseIterable, Identifiable {
     case cards, clothesline
 
     var id: Self { self }
-    /// The clothesline hangs from the top of the screen only.
-    var positions: [ScreenshotShelfPosition] { self == .cards ? ScreenshotShelfPosition.allCases : [.top, .manual] }
     var title: String { L10n.text("screenshotShelf.style.\(rawValue)") }
 }
 
@@ -28,7 +26,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let enabledKey = "screenshotShelf.enabled.v1"
     private static let positionKey = "screenshotShelf.position.v1"
     private static let styleKey = "screenshotShelf.style.v1"
-    private static let clotheslineOpensFromEdgeKey = "screenshotShelf.clotheslineOpensFromEdge.v1"
+    private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
     private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
     private static let countKey = "screenshotShelf.retainedCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
@@ -70,9 +68,10 @@ final class ScreenshotShelfPreferences: ObservableObject {
     /// The edge the current style opens from.
     @Published private(set) var activePosition: ScreenshotShelfPosition = .top
 
-    /// Whether the clothesline opens from the top edge. Until chosen, it follows whether the cards open from any edge.
-    private var clotheslineOpensFromEdge: Bool {
-        defaults.object(forKey: Self.clotheslineOpensFromEdgeKey) as? Bool ?? (position != .manual)
+    /// The edge that opens the clothesline, which hangs at the top whichever it is. Until chosen, it is the top, or none
+    /// when the cards open from none.
+    private var clotheslinePosition: ScreenshotShelfPosition {
+        defaults.string(forKey: Self.clotheslinePositionKey).flatMap(ScreenshotShelfPosition.init) ?? (position == .manual ? .manual : .top)
     }
 
     /// Changes the edge for the current style only.
@@ -80,7 +79,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         switch style {
         case .cards: position = newPosition
         case .clothesline:
-            defaults.set(newPosition != .manual, forKey: Self.clotheslineOpensFromEdgeKey)
+            defaults.set(newPosition.rawValue, forKey: Self.clotheslinePositionKey)
             refreshActivePosition()
         }
     }
@@ -88,7 +87,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private func refreshActivePosition() {
         let next: ScreenshotShelfPosition = switch style {
         case .cards: position
-        case .clothesline: clotheslineOpensFromEdge ? .top : .manual
+        case .clothesline: clotheslinePosition
         }
         if next != activePosition { activePosition = next }
     }

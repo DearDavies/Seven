@@ -116,15 +116,16 @@ final class ScreenshotClotheslineTests: XCTestCase {
 
     // MARK: Style preference
 
-    func testClotheslineOpensOnlyFromTheTopAndCardsGetTheirEdgeBack() throws {
+    func testEachStyleKeepsItsOwnEdge() throws {
         let defaults = try XCTUnwrap(isolatedDefaults())
         let store = ScreenshotShelfStore(directory: try directory())
         let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
         XCTAssertEqual(preferences.style, .cards)
         preferences.setActivePosition(.right)
         preferences.style = .clothesline
-        XCTAssertEqual(preferences.style.positions, [.top, .manual])
         XCTAssertEqual(preferences.activePosition, .top)
+        preferences.setActivePosition(.left)
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).activePosition, .left)
         preferences.setActivePosition(.manual)
         XCTAssertEqual(preferences.activePosition, .manual)
 
@@ -259,6 +260,34 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition, 0.25)
         ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition = nil
         XCTAssertNil(ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition)
+    }
+
+    func testASideEdgeOpensTheLineAtTheTopAndGivesThePointerTimeToReachIt() async throws {
+        let panel = try await makePanel(count: 2)
+        panel.dismiss()
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        var pointer = CGPoint(x: screen.frame.minX, y: screen.frame.midY)
+        panel.pointerLocation = { pointer }
+        let top = CGPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.maxY - 40)
+        let now = ContinuousClock.now
+
+        panel.show(on: screen, position: .left, fromEdge: true)
+        XCTAssertEqual(panel.frame.maxY, screen.visibleFrame.maxY, accuracy: 1)
+        XCTAssertEqual(panel.frame.width, screen.visibleFrame.width, accuracy: 1)
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .milliseconds(1_900)))
+        XCTAssertTrue(panel.isPresented)
+        panel.updatePointerDismissal(at: now.advanced(by: .milliseconds(2_100)))
+        XCTAssertFalse(panel.isPresented, "A pointer that never comes lets the line go.")
+
+        panel.show(on: screen, position: .left, fromEdge: true)
+        pointer = top
+        panel.updatePointerDismissal(at: now)
+        pointer.y = screen.frame.midY
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .milliseconds(500)))
+        XCTAssertFalse(panel.isPresented, "Once there, leaving closes it as usual.")
     }
 
     // MARK: Shared actions
@@ -416,8 +445,9 @@ final class ScreenshotClotheslineTests: XCTestCase {
                                          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     }
 
-    private func press(_ keyCode: UInt16, on panel: ScreenshotShelfPanel, characters: String) throws {
-        panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+    private func press(_ keyCode: UInt16, on panel: ScreenshotShelfPanel, characters: String,
+                       modifiers: NSEvent.ModifierFlags = []) throws {
+        panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
             windowNumber: panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
             isARepeat: false, keyCode: keyCode)))
     }

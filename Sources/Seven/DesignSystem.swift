@@ -366,6 +366,9 @@ enum Design {
         /// Quiet time after the row stops moving before hover follows the pointer again.
         static let hoverResumeDelay: Duration = .milliseconds(150)
 
+        /// How long a clothesline opened from a side edge waits for the pointer to reach it at the top.
+        static let arrivalDelay: Duration = .seconds(2)
+
         /// The clothesline style: cards pegged to a line across the top of the screen.
         enum Clothesline {
             // Line

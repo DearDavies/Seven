@@ -18,7 +18,7 @@ struct ScreenshotShelfSettings: View {
             }
             .disabled(!preferences.isEnabled)
             SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: positionSelection, explanation: edgeExplanation) {
-                ForEach(preferences.style.positions) { position in Text(position.title).tag(position) }
+                ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
             }
             .disabled(!preferences.isEnabled)
         }
