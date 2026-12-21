@@ -8,7 +8,9 @@ struct ScreenshotShelfSettings: View {
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
     @State private var pendingCount: Int?
+    @State private var pendingClipboardCount: Int?
     @State private var pendingRecordingBytes: Int64?
+    @State private var clipboardIsBlocked = false
     @State private var pendingRetention: Int?
 
     var body: some View {
@@ -22,8 +24,13 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
             }
             .disabled(!preferences.isEnabled)
+            SettingsToggleRow(L10n.text("screenshotShelf.clipboard"), isOn: $preferences.collectsClipboard,
+                              explanation: L10n.text(preferences.collectsClipboard && clipboardIsBlocked
+                                                        ? "screenshotShelf.clipboard.blocked" : "screenshotShelf.clipboard.hint"))
+                .disabled(!preferences.isEnabled)
         }
         .onChange(of: preferences.activePosition, initial: true) { refreshConflict() }
+        .onChange(of: preferences.collectsClipboard) { refreshConflict() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
         SettingsGroup(L10n.text("screenshotShelf.capacity")) {
             Group {
@@ -31,6 +38,12 @@ struct ScreenshotShelfSettings: View {
                                   explanation: L10n.format("screenshotShelf.storedCount", Int64(store.screenshotCount))) {
                     ForEach(ScreenshotShelfStore.Limits.countOptions, id: \.self) { count in
                         Text(L10n.format("screenshotShelf.count", Int64(count))).tag(count)
+                    }
+                }
+                SettingsPickerRow(L10n.text("screenshotShelf.clipboardLimit"), selection: clipboardSelection,
+                                  explanation: L10n.text("screenshotShelf.clipboardLimit.hint")) {
+                    ForEach(ScreenshotShelfStore.Limits.countOptions, id: \.self) { count in
+                        Text(L10n.format("screenshotShelf.clipboardCount", Int64(count))).tag(count)
                     }
                 }
                 SettingsPickerRow(L10n.text("screenshotShelf.recordingLimit"), selection: recordingSelection,
@@ -50,7 +63,7 @@ struct ScreenshotShelfSettings: View {
             // Expiry goes on while the feature is off, and clearing stays available since the shelf itself cannot open then.
             SettingsButtonRow(L10n.text("screenshotShelf.clearRow")) {
                 Button(L10n.text("screenshotShelf.clear")) { confirming = true }
-                    .disabled(store.entries.isEmpty)
+                    .disabled(!store.entries.contains(where: ScreenshotShelfFilter.all.clears))
             }
             if deleteFailed { SettingsNote(text: L10n.text("screenshotShelf.deleteFailed"), multiline: true) }
         }
@@ -58,7 +71,15 @@ struct ScreenshotShelfSettings: View {
             Button(L10n.text("cancel"), role: .cancel) {}
             Button(L10n.text("screenshotShelf.clear"), role: .destructive, action: clear)
         } message: {
-            Text(Self.clearSummary(store))
+            Text(Self.clearSummary(store.entries))
+        }
+        .alert(L10n.format("screenshotShelf.confirmClipboardLimit", Int64(pendingClipboardCount.map(store.entriesBeyond(clipboardLimit:)) ?? 0)),
+               isPresented: confirmingClipboardCount) {
+            Button(L10n.text("cancel"), role: .cancel) { pendingClipboardCount = nil }
+            Button(L10n.text("delete"), role: .destructive) {
+                if let pendingClipboardCount { preferences.clipboardCount = pendingClipboardCount }
+                pendingClipboardCount = nil
+            }
         }
         .alert(L10n.format("screenshotShelf.confirmRecordingLimit", Int64(pendingRecordingRemovals)), isPresented: confirmingRecordingBytes) {
             Button(L10n.text("cancel"), role: .cancel) { pendingRecordingBytes = nil }
@@ -99,6 +120,16 @@ struct ScreenshotShelfSettings: View {
         })
     }
 
+    private var clipboardSelection: Binding<Int> {
+        Binding(get: { preferences.clipboardCount }, set: { count in
+            if store.entriesBeyond(clipboardLimit: count) > 0 { pendingClipboardCount = count } else { preferences.clipboardCount = count }
+        })
+    }
+
+    private var confirmingClipboardCount: Binding<Bool> {
+        Binding(get: { pendingClipboardCount != nil }, set: { if !$0 { pendingClipboardCount = nil } })
+    }
+
     /// A lifetime that would remove entries right away asks first.
     private var retentionSelection: Binding<Int> {
         Binding(get: { preferences.retentionDays }, set: { days in
@@ -137,10 +168,20 @@ struct ScreenshotShelfSettings: View {
         return formatter.string(fromByteCount: max(0, bytes))
     }
 
-    /// What clearing removes, by kind.
-    static func clearSummary(_ store: ScreenshotShelfStore) -> String {
-        L10n.format("screenshotShelf.clearSummary", L10n.format("screenshotShelf.screenshotCount", Int64(store.screenshotCount)),
-                    L10n.format("screenshotShelf.recordingCount", Int64(store.recordingCount)))
+    /// What clearing a view of the shelf removes, by kind, and whether the user's groups keep something.
+    static func clearSummary(_ entries: [ScreenshotShelfStore.Entry], filter: ScreenshotShelfFilter = .all) -> String {
+        let cleared = entries.filter(filter.clears)
+        let kinds: [(String, (ScreenshotShelfStore.Entry) -> Bool)] = [
+            ("screenshotShelf.screenshotCount", { $0.kind == .screenshot }), ("screenshotShelf.recordingCount", \.isRecording),
+            ("screenshotShelf.clipboardItems", \.isFromClipboard)
+        ]
+        let counts = kinds.compactMap { key, matches in
+            let count = cleared.count(where: matches)
+            return count > 0 ? L10n.format(key, Int64(count)) : nil
+        }
+        let summary = L10n.format("screenshotShelf.clearSummary", counts.formatted(.list(type: .and).locale(L10n.locale)))
+        guard entries.contains(where: { filter.includes($0) && !filter.clears($0) }) else { return summary }
+        return summary + "\n" + L10n.text("screenshotShelf.clearKeepsGroups")
     }
 
     private var confirmingCount: Binding<Bool> {
@@ -149,6 +190,7 @@ struct ScreenshotShelfSettings: View {
 
     private func refreshConflict() {
         edgeConflict = ScreenshotShelfPreferences.edgeConflict(for: preferences.activePosition)
+        clipboardIsBlocked = ScreenshotShelfClipboardMonitor.accessIsBlocked()
     }
 
     private func clear() {

@@ -26,7 +26,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     private(set) var pulled = CGVector.zero
 
     private let canvas: ScreenshotClotheslineCanvas
-    /// Behind a screenshot; nil for recordings, and with Reduce Transparency, where the card is a solid colour.
+    /// Behind a picture; nil for recordings and text, and with Reduce Transparency, where the card is a solid colour.
     private let glass: ScreenshotClotheslineGlass?
     private let clip = ScreenshotClotheslineClip()
     private let badge = ScreenshotShelfBadge()
@@ -60,9 +60,9 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
 
     init(entry: ScreenshotShelfStore.Entry, size: CGSize) {
         self.entry = entry
-        let isSolid = entry.isRecording || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let isSolid = !entry.isImage || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         glass = isSolid ? nil : ScreenshotClotheslineGlass(size: size)
-        canvas = ScreenshotClotheslineCanvas(isRecording: entry.isRecording, isGlass: !isSolid)
+        canvas = ScreenshotClotheslineCanvas(isRecording: entry.isRecording, isPaper: entry.isText, isGlass: !isSolid)
         super.init(frame: CGRect(origin: .zero, size: size))
         wantsLayer = true
         canvas.frame = bounds.insetBy(dx: -Token.cardBleed, dy: -Token.cardBleed)
@@ -88,7 +88,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         for view in [canvas, clip, mediaTag, badge, check] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityHelp(L10n.text(entry.isRecording ? "screenshotShelf.recordingCopyHint" : "screenshotShelf.copyHint"))
+        setAccessibilityHelp(ScreenshotShelfCard.hint(for: entry))
         refreshState()
         ThemeManager.shared.register(self)
     }
@@ -284,6 +284,7 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
 
     private let isRecording: Bool
+    private let isPaper: Bool
     /// The card itself is the glass view below; only its shadow and edge are drawn here.
     private let isGlass: Bool
     var image: NSImage? { didSet { needsDisplay = true } }
@@ -294,8 +295,9 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    init(isRecording: Bool, isGlass: Bool) {
+    init(isRecording: Bool, isPaper: Bool, isGlass: Bool) {
         self.isRecording = isRecording
+        self.isPaper = isPaper
         self.isGlass = isGlass
         super.init(frame: .zero)
         wantsLayer = true
@@ -337,7 +339,7 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
                           blur: isLifted ? Token.liftShadowBlur : Token.cardShadowBlur,
                           color: Token.shadowColor.withAlphaComponent(isLifted ? Token.liftShadowOpacity : Token.cardShadowOpacity).cgColor)
         context.addPath(body)
-        context.setFillColor((isRecording ? Token.filmColor : theme.surfaceRaised).cgColor)
+        context.setFillColor((isRecording ? Token.filmColor : isPaper ? Design.ScreenshotShelf.Paper.color : theme.surfaceRaised).cgColor)
         context.fillPath()
         context.restoreGState()
 

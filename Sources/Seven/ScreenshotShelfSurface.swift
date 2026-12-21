@@ -12,6 +12,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"))
     /// Same plain symbol button as Keep Open: hover only deepens the glyph, with no background.
     let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"))
+    let tray = ScreenshotShelfTray()
     private let divider = NSView()
     private let backButton = ScreenshotShelfPageButton(symbol: "chevron.left")
     private let forwardButton = ScreenshotShelfPageButton(symbol: "chevron.right")
@@ -21,15 +22,23 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// Called whenever the card row moves.
     var onScroll: () -> Void = {}
     /// Lays the cards out top to bottom for a side edge.
-    var isVertical = false {
+    var isVertical: Bool { edge.isVertical }
+    /// The screen edge the bar belongs to; its tray grows out of the opposite side.
+    var edge = ScreenshotShelfPosition.top {
         didSet {
-            guard isVertical != oldValue else { return }
+            guard edge != oldValue else { return }
             scroll.isVertical = isVertical
-            emptyLabel.maximumNumberOfLines = isVertical ? 3 : 1
-            emptyLabel.lineBreakMode = isVertical ? .byWordWrapping : .byTruncatingTail
+            tray.isVertical = isVertical
+            tray.opensLeftward = edge == .right
+            countLabel.lineBreakMode = isVertical ? .byTruncatingMiddle : .byClipping
             needsLayout = true
         }
     }
+    /// Space the view has beyond the bar for the tray.
+    var trayRoom: CGFloat = 0 { didSet { if trayRoom != oldValue { needsLayout = true } } }
+    private(set) var isTrayOpen = false
+    private var trayLink: CADisplayLink?
+    private var trayStart: (time: CFTimeInterval, reveal: CGFloat) = (0, 0)
     private var pageButtons: (back: ScreenshotShelfPageButton, forward: ScreenshotShelfPageButton) {
         isVertical ? (upButton, downButton) : (backButton, forwardButton)
     }
@@ -41,7 +50,8 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         wantsLayer = true
         emptyLabel.alignment = .center
         emptyLabel.font = Design.Text.body.nsFont
-        emptyLabel.lineBreakMode = .byTruncatingTail
+        emptyLabel.lineBreakMode = .byWordWrapping
+        emptyLabel.maximumNumberOfLines = 3
         countLabel.font = Design.Text.noteDigits.nsFont
         countLabel.alignment = .right
         divider.wantsLayer = true
@@ -54,7 +64,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         }
         for button in [backButton, upButton] { button.onPress = { [weak self] in self?.scroll.page(by: -1) } }
         for button in [forwardButton, downButton] { button.onPress = { [weak self] in self?.scroll.page(by: 1) } }
-        for view in [scroll, emptyLabel, divider, countLabel, keepOpenButton, clearButton, backButton, forwardButton, upButton, downButton] {
+        for view in [scroll, emptyLabel, divider, countLabel, keepOpenButton, clearButton, backButton, forwardButton, upButton, downButton, tray] {
             addSubview(view)
         }
     }
@@ -64,8 +74,80 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// The bar's rectangle inside the window, excluding the shadow gutters.
     var barRect: CGRect {
         let gutter = Design.ScreenshotShelf.shadowGutter
-        return CGRect(x: gutter.left, y: gutter.top, width: max(0, bounds.width - gutter.left - gutter.right),
-                      height: max(0, bounds.height - gutter.top - gutter.bottom))
+        let across = isVertical ? trayRoom : 0
+        return CGRect(x: gutter.left + (edge == .right ? across : 0), y: gutter.top,
+                      width: max(0, bounds.width - gutter.left - gutter.right - across),
+                      height: max(0, bounds.height - gutter.top - gutter.bottom - trayRoom + across))
+    }
+
+    // MARK: Tray
+
+    static func trayRoom(for edge: ScreenshotShelfPosition) -> CGFloat {
+        edge.isVertical ? ScreenshotShelfTray.Token.columnDepth : ScreenshotShelfTray.Token.rowDepth
+    }
+
+    /// What the tray may not reach at each end of the bar: the bar's own corner and the hollow one beside the tray.
+    private static let trayEndRoom = 2 * (Design.ScreenshotShelf.barRadius + ScreenshotShelfTray.Token.radius)
+
+    /// The bar length that shows every group at once.
+    var fullTrayLength: CGFloat {
+        let gutter = Design.ScreenshotShelf.shadowGutter
+        return tray.fullLength + Self.trayEndRoom + (isVertical ? gutter.top + gutter.bottom : gutter.left + gutter.right)
+    }
+
+    /// Where the tray is now, in the view's coordinates; empty beside a column while it is in.
+    var trayRect: CGRect {
+        let token = ScreenshotShelfTray.Token.self
+        let bar = barRect, reveal = tray.reveal
+        let open = max(0, min(tray.fullLength, (isVertical ? bar.height : bar.width) - Self.trayEndRoom))
+        guard isVertical else {
+            let resting = min(tray.restingLength, open)
+            let width = resting + (open - resting) * reveal
+            return CGRect(x: bar.midX - width / 2, y: bar.maxY, width: width,
+                          height: token.restingDepth + (token.rowDepth - token.restingDepth) * reveal)
+        }
+        let depth = token.columnDepth * reveal
+        return CGRect(x: edge == .right ? bar.minX - depth : bar.maxX, y: bar.midY - open / 2, width: depth, height: open)
+    }
+
+    func setTrayOpen(_ open: Bool, animated: Bool) {
+        guard open != isTrayOpen || (!animated && trayLink != nil) else { return }
+        isTrayOpen = open
+        trayLink?.invalidate()
+        trayLink = nil
+        guard animated, window != nil else {
+            tray.reveal = open ? 1 : 0
+            placeTray()
+            return
+        }
+        trayStart = (CACurrentMediaTime(), tray.reveal)
+        let link = displayLink(target: self, selector: #selector(slideTray))
+        link.add(to: .main, forMode: .common)
+        trayLink = link
+    }
+
+    @objc private func slideTray() {
+        let progress = min(1, (CACurrentMediaTime() - trayStart.time) / ScreenshotShelfTray.Token.slideTime)
+        let eased = 1 - pow(1 - progress, 3)
+        let end: CGFloat = isTrayOpen ? 1 : 0
+        tray.reveal = trayStart.reveal + (end - trayStart.reveal) * eased
+        if progress >= 1 {
+            tray.reveal = end
+            trayLink?.invalidate()
+            trayLink = nil
+        }
+        placeTray()
+    }
+
+    func placeTray() {
+        tray.arrange(length: max(0, (isVertical ? barRect.height : barRect.width) - Self.trayEndRoom))
+        tray.frame = trayRect
+        needsDisplay = true
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { setTrayOpen(false, animated: false) }
     }
 
     /// Width taken by the divider and the narrow control column at the trailing end of a row.
@@ -120,6 +202,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         super.layout()
         if isVertical { layoutColumn() } else { layoutRow() }
         for button in [backButton, forwardButton, upButton, downButton] { button.isHidden = true }
+        placeTray()
         updateScrollAffordances()
     }
 
@@ -149,7 +232,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
                          width: max(0, divider.frame.minX - shelf.barInset + shelf.ringRoom - bar.minX - inset),
                          height: max(0, bar.height - 2 * inset))
         scroll.frame = row
-        let label = emptyLabel.intrinsicContentSize.height
+        let label = emptyLabel.sizeThatFits(CGSize(width: row.width, height: .greatestFiniteMagnitude)).height
         emptyLabel.frame = CGRect(x: row.minX, y: row.midY - label / 2, width: row.width, height: label)
         let page = backButton.fittingSize
         let wellMid = row.minY + shelf.ringRoom + shelf.wellInset
@@ -248,7 +331,10 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let radius = Design.ScreenshotShelf.barRadius
         let bar = barRect
-        let body = RoundedRectPath.make(bar, cornerRadius: radius)
+        let barBody = RoundedRectPath.make(bar, cornerRadius: radius)
+        let trayBody = ScreenshotShelfGeometry.trayOutline(trayRect, edge: edge, radius: ScreenshotShelfTray.Token.radius)
+        // One outline, so the two share a shadow and an edge.
+        let body = trayRoom > 0 && !trayBody.isEmpty ? barBody.union(trayBody) : barBody
 
         // The same lift as the screenshot toolbar, drawn inside the window so the gutters hold it.
         context.saveGState()
@@ -262,10 +348,12 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         context.restoreGState()
 
         let width = 1 / (window?.backingScaleFactor ?? 2)
-        let outline = RoundedRectPath.make(bar.insetBy(dx: width / 2, dy: width / 2), cornerRadius: radius - width / 2)
-        context.addPath(outline)
+        // The inner half of a line twice as wide stays inside the outline.
+        context.addPath(body)
+        context.clip()
+        context.addPath(body)
         context.setStrokeColor(theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).cgColor)
-        context.setLineWidth(width)
+        context.setLineWidth(2 * width)
         context.strokePath()
     }
 }

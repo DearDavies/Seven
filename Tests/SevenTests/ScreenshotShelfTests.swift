@@ -364,7 +364,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(tile.hovered, "Once the row settles only the card under the pointer lights up.")
     }
 
-    func testBarCountShowsTheTotalAgainstTheRetentionLimit() async throws {
+    func testBarCountShowsHowManyCardsTheCurrentGroupHolds() async throws {
         _ = NSApplication.shared
         let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 20))
         for _ in 0..<3 { store.enqueue(try image()); await store.waitForWrites() }
@@ -374,15 +374,14 @@ final class ScreenshotShelfTests: XCTestCase {
         panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
         let surface = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
             .compactMap { $0 as? ScreenshotShelfSurface }.first)
-        XCTAssertEqual(surface.countLabel.stringValue, "3/20")
-        XCTAssertEqual(surface.countLabel.accessibilityLabel(), L10n.format("screenshotShelf.countOfLimit", Int64(3), Int64(20)))
-        store.setCountLimit(30)
-        XCTAssertEqual(surface.countLabel.stringValue, "3/30", "Raising the limit removes nothing but still updates the bar.")
+        XCTAssertEqual(surface.countLabel.stringValue, "3")
         store.setCountLimit(2)
-        XCTAssertEqual(surface.countLabel.stringValue, "2/2")
+        XCTAssertEqual(surface.countLabel.stringValue, "2")
+        panel.show(.text)
+        XCTAssertTrue(surface.countLabel.isHidden)
     }
 
-    func testRecordingCardCopiesItsFileOffersOnlyFileActionsAndIsNotCountedAsAScreenshot() async throws {
+    func testRecordingCardCopiesItsFileAndOffersOnlyFileActions() async throws {
         _ = NSApplication.shared
         let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 20), freeBytes: plentyOfSpace)
         store.enqueue(try image())
@@ -400,8 +399,8 @@ final class ScreenshotShelfTests: XCTestCase {
         panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
         let surface = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
             .compactMap { $0 as? ScreenshotShelfSurface }.first)
-        XCTAssertEqual(surface.countLabel.stringValue, "1/20", "Recordings are limited by size, not counted against screenshots.")
-        XCTAssertEqual(panel.contextMenu(for: clip.id).items.map(\.tag),
+        XCTAssertEqual(surface.countLabel.stringValue, "2")
+        XCTAssertEqual(panel.contextMenu(for: clip.id).items.filter { $0.submenu == nil }.map(\.tag),
                        ScreenshotShelfPanel.Action.recordingMenuActions.map(\.rawValue))
         XCTAssertEqual(ScreenshotShelfCard.mediaTag(for: clip.kind), "GIF")
         XCTAssertEqual(ScreenshotShelfCard.duration(for: clip.kind), "00:12")
@@ -840,7 +839,7 @@ final class ScreenshotShelfTests: XCTestCase {
             store.enqueue(recording(try sparseRecording(gigabytes: 1.5, in: sources), .mp4))
             await store.waitForWrites()
         }
-        XCTAssertEqual(store.recordingCount, 2)
+        XCTAssertEqual(store.entries.count, 2)
 
         let relaunched = ScreenshotShelfStore(directory: root, limits: ScreenshotShelfPreferences.storedLimits(defaults))
         _ = ScreenshotShelfPreferences(store: relaunched, defaults: defaults)
@@ -1025,7 +1024,7 @@ final class ScreenshotShelfTests: XCTestCase {
         defer { panel.dismiss() }
         let screen = try XCTUnwrap(NSScreen.main)
         panel.show(on: screen, position: .top)
-        XCTAssertEqual(panel.contextMenu(for: id).items.map(\.tag), ScreenshotShelfPanel.Action.menuActions.map(\.rawValue))
+        XCTAssertEqual(panel.contextMenu(for: id).items.filter { $0.submenu == nil }.map(\.tag), ScreenshotShelfPanel.Action.menuActions.map(\.rawValue))
         XCTAssertEqual(panel.contextMenu(for: id).items.first { $0.tag == ScreenshotShelfPanel.Action.recognize.rawValue }?.title, "OCR")
 
         activate(.reveal, from: panel.contextMenu(for: savedID))
@@ -1544,9 +1543,9 @@ final class ScreenshotShelfTests: XCTestCase {
         let pictures = panel.dragImages(for: panel.dragIDs(startingAt: ids[0]), grabbed: ids[0], grabbedImage: grabbed)
         XCTAssertEqual(pictures.map { $0 === grabbed }, [false, true, false], "Each dragged file shows its own picture.")
         XCTAssertFalse(pictures.contains { $0 == nil })
-        XCTAssertEqual(panel.contextMenu(for: ids[3]).items.filter { $0.action != nil }.map(\.title),
+        XCTAssertEqual(panel.contextMenu(for: ids[3]).items.filter { $0.action != nil && $0.submenu == nil }.map(\.title),
                        [L10n.format("screenshotShelf.shareSelected", 3), L10n.format("screenshotShelf.deleteSelected", 3)])
-        XCTAssertEqual(panel.contextMenu(for: ids[1]).items.map(\.tag),
+        XCTAssertEqual(panel.contextMenu(for: ids[1]).items.filter { $0.submenu == nil }.map(\.tag),
                        ScreenshotShelfPanel.Action.menuActions.map(\.rawValue),
                        "The card menu leaves edit, pin and delete to the hover buttons.")
 

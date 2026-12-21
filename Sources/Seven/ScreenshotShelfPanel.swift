@@ -23,9 +23,22 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         static let menuActions: [Action] = [.copy, .recognize, .translate, .share, .reveal]
         /// A recording's menu leaves out the picture-only actions.
         static let recordingMenuActions: [Action] = [.copy, .share, .reveal]
+        static let textMenuActions: [Action] = [.copy, .share]
         /// The clothesline has no hover buttons, so its menu holds everything, in groups.
         static let clotheslineMenuActions: [[Action]] = [[.copy, .edit, .pin], [.recognize, .translate, .share, .reveal], [.delete]]
         static let clotheslineRecordingMenuActions: [[Action]] = [[.copy, .share, .reveal], [.delete]]
+        static let clotheslineTextMenuActions: [[Action]] = [[.copy, .share], [.delete]]
+    }
+
+    /// A group's name being typed: a new group, which then takes `entries`, or the one being renamed.
+    private struct Naming {
+        var group: UUID?
+        var entries: [UUID] = []
+    }
+
+    private struct GroupMove {
+        let entries: [UUID]
+        let group: UUID?
     }
 
     private let store: ScreenshotShelfStore
@@ -36,6 +49,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let recognizeImage: (NSImage) -> Void
     private let translateImage: (NSImage) -> Void
     private let revealFile: (URL) -> Void
+    private let openLink: (URL) -> Void
     private let didDismiss: () -> Void
     private let didFinishDismiss: () -> Void
     private let surface = ScreenshotShelfSurface()
@@ -53,9 +67,17 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// The clothesline's keyboard focus; the card row keeps its own in the collection view.
     private var clotheslineFocus: UUID?
 
+    /// What the current filter shows, in the order it hangs.
     private var entries: [ScreenshotShelfStore.Entry] = []
+    /// Everything on the shelf. The bar's size follows this, so switching groups does not resize it.
+    private var totalCount = 0
+    private(set) var filter = ScreenshotShelfFilter.all
+    private var groups: [ScreenshotShelfGroup] = []
+    private var naming: Naming?
     private var observation: AnyCancellable?
-    private var limitObservation: AnyCancellable?
+    private var groupObservation: AnyCancellable?
+    /// Since when the pointer has asked for the tray to open or close.
+    private var trayWish: (open: Bool, since: ContinuousClock.Instant)?
     private weak var previousKeyWindow: NSWindow?
     private var edge: ScreenshotShelfPosition = .top
     private var showsKeyboardFocus = false
@@ -101,11 +123,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// False from the moment a close begins, while the bar may still be fading out.
     private(set) var isPresented = false
     private var blocksPointerDismissal: Bool {
-        keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil || slidingID != nil
+        keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil || slidingID != nil || naming != nil
             || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
+    /// Where ⌘V takes contents from.
+    var clipboard: NSPasteboard = .general
     var animationsEnabled = true
     /// Played once per deletion that removed anything, however many cards it took.
     var playDeletionSound: () -> Void = {}
@@ -125,6 +149,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          pinImage: @escaping (NSImage) -> Void, editImage: @escaping (NSImage) -> Void = { _ in },
          recognizeImage: @escaping (NSImage) -> Void = { _ in }, translateImage: @escaping (NSImage) -> Void = { _ in },
          revealFile: @escaping (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
+         openLink: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          didDismiss: @escaping () -> Void,
          didFinishDismiss: @escaping () -> Void = {}) {
         self.store = store
@@ -137,6 +162,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         self.recognizeImage = recognizeImage
         self.translateImage = translateImage
         self.revealFile = revealFile
+        self.openLink = openLink
         self.didDismiss = didDismiss
         self.didFinishDismiss = didFinishDismiss
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -175,7 +201,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         presentationID = UUID()
         ignoresMouseEvents = false
         edge = clothesline == nil ? position.panelEdge : .top
-        surface.isVertical = edge.isVertical
+        surface.edge = edge
+        surface.trayRoom = ScreenshotShelfSurface.trayRoom(for: edge)
+        surface.setTrayOpen(false, animated: false)
+        trayWish = nil
         layout.scrollDirection = edge.isVertical ? .vertical : .horizontal
         showsKeyboardFocus = false
         keepsOpen = false
@@ -188,9 +217,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         pointerAtLastArrow = nil
         leftAt = nil
         if keyWindow !== self { previousKeyWindow = keyWindow }
-        entries = arranged(store.entries)
+        // Always opens on everything, whatever was shown last.
+        filter = .all
+        groups = store.groups
+        totalCount = store.entries.count
+        entries = visible(store.entries)
+        refreshGroups()
         updateCount()
-        updatePlacement(count: store.entries.count)
+        updatePlacement()
         if let clothesline {
             clothesline.animates = animate
             applyFrame(room: 0)
@@ -200,11 +234,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             clothesline.show(entries, opening: !resumes)
         }
         observeEntries()
-        // Published before the store's own value changes, so the new limit comes from the event.
-        limitObservation = store.$limits.dropFirst().sink { [weak self] limits in
-            guard let self else { return }
-            updateCount(limit: limits.count)
-        }
+        // Published before the store's own value changes, so the groups come from the event.
+        groupObservation = store.$groups.dropFirst().sink { [weak self] in self?.groupsChanged($0) }
         let startTransform = resumes ? start?.sublayerTransform ?? travelTransform(showTravel) : travelTransform(showTravel)
         alphaValue = 1
         applyFrame(room: animate ? showTravel : 0)
@@ -232,6 +263,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
         isPresented = false
         presentationID = UUID()
+        endNaming()
         let id = presentationID
         let windowToRestore = isKeyWindow && restoreFocus ? previousKeyWindow : nil
         stopPointerTracking()
@@ -247,7 +279,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         selection = []
         selectionAnchor = nil
         observation = nil
-        limitObservation = nil
+        groupObservation = nil
         if let attachedSheet { endSheet(attachedSheet, returnCode: .cancel) }
         ignoresMouseEvents = true
         let finish: () -> Void = { [weak self, weak windowToRestore] in
@@ -272,22 +304,25 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        commitNaming()
         if !blocksPointerDismissal { dismiss(restoreFocus: false, animated: true) }
     }
 
     func refreshLanguage() {
         title = L10n.text("screenshotShelf.title")
-        emptyLabel.stringValue = L10n.text("screenshotShelf.empty")
+        refreshGroups()
         collection.setAccessibilityLabel(title)
         clothesline?.refreshLanguage(title: title)
         keepOpenButton.updateLocalizedLabel(L10n.text("screenshotShelf.keepOpen"))
         keepOpenButton.setAccessibilityValue(L10n.text(keepsOpen ? "pinned" : "unpinned"))
         updateCount()
         if isPresented {
-            updatePlacement(count: entries.count)
+            updatePlacement()
             applyFrame(room: travelRoom)
+            reload(store.entries)
+        } else {
+            reload([])
         }
-        reload(entries)
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -296,13 +331,25 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             if event.type == .leftMouseDown || event.type == .rightMouseDown {
                 showKeyboardFocus(false)
                 // A gap on the line that the pointer reached before the window let go of it is still outside the shelf.
-                if clothesline != nil, !clotheslineContains(convertPoint(toScreen: event.locationInWindow)) {
+                if !contains(convertPoint(toScreen: event.locationInWindow)) {
                     handleOutsideClick()
                     return
                 }
+                if naming != nil {
+                    let hit = contentView?.hitTest(event.locationInWindow)
+                    if hit is ScreenshotShelfNameField || hit is NSTextView { super.sendEvent(event); return }
+                    commitNaming()
+                }
             }
             if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
-                let menu = contextMenu(for: entryID(atWindowPoint: event.locationInWindow))
+                let point = event.locationInWindow
+                let menu: NSMenu
+                if clothesline == nil, surface.trayRect.contains(surface.convert(point, from: nil)) {
+                    guard case .group(let id) = surface.tray.tab(atWindowPoint: point)?.filter else { return }
+                    menu = groupMenu(for: id)
+                } else {
+                    menu = contextMenu(for: entryID(atWindowPoint: point))
+                }
                 trackContextMenu { NSMenu.popUpContextMenu(menu, with: event, for: clothesline ?? surface) }
                 return
             }
@@ -316,6 +363,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     private func routeKey(_ event: NSEvent) -> Bool {
+        guard naming == nil else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
             if !event.isARepeat { copyFromKeyboard() }
@@ -323,6 +371,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
         if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "z" {
             if !event.isARepeat { undoDeletion() }
+            return true
+        }
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "v" {
+            if !event.isARepeat { paste() }
             return true
         }
         guard modifiers.isEmpty else { return false }
@@ -364,6 +416,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.keepOpenButton.action = #selector(toggleKeepOpen)
         surface.clearButton.target = self
         surface.clearButton.action = #selector(deleteFromBar)
+        surface.tray.onPick = { [weak self] in self?.show($0) }
+        surface.tray.onAdd = { [weak self] in self?.beginNaming(Naming()) }
+        surface.tray.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
         refreshLanguage()
     }
 
@@ -371,17 +426,18 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         clothesline.autoresizingMask = [.width, .height]
         drawer.addSubview(clothesline)
         contentView = drawer
-        clothesline.thumbnail = { [store] in NSImage(contentsOf: store.thumbnailURL(for: $0)) }
+        clothesline.thumbnail = { [store] in store.thumbnail(for: $0, paper: .hanging) }
         clothesline.restoreThumbnail = { [store] in await store.restoreThumbnail(for: $0).flatMap { NSImage(contentsOf: $0) } }
         clothesline.pixelDimensions = { [store] in store.pixelDimensions(for: $0) }
         clothesline.onClick = { [weak self] id, modifiers in self?.handleClick(on: id, modifiers: modifiers) }
         clothesline.onAction = { [weak self] action, id in self?.perform(action, for: id) }
         clothesline.onReorder = { [weak self] order in
             guard let self else { return }
-            self.order = order
+            keepOrder(ofVisible: order)
             entries = arranged(entries)
-            didReorder(order)
         }
+        clothesline.onPickGroup = { [weak self] in self?.showGroupPicker(below: $0) }
+        clothesline.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
         clothesline.onTagMove = { [weak self] in self?.didMoveClotheslineTag($0) }
         clothesline.onDrag = { [weak self] id, peg, event in
             let frame = peg.pictureFrame.offsetBy(dx: peg.pulled.dx, dy: peg.pulled.dy)
@@ -394,7 +450,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         refreshLanguage()
     }
 
-    private func updatePlacement(count: Int) {
+    private func updatePlacement() {
         guard let screen = anchorScreen else { return }
         if clothesline != nil {
             // The line spans the desktop; only its band counts as the shelf, not the room cards fall through below it.
@@ -419,7 +475,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                                                               safeTop: screen.safeAreaInsets.top, edgeGap: gap)
             limit = min(limit, surface.cardsFitting(columnLength: room))
         }
-        let size = surface.windowSize(cardCount: count, limit: limit)
+        var size = surface.windowSize(cardCount: totalCount, limit: limit)
+        if !edge.isVertical {
+            // A short row still leaves its groups room, up to the length of a full one.
+            let longest = surface.windowSize(cardCount: limit, limit: limit).width
+            size.width = max(size.width, min(ceil(surface.fullTrayLength), longest))
+        }
         targetFrame = ScreenshotShelfGeometry.panelFrame(for: edge, screen: screen.frame, visible: screen.visibleFrame,
                                                           safeTop: screen.safeAreaInsets.top, size: size, edgeGap: gap)
         safeFrame = ScreenshotShelfGeometry.safeHoverFrame(panel: targetFrame, screen: screen.frame, edge: edge,
@@ -453,7 +514,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             return
         }
         travelRoom = room
-        let travel = ScreenshotShelfGeometry.travelFrame(panel: targetFrame, edge: edge, room: room,
+        let frame = ScreenshotShelfGeometry.frame(of: targetFrame, trayRoom: surface.trayRoom, edge: edge)
+        let travel = ScreenshotShelfGeometry.travelFrame(panel: frame, edge: edge, room: room,
                                                          screen: anchorScreen?.frame ?? targetFrame)
         setFrame(travel.frame, display: isVisible)
         surface.frame = travel.bar
@@ -542,6 +604,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateClotheslinePointer()
+                self?.updateTray()
                 self?.updatePointerDismissal()
             }
         }
@@ -576,26 +639,64 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if ignoresMouseEvents == takesMouse { ignoresMouseEvents = !takesMouse }
     }
 
-    private func clotheslineContains(_ screenPoint: CGPoint) -> Bool {
-        guard let clothesline else { return false }
+    /// Whether `screenPoint` is on the shelf itself, not on the empty parts of its window.
+    private func contains(_ screenPoint: CGPoint) -> Bool {
+        guard let clothesline else {
+            return targetFrame.contains(screenPoint) || surface.trayRect.contains(surface.convert(convertPoint(fromScreen: screenPoint), from: nil))
+        }
         return clothesline.isInteractive(at: clothesline.convert(convertPoint(fromScreen: screenPoint), from: nil))
+    }
+
+    var isTrayOpen: Bool { surface.isTrayOpen }
+
+    /// Brings the groups out while the pointer is on the bar but not on a card, and lets clicks through beside the tray.
+    func updateTray(at now: ContinuousClock.Instant = .now) {
+        guard isPresented, clothesline == nil else { return }
+        let pointer = pointerLocation()
+        let isInside = contains(pointer)
+        // Elsewhere in the window, only the tray's room is left.
+        let passesThrough = !isInside && frame.contains(pointer) && !blocksPointerDismissal
+        if ignoresMouseEvents != passesThrough { ignoresMouseEvents = passesThrough }
+        // A menu or a name being typed keeps the tray as it is.
+        guard menuDepth == 0, !showingConfirmation, sharing == nil, naming == nil else { trayWish = nil; return }
+        let open = isInside && activeDrags.isEmpty && slidingID == nil && !isOnCard(pointer)
+        guard open != surface.isTrayOpen else { trayWish = nil; return }
+        let wish = trayWish.flatMap { $0.open == open ? $0 : nil } ?? (open: open, since: now)
+        trayWish = wish
+        typealias Token = Design.ScreenshotShelf.Tray
+        guard wish.since.duration(to: now) >= (open ? Token.openDelay : Token.closeDelay) else { return }
+        trayWish = nil
+        setTrayOpen(open)
+    }
+
+    private func isOnCard(_ screenPoint: CGPoint) -> Bool {
+        let point = convertPoint(fromScreen: screenPoint)
+        return surface.scroll.bounds.contains(surface.scroll.convert(point, from: nil)) && entryID(atWindowPoint: point) != nil
+    }
+
+    private func setTrayOpen(_ open: Bool) {
+        surface.setTrayOpen(open, animated: animationsEnabled && !Design.Motion.reduced)
     }
 
     func updatePointerDismissal(at now: ContinuousClock.Instant = .now) {
         guard isPresented else { return }
         let pointer = pointerLocation()
-        if targetFrame.contains(pointer) {
+        let isInside = targetFrame.contains(pointer) || clothesline == nil && contains(pointer)
+        if isInside {
             armed = true
             awaitsPointer = false
         }
-        guard armed || awaitsPointer, !blocksPointerDismissal, preview == nil, feedback == nil, !safeFrame.contains(pointer) else { leftAt = nil; return }
+        guard armed || awaitsPointer, !blocksPointerDismissal, preview == nil, feedback == nil, !isInside, !safeFrame.contains(pointer) else { leftAt = nil; return }
         let since = leftAt ?? now
         leftAt = since
         if since.duration(to: now) >= (awaitsPointer ? Design.ScreenshotShelf.arrivalDelay : Design.ScreenshotShelf.leaveDelay) { dismiss(animated: true) }
     }
 
     func handleOutsideClick() {
-        let inside = clothesline == nil ? targetFrame.contains(pointerLocation()) : clotheslineContains(pointerLocation())
+        // Picking a candidate in the input method's window belongs to the name being typed.
+        if naming != nil, (firstResponder as? NSTextView)?.hasMarkedText() == true { return }
+        let inside = contains(pointerLocation())
+        if !inside { commitNaming() }
         if !blocksPointerDismissal, !inside { dismiss(restoreFocus: false, animated: true) }
     }
 
@@ -624,22 +725,26 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         return result
     }
 
-    private func reload(_ newEntries: [ScreenshotShelfStore.Entry]) {
+    private func reload(_ newEntries: [ScreenshotShelfStore.Entry], switching: Bool = false) {
         let id = focusedID
         let previousIndex = focusedIndex
-        let countChanged = entries.count != newEntries.count
-        entries = arranged(newEntries)
-        let present = Set(newEntries.map(\.id))
+        let countChanged = totalCount != newEntries.count
+        totalCount = newEntries.count
+        let shown = Set(entries.map(\.id))
+        entries = visible(newEntries)
+        let present = Set(entries.map(\.id))
+        // Cards that left for another group were not deleted, so they must not drop off the line.
+        let movedAway = newEntries.contains { shown.contains($0.id) && !present.contains($0.id) }
         selection.removeAll { !present.contains($0) }
         if let anchor = selectionAnchor, !present.contains(anchor) { selectionAnchor = nil }
         updateCount()
         if isPresented, countChanged {
             let previousFrame = targetFrame
-            updatePlacement(count: entries.count)
+            updatePlacement()
             if isVisible, previousFrame != targetFrame { applyFrame(room: travelRoom) }
         }
         if let clothesline {
-            clothesline.show(entries)
+            clothesline.show(entries, opening: switching || movedAway)
             clothesline.setSelection(selection)
             if entries.isEmpty { clotheslineFocus = nil }
             else { focus(entries.firstIndex { $0.id == id } ?? min(previousIndex ?? 0, entries.count - 1), scrollIntoView: false) }
@@ -651,26 +756,241 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             collection.selectionIndexPaths = []
         } else {
             let index = entries.firstIndex { $0.id == id } ?? min(previousIndex ?? 0, entries.count - 1)
-            focus(index, scrollIntoView: id == nil)
+            focus(index, scrollIntoView: id == nil || switching)
         }
         emptyLabel.isHidden = !entries.isEmpty
         surface.needsLayout = true
         refreshPreview()
     }
 
-    /// Screenshots against their retention limit; recordings, limited by size instead, are not counted here.
-    /// Digits alone read the same in every language; the tooltip and VoiceOver say what they mean.
-    /// Counts the panel's own copy of the entries: the store publishes before its values change.
-    private func updateCount(limit: Int? = nil) {
-        let limit = limit ?? store.limits.count
-        let count = entries.lazy.filter { !$0.isRecording }.count
-        countLabel.stringValue = "\(count)/\(limit)"
-        let spoken = L10n.format("screenshotShelf.countOfLimit", Int64(count), Int64(limit))
+    /// How many cards the current group shows. Digits alone read the same in every language; the tooltip and VoiceOver say
+    /// what they mean. A column has no name of its own to show, so the group goes in front.
+    private func updateCount() {
+        let count = entries.count
+        let spoken = filter.title(in: groups) + " · " + L10n.format("screenshotShelf.itemCount", Int64(count))
+        let namesGroup = clothesline == nil && edge.isVertical
+        countLabel.stringValue = namesGroup ? spoken : "\(count)"
         countLabel.toolTip = spoken
         countLabel.setAccessibilityLabel(spoken)
-        countLabel.isHidden = count == 0
-        clearButton.isEnabled = !entries.isEmpty
+        countLabel.isHidden = count == 0 && !namesGroup
+        clearButton.isEnabled = !selection.isEmpty || entries.contains(where: filter.clears)
         updateTrashLabel()
+    }
+
+    // MARK: Groups
+
+    var visibleIDs: [UUID] { entries.map(\.id) }
+
+    private func visible(_ entries: [ScreenshotShelfStore.Entry]) -> [ScreenshotShelfStore.Entry] {
+        arranged(entries).filter(filter.includes)
+    }
+
+    /// Shows one group, starting from its first card.
+    func show(_ filter: ScreenshotShelfFilter) {
+        guard isPresented, filter != self.filter else { return }
+        self.filter = filter
+        clearSelection()
+        closePreview()
+        clotheslineFocus = nil
+        collection.selectionIndexPaths = []
+        refreshGroups()
+        reload(store.entries, switching: true)
+        if clothesline == nil { collection.scroll(.zero) }
+    }
+
+    private func groupsChanged(_ groups: [ScreenshotShelfGroup]) {
+        self.groups = groups
+        if case .group(let id) = filter, !groups.contains(where: { $0.id == id }) { show(.all) }
+        refreshGroups()
+        updateCount()
+        guard isPresented, clothesline == nil else { return }
+        let previousFrame = targetFrame
+        updatePlacement()
+        if isVisible, previousFrame != targetFrame { applyFrame(room: travelRoom) }
+    }
+
+    private func refreshGroups() {
+        let title = filter.title(in: groups)
+        emptyLabel.stringValue = L10n.text(filter.isGroup ? "screenshotShelf.group.empty" : "screenshotShelf.empty")
+        if let clothesline {
+            clothesline.setGroup(title)
+            return
+        }
+        let filters = ScreenshotShelfFilter.builtIn + groups.map { .group($0.id) }
+        surface.tray.show(filters.map { ($0, $0.title(in: groups)) }, selected: filter)
+        surface.needsLayout = true
+    }
+
+    private func beginNaming(_ request: Naming) {
+        guard isPresented, naming == nil else { return }
+        naming = request
+        let name = request.group.map { ScreenshotShelfFilter.group($0).title(in: groups) } ?? ""
+        if let clothesline {
+            clothesline.beginNaming(name)
+        } else {
+            surface.tray.beginNaming(name, for: request.group.map { .group($0) })
+            setTrayOpen(true)
+            surface.placeTray()
+        }
+    }
+
+    /// Takes the name typed, or calls naming off when there is none. False keeps the field open: the name is taken.
+    private func finishNaming(_ name: String?, isFinal: Bool) -> Bool {
+        guard let naming else { return true }
+        let name = name.flatMap(ScreenshotShelfGroup.cleaned)
+        var made: UUID?
+        if let name {
+            let isTaken = ScreenshotShelfFilter.builtIn.contains { $0.title(in: []) == name }
+            if let id = naming.group {
+                guard !isTaken && store.renameGroup(id, to: name) || isFinal else { return false }
+            } else {
+                made = isTaken ? nil : store.addGroup(named: name)?.id
+                guard made != nil || isFinal else { return false }
+            }
+        }
+        endNaming()
+        if let made {
+            if !naming.entries.isEmpty, !store.move(naming.entries, to: made) { NSSound.beep() }
+            show(.group(made))
+        }
+        return true
+    }
+
+    private func commitNaming() {
+        guard naming != nil else { return }
+        if let clothesline { clothesline.commitNaming() } else { surface.tray.commitNaming() }
+    }
+
+    private func endNaming() {
+        guard naming != nil else { return }
+        naming = nil
+        leftAt = nil
+        clothesline?.endNaming()
+        surface.tray.endNaming()
+        surface.placeTray()
+        makeFirstResponder(clothesline ?? collection)
+    }
+
+    /// Every group, the clothesline's way to switch, with what can be done to the one shown.
+    private func showGroupPicker(below button: NSView) {
+        let menu = groupPicker()
+        trackContextMenu { menu.popUp(positioning: nil, at: CGPoint(x: 0, y: button.isFlipped ? button.bounds.maxY : 0), in: button) }
+    }
+
+    func groupPicker() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func add(_ filter: ScreenshotShelfFilter) {
+            let item = menuItem(filter.title(in: groups), #selector(pickGroup(_:)), filter)
+            item.state = filter == self.filter ? .on : .off
+            menu.addItem(item)
+        }
+        ScreenshotShelfFilter.builtIn.forEach(add)
+        if !groups.isEmpty { menu.addItem(.separator()) }
+        groups.forEach { add(.group($0.id)) }
+        menu.addItem(.separator())
+        menu.addItem(menuItem(L10n.text("screenshotShelf.group.new"), #selector(newGroup(_:)), [UUID]()))
+        if case .group(let id) = filter { addGroupActions(for: id, to: menu) }
+        return menu
+    }
+
+    func groupMenu(for id: UUID) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        addGroupActions(for: id, to: menu)
+        return menu
+    }
+
+    private func addGroupActions(for id: UUID, to menu: NSMenu) {
+        menu.addItem(menuItem(L10n.text("screenshotShelf.group.rename"), #selector(renameGroup(_:)), id))
+        menu.addItem(menuItem(L10n.text("screenshotShelf.group.delete"), #selector(confirmDeleteGroup(_:)), id))
+    }
+
+    private func menuItem(_ title: String, _ action: Selector, _ object: Any) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.representedObject = object
+        item.target = self
+        return item
+    }
+
+    /// The submenu that puts entries in a group, or takes them out of theirs.
+    private func moveItem(for ids: [UUID]) -> NSMenuItem {
+        let current = entries.filter { ids.contains($0.id) }.map(\.group)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for group in groups {
+            let item = menuItem(group.name, #selector(moveToGroup(_:)), GroupMove(entries: ids, group: group.id))
+            item.state = !current.isEmpty && current.allSatisfy { $0 == group.id } ? .on : .off
+            menu.addItem(item)
+        }
+        if !groups.isEmpty { menu.addItem(.separator()) }
+        menu.addItem(menuItem(L10n.text("screenshotShelf.group.new"), #selector(newGroup(_:)), ids))
+        if current.contains(where: { $0 != nil }) {
+            menu.addItem(menuItem(L10n.text("screenshotShelf.group.moveOut"), #selector(moveToGroup(_:)), GroupMove(entries: ids, group: nil)))
+        }
+        let item = NSMenuItem(title: L10n.text("screenshotShelf.group.move"), action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+
+    @objc private func pickGroup(_ item: NSMenuItem) {
+        if let filter = item.representedObject as? ScreenshotShelfFilter { show(filter) }
+    }
+
+    @objc private func newGroup(_ item: NSMenuItem) { beginNaming(Naming(entries: item.representedObject as? [UUID] ?? [])) }
+
+    @objc private func renameGroup(_ item: NSMenuItem) {
+        if let id = item.representedObject as? UUID { beginNaming(Naming(group: id)) }
+    }
+
+    @objc private func moveToGroup(_ item: NSMenuItem) {
+        guard let move = item.representedObject as? GroupMove else { return }
+        if !store.move(move.entries, to: move.group) { NSSound.beep() }
+        clearSelection()
+    }
+
+    /// An empty group goes at once; otherwise the user says whether its contents go too.
+    @objc private func confirmDeleteGroup(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID, !showingConfirmation else { return }
+        let count = store.entries.count { $0.group == id }
+        guard count > 0 else { deleteGroup(id, includingEntries: false); return }
+        showingConfirmation = true
+        let alert = NSAlert()
+        alert.messageText = L10n.format("screenshotShelf.group.confirmDelete", ScreenshotShelfFilter.group(id).title(in: groups))
+        alert.informativeText = L10n.format("screenshotShelf.groupContents", Int64(count))
+        alert.addButton(withTitle: L10n.text("screenshotShelf.group.deleteOnly"))
+        alert.addButton(withTitle: L10n.text("screenshotShelf.group.deleteContents")).hasDestructiveAction = true
+        alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: self) { [weak self] response in
+            guard let self else { return }
+            showingConfirmation = false
+            guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
+            deleteGroup(id, includingEntries: response == .alertSecondButtonReturn)
+        }
+    }
+
+    func deleteGroup(_ id: UUID, includingEntries: Bool) {
+        let hadEntries = store.entries.contains { $0.group == id }
+        guard store.deleteGroup(id, includingEntries: includingEntries) else { presentDeleteFailure(); return }
+        if includingEntries, hadEntries { playDeletionSound() }
+    }
+
+    // MARK: Pasting
+
+    /// Puts what is on the clipboard on the shelf, whether or not that happens by itself.
+    func paste() {
+        guard isPresented, feedback == nil, let reading = ScreenshotShelfClipboard.read(clipboard) else { NSSound.beep(); return }
+        Task { [weak self] in
+            guard let clip = await reading.clip(), let self, isPresented, store.add(clip) else { NSSound.beep(); return }
+            // It would seem lost in a view that does not show it.
+            let isText = if case .image = clip.content { false } else { true }
+            switch filter {
+            case .all: break
+            case .text: if !isText { show(.all) }
+            case .media: if isText { show(.all) }
+            case .group: if !entries.contains(where: { $0.digest == clip.digest }) { show(.all) }
+            }
+        }
     }
 
     private func focus(_ index: Int, scrollIntoView: Bool) {
@@ -719,6 +1039,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             share.representedObject = id
             share.target = self
             menu.addItem(share)
+            menu.addItem(moveItem(for: selection))
             menu.addItem(.separator())
             let item = NSMenuItem(title: L10n.format("screenshotShelf.deleteSelected", Int64(selection.count)),
                                   action: #selector(confirmDeleteSelection), keyEquivalent: "")
@@ -726,17 +1047,16 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             menu.addItem(item)
         } else if let id {
             let entry = entries.first { $0.id == id }
-            let isRecording = entry?.isRecording == true
+            let isRecording = entry?.isRecording == true, isText = entry?.isText == true
             guard let entry, clothesline != nil else {
-                addActions(isRecording ? Action.recordingMenuActions : Action.menuActions, for: id, to: menu)
+                addActions(isRecording ? Action.recordingMenuActions : isText ? Action.textMenuActions : Action.menuActions, for: id, to: menu)
                 return menu
             }
-            let caption = ScreenshotShelfCard.caption(mediaTag: nil, duration: ScreenshotShelfCard.duration(for: entry.kind),
-                                                      pixels: store.pixelDimensions(for: id), date: entry.date)
-            let details = NSMenuItem(title: [caption.age, caption.size].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: "")
+            let caption = ScreenshotShelfCard.caption(for: entry, pixels: store.pixelDimensions(for: id))
+            let details = NSMenuItem(title: [caption.age, caption.detail].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: "")
             details.isEnabled = false
             menu.addItem(details)
-            for group in isRecording ? Action.clotheslineRecordingMenuActions : Action.clotheslineMenuActions {
+            for group in isRecording ? Action.clotheslineRecordingMenuActions : isText ? Action.clotheslineTextMenuActions : Action.clotheslineMenuActions {
                 menu.addItem(.separator())
                 addActions(group, for: id, to: menu)
             }
@@ -748,19 +1068,33 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func addActions(_ actions: [Action], for id: UUID, to menu: NSMenu) {
         for action in actions {
+            if action == .share { menu.addItem(moveItem(for: [id])) }
             let item = NSMenuItem(title: L10n.text(action.key), action: #selector(runMenuAction(_:)), keyEquivalent: "")
             item.tag = action.rawValue
             item.representedObject = id
             item.target = self
             menu.addItem(item)
+            if action == .copy, entries.first(where: { $0.id == id })?.kind == .link {
+                menu.addItem(menuItem(L10n.text("screenshotShelf.openLink"), #selector(openLink(_:)), id))
+            }
         }
     }
 
+    @objc private func openLink(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID, let url = store.text(for: id).flatMap(URL.init(string:)) else { NSSound.beep(); return }
+        if !keepsOpen { dismiss(restoreFocus: false, animated: true) }
+        openLink(url)
+    }
+
     private func clearItem() -> NSMenuItem {
-        let item = NSMenuItem(title: L10n.text("screenshotShelf.clearContext"), action: #selector(confirmClear), keyEquivalent: "")
+        let item = NSMenuItem(title: clearTitle, action: #selector(confirmClear), keyEquivalent: "")
         item.target = self
-        item.isEnabled = !entries.isEmpty
+        item.isEnabled = entries.contains(where: filter.clears)
         return item
+    }
+
+    private var clearTitle: String {
+        filter == .all ? L10n.text("screenshotShelf.clearContext") : L10n.format("screenshotShelf.clearGroup", filter.title(in: groups))
     }
 
     @objc func toggleKeepOpen() {
@@ -786,7 +1120,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             revealFile(file)
             return
         }
-        if let entry = entries.first(where: { $0.id == id }), entry.isRecording {
+        if let entry = entries.first(where: { $0.id == id }), !entry.isImage {
             guard action == .copy, copyFiles([entry]) else { NSSound.beep(); return }
             showCopyFeedback(for: [id])
             return
@@ -866,11 +1200,20 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
 
-    /// Copies entries as file URLs to their own staged copies, kept for a day so a paste after the cards are gone still works.
+    /// Copies text as itself, several texts one per line, and anything else as file URLs to its own staged copies, kept for
+    /// a day so a paste after the cards are gone still works.
     static func copyToPasteboard(_ entries: [ScreenshotShelfStore.Entry], from store: ScreenshotShelfStore,
                                  pasteboard: NSPasteboard = .general) -> Bool {
+        if !entries.isEmpty, entries.allSatisfy(\.isText) {
+            let texts = entries.compactMap { store.text(for: $0.id) }
+            guard texts.count == entries.count else { return false }
+            pasteboard.clearForOwnWrite()
+            guard pasteboard.setString(texts.joined(separator: "\n"), forType: .string) else { return false }
+            if entries.count == 1, entries[0].kind == .link { pasteboard.setString(texts[0], forType: .URL) }
+            return true
+        }
         guard let exports = try? store.makeExports(for: entries.map(\.id)) else { return false }
-        pasteboard.clearContents()
+        pasteboard.clearForOwnWrite()
         guard pasteboard.writeObjects(exports.map { $0.pasteboardWriter() }) else {
             exports.forEach { $0.cancel() }
             return false
@@ -913,12 +1256,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         preview = shown
         shown.onClick = { [weak self] in self?.closePreview() }
         let entry = entries[index]
-        let label = ScreenshotShelfCard.caption(mediaTag: ScreenshotShelfCard.mediaTag(for: entry.kind),
-                                                duration: ScreenshotShelfCard.duration(for: entry.kind),
-                                                pixels: store.pixelDimensions(for: id), date: entry.date).spoken
+        let label = ScreenshotShelfCard.caption(for: entry, pixels: store.pixelDimensions(for: id)).spoken
         let margin = Design.ScreenshotShelf.Preview.margin
         let area = ScreenshotShelfGeometry.previewArea(beside: targetFrame, edge: edge, visible: screen.visibleFrame)
-        shown.show(entry, thumbnail: thumbnail(for: id), label: label, in: area.insetBy(dx: margin, dy: margin),
+        shown.show(entry, text: store.text(for: id), thumbnail: thumbnail(for: id), label: label, in: area.insetBy(dx: margin, dy: margin),
                    scale: screen.backingScaleFactor)
     }
 
@@ -998,12 +1339,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             card.tile?.selectionOrder = selection.firstIndex(of: entry.id).map { $0 + 1 }
             card.tile?.selectionActive = !selection.isEmpty
         }
-        updateTrashLabel()
+        updateCount()
     }
 
     /// The bar's trash names what it will remove: the selected cards, or the whole shelf.
     private func updateTrashLabel() {
-        clearButton.updateLocalizedLabel(selection.isEmpty ? L10n.text("screenshotShelf.clearContext")
+        clearButton.updateLocalizedLabel(selection.isEmpty ? clearTitle
             : L10n.format("screenshotShelf.deleteSelected", Int64(selection.count)))
     }
 
@@ -1045,6 +1386,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func undoDeletion() {
         guard isPresented, feedback == nil else { return }
         let restored = Set(store.undoRemoval())
+        if !restored.isEmpty, !entries.contains(where: { restored.contains($0.id) }) { show(.all) }
         guard let index = entries.firstIndex(where: { restored.contains($0.id) }) else { NSSound.beep(); return }
         showKeyboardFocus(true)
         focus(index, scrollIntoView: true)
@@ -1052,11 +1394,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     @objc private func confirmClear() {
-        guard !entries.isEmpty, !showingConfirmation else { return }
+        guard entries.contains(where: filter.clears), !showingConfirmation else { return }
         showingConfirmation = true
         let alert = NSAlert()
-        alert.messageText = L10n.text("screenshotShelf.confirmClear")
-        alert.informativeText = ScreenshotShelfSettings.clearSummary(store)
+        let filter = filter
+        alert.messageText = filter == .all ? L10n.text("screenshotShelf.confirmClear")
+            : L10n.format("screenshotShelf.confirmClearGroup", filter.title(in: groups))
+        alert.informativeText = ScreenshotShelfSettings.clearSummary(store.entries, filter: filter)
         alert.addButton(withTitle: L10n.text("screenshotShelf.clear")).hasDestructiveAction = true
         alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: self) { [weak self] response in
@@ -1066,9 +1410,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             // An emptied shelf has nothing left to show, so it closes instead of showing the empty state. The cards stay
             // on screen while it leaves: following each deletion would shrink the bar to its empty frame mid-exit.
             self.observation = nil
-            if self.store.clear() {
+            if self.store.clear(filter) {
                 self.playDeletionSound()
-                self.leaveAfterClearing()
+                if self.store.entries.isEmpty { self.leaveAfterClearing() } else { self.observeEntries() }
             } else {
                 self.observeEntries()
                 self.reload(self.store.entries)
@@ -1174,10 +1518,19 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     func commitOrder() {
-        let current = entries.map(\.id)
-        guard current != arranged(store.entries).map(\.id) else { return }
-        order = current
-        didReorder(current)
+        keepOrder(ofVisible: entries.map(\.id))
+    }
+
+    /// Cards the current group leaves out keep their places among those it shows.
+    private func keepOrder(ofVisible ids: [UUID]) {
+        let current = arranged(store.entries).map(\.id)
+        let moved = Set(ids)
+        guard current.count(where: moved.contains) == ids.count else { return }
+        var next = ids.makeIterator()
+        let changed = current.map { moved.contains($0) ? next.next() ?? $0 : $0 }
+        guard changed != current else { return }
+        order = changed
+        didReorder(changed)
     }
 
     private func startDrag(_ id: UUID, from view: NSView, frame: CGRect, image: NSImage?, event: NSEvent) {
@@ -1189,7 +1542,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             let offset = Design.Space.xs
             let images = dragImages(for: ids, grabbed: id, grabbedImage: image)
             let items = exports.enumerated().map { index, export in
-                let item = NSDraggingItem(pasteboardWriter: export.pasteboardWriter())
+                let item = NSDraggingItem(pasteboardWriter: export.dragWriter())
                 let frame = frame.offsetBy(dx: CGFloat(index) * offset, dy: CGFloat(index) * offset)
                 item.setDraggingFrame(frame, contents: images[index])
                 return item
@@ -1208,7 +1561,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func thumbnail(for id: UUID) -> NSImage? {
         guard let entry = entries.first(where: { $0.id == id }) else { return nil }
-        return NSImage(contentsOf: store.thumbnailURL(for: entry))
+        return store.thumbnail(for: entry, paper: clothesline == nil ? .card : .hanging)
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
@@ -1256,12 +1609,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     func collectionView(_ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
         guard let card = item as? ScreenshotShelfCard, let entry = entry(at: indexPath.item) else { return }
-        if !card.loadThumbnail() {
+        if entry.isText {
+            card.tile?.image = store.thumbnail(for: entry)
+        } else if !card.loadThumbnail() {
             Task { [weak card, store] in
                 if let restored = await store.restoreThumbnail(for: entry) { card?.loadRestoredThumbnail(restored) }
             }
         }
-        card.showDimensions(store.pixelDimensions(for: entry.id), date: entry.date)
+        card.showDimensions(store.pixelDimensions(for: entry.id))
     }
 
     func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {

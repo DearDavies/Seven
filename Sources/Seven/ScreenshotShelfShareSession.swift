@@ -13,7 +13,7 @@ final class ScreenshotShelfShareSession: NSObject, @preconcurrency NSSharingServ
     }
 
     func show(from view: NSView) {
-        let picker = NSSharingServicePicker(items: exports.map(\.stagedFile))
+        let picker = NSSharingServicePicker(items: exports.map(\.shareItem))
         picker.delegate = self
         self.picker = picker
         picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)

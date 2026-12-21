@@ -452,6 +452,12 @@ struct ScreenshotClotheslineMotion {
                       height: max(minimum.height, (size.height * scale).rounded()))
     }
 
+    static func cardSize(for entry: ScreenshotShelfStore.Entry) -> CGSize {
+        guard entry.isText else { return cardSize(for: entry.size, isRecording: entry.isRecording) }
+        let paper = Design.ScreenshotShelf.Paper.hangingSize
+        return CGSize(width: paper.width + 2 * Token.glassInset, height: paper.height + 2 * Token.glassInset)
+    }
+
     /// The card around the picture; a recording's film edges take more room at the sides.
     static func cardSize(for size: CGSize, isRecording: Bool) -> CGSize {
         let picture = pictureSize(for: size, isRecording: isRecording)

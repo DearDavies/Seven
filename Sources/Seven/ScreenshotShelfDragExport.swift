@@ -1,7 +1,7 @@
 import AppKit
 import Darwin
 
-/// A materialized PNG for destinations that read a dropped file by URL.
+/// A materialized copy for destinations that read a dropped file by URL; a text or link also goes over as itself.
 @MainActor
 final class ScreenshotShelfDragExport {
     nonisolated static let prefix = "Seven-ShelfDrag-"
@@ -11,7 +11,12 @@ final class ScreenshotShelfDragExport {
 
     let stagedFile: URL
 
-    init(source: URL, filename: String, temporaryDirectory: URL) throws {
+    let text: String?
+    private let isLink: Bool
+
+    init(source: URL, filename: String, text: String? = nil, isLink: Bool = false, temporaryDirectory: URL) throws {
+        self.text = text
+        self.isLink = isLink
         directory = temporaryDirectory.appending(path: Self.prefix + UUID().uuidString, directoryHint: .isDirectory)
         stagedFile = directory.appending(path: filename)
         let files = FileManager.default
@@ -30,6 +35,21 @@ final class ScreenshotShelfDragExport {
     }
 
     func pasteboardWriter() -> NSURL { stagedFile as NSURL }
+
+    /// What a drag carries: a text or link as such, so it drops into documents, and anything else as its file.
+    func dragWriter() -> NSPasteboardWriting {
+        guard let text else { return pasteboardWriter() }
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        if isLink { item.setString(text, forType: .URL) }
+        return item
+    }
+
+    var shareItem: Any {
+        guard let text else { return stagedFile }
+        if isLink, let url = URL(string: text) { return url }
+        return text
+    }
 
     func retainForReceiver() {
         guard !retained else { return }

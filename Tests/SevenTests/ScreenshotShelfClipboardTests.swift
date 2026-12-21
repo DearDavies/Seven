@@ -1,0 +1,497 @@
+import AppKit
+import XCTest
+@testable import Seven
+
+/// Clipboard contents and groups on the shelf. Every test uses a clipboard of its own, never the user's.
+@MainActor
+final class ScreenshotShelfClipboardTests: XCTestCase {
+    private typealias Clip = ScreenshotShelfClip
+
+    // MARK: Reading
+
+    func testReadsPlainTextLinksAndImagesAndLeavesTheRest() throws {
+        let board = pasteboard()
+        func reading(_ fill: (NSPasteboard) -> Void) -> ScreenshotShelfClipboard.Reading? {
+            board.clearContents()
+            fill(board)
+            return ScreenshotShelfClipboard.read(board, source: "Notes")
+        }
+        guard case .text(let styled) = reading({
+            $0.setString("plain", forType: .string)
+            $0.setData(Data("{\\rtf1 bold}".utf8), forType: .rtf)
+        }), case .text("plain") = styled.content else { return XCTFail("Text loses its formatting.") }
+        XCTAssertEqual(styled.source, "Notes")
+
+        guard case .text(let link) = reading({
+            $0.setString(" https://example.com/a?b=c\n", forType: .string)
+            $0.setString("Example", forType: .init("public.url-name"))
+        }), case .link("https://example.com/a?b=c", title: "Example") = link.content else { return XCTFail("A lone address is a link.") }
+        guard case .text(let sentence) = reading({ $0.setString("see https://example.com", forType: .string) }),
+              case .text = sentence.content else { return XCTFail("Text with an address in it stays text.") }
+
+        guard case .image = reading({ $0.setData(png, forType: .png) }) else { return XCTFail("Images are taken.") }
+        guard case .image = reading({
+            $0.setData(png, forType: .png)
+            $0.setString("https://example.com/cat.png", forType: .string)
+        }) else { return XCTFail("A picture copied in a browser is the picture, not its address.") }
+        guard case .text = reading({
+            $0.setString("1\t2", forType: .string)
+            $0.setData(png, forType: .png)
+        }) else { return XCTFail("Cells copied in a spreadsheet are text.") }
+
+        XCTAssertNil(reading { $0.writeObjects([URL(filePath: "/tmp/file.txt") as NSURL]) }, "Files stay out.")
+        XCTAssertNil(reading { $0.setString(" \n", forType: .string) })
+        XCTAssertNil(reading { $0.setString(String(repeating: "a", count: ScreenshotShelfClipboard.textByteLimit + 1), forType: .string) })
+        for type in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "com.agilebits.onepassword"] {
+            XCTAssertNil(reading {
+                $0.setString("secret", forType: .string)
+                $0.setString("", forType: .init(type))
+            }, type)
+        }
+    }
+
+    // MARK: Collecting
+
+    func testCollectsOnlyWhatOthersCopyWhileTurnedOn() async throws {
+        let store = try store(), board = pasteboard()
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: try defaults())
+        XCTAssertFalse(preferences.collectsClipboard, "Off until the user turns it on.")
+        let monitor = ScreenshotShelfClipboardMonitor(pasteboard: board)
+        monitor.frontmostApplicationName = { "Notes" }
+        monitor.isTypingPassword = { false }
+        monitor.accessIsBlocked = { false }
+        monitor.start(preferences: preferences)
+        defer { monitor.stop() }
+        copy("before", to: board)
+        XCTAssertFalse(monitor.isRunning)
+
+        preferences.collectsClipboard = true
+        copy("first", to: board)
+        await until { store.entries.count == 1 }
+        XCTAssertEqual(texts(store), ["first"], "What was copied before stays out.")
+        XCTAssertEqual(store.entries.first?.source, "Notes")
+
+        // Seven's own writes and what it borrows the clipboard for.
+        board.clearForOwnWrite()
+        board.setString("own", forType: .string)
+        await pause()
+        do {
+            let loan = ClipboardOwnership.Loan(board)
+            copy("borrowed", to: board)
+            await pause()
+            board.clearForOwnWrite()
+            board.setString("restored", forType: .string)
+            withExtendedLifetime(loan) {}
+        }
+        await pause()
+        monitor.isTypingPassword = { true }
+        copy("password", to: board)
+        await pause()
+        monitor.isTypingPassword = { false }
+        copy("phone", to: board, marking: "com.apple.is-remote-clipboard")
+        await pause()
+        monitor.accessIsBlocked = { true }
+        copy("blocked", to: board)
+        await pause()
+        monitor.accessIsBlocked = { false }
+        copy("second", to: board)
+        await until { store.entries.count == 2 }
+        XCTAssertEqual(texts(store), ["second", "first"])
+
+        preferences.isEnabled = false
+        XCTAssertFalse(monitor.isRunning, "Turning the shelf off stops collecting.")
+        preferences.isEnabled = true
+        XCTAssertTrue(monitor.isRunning)
+    }
+
+    func testEveryClipboardWriteInTheAppIsRegistered() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let sources = root.appending(path: "Sources/Seven")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        for case let file as URL in files where file.pathExtension == "swift" && file.lastPathComponent != "ClipboardOwnership.swift" {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            for call in [".clearContents()", ".prepareForNewContents(", ".declareTypes("] {
+                XCTAssertFalse(source.contains(call), "\(file.lastPathComponent): use clearForOwnWrite(), or the shelf collects it")
+            }
+        }
+    }
+
+    // MARK: Storing
+
+    func testContentsSurviveARelaunchAndTheSameContentsMoveToTheFront() async throws {
+        let root = try directory(), store = try store(root)
+        XCTAssertTrue(store.add(Clip(text: "first\nline", source: "Notes")))
+        XCTAssertTrue(store.add(Clip(link: "https://example.com", title: "Example", source: "Safari")))
+        let clip = await Clip.image(png, source: "Preview")
+        XCTAssertTrue(store.add(try XCTUnwrap(clip)))
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.kind), [.picture, .link, .text])
+
+        let relaunched = try self.store(root)
+        XCTAssertEqual(relaunched.entries, store.entries)
+        let text = try XCTUnwrap(relaunched.entries.last)
+        XCTAssertEqual(relaunched.text(for: text.id), "first\nline")
+        XCTAssertEqual(try permissions(text.file), 0o600, "Only the user can read it.")
+        XCTAssertNotNil(relaunched.image(for: relaunched.entries[0].id), "A copied image can be edited and pinned.")
+
+        let group = try XCTUnwrap(relaunched.addGroup(named: "Replies"))
+        XCTAssertTrue(relaunched.move([text.id], to: group.id))
+        XCTAssertTrue(relaunched.add(Clip(text: "first\nline", source: "Mail")))
+        XCTAssertEqual(relaunched.entries.map(\.kind), [.text, .picture, .link])
+        XCTAssertEqual(relaunched.entries.first?.source, "Mail")
+        XCTAssertEqual(relaunched.entries.first?.group, group.id, "Copied again, it stays in its group.")
+        XCTAssertEqual(try self.store(root).entries.count, 3)
+    }
+
+    func testClipboardContentsHaveALimitOfTheirOwnThatGroupsAreNotPartOf() async throws {
+        let root = try directory()
+        let store = ScreenshotShelfStore(directory: root, limits: .init(count: 1, clipboardCount: 2))
+        store.enqueue(NSImage(cgImage: try raster(), size: CGSize(width: 8, height: 8)))
+        await store.waitForWrites()
+        let group = try XCTUnwrap(store.addGroup(named: "Kept"))
+        store.add(Clip(text: "kept"))
+        XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
+        for index in 0..<4 { store.add(Clip(text: "\(index)")) }
+        XCTAssertEqual(texts(store), ["3", "2", "kept"])
+        XCTAssertEqual(store.screenshotCount, 1, "Text does not push out screenshots.")
+        XCTAssertEqual(store.entriesBeyond(clipboardLimit: 1), 1)
+
+        // Out of the group it counts again, from the next new entry on.
+        let kept = try XCTUnwrap(store.entries.first { $0.group != nil })
+        XCTAssertTrue(store.move([kept.id], to: nil))
+        XCTAssertEqual(texts(store), ["3", "2", "kept"])
+        store.add(Clip(text: "4"))
+        XCTAssertEqual(texts(store), ["4", "3"])
+    }
+
+    func testClipboardLimitIsRemembered() throws {
+        let defaults = try defaults(), root = try directory()
+        let preferences = ScreenshotShelfPreferences(store: try store(root), defaults: defaults)
+        XCTAssertEqual(preferences.clipboardCount, 50)
+        preferences.clipboardCount = 10
+        preferences.collectsClipboard = true
+        XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(defaults).clipboardCount, 10)
+        let again = ScreenshotShelfPreferences(store: try store(root), defaults: defaults)
+        XCTAssertEqual(again.clipboardCount, 10)
+        XCTAssertTrue(again.collectsClipboard)
+        XCTAssertEqual(again.store.limits.clipboardCount, 10)
+    }
+
+    // MARK: Groups
+
+    func testGroupsKeepTheirContentsThroughExpiryAndClearing() throws {
+        let root = try directory(), store = try store(root)
+        let group = try XCTUnwrap(store.addGroup(named: "  Replies \n"))
+        XCTAssertEqual(group.name, "Replies")
+        XCTAssertNil(store.addGroup(named: "Replies"))
+        XCTAssertNil(store.addGroup(named: " "))
+        store.add(Clip(text: "loose"))
+        store.add(Clip(text: "kept"))
+        XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
+        store.setLifetime(60)
+        store.removeExpired(at: Date(timeIntervalSinceNow: 120))
+        XCTAssertEqual(texts(store), ["kept"])
+        store.add(Clip(text: "loose"))
+        XCTAssertTrue(store.clear())
+        XCTAssertEqual(texts(store), ["kept"])
+
+        let relaunched = try self.store(root)
+        XCTAssertEqual(relaunched.groups, [group])
+        XCTAssertEqual(relaunched.entries.first?.group, group.id)
+        XCTAssertTrue(relaunched.renameGroup(group.id, to: "Answers"))
+        XCTAssertEqual(try self.store(root).groups.map(\.name), ["Answers"])
+        XCTAssertTrue(relaunched.clear(.group(group.id)), "Clearing the group itself empties it.")
+        XCTAssertTrue(relaunched.entries.isEmpty)
+        XCTAssertEqual(relaunched.groups.count, 1)
+    }
+
+    func testDeletingAGroupKeepsOrDeletesItsContentsAndUndoStillWorks() throws {
+        let root = try directory(), store = try store(root)
+        let first = try XCTUnwrap(store.addGroup(named: "A")), second = try XCTUnwrap(store.addGroup(named: "B"))
+        for text in ["a", "b", "c"] { store.add(Clip(text: text)) }
+        XCTAssertTrue(store.move([store.entries[2].id], to: first.id))
+        XCTAssertTrue(store.move([store.entries[1].id], to: second.id))
+        XCTAssertTrue(store.deleteGroup(first.id, includingEntries: false))
+        XCTAssertEqual(texts(store), ["c", "b", "a"])
+        XCTAssertNil(store.entries[2].group)
+        XCTAssertTrue(store.deleteGroup(second.id, includingEntries: true))
+        XCTAssertEqual(texts(store), ["c", "a"])
+        XCTAssertEqual(store.undoRemoval().count, 1)
+        XCTAssertEqual(texts(store), ["c", "b", "a"])
+        XCTAssertNil(store.entries[1].group, "Its group is gone, so it comes back without one.")
+        XCTAssertTrue(try self.store(root).groups.isEmpty, "No deleted group returns on the next launch.")
+    }
+
+    func testALostListOfGroupsCostsOnlyTheirNames() throws {
+        let root = try directory(), store = try store(root)
+        let group = try XCTUnwrap(store.addGroup(named: "Replies"))
+        store.add(Clip(text: "kept"))
+        XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
+        try FileManager.default.removeItem(at: root.appending(path: "Groups.json"))
+        let relaunched = try self.store(root)
+        XCTAssertEqual(relaunched.groups.map(\.id), [group.id])
+        XCTAssertEqual(texts(relaunched), ["kept"])
+    }
+
+    // MARK: Panel
+
+    func testSwitchingGroupsShowsTheirCardsAndKeepsTheBarInPlace() async throws {
+        for style in ScreenshotShelfStyle.allCases {
+            let store = try store()
+            store.enqueue(NSImage(cgImage: try raster(), size: CGSize(width: 8, height: 8)))
+            await store.waitForWrites()
+            store.add(Clip(text: "a"))
+            store.add(Clip(link: "https://example.com"))
+            let group = try XCTUnwrap(store.addGroup(named: "Replies"))
+            XCTAssertTrue(store.move([store.entries[1].id], to: group.id))
+            let panel = try panel(store, style: style)
+            let frame = panel.frame
+            XCTAssertEqual(ids(panel), store.entries.map(\.id))
+            panel.show(.text)
+            XCTAssertEqual(ids(panel), store.entries.filter(\.isText).map(\.id))
+            panel.show(.media)
+            XCTAssertEqual(ids(panel), [store.entries[2].id])
+            panel.show(.group(group.id))
+            XCTAssertEqual(ids(panel), [store.entries[1].id])
+            XCTAssertEqual(panel.frame, frame)
+            panel.dismiss()
+            panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+            XCTAssertEqual(panel.filter, .all, "It always opens on everything.")
+            panel.show(.group(group.id))
+            panel.deleteGroup(group.id, includingEntries: false)
+            XCTAssertEqual(panel.filter, .all)
+            panel.dismiss()
+        }
+    }
+
+    func testReorderingInsideAGroupLeavesTheOthersInPlace() throws {
+        let store = try store()
+        for text in ["a", "b", "c", "d"] { store.add(Clip(text: text)) }
+        let group = try XCTUnwrap(store.addGroup(named: "G"))
+        let ids = store.entries.map(\.id)
+        XCTAssertTrue(store.move([ids[0], ids[2]], to: group.id))
+        let panel = try panel(store)
+        defer { panel.dismiss() }
+        panel.show(.group(group.id))
+        panel.moveCard(ids[0], to: 1)
+        panel.commitOrder()
+        XCTAssertEqual(panel.order, [ids[2], ids[1], ids[0], ids[3]])
+    }
+
+    func testTrayOpensOffTheCardsAndStaysForAMomentAcrossThem() throws {
+        let store = try store()
+        store.add(Clip(text: "a"))
+        for position in [ScreenshotShelfPosition.top, .left, .right] {
+            let panel = try panel(store, position: position)
+            defer { panel.dismiss() }
+            let surface = try surface(panel)
+            surface.layoutSubtreeIfNeeded()
+            func onScreen(_ rect: CGRect, from view: NSView) -> CGPoint {
+                let frame = panel.convertToScreen(view.convert(rect, to: nil))
+                return CGPoint(x: frame.midX, y: frame.midY)
+            }
+            let tile = try XCTUnwrap(tiles(panel).first)
+            let card = onScreen(tile.bounds, from: tile)
+            let blank = onScreen(surface.clearButton.frame, from: surface)
+            var now = ContinuousClock.now
+            func rest(_ point: CGPoint, _ milliseconds: Int) {
+                panel.pointerLocation = { point }
+                panel.updateTray(at: now)
+                now = now.advanced(by: .milliseconds(milliseconds))
+                panel.updateTray(at: now)
+            }
+            rest(card, 1_000)
+            XCTAssertFalse(panel.isTrayOpen)
+            rest(blank, 100)
+            XCTAssertFalse(panel.isTrayOpen, "Crossing a gap does not open it.")
+            rest(blank, 200)
+            XCTAssertTrue(panel.isTrayOpen)
+            XCTAssertTrue(surface.bounds.contains(surface.trayRect), "It fits in the window.")
+            let tray = onScreen(surface.trayRect, from: surface)
+            rest(card, 200)
+            XCTAssertTrue(panel.isTrayOpen, "A card on the way to a group does not close it at once.")
+            rest(tray, 1_000)
+            XCTAssertTrue(panel.isTrayOpen)
+            panel.updatePointerDismissal(at: now)
+            panel.updatePointerDismissal(at: now.advanced(by: .seconds(2)))
+            XCTAssertTrue(panel.isPresented, "The tray belongs to the shelf.")
+            rest(card, 400)
+            XCTAssertFalse(panel.isTrayOpen)
+            rest(tray, 0)
+            if position != .top { XCTAssertTrue(panel.ignoresMouseEvents, "Its room lets clicks through while it is in.") }
+        }
+    }
+
+    func testNamingAGroupTakesTheCardsAndKeepsKeysToItself() throws {
+        for style in ScreenshotShelfStyle.allCases {
+            let store = try store()
+            store.add(Clip(text: "a"))
+            let id = store.entries[0].id
+            let panel = try panel(store, style: style)
+            defer { panel.dismiss() }
+            let move = try XCTUnwrap(panel.contextMenu(for: id).items.compactMap(\.submenu).first)
+            perform(L10n.text("screenshotShelf.group.new"), in: move)
+            func field() -> ScreenshotShelfNameField? { views(panel).compactMap { $0 as? ScreenshotShelfNameField }.first }
+            let editor = try XCTUnwrap(field()?.currentEditor() as? NSTextView)
+            editor.insertText(L10n.text("screenshotShelf.filter.text"), replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            XCTAssertNotNil(field(), "The name is taken, so it can be changed.")
+            editor.selectAll(nil)
+            editor.insertText("Replies", replacementRange: NSRange(location: NSNotFound, length: 0))
+            try press(51, on: panel)
+            XCTAssertEqual(store.entries.count, 1, "Delete edits the name, not the shelf.")
+            editor.selectAll(nil)
+            editor.insertText("Replies", replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            XCTAssertNil(field())
+            let group = try XCTUnwrap(store.groups.first)
+            XCTAssertEqual(group.name, "Replies")
+            XCTAssertEqual(store.entries.first?.group, group.id)
+            XCTAssertEqual(panel.filter, .group(group.id))
+
+            perform(L10n.text("screenshotShelf.group.rename"), in: panel.groupMenu(for: group.id))
+            let rename = try XCTUnwrap(field()?.currentEditor() as? NSTextView)
+            rename.insertText("Other", replacementRange: NSRange(location: 0, length: rename.string.utf16.count))
+            rename.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            XCTAssertEqual(store.groups.map(\.name), ["Replies"], "Esc calls it off.")
+            XCTAssertTrue(panel.isPresented)
+        }
+    }
+
+    func testPastePutsTheClipboardOnTheShelfAndShowsIt() async throws {
+        let store = try store(), board = pasteboard()
+        let panel = try panel(store)
+        defer { panel.dismiss() }
+        panel.clipboard = board
+        copy("secret", to: board, marking: "org.nspasteboard.ConcealedType")
+        try press(9, on: panel, characters: "v", modifiers: .command)
+        await pause()
+        XCTAssertTrue(store.entries.isEmpty)
+        panel.show(.media)
+        copy("hello", to: board)
+        try press(9, on: panel, characters: "v", modifiers: .command)
+        await until { !store.entries.isEmpty }
+        XCTAssertEqual(texts(store), ["hello"])
+        XCTAssertEqual(panel.filter, .all)
+    }
+
+    func testCopyingTextPutsTheWholeTextOnTheClipboard() throws {
+        let store = try store(), board = pasteboard()
+        let long = String(repeating: "word ", count: 2_000)
+        store.add(Clip(text: long))
+        store.add(Clip(link: "https://example.com"))
+        XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard([store.entries[1]], from: store, pasteboard: board))
+        XCTAssertEqual(board.string(forType: .string), long)
+        XCTAssertTrue(ClipboardOwnership.wroteCurrentContents(of: board), "Copying from the shelf is not a new copy.")
+        XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard([store.entries[0]], from: store, pasteboard: board))
+        XCTAssertEqual(board.string(forType: .URL), "https://example.com")
+        XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard(store.entries, from: store, pasteboard: board))
+        XCTAssertEqual(board.string(forType: .string), "https://example.com\n" + long)
+    }
+
+    func testTextCardsOfferTextActionsAndLinksOpen() throws {
+        let store = try store()
+        store.add(Clip(text: "a"))
+        store.add(Clip(link: "https://example.com"))
+        var opened: [URL] = []
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, openLink: { opened.append($0) }, didDismiss: {})
+        panel.animationsEnabled = false
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        defer { panel.dismiss() }
+        XCTAssertEqual(panel.contextMenu(for: store.entries[1].id).items.map(\.title),
+                       ["copy", "screenshotShelf.group.move", "screenshotShelf.share"].map { L10n.text($0) })
+        perform(L10n.text("screenshotShelf.openLink"), in: panel.contextMenu(for: store.entries[0].id))
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://example.com"])
+    }
+
+    // MARK: Helpers
+
+    private func directory() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "Seven-ShelfClipboardTests-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    private func store(_ root: URL? = nil) throws -> ScreenshotShelfStore { ScreenshotShelfStore(directory: try root ?? directory()) }
+
+    private func defaults() throws -> UserDefaults {
+        let name = "Seven-ShelfClipboardTests-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return try XCTUnwrap(UserDefaults(suiteName: name))
+    }
+
+    private func pasteboard() -> NSPasteboard {
+        let board = NSPasteboard.withUniqueName()
+        addTeardownBlock { @MainActor in board.releaseGlobally() }
+        return board
+    }
+
+    private func copy(_ text: String, to board: NSPasteboard, marking type: String? = nil) {
+        board.clearContents()
+        board.setString(text, forType: .string)
+        if let type { board.setString("", forType: .init(type)) }
+    }
+
+    private func raster() throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    private var png: Data { (try? raster()).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) } ?? Data() }
+
+    private func texts(_ store: ScreenshotShelfStore) -> [String] { store.entries.filter(\.isText).compactMap { store.text(for: $0.id) } }
+
+    private func permissions(_ file: URL) throws -> Int? {
+        try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.posixPermissions] as? Int
+    }
+
+    private func pause() async { try? await Task.sleep(for: .milliseconds(600)) }
+
+    private func until(_ condition: () -> Bool, line: UInt = #line) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), line: line)
+    }
+
+    private func panel(_ store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards,
+                       position: ScreenshotShelfPosition = .top) throws -> ScreenshotShelfPanel {
+        _ = NSApplication.shared
+        let panel = ScreenshotShelfPanel(store: store, style: style, pinImage: { _ in }, didDismiss: {})
+        panel.animationsEnabled = false
+        panel.pointerLocation = { .zero }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: position)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return panel
+    }
+
+    private func views(_ panel: ScreenshotShelfPanel) -> [NSView] {
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        return panel.contentView.map(all) ?? []
+    }
+
+    private func surface(_ panel: ScreenshotShelfPanel) throws -> ScreenshotShelfSurface {
+        try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotShelfSurface }.first)
+    }
+
+    private func tiles(_ panel: ScreenshotShelfPanel) -> [ScreenshotShelfTile] {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return views(panel).compactMap { $0 as? ScreenshotShelfTile }
+    }
+
+    /// The entries shown, in order.
+    private func ids(_ panel: ScreenshotShelfPanel) -> [UUID] {
+        for view in views(panel) { if let line = view as? ScreenshotClotheslineView { return line.motion.pegs.map(\.id) } }
+        return panel.visibleIDs
+    }
+
+    private func perform(_ title: String, in menu: NSMenu) {
+        guard let item = menu.items.first(where: { $0.title == title }), let action = item.action else { return XCTFail("No \(title)") }
+        NSApp.sendAction(action, to: item.target, from: item)
+    }
+
+    private func press(_ keyCode: UInt16, on panel: ScreenshotShelfPanel, characters: String = "", modifiers: NSEvent.ModifierFlags = []) throws {
+        panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: keyCode)))
+    }
+}

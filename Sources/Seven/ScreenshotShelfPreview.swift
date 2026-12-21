@@ -12,6 +12,7 @@ final class ScreenshotShelfPreview: NSPanel {
     private let surface = ScreenshotToolbarSurface(cornerRadius: Token.radius)
     private let picture = NSImageView()
     private let player = ScreenshotShelfPreviewPlayer()
+    private let page = ScreenshotShelfPreviewPage()
     private var loading: Task<Void, Never>?
 
     init(level: NSWindow.Level, behavior: NSWindow.CollectionBehavior) {
@@ -28,12 +29,13 @@ final class ScreenshotShelfPreview: NSPanel {
         ThemeManager.shared.register(surface)
         picture.imageScaling = .scaleProportionallyUpOrDown
         picture.animates = true
-        for view in [picture, player] as [NSView] {
+        for view in [picture, player, page] as [NSView] {
             view.wantsLayer = true
             view.layer?.cornerRadius = Token.radius - Token.inset
             view.layer?.masksToBounds = true
             surface.addSubview(view)
         }
+        page.text.onClick = { [weak self] in self?.onClick() }
     }
 
     override var canBecomeKey: Bool { false }
@@ -48,12 +50,13 @@ final class ScreenshotShelfPreview: NSPanel {
     }
 
     /// Shows the cached thumbnail at once and the full picture as soon as it is decoded; recordings play silently.
-    func show(_ entry: ScreenshotShelfStore.Entry, thumbnail: NSImage?, label: String, in area: CGRect, scale: CGFloat) {
+    func show(_ entry: ScreenshotShelfStore.Entry, text: String? = nil, thumbnail: NSImage?, label: String, in area: CGRect, scale: CGFloat) {
         loading?.cancel()
         entryID = entry.id
         player.stop()
         // A recording's size is in pixels.
-        let size = entry.isRecording ? CGSize(width: entry.size.width / scale, height: entry.size.height / scale) : entry.size
+        let size = entry.isText ? ScreenshotShelfPreviewPage.size(for: text ?? "", in: area)
+            : entry.isRecording ? CGSize(width: entry.size.width / scale, height: entry.size.height / scale) : entry.size
         let frame = Self.frame(for: size, in: area)
         let appears = !isVisible
         setFrame(frame, display: true)
@@ -63,6 +66,13 @@ final class ScreenshotShelfPreview: NSPanel {
         picture.image = thumbnail
         picture.setAccessibilityLabel(label)
         player.isHidden = true
+        page.isHidden = !entry.isText
+        picture.isHidden = entry.isText
+        if entry.isText {
+            page.frame = inner
+            page.show(text ?? "")
+            page.text.setAccessibilityLabel(label)
+        }
         load(entry, pixels: max(inner.width, inner.height) * scale)
         if appears {
             alphaValue = 0
@@ -82,7 +92,8 @@ final class ScreenshotShelfPreview: NSPanel {
             player.isHidden = false
         case .recording(.gif, _):
             if let animation = NSImage(contentsOf: entry.file) { picture.image = animation }
-        case .screenshot:
+        case .text, .link: break
+        case .screenshot, .picture:
             let file = entry.file
             loading = Task { [weak self] in
                 guard let image = await Self.decode(file, longestSide: Int(pixels.rounded(.up))),
@@ -110,9 +121,61 @@ final class ScreenshotShelfPreview: NSPanel {
         entryID = nil
         player.stop()
         picture.image = nil
+        page.show("")
         orderOut(nil)
     }
 
+    override func mouseDown(with event: NSEvent) { onClick() }
+}
+
+/// The whole of a copied text on white paper, scrolling when it is long.
+@MainActor
+private final class ScreenshotShelfPreviewPage: NSScrollView {
+    typealias Token = Design.ScreenshotShelf.Paper
+    /// Measuring stops here; a text this long fills the screen anyway.
+    private static let measuredLength = 6_000
+    let text = ScreenshotShelfPreviewText()
+
+    init() {
+        super.init(frame: .zero)
+        drawsBackground = true
+        backgroundColor = Token.color
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        scrollerStyle = .overlay
+        text.isEditable = false
+        text.isSelectable = false
+        text.drawsBackground = false
+        text.textContainerInset = Token.previewInset
+        text.isVerticallyResizable = true
+        text.autoresizingMask = .width
+        text.font = Token.previewFont
+        text.textColor = Token.ink
+        documentView = text
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    static func size(for text: String, in area: CGRect) -> CGSize {
+        let width = min(Token.previewWidth, area.width)
+        // The text container keeps its own padding at both ends of a line.
+        let line = width - 2 * Token.previewInset.width - 2 * NSTextContainer().lineFragmentPadding
+        let bounds = NSAttributedString(string: String(text.prefix(measuredLength)), attributes: [.font: Token.previewFont])
+            .boundingRect(with: CGSize(width: line, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let height = max(Token.previewMinimumHeight, ceil(bounds.height) + 2 * Token.previewInset.height + 1)
+        // Too long to fit, it scrolls rather than shrinks.
+        return CGSize(width: width, height: min(height, area.height - 2 * Design.ScreenshotShelf.Preview.inset))
+    }
+
+    func show(_ content: String) {
+        text.string = content
+        text.scrollToBeginningOfDocument(nil)
+    }
+}
+
+@MainActor
+private final class ScreenshotShelfPreviewText: NSTextView {
+    var onClick: () -> Void = {}
     override func mouseDown(with event: NSEvent) { onClick() }
 }
 

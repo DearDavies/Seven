@@ -31,6 +31,8 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let orderKey = "screenshotShelf.order.v1"
     private static let retentionKey = "screenshotShelf.retentionDays.v1"
     private static let countKey = "screenshotShelf.retainedCount.v1"
+    private static let collectsClipboardKey = "screenshotShelf.collectsClipboard.v1"
+    private static let clipboardCountKey = "screenshotShelf.clipboardCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
     private let defaults: UserDefaults
     let store: ScreenshotShelfStore
@@ -45,6 +47,9 @@ final class ScreenshotShelfPreferences: ObservableObject {
             if isEnabled != oldValue { enabledChanged(isEnabled) }
         }
     }
+
+    /// Puts what the user copies in any app on the shelf; see `ScreenshotShelfClipboardMonitor`.
+    @Published var collectsClipboard: Bool { didSet { defaults.set(collectsClipboard, forKey: Self.collectsClipboardKey) } }
 
     @Published var style: ScreenshotShelfStyle {
         didSet {
@@ -123,6 +128,14 @@ final class ScreenshotShelfPreferences: ObservableObject {
         }
     }
 
+    /// How many clipboard contents the shelf keeps outside the user's groups; lowering it removes the oldest at once.
+    @Published var clipboardCount: Int {
+        didSet {
+            defaults.set(clipboardCount, forKey: Self.clipboardCountKey)
+            store.setClipboardLimit(clipboardCount)
+        }
+    }
+
     /// The total size recordings may take; lowering it removes the oldest recordings at once.
     @Published var recordingByteLimit: Int64 {
         didSet {
@@ -137,7 +150,10 @@ final class ScreenshotShelfPreferences: ObservableObject {
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
         style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
-        let count = Self.storedCount(defaults)
+        collectsClipboard = defaults.bool(forKey: Self.collectsClipboardKey)
+        let count = Self.storedCount(defaults, key: Self.countKey)
+        let clips = Self.storedCount(defaults, key: Self.clipboardCountKey)
+        clipboardCount = clips ?? ScreenshotShelfStore.Limits.defaultCount
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
         let bytes = Self.storedRecordingBytes(defaults)
         recordingByteLimit = bytes ?? ScreenshotShelfStore.Limits.defaultRecordingBytes
@@ -146,6 +162,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         store.setAcceptingWrites(isEnabled)
         // Only a saved choice overrides the store's own limits, so a store built with custom limits keeps them.
         if let count { store.setCountLimit(count) }
+        if let clips { store.setClipboardLimit(clips) }
         if let bytes { store.setRecordingByteLimit(bytes) }
         applyRetention()
     }
@@ -153,13 +170,14 @@ final class ScreenshotShelfPreferences: ObservableObject {
     /// The saved limits, for building the store: it trims while loading, before these preferences exist.
     static func storedLimits(_ defaults: UserDefaults = .standard) -> ScreenshotShelfStore.Limits {
         var limits = ScreenshotShelfStore.Limits()
-        if let count = storedCount(defaults) { limits.count = count }
+        if let count = storedCount(defaults, key: countKey) { limits.count = count }
+        if let count = storedCount(defaults, key: clipboardCountKey) { limits.clipboardCount = count }
         if let bytes = storedRecordingBytes(defaults) { limits.recordingBytes = bytes }
         return limits
     }
 
-    private static func storedCount(_ defaults: UserDefaults) -> Int? {
-        (defaults.object(forKey: countKey) as? Int).flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
+    private static func storedCount(_ defaults: UserDefaults, key: String) -> Int? {
+        (defaults.object(forKey: key) as? Int).flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
     }
 
     private static func storedRecordingBytes(_ defaults: UserDefaults) -> Int64? {

@@ -384,6 +384,52 @@ enum Design {
             static let minimumSide: CGFloat = 2
         }
 
+        /// The groups that slide out of the bar's far side while the pointer is off the cards.
+        enum Tray {
+            static let tabHeight: CGFloat = 24
+            static let tabPadding: CGFloat = 10
+            static let tabRadius: CGFloat = 7
+            static let tabSpacing: CGFloat = 2
+            /// Outer corners, and the hollow ones where the tray meets the bar.
+            static let radius: CGFloat = 14
+            static let endInset = Space.s
+            /// Below a row: how far the tray reaches out, and how much of it stays out with the current group's name.
+            static let rowDepth: CGFloat = 31
+            static let restingDepth: CGFloat = 26
+            static let restingWidth: CGFloat = 120
+            /// Beside a column, where nothing stays out.
+            static let columnDepth: CGFloat = 84
+            static let columnInset: CGFloat = 6
+            static let nameWidth: CGFloat = 92
+            static let nameBorder: CGFloat = 1.5
+            static let selectedFillOpacity: CGFloat = 0.12
+            static let slideTime: TimeInterval = 0.2
+            /// Long enough that crossing a gap between cards does not bring the tray out.
+            static let openDelay: Duration = .milliseconds(150)
+            /// Long enough to cross a card on the way to a group.
+            static let closeDelay: Duration = .milliseconds(300)
+        }
+
+        /// Copied text, shown as a sheet of white paper in every theme.
+        enum Paper {
+            static let color = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+            static let ink = NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1)
+            static let footerInk = NSColor(srgbRed: 0.43, green: 0.43, blue: 0.45, alpha: 1)
+            static let linkInk = NSColor(srgbRed: 0.13, green: 0.36, blue: 0.80, alpha: 1)
+            static let textFont = NSFont.systemFont(ofSize: 11.5)
+            static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            static let footerFont = NSFont.systemFont(ofSize: 10.5)
+            static let inset = CGSize(width: 9, height: 7)
+            static let lineSpacing: CGFloat = 2
+            /// The picture of a text on the clothesline, footer included.
+            static let hangingSize = CGSize(width: 132, height: 110)
+            static let footerHeight: CGFloat = 20
+            static let previewFont = NSFont.systemFont(ofSize: 14)
+            static let previewWidth: CGFloat = 460
+            static let previewMinimumHeight: CGFloat = 60
+            static let previewInset = CGSize(width: 18, height: 16)
+        }
+
         /// The clothesline style: cards pegged to a line across the top of the screen.
         enum Clothesline {
             // Line
@@ -471,12 +517,15 @@ enum Design {
             static let pegEdgeColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7)
 
             // Tag with the count and buttons; it starts at the trailing end and slides along the line
-            static let tagWidth: CGFloat = 46
+            static let tagWidth: CGFloat = 62
+            /// While a group is being named in it.
+            static let tagNamingWidth: CGFloat = 108
             /// The tag's center from the trailing end of the line.
             static let tagInset: CGFloat = 40
             /// Kept free of cards while the tag is inside it, so none rests behind the tag.
-            static let tagZone: CGFloat = 122
+            static let tagZone: CGFloat = 130
             static let tagString: CGFloat = 20
+            static let tagArrowSize = CGSize(width: 6, height: 3.5)
             static let tagHoleSize: CGFloat = 5
             static let tagRadius = Space.s
             /// Cards fade out over this length before the tag, and over a shorter one at the leading edge.

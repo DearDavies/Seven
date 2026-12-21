@@ -529,7 +529,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         panel.deleteEntries(panel.selection)
         XCTAssertEqual(store.entries.map(\.id), [ids[1], ids[3]])
         XCTAssertEqual(line.motion.pegs.map(\.id), [ids[1], ids[3]])
-        XCTAssertEqual(line.countLabel.stringValue, "2/50")
+        XCTAssertEqual(line.countLabel.stringValue, "2")
 
         panel.toggleKeepOpen()
         try peg(0, in: line).onClick([])

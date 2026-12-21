@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal let regionCaptureHotKeyManager = HotKeyManager.regionCapture()
     lazy var screenshotShelfPreferences = ScreenshotShelfPreferences(store: .production(limits: ScreenshotShelfPreferences.storedLimits()))
     let screenshotShelfEdgeWatcher = ScreenshotShelfEdgeWatcher()
+    let screenshotShelfClipboardMonitor = ScreenshotShelfClipboardMonitor()
     var screenshotShelfPanel: ScreenshotShelfPanel?
     internal let fullCaptureHotKeyManager = HotKeyManager(storageKey:"fullCaptureHotKey.v1",identifierID:8,actionLabel:"全屏截图",allowsUnset:true)
     internal let previousCaptureHotKeyManager = HotKeyManager(storageKey:"previousCaptureHotKey.v1",identifierID:9,actionLabel:"截图上次区域",allowsUnset:true)
@@ -227,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationWillTerminate(_ notification: Notification) {
         selectionBubbleController.stop()
         screenshotShelfEdgeWatcher.stop()
+        screenshotShelfClipboardMonitor.stop()
         screenshotRecentApplications.stop()
         screenshotDelivery.cancel()
         if openRequestsReady { screenshotShelfPreferences.store.stopPendingWrites() }

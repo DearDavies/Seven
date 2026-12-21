@@ -18,6 +18,10 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     var onTagMove: (CGFloat?) -> Void = { _ in }
     /// A card was slid to another place; gives every card in its new order.
     var onReorder: ([UUID]) -> Void = { _ in }
+    /// The current group's name on the tag was pressed.
+    var onPickGroup: (NSView) -> Void = { _ in }
+    /// The name typed on the tag; see `ScreenshotShelfTray.onName`.
+    var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
     var onDrag: (UUID, ScreenshotClotheslinePeg, NSEvent) -> Void = { _, _, _ in }
     /// The entry's cached thumbnail, or nil when it has to be drawn again.
     var thumbnail: (ScreenshotShelfStore.Entry) -> NSImage? = { _ in nil }
@@ -58,6 +62,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         super.init(frame: frameRect)
         wantsLayer = true
         emptyLabel.font = Design.Text.body.nsFont
+        tagView.onPickGroup = { [weak self] in self?.onPickGroup($0) }
+        tagView.onName = { [weak self] in self?.onName($0, $1) ?? true }
         tagView.onGrab = { [weak self] in
             guard let self else { return }
             tagStart = motion.tagCenter
@@ -113,7 +119,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         }
         if let hoveredID, !kept.contains(hoveredID) { setHovered(nil) }
         entries = newEntries
-        motion.hang(newEntries.map { ($0.id, ScreenshotClotheslineMotion.cardSize(for: $0.size, isRecording: $0.isRecording)) },
+        motion.hang(newEntries.map { ($0.id, ScreenshotClotheslineMotion.cardSize(for: $0)) },
                     arriving: !opening)
         if opening { motion.swingOnOpening() }
         let isEmpty = newEntries.isEmpty && showsEmptyMessage
@@ -183,9 +189,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     }
 
     private func describe(_ peg: ScreenshotClotheslinePeg) {
-        peg.setAccessibilityLabel(caption(for: peg.entry).spoken)
+        peg.setAccessibilityLabel(ScreenshotShelfCard.caption(for: peg.entry, pixels: pixelDimensions(peg.entry.id)).spoken)
         var actions: [ScreenshotShelfPanel.Action] = [.delete]
-        if !peg.entry.isRecording { actions = [.edit, .pin, .delete] }
+        if peg.entry.isImage { actions = [.edit, .pin, .delete] }
         let id = peg.entry.id
         peg.setAccessibilityCustomActions(actions.map { action in
             NSAccessibilityCustomAction(name: L10n.text(action.key)) { [weak self] in
@@ -193,12 +199,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
                 return true
             }
         })
-    }
-
-    private func caption(for entry: ScreenshotShelfStore.Entry) -> (spoken: String, age: String, size: String?) {
-        ScreenshotShelfCard.caption(mediaTag: ScreenshotShelfCard.mediaTag(for: entry.kind),
-                                    duration: ScreenshotShelfCard.duration(for: entry.kind),
-                                    pixels: pixelDimensions(entry.id), date: entry.date)
     }
 
     private func makePeg(for entry: ScreenshotShelfStore.Entry, size: CGSize) -> ScreenshotClotheslinePeg {
@@ -412,7 +412,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         line.update { motion.lineY(at: $0) }
         rail.reservesTagZone = motion.reservesTagZone
         let tagCenter = motion.tagCenter
-        tagView.setFrameOrigin(CGPoint(x: ((tagCenter - Token.tagWidth / 2) * scale).rounded() / scale,
+        // Wider while a group is being named, it must not reach past the end of the line.
+        let tagX = min(max(Design.Space.s, tagCenter - tagView.frame.width / 2), bounds.width - tagView.frame.width - Design.Space.s)
+        tagView.setFrameOrigin(CGPoint(x: (tagX * scale).rounded() / scale,
                                        y: (motion.lineY(at: tagCenter) * scale).rounded() / scale))
         tagView.swing(by: motion.tagAngle)
         placeEmptyMessage()
@@ -494,6 +496,23 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     }
 
     func setKeepOpen(_ on: Bool, animated: Bool) { tagView.setKeepOpen(on, animated: animated) }
+
+    // MARK: Groups
+
+    func setGroup(_ name: String) { tagView.groupButton.name = name }
+
+    func beginNaming(_ name: String) {
+        tagView.beginNaming(name)
+        place()
+        window?.makeFirstResponder(tagView.field)
+    }
+
+    func commitNaming() { tagView.commitNaming() }
+
+    func endNaming() {
+        tagView.endNaming()
+        place()
+    }
 }
 
 /// The line itself, with a soft shadow below it.
@@ -568,16 +587,20 @@ private final class ScreenshotClotheslineRail: NSView {
     }
 }
 
-/// The tag tied to the line: the count, Keep Open and Clear. Dragging it anywhere, its buttons included, slides it along.
+/// The tag tied to the line: the current group, the count, Keep Open and Clear. Dragging it anywhere, its buttons included, slides it along.
 @MainActor
-private final class ScreenshotClotheslineTag: ThemedDrawingView {
+private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDelegate {
     typealias Token = Design.ScreenshotShelf.Clothesline
     let countLabel = NSTextField(labelWithString: "")
     let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"))
     let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"))
+    let groupButton = ScreenshotClotheslineGroupButton()
+    private(set) var field: ScreenshotShelfNameField?
     private let plate = ScreenshotToolbarSurface(cornerRadius: Token.tagRadius)
     private let string = ScreenshotClotheslineTagString()
 
+    var onPickGroup: (NSView) -> Void = { _ in }
+    var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
     var onGrab: () -> Void = {}
     /// How far the pointer is from where it took the tag, to the right.
     var onSlide: (CGFloat) -> Void = { _ in }
@@ -592,26 +615,82 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView {
         let button = Design.ScreenshotEditor.toolbarButtonSize
         let count = ceil(Design.Text.noteDigits.nsFont.boundingRectForFont.height)
         let holeRoom = Token.tagHoleSize + Design.Space.s
-        let height = Token.tagString + holeRoom + count + 2 * button + Design.Space.xs
+        let group = Design.ScreenshotShelf.Tray.tabHeight
+        let height = Token.tagString + holeRoom + group + Design.Space.xs + count + 2 * button + Design.Space.xs
         super.init(frame: CGRect(x: 0, y: 0, width: Token.tagWidth, height: height))
         wantsLayer = true
-        plate.frame = CGRect(x: 0, y: Token.tagString, width: Token.tagWidth, height: height - Token.tagString)
         let shadow = NSShadow()
         shadow.shadowColor = Token.shadowColor
         shadow.shadowBlurRadius = Design.ScreenshotEditor.toolbarShadowBlur
         shadow.shadowOffset = Design.ScreenshotEditor.toolbarShadowOffset
         plate.wantsLayer = true
         plate.shadow = shadow
-        string.frame = bounds
         countLabel.font = Design.Text.noteDigits.nsFont
         countLabel.alignment = .center
-        countLabel.frame = CGRect(x: 0, y: plate.frame.minY + holeRoom, width: Token.tagWidth, height: count)
         keepOpenButton.translatesAutoresizingMaskIntoConstraints = true
         clearButton.translatesAutoresizingMaskIntoConstraints = true
-        keepOpenButton.frame = CGRect(x: (Token.tagWidth - button) / 2, y: countLabel.frame.maxY, width: button, height: button)
-        clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: button)
-        for view in [plate, string, countLabel, keepOpenButton, clearButton] { addSubview(view) }
+        groupButton.target = self
+        groupButton.action = #selector(pickGroup)
+        for view in [plate, string, groupButton, countLabel, keepOpenButton, clearButton] { addSubview(view) }
+        arrange()
     }
+
+    private func arrange() {
+        let width = bounds.width
+        let button = Design.ScreenshotEditor.toolbarButtonSize
+        plate.frame = CGRect(x: 0, y: Token.tagString, width: width, height: bounds.height - Token.tagString)
+        string.frame = bounds
+        string.needsDisplay = true
+        let inset = Design.Space.xs
+        groupButton.frame = CGRect(x: inset, y: plate.frame.minY + Token.tagHoleSize + Design.Space.s, width: width - 2 * inset,
+                                   height: Design.ScreenshotShelf.Tray.tabHeight)
+        groupButton.isHidden = field != nil
+        field?.frame = groupButton.frame
+        let count = ceil(Design.Text.noteDigits.nsFont.boundingRectForFont.height)
+        countLabel.frame = CGRect(x: 0, y: groupButton.frame.maxY + inset, width: width, height: count)
+        keepOpenButton.frame = CGRect(x: (width - button) / 2, y: countLabel.frame.maxY, width: button, height: button)
+        clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: button)
+    }
+
+    // MARK: Group
+
+    @objc private func pickGroup() { onPickGroup(groupButton) }
+
+    /// Swaps the group's name for a field, in a wider tag.
+    func beginNaming(_ name: String) {
+        endNaming()
+        let field = ScreenshotShelfNameField(name: name)
+        field.delegate = self
+        self.field = field
+        addSubview(field)
+        setFrameSize(CGSize(width: Token.tagNamingWidth, height: frame.height))
+        arrange()
+    }
+
+    func endNaming() {
+        guard let field else { return }
+        self.field = nil
+        field.delegate = nil
+        field.removeFromSuperview()
+        setFrameSize(CGSize(width: Token.tagWidth, height: frame.height))
+        arrange()
+    }
+
+    func commitNaming() {
+        guard let field else { return }
+        _ = onName(field.stringValue, true)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): if !onName(textView.string, false) { NSSound.beep() }
+        case #selector(NSResponder.cancelOperation(_:)): _ = onName(nil, true)
+        default: return false
+        }
+        return true
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) { commitNaming() }
 
     required init?(coder: NSCoder) { nil }
 
@@ -625,6 +704,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView {
     /// tooltips, still finds them.
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
+        if let field, hit === field || hit.isDescendant(of: field) { return hit }
         return NSApp.currentEvent?.type == .leftMouseDown ? self : hit
     }
 
@@ -664,7 +744,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView {
 
     private func button(at event: NSEvent) -> NSButton? {
         let point = convert(event.locationInWindow, from: nil)
-        return [keepOpenButton, clearButton].first { $0.isEnabled && $0.frame.contains(point) }
+        return [groupButton, keepOpenButton, clearButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
     }
 
     func swing(by degrees: CGFloat) {
@@ -681,6 +761,62 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView {
     override func applyTheme(_ palette: ThemePalette) {
         super.applyTheme(palette)
         countLabel.textColor = palette.inkSecondary
+    }
+}
+
+/// The current group's name on the tag, which opens the list of groups.
+@MainActor
+final class ScreenshotClotheslineGroupButton: NSButton, ThemeApplying {
+    typealias Token = Design.ScreenshotShelf.Tray
+    var name = "" {
+        didSet {
+            toolTip = name
+            setAccessibilityLabel(L10n.text("screenshotShelf.groups"))
+            setAccessibilityValue(name)
+            needsDisplay = true
+        }
+    }
+    private var palette = ThemePalette.system
+
+    init() {
+        super.init(frame: .zero)
+        isBordered = false
+        title = ""
+        setAccessibilityRole(.popUpButton)
+        ThemeManager.shared.register(self)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func applyTheme(_ palette: ThemePalette) {
+        self.palette = palette
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (isHighlighted ? palette.toolbarPressedFill : palette.toolbarHoverFill).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: Token.tabRadius, yRadius: Token.tabRadius).fill()
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let label = NSAttributedString(string: name, attributes: [
+            .font: Design.Text.note.nsFont, .foregroundColor: palette.ink, .paragraphStyle: style
+        ])
+        let arrow = Design.ScreenshotShelf.Clothesline.tagArrowSize, gap = Design.Space.xs
+        let size = label.size()
+        let width = min(ceil(size.width), bounds.width - arrow.width - 3 * gap)
+        let start = (bounds.width - width - gap - arrow.width) / 2
+        label.draw(with: CGRect(x: start, y: (bounds.height - ceil(size.height)) / 2, width: width, height: ceil(size.height)),
+                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let chevron = NSBezierPath()
+        let x = start + width + gap, down: CGFloat = isFlipped ? 1 : -1
+        chevron.move(to: CGPoint(x: x, y: bounds.midY - down * arrow.height / 2))
+        chevron.line(to: CGPoint(x: x + arrow.width / 2, y: bounds.midY + down * arrow.height / 2))
+        chevron.line(to: CGPoint(x: x + arrow.width, y: bounds.midY - down * arrow.height / 2))
+        chevron.lineWidth = Design.ScreenshotShelf.Clothesline.lineWidth
+        chevron.lineCapStyle = .round
+        chevron.lineJoinStyle = .round
+        palette.inkSecondary.setStroke()
+        chevron.stroke()
     }
 }
 

@@ -5,13 +5,16 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Owns the committed catalog and orders all publication, removal, and eviction on the main actor.
-/// Screenshots and recordings share one folder and one timeline but are retained separately:
-/// screenshots by count, recordings by their total size.
+/// Screenshots, recordings and clipboard contents share one folder and one timeline but are retained separately:
+/// screenshots and clipboard contents each by count, recordings by their total size. Limits and expiry leave out what
+/// the user put in a group.
 @MainActor
 final class ScreenshotShelfStore: ObservableObject {
     enum Kind: Equatable, Sendable {
         case screenshot
         case recording(ScreenRecordingExportFormat, seconds: Double)
+        /// An image, text or web address copied in another app.
+        case picture, text, link
     }
 
     struct Entry: Identifiable, Equatable, Sendable {
@@ -26,7 +29,20 @@ final class ScreenshotShelfStore: ObservableObject {
         var kind: Kind = .screenshot
         var bytes: Int64 = 0
 
-        var isRecording: Bool { kind != .screenshot }
+        /// The start of a text, or a whole web address.
+        var excerpt: String?
+        /// A link's page name.
+        var title: String?
+        /// The app a clipboard entry was copied in.
+        var source: String?
+        var digest: String?
+        var group: UUID?
+
+        var isRecording: Bool { if case .recording = kind { true } else { false } }
+        var isText: Bool { kind == .text || kind == .link }
+        /// Can be edited, pinned and recognized.
+        var isImage: Bool { kind == .screenshot || kind == .picture }
+        var isFromClipboard: Bool { isText || kind == .picture }
     }
 
     /// A delivered recording, read from a file that outlives the window that produced it.
@@ -42,6 +58,7 @@ final class ScreenshotShelfStore: ObservableObject {
         static let countOptions = [10, 20, 30, 40, 50]
         static let defaultCount = 50
         var count = defaultCount
+        var clipboardCount = defaultCount
         var entryBytes = 256 * 1_024 * 1_024
         /// Matches the long screenshot cap, so every long screenshot fits.
         var pixels = ScreenshotScrollPolicy.maximumPixels
@@ -72,7 +89,21 @@ final class ScreenshotShelfStore: ObservableObject {
         /// Present only for recordings.
         var format: String?
         var seconds: Double?
+        /// Present only for clipboard contents: "text", "link" or "image".
+        var content: String?
+        var title: String?
+        var source: String?
+        var digest: String?
+        /// The group the user put the entry in.
+        var group: UUID?
     }
+
+    /// In bytes, so that a record always fits its size limit.
+    private static let titleBytes = 360
+    private static let sourceBytes = 120
+    /// Read back for a card; a web address is kept whole up to here too.
+    nonisolated private static let excerptBytes = 4_096
+    private static let groupsFile = "Groups.json"
 
     /// Room for the date, size and one saved path of up to `PATH_MAX` bytes.
     nonisolated private static let recordByteLimit = 2_048
@@ -91,6 +122,8 @@ final class ScreenshotShelfStore: ObservableObject {
         case raster(Image)
         case backing(ScreenshotClipboardBacking)
         case recording(Recording)
+        /// Text, which is written without waiting in line.
+        case clip
     }
 
     private struct Write {
@@ -98,6 +131,7 @@ final class ScreenshotShelfStore: ObservableObject {
         let date: Date
         let source: Source
         let savedFile: URL?
+        var clip: ScreenshotShelfClip?
     }
 
     nonisolated static func directory(home: URL = FileManager.default.homeDirectoryForCurrentUser, variant: String?) -> URL {
@@ -123,6 +157,7 @@ final class ScreenshotShelfStore: ObservableObject {
 
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var limits: Limits
+    @Published private(set) var groups: [ScreenshotShelfGroup] = []
     private let directory: URL
     private let thumbnails: URL
     private let legacyDirectory: URL?
@@ -161,18 +196,25 @@ final class ScreenshotShelfStore: ObservableObject {
         load()
     }
 
-    var screenshotCount: Int { entries.lazy.filter { !$0.isRecording }.count }
-    var recordingCount: Int { entries.lazy.filter(\.isRecording).count }
-    var recordingBytes: Int64 { entries.lazy.filter(\.isRecording).reduce(0) { $0 + $1.bytes } }
+    private static func isLimitedScreenshot(_ entry: Entry) -> Bool { entry.kind == .screenshot && entry.group == nil }
+    private static func isLimitedRecording(_ entry: Entry) -> Bool { entry.isRecording && entry.group == nil }
+    private static func isLimitedClip(_ entry: Entry) -> Bool { entry.isFromClipboard && entry.group == nil }
 
-    /// Screenshots a count limit would remove, oldest first; recordings are not counted.
+    /// These count what the limits apply to, so entries in a group are left out.
+    var screenshotCount: Int { entries.lazy.filter(Self.isLimitedScreenshot).count }
+    var clipboardCount: Int { entries.lazy.filter(Self.isLimitedClip).count }
+    var recordingBytes: Int64 { entries.lazy.filter(Self.isLimitedRecording).reduce(0) { $0 + $1.bytes } }
+
+    /// Screenshots a count limit would remove, oldest first.
     func entriesBeyond(countLimit count: Int) -> Int { max(0, screenshotCount - count) }
+
+    func entriesBeyond(clipboardLimit count: Int) -> Int { max(0, clipboardCount - count) }
 
     /// Recordings a total size limit would remove, oldest first.
     func recordingsBeyond(byteLimit: Int64) -> Int {
         var total = recordingBytes
         var removed = 0
-        for entry in entries.reversed() where entry.isRecording && total > byteLimit {
+        for entry in entries.reversed() where Self.isLimitedRecording(entry) && total > byteLimit {
             total -= entry.bytes
             removed += 1
         }
@@ -185,6 +227,12 @@ final class ScreenshotShelfStore: ObservableObject {
         trim()
     }
 
+    /// Applies a new retention count for clipboard contents, removing the oldest beyond it.
+    func setClipboardLimit(_ count: Int) {
+        limits.clipboardCount = count
+        trim()
+    }
+
     /// Applies a new total size for recordings, removing the oldest recordings beyond it.
     func setRecordingByteLimit(_ bytes: Int64) {
         limits.recordingBytes = bytes
@@ -193,7 +241,7 @@ final class ScreenshotShelfStore: ObservableObject {
 
     /// Entries a lifetime would remove now.
     func entriesBeyond(lifetime: TimeInterval, at now: Date = Date()) -> Int {
-        entries.count { now.timeIntervalSince($0.date) >= lifetime }
+        entries.count { $0.group == nil && now.timeIntervalSince($0.date) >= lifetime }
     }
 
     /// How long entries stay after they were added; nil keeps them. Checked at once and then every hour.
@@ -217,7 +265,7 @@ final class ScreenshotShelfStore: ObservableObject {
     /// Deletes entries past their lifetime for good, deleted ones that could still be undone included.
     func removeExpired(at now: Date = Date()) {
         guard let lifetime else { return }
-        let isExpired: (Entry) -> Bool = { now.timeIntervalSince($0.date) >= lifetime }
+        let isExpired: (Entry) -> Bool = { $0.group == nil && now.timeIntervalSince($0.date) >= lifetime }
         for entry in entries where isExpired(entry) { delete(entry.id) }
         forgetRemovals(where: isExpired)
     }
@@ -260,6 +308,125 @@ final class ScreenshotShelfStore: ObservableObject {
         guard canEnqueue else { return }
         pending.append(Write(id: UUID(), date: Date(), source: source, savedFile: savedFile))
         startNextWrite()
+    }
+
+    // MARK: Clipboard contents
+
+    /// Puts copied contents on the shelf. The same contents copied again move to the front instead of appearing twice.
+    /// Text is written at once; false means it was not taken. An image follows in the background, as screenshots do.
+    @discardableResult
+    func add(_ clip: ScreenshotShelfClip) -> Bool {
+        guard acceptingWrites, !draining else { return false }
+        let id = UUID(), date = Date()
+        let text: String
+        switch clip.content {
+        case .image(let image):
+            guard canEnqueue, accepts(width: image.raster.width, height: image.raster.height, size: image.size) else { return false }
+            pending.append(Write(id: id, date: date, source: .raster(image), savedFile: nil, clip: clip))
+            startNextWrite()
+            return true
+        case .text(let content): text = content
+        case .link(let address, _): text = address
+        }
+        if let free = freeBytes(directory), free < limits.minimumFreeBytes { forgetRemovals() }
+        guard freeBytes(directory).map({ $0 >= limits.minimumFreeBytes }) ?? true else { return false }
+        let files = FileManager.default
+        let stage = directory.appending(path: ".pending-\(id.uuidString)", directoryHint: .isDirectory)
+        defer { try? files.removeItem(at: stage) }
+        do {
+            try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            let data = Data(text.utf8)
+            let staged = stage.appending(path: Self.stagedName("txt"))
+            try data.write(to: staged)
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.fileSystemPath)
+            let write = Write(id: id, date: date, source: .clip, savedFile: nil, clip: clip)
+            // A size is part of every record; text has none of its own.
+            try publish(write, size: CGSize(width: 1, height: 1), imageBytes: data.count, stage: stage,
+                        kind: { if case .link = clip.content { .link } else { .text } }())
+            return entries.contains { $0.id == id }
+        } catch {
+            return false
+        }
+    }
+
+    /// The whole text of a text or link entry.
+    func text(for id: UUID) -> String? {
+        guard let entry = entries.first(where: { $0.id == id }), entry.isText else { return nil }
+        return try? String(contentsOf: entry.file, encoding: .utf8)
+    }
+
+    // MARK: Groups
+
+    /// Nil when the name is empty or taken.
+    @discardableResult
+    func addGroup(named name: String) -> ScreenshotShelfGroup? {
+        guard let name = ScreenshotShelfGroup.cleaned(name), !groups.contains(where: { $0.name == name }) else { return nil }
+        let group = ScreenshotShelfGroup(id: UUID(), name: name)
+        return saveGroups(groups + [group]) ? group : nil
+    }
+
+    @discardableResult
+    func renameGroup(_ id: UUID, to name: String) -> Bool {
+        guard let name = ScreenshotShelfGroup.cleaned(name), let index = groups.firstIndex(where: { $0.id == id }),
+              !groups.contains(where: { $0.name == name && $0.id != id }) else { return false }
+        var renamed = groups
+        renamed[index].name = name
+        return saveGroups(renamed)
+    }
+
+    /// Takes entries into a group, or out of the one they are in. Those taken out count against the limits again from the
+    /// next new entry on, so that taking them out never deletes them on the spot. False when any could not be moved.
+    @discardableResult
+    func move(_ ids: [UUID], to group: UUID?) -> Bool {
+        guard group == nil || groups.contains(where: { $0.id == group }) else { return false }
+        var moved = entries
+        var succeeded = true
+        for index in moved.indices where ids.contains(moved[index].id) && moved[index].group != group {
+            if Self.setGroup(group, on: moved[index].file) { moved[index].group = group } else { succeeded = false }
+        }
+        if moved != entries { entries = moved }
+        return succeeded
+    }
+
+    /// Deletes a group; its entries stay on the shelf unless `includingEntries`, which can be undone like any deletion.
+    @discardableResult
+    func deleteGroup(_ id: UUID, includingEntries: Bool) -> Bool {
+        let members = entries.filter { $0.group == id }.map(\.id)
+        let succeeded = includingEntries ? remove(members) == members.count : move(members, to: nil)
+        // An entry still marked with the group would bring it back on the next launch.
+        return succeeded && saveGroups(groups.filter { $0.id != id })
+    }
+
+    private func saveGroups(_ changed: [ScreenshotShelfGroup]) -> Bool {
+        do {
+            let files = FileManager.default
+            try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let url = directory.appending(path: Self.groupsFile)
+            try JSONEncoder().encode(changed).write(to: url, options: .atomic)
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.fileSystemPath)
+            groups = changed
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    nonisolated private static func setGroup(_ group: UUID?, on file: URL) -> Bool {
+        guard case .record(var record) = record(on: file) else { return false }
+        record.group = group
+        guard let data = try? encode(record) else { return false }
+        return (try? setRecord(data, on: file)) != nil
+    }
+
+    /// Entries know their group, so a lost or damaged list of groups costs only the names.
+    private func loadGroups() {
+        let data = try? Data(contentsOf: directory.appending(path: Self.groupsFile))
+        groups = data.flatMap { try? JSONDecoder().decode([ScreenshotShelfGroup].self, from: $0) } ?? []
+        for entry in entries {
+            guard let id = entry.group, !groups.contains(where: { $0.id == id }) else { continue }
+            groups.append(ScreenshotShelfGroup(id: id, name: L10n.text("screenshotShelf.group.unnamed")))
+        }
     }
 
     /// The remembered save, only while a regular file is still at that path.
@@ -307,7 +474,7 @@ final class ScreenshotShelfStore: ObservableObject {
         case .screenshot(let screenshot):
             guard let raster = ScreenshotSaving.cgImage(screenshot) else { return nil }
             image = Image(raster: raster, size: screenshot.size)
-        case .backing, .recording:
+        case .backing, .recording, .clip:
             return nil
         }
         guard accepts(width: image.raster.width, height: image.raster.height, size: image.size) else { return nil }
@@ -341,8 +508,14 @@ final class ScreenshotShelfStore: ObservableObject {
         thumbnailFile(entry.id)
     }
 
+    /// The picture a card shows: the cached thumbnail, nil when it has to be drawn again, or the text on a sheet of paper.
+    func thumbnail(for entry: Entry, paper: ScreenshotShelfPaper.Layout = .card) -> NSImage? {
+        entry.isText ? ScreenshotShelfPaper.image(for: entry, layout: paper) : NSImage(contentsOf: thumbnailFile(entry.id))
+    }
+
     /// Draws a purged thumbnail again from the entry's file, off the main actor; nil when the entry is gone or unreadable.
     func restoreThumbnail(for entry: Entry) async -> URL? {
+        guard !entry.isText else { return nil }
         let destination = thumbnailFile(entry.id)
         if FileManager.default.fileExists(atPath: destination.fileSystemPath) { return destination }
         let source = entry.file, folder = thumbnails
@@ -370,7 +543,7 @@ final class ScreenshotShelfStore: ObservableObject {
     func makeDragExport(for id: UUID, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> ScreenshotShelfDragExport {
         guard let entry = entries.first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
         return try ScreenshotShelfDragExport(source: entry.file, filename: Self.deliveredFilename(for: entry),
-                                            temporaryDirectory: temporaryDirectory)
+                                            text: text(for: id), isLink: entry.kind == .link, temporaryDirectory: temporaryDirectory)
     }
 
     /// Copies for handing over several entries at once, or none if any fails. Names carry the time of delivery, so they are
@@ -385,7 +558,7 @@ final class ScreenshotShelfStore: ObservableObject {
                 let number = String(format: "%0\(String(ids.count).count)d", index + 1)
                 exports.append(try ScreenshotShelfDragExport(
                     source: entry.file, filename: "\(name.deletingPathExtension)_\(number).\(name.pathExtension)",
-                    temporaryDirectory: temporaryDirectory))
+                    text: text(for: id), isLink: entry.kind == .link, temporaryDirectory: temporaryDirectory))
             }
         } catch {
             exports.forEach { $0.cancel() }
@@ -397,7 +570,9 @@ final class ScreenshotShelfStore: ObservableObject {
     /// The name a copied or dragged file carries, matching what the same output would be called elsewhere in Seven.
     static func deliveredFilename(for entry: Entry) -> String {
         switch entry.kind {
-        case .screenshot: ScreenshotSaving.filename(format: .png)
+        case .screenshot, .picture: ScreenshotSaving.filename(format: .png)
+        case .text, .link:
+            (ScreenshotSaving.filename(date: entry.date, format: .png) as NSString).deletingPathExtension + ".txt"
         case .recording(let format, _): ScreenRecordingFormatting.defaultFilename(format: format, date: entry.date)
         }
     }
@@ -405,6 +580,7 @@ final class ScreenshotShelfStore: ObservableObject {
     func pixelDimensions(for id: UUID) -> CGSize? {
         guard let entry = entries.first(where: { $0.id == id }) else { return nil }
         if entry.isRecording { return entry.size }
+        guard entry.isImage else { return nil }
         guard let source = CGImageSourceCreateWithURL(entry.file as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -413,7 +589,7 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     func image(for id: UUID) -> NSImage? {
-        guard let entry = entries.first(where: { $0.id == id }), !entry.isRecording,
+        guard let entry = entries.first(where: { $0.id == id }), entry.isImage,
               let source = CGImageSourceCreateWithURL(entry.file as CFURL, nil),
               let raster = CGImageSourceCreateImageAtIndex(source, 0, [
                 kCGImageSourceShouldCacheImmediately: true
@@ -452,7 +628,10 @@ final class ScreenshotShelfStore: ObservableObject {
         for item in latest {
             do {
                 try FileManager.default.moveItem(at: item.held, to: item.entry.file)
-                restored.append(item.entry)
+                var entry = item.entry
+                // Its group may have been deleted since.
+                if let group = entry.group, !groups.contains(where: { $0.id == group }), Self.setGroup(nil, on: entry.file) { entry.group = nil }
+                restored.append(entry)
             } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
                 try? FileManager.default.removeItem(at: thumbnailFile(item.entry.id))
             } catch { left.append(item) }
@@ -489,21 +668,37 @@ final class ScreenshotShelfStore: ObservableObject {
         return result == .removed
     }
 
+    /// Removes for good what a view of the shelf holds. Entries in groups stay unless their own group is cleared.
     @discardableResult
-    func clear() -> Bool {
-        invalidatePendingWrites()
+    func clear(_ filter: ScreenshotShelfFilter = .all) -> Bool {
+        if filter == .all { invalidatePendingWrites() }
         // Clearing asks first and is final, for what was deleted before it too.
-        forgetRemovals()
+        forgetRemovals(where: filter.clears)
         var succeeded = true
-        for entry in entries {
+        for entry in entries where filter.clears(entry) {
             if !delete(entry.id) { succeeded = false }
         }
-        // Entry files skipped as unreadable at launch would otherwise return on a later launch. Only names the shelf gave are touched.
+        return filter == .all ? removeUnreadableEntries() && succeeded : succeeded
+    }
+
+    /// Entry files skipped as unreadable at launch would otherwise return on a later launch. Only names the shelf gave are
+    /// touched, and nothing that is, or could be, in a group.
+    private func removeUnreadableEntries() -> Bool {
+        let listed = Set(entries.map { $0.file.lastPathComponent })
+        var succeeded = true
         switch Self.list(directory) {
         case .items(let items):
-            for item in items {
+            for item in items where !listed.contains(item.lastPathComponent) {
                 switch Self.entryFile(item) {
-                case .yes: if discard(item) != .removed { succeeded = false }
+                case .yes:
+                    if !groups.isEmpty {
+                        switch Self.record(on: item) {
+                        case .record(let record) where record.group != nil: continue
+                        case .unreadable: succeeded = false; continue
+                        case .record, .invalid: break
+                        }
+                    }
+                    if discard(item) != .removed { succeeded = false }
                 case .no: break
                 case .unknown: succeeded = false
                 }
@@ -572,7 +767,7 @@ final class ScreenshotShelfStore: ObservableObject {
                 }
                 guard !Task.isCancelled, revision == self.revision, acceptingWrites,
                       imageBytes > 0, imageBytes <= byteLimit else { return }
-                try publish(write, size: size, imageBytes: imageBytes, stage: stage)
+                try publish(write, size: size, imageBytes: imageBytes, stage: stage, kind: write.clip == nil ? .screenshot : .picture)
             } catch {
                 // Archiving does not change the outcome of the user's copy, save, or pin.
             }
@@ -606,17 +801,36 @@ final class ScreenshotShelfStore: ObservableObject {
     private func publish(_ write: Write, size: CGSize, imageBytes: Int, stage: URL, kind: Kind = .screenshot) throws {
         let savedPath = Self.savedPath(write.savedFile)
         var record = Record(date: write.date, size: size, savedPath: savedPath)
+        var excerpt: String?
         let pathExtension: String
         switch kind {
         case .screenshot:
             pathExtension = "png"
+        case .picture:
+            pathExtension = "png"
+            record.content = "image"
+        case .text, .link:
+            pathExtension = "txt"
+            record.content = kind == .link ? "link" : "text"
+            switch write.clip?.content {
+            case .text(let text): excerpt = Self.excerpt(of: Data(text.utf8.prefix(Self.excerptBytes)))
+            case .link(let address, let title):
+                excerpt = address
+                record.title = title.map { Self.excerpt(of: Data($0.utf8.prefix(Self.titleBytes))) }
+            case .image, nil: break
+            }
         case .recording(let format, let seconds):
             pathExtension = format.fileExtension
             record.format = format.rawValue
             record.seconds = seconds
         }
+        // The same contents copied before leave their place, and pass on their group.
+        let earlier = write.clip.flatMap { clip in entries.first { $0.isFromClipboard && $0.digest == clip.digest } }
+        record.source = write.clip?.source.map { Self.excerpt(of: Data($0.utf8.prefix(Self.sourceBytes))) }
+        record.digest = write.clip?.digest
+        record.group = earlier?.group
         let metadata = try Self.encode(record)
-        if kind == .screenshot { guard imageBytes + metadata.count <= limits.entryBytes else { return } }
+        if pathExtension == "png" { guard imageBytes + metadata.count <= limits.entryBytes else { return } }
         let staged = stage.appending(path: Self.stagedName(pathExtension))
         try Self.setRecord(metadata, on: staged)
         let destination = directory.appending(path: Self.fileName(date: write.date, id: write.id, extension: pathExtension))
@@ -624,23 +838,47 @@ final class ScreenshotShelfStore: ObservableObject {
         // After the entry exists, so a failed rename leaves no thumbnail behind in the cache.
         moveThumbnail(stage.appending(path: "Thumbnail.png"), for: write.id)
         let bytes = Int64((try? Self.fileSize(destination)) ?? imageBytes)
-        entries.insert(Entry(id: write.id, date: write.date, size: size,
-                             savedFile: savedPath.map { URL(filePath: $0) }, file: destination, kind: kind, bytes: bytes), at: 0)
+        let entry = Entry(id: write.id, date: write.date, size: size, savedFile: savedPath.map { URL(filePath: $0) }, file: destination,
+                          kind: kind, bytes: bytes, excerpt: excerpt, title: record.title, source: record.source, digest: record.digest,
+                          group: record.group)
+        var kept = entries
+        if let earlier, discard(earlier.file) != .failed {
+            try? FileManager.default.removeItem(at: thumbnailFile(earlier.id))
+            kept.removeAll { $0.id == earlier.id }
+        }
+        entries = [entry] + kept
         trim()
         // Eviction that could not remove older entries removes the new one, so the limits still hold.
-        if kind == .screenshot ? screenshotCount > limits.count : recordingBytes > limits.recordingBytes { _ = delete(write.id) }
+        let isOverLimit = entry.isRecording ? recordingBytes > limits.recordingBytes
+            : entry.isFromClipboard ? clipboardCount > limits.clipboardCount : screenshotCount > limits.count
+        if entry.group == nil, isOverLimit { _ = delete(write.id) }
+    }
+
+    /// Text cut at a byte count may end inside a character, which is left out.
+    nonisolated private static func excerpt(of data: Data) -> String {
+        for length in stride(from: data.count, through: max(0, data.count - 3), by: -1) {
+            if let text = String(data: data.prefix(length), encoding: .utf8) { return text }
+        }
+        return ""
     }
 
     nonisolated private static func stagedName(_ pathExtension: String) -> String {
-        pathExtension == "png" ? "Image.png" : "Recording.\(pathExtension)"
+        switch pathExtension {
+        case "png": "Image.png"
+        case "txt": "Text.txt"
+        default: "Recording.\(pathExtension)"
+        }
     }
 
     private func trim() {
-        while screenshotCount > limits.count, let oldest = entries.last(where: { !$0.isRecording }) {
-            _ = delete(oldest.id)
-            if entries.contains(where: { $0.id == oldest.id }) { break }
-        }
-        while recordingBytes > limits.recordingBytes, let oldest = entries.last(where: \.isRecording) {
+        evict(while: { screenshotCount > limits.count }, Self.isLimitedScreenshot)
+        evict(while: { clipboardCount > limits.clipboardCount }, Self.isLimitedClip)
+        evict(while: { recordingBytes > limits.recordingBytes }, Self.isLimitedRecording)
+    }
+
+    /// Removes the oldest matching entries until the limit holds, or one refuses to go.
+    private func evict(while isOverLimit: () -> Bool, _ matches: (Entry) -> Bool) {
+        while isOverLimit(), let oldest = entries.last(where: matches) {
             _ = delete(oldest.id)
             if entries.contains(where: { $0.id == oldest.id }) { break }
         }
@@ -674,9 +912,9 @@ final class ScreenshotShelfStore: ObservableObject {
         "\(date.formatted(fileDateFormat))-\(id.uuidString).\(pathExtension)"
     }
 
-    nonisolated private static let entryExtensions: Set<String> = ["png", "mp4", "gif"]
+    nonisolated private static let entryExtensions: Set<String> = ["png", "mp4", "gif", "txt"]
 
-    /// The identifier in an entry's file name, which ends with `-<UUID>.png`, `.mp4` or `.gif`.
+    /// The identifier in an entry's file name, which ends with `-<UUID>` and one of the extensions above.
     nonisolated private static func entryID(fileName name: String) -> UUID? {
         guard !name.hasPrefix("."), let dot = name.lastIndex(of: "."),
               entryExtensions.contains(String(name[name.index(after: dot)...])) else { return nil }
@@ -746,16 +984,25 @@ final class ScreenshotShelfStore: ObservableObject {
             guard let bytes = try? Self.fileSize(item), case let read = Self.record(on: item), read != .unreadable else { return nil }
             guard bytes > 0, case .record(let record) = read, record.size.width > 0, record.size.height > 0,
                   let kind = Self.kind(of: record, pathExtension: item.pathExtension),
-                  kind != .screenshot || bytes < limits.entryBytes else {
+                  item.pathExtension != "png" || bytes < limits.entryBytes else {
                 _ = discard(item)
                 return nil
             }
+            let excerpt = item.pathExtension == "txt" ? Self.readExcerpt(item) : nil
             return Entry(id: id, date: record.date, size: record.size,
                          savedFile: Self.savedPath(record.savedPath.map { URL(filePath: $0) }).map { URL(filePath: $0) },
-                         file: directory.appending(path: name), kind: kind, bytes: Int64(bytes))
+                         file: directory.appending(path: name), kind: kind, bytes: Int64(bytes), excerpt: excerpt,
+                         title: record.title, source: record.source, digest: record.digest, group: record.group)
         }.sorted(by: Self.isNewer)
+        loadGroups()
         trim()
         removeOrphanedThumbnails()
+    }
+
+    nonisolated private static func readExcerpt(_ file: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: excerptBytes)).map(excerpt(of:))
     }
 
     /// Thumbnails of entries that are gone, and drawings an interrupted launch left half done.
@@ -798,6 +1045,14 @@ final class ScreenshotShelfStore: ObservableObject {
 
     /// A file's kind must agree with its extension, so a renamed or mislabeled file is not offered as the other kind.
     nonisolated private static func kind(of record: Record, pathExtension: String) -> Kind? {
+        if let content = record.content {
+            return switch (content, pathExtension) {
+            case ("text", "txt"): .text
+            case ("link", "txt"): .link
+            case ("image", "png"): .picture
+            default: nil
+            }
+        }
         guard let raw = record.format else { return pathExtension == "png" ? .screenshot : nil }
         guard let format = ScreenRecordingExportFormat(rawValue: raw), format.fileExtension == pathExtension,
               let seconds = record.seconds, seconds.isFinite, seconds >= 0 else { return nil }

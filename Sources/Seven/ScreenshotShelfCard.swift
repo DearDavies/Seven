@@ -6,8 +6,7 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ScreenshotShelfCard")
     var tile: ScreenshotShelfTile? { view as? ScreenshotShelfTile }
     private var url: URL?
-    private var mediaTag: String?
-    private var duration: String?
+    private var entry: ScreenshotShelfStore.Entry?
 
     /// The format alone, such as "MP4"; the format name reads the same in every language. Screenshots carry no tag.
     static func mediaTag(for kind: ScreenshotShelfStore.Kind) -> String? {
@@ -37,30 +36,48 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
 
     func configure(url: URL, entry: ScreenshotShelfStore.Entry, copied: Bool, selectionOrder: Int?) {
         self.url = url
-        mediaTag = Self.mediaTag(for: entry.kind)
-        duration = Self.duration(for: entry.kind)
+        self.entry = entry
         tile?.refreshLanguage()
-        tile?.mediaTagText = mediaTag
-        tile?.offersImageActions = !entry.isRecording
-        showDimensions(nil, date: entry.date)
-        tile?.setAccessibilityHelp(L10n.text(entry.isRecording ? "screenshotShelf.recordingCopyHint" : "screenshotShelf.copyHint"))
+        tile?.mediaTagText = Self.mediaTag(for: entry.kind)
+        tile?.offersImageActions = entry.isImage
+        showDimensions(nil)
+        tile?.setAccessibilityHelp(Self.hint(for: entry))
         tile?.showCopied(copied)
         tile?.selectionOrder = selectionOrder
         updateFocus()
     }
 
-    func showDimensions(_ size: CGSize?, date: Date) {
-        let caption = Self.caption(mediaTag: mediaTag, duration: duration, pixels: size, date: date)
+    func showDimensions(_ size: CGSize?) {
+        guard let entry else { return }
+        let caption = Self.caption(for: entry, pixels: size)
         tile?.setAccessibilityLabel(caption.spoken)
-        tile?.setCaption(time: caption.age, size: caption.size)
+        tile?.setCaption(time: caption.age, size: caption.detail)
     }
 
-    /// What a card says about its entry: everything for VoiceOver, and its age and size or length for the eye.
-    static func caption(mediaTag: String?, duration: String?, pixels: CGSize?, date: Date) -> (spoken: String, age: String, size: String?) {
-        let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
+    static func hint(for entry: ScreenshotShelfStore.Entry) -> String {
+        L10n.text(entry.isRecording ? "screenshotShelf.recordingCopyHint" : entry.isText ? "screenshotShelf.textCopyHint" : "screenshotShelf.copyHint")
+    }
+
+    static func age(of date: Date) -> String {
+        date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
+    }
+
+    /// VoiceOver reads this much of a text.
+    private static let spokenLength = 200
+
+    /// What a card says about its entry: everything for VoiceOver, and for the eye its age and its size, its length, or the
+    /// app a text came from.
+    static func caption(for entry: ScreenshotShelfStore.Entry, pixels: CGSize?) -> (spoken: String, age: String, detail: String?) {
+        let time = entry.date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
         let pixels = pixels.map { "\(Int($0.width))×\(Int($0.height))" }
-        let spoken = [mediaTag, duration, time, pixels].compactMap { $0 }.joined(separator: ", ")
-        let age = date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
+        let age = age(of: entry.date)
+        if entry.isText {
+            let excerpt = entry.excerpt.map { String($0.prefix(spokenLength)) }
+            let kind = L10n.text(entry.kind == .link ? "screenshotShelf.link" : "screenshotShelf.filter.text")
+            return ([kind, entry.title, excerpt, entry.source, time].compactMap { $0 }.joined(separator: ", "), age, entry.source)
+        }
+        let duration = duration(for: entry.kind)
+        let spoken = [mediaTag(for: entry.kind), duration, entry.source, time, pixels].compactMap { $0 }.joined(separator: ", ")
         return (spoken, age, duration ?? pixels)
     }
 
