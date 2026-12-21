@@ -440,6 +440,14 @@ enum Design {
             // Pegs keep their metal in every theme, as real ones would.
             static let pegSize = CGSize(width: 9, height: 25)
             static let pegRadius: CGFloat = 3.5
+            /// Room around the peg for its shadow and its parted jaws.
+            static let pegBleed: CGFloat = 8
+            static let pegOpenAngle: CGFloat = 9
+            /// Easier to hit than the peg is wide, but at most a third of a narrow card.
+            static let pegGrabWidth: CGFloat = 20
+            /// How long an opened peg stays on the line after its card dropped, and then takes to fade.
+            static let pegLinger: TimeInterval = 0.3
+            static let pegFade: TimeInterval = 0.25
             /// How much of the peg shows above the line.
             static let pegRise: CGFloat = 9
             static let pegSlot = CGRect(x: 2, y: 8, width: 5, height: 1.5)

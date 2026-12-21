@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// One entry pegged to the clothesline. The view's frame is the card itself; the peg and the shadow draw outside it, and
+/// One entry pegged to the clothesline. The view's frame is the card itself; the peg and the shadow lie outside it, and
 /// swinging only turns the layers.
 @MainActor
 final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
@@ -15,6 +15,8 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     /// How far the pointer has pulled the card, y down; nil once it lets go.
     var onPull: (CGVector?) -> Void = { _ in }
     var onTear: (NSEvent) -> Void = { _ in }
+    /// The peg itself was clicked, which lets the card drop.
+    var onUnclip: () -> Void = {}
     /// Pull needed before the card comes off the line.
     var tearDistance = Token.tearDistance
     private(set) var pulled = CGVector.zero
@@ -22,6 +24,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     private let canvas: ScreenshotClotheslineCanvas
     /// Behind a screenshot; nil for recordings, and with Reduce Transparency, where the card is a solid colour.
     private let glass: ScreenshotClotheslineGlass?
+    private let clip = ScreenshotClotheslineClip()
     private let badge = ScreenshotShelfBadge()
     private let mediaTag = ScreenshotShelfMediaTag()
     private let check = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.checkSize / 2)
@@ -29,7 +32,9 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     private var palette = ThemePalette.system
     private var mouseDownPoint: CGPoint?
     private var isPulling = false
+    private var pressedClip = false
 
+    var clipHovered = false { didSet { if clipHovered != oldValue { clip.setOpen(clipHovered, animated: true) } } }
     var hovered = false { didSet { if hovered != oldValue { refreshState() } } }
     var hasKeyboardFocus = false { didSet { if hasKeyboardFocus != oldValue { refreshState() } } }
     /// Position in the multi-selection, starting at 1; nil when the card is not selected.
@@ -73,7 +78,8 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         checkmark.frame = CGRect(x: (shelf.checkSize - glyph) / 2, y: (shelf.checkSize - glyph) / 2, width: glyph, height: glyph)
         check.addSubview(checkmark)
         if let glass { addSubview(glass) }
-        for view in [canvas, mediaTag, badge, check] { addSubview(view) }
+        clip.hang(over: bounds.midX, y: 0)
+        for view in [canvas, clip, mediaTag, badge, check] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityHelp(L10n.text(entry.isRecording ? "screenshotShelf.recordingCopyHint" : "screenshotShelf.copyHint"))
@@ -92,6 +98,15 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
     var grabFrame: CGRect {
         frame.insetBy(dx: min(0, (frame.width - Token.minimumGrab) / 2), dy: min(0, (frame.height - Token.minimumGrab) / 2))
     }
+
+    /// What counts as the peg, in the line's coordinates: a little wider than it looks, and no lower than its jaws.
+    var clipFrame: CGRect {
+        let width = min(Token.pegGrabWidth, max(Token.pegSize.width, grabFrame.width / 3))
+        return CGRect(x: frame.midX - width / 2, y: frame.minY - Token.cardOffset - Token.pegRise, width: width, height: Token.pegSize.height)
+    }
+
+    /// Leaves the peg on the line; the card alone goes on.
+    func loseClip() { clip.isHidden = true }
 
     /// Turns the whole card around the spot where its peg grips the line, shifts it by `offset`, and brings it closer by
     /// `lift` from 0 to 1.
@@ -145,7 +160,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         badge.isHidden = selectionOrder == nil && !selectionActive
         canvas.isLifted = hovered || hasKeyboardFocus
         canvas.highlight = selectionOrder != nil ? palette.accent : hasKeyboardFocus ? palette.focusStroke : nil
-        canvas.pegTint = selectionOrder != nil || isCopied ? palette.accent : nil
+        clip.tint = selectionOrder != nil || isCopied ? palette.accent : nil
     }
 
     // MARK: Mouse
@@ -157,6 +172,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
 
     override func mouseDown(with event: NSEvent) {
         mouseDownPoint = event.locationInWindow
+        pressedClip = isOnClip(event.locationInWindow) && !isOnBadge(event.locationInWindow)
         isPulling = false
         pulled = .zero
     }
@@ -187,12 +203,24 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
             onPull(nil)
             return
         }
-        let slop = Design.ScreenshotShelf.badgeHitSlop
-        if !badge.isHidden, badge.frame.insetBy(dx: -slop, dy: -slop).contains(convert(start, from: nil)) {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if isOnBadge(start) {
             onToggleSelection()
+        } else if pressedClip, modifiers.isEmpty {
+            // Moving off the peg before letting go calls it off, as with a button.
+            if isOnClip(event.locationInWindow) { onUnclip() }
         } else {
-            onClick(event.modifierFlags.intersection([.command, .shift, .option, .control]))
+            onClick(modifiers)
         }
+    }
+
+    private func isOnBadge(_ point: CGPoint) -> Bool {
+        let slop = Design.ScreenshotShelf.badgeHitSlop
+        return !badge.isHidden && badge.frame.insetBy(dx: -slop, dy: -slop).contains(convert(point, from: nil))
+    }
+
+    private func isOnClip(_ point: CGPoint) -> Bool {
+        clipFrame.offsetBy(dx: -frame.minX, dy: -frame.minY).contains(convert(point, from: nil))
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -223,7 +251,7 @@ private final class ScreenshotClotheslineGlass: NSHostingView<ScreenshotClothesl
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// Draws the card, the picture and the peg. Redrawn only when its look changes, never while it swings.
+/// Draws the card and the picture. Redrawn only when its look changes, never while it swings.
 @MainActor
 private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
@@ -234,8 +262,6 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     var image: NSImage? { didSet { needsDisplay = true } }
     var highlight: NSColor? { didSet { if highlight != oldValue { needsDisplay = true } } }
     var isLifted = false { didSet { if isLifted != oldValue { needsDisplay = true } } }
-    /// Replaces the metal while the card is selected or was just copied.
-    var pegTint: NSColor? { didSet { if pegTint != oldValue { needsDisplay = true } } }
     var isHeld = false { didSet { if isHeld != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
@@ -265,7 +291,6 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
         drawCard(card, in: context)
         if isHeld { context.endTransparencyLayer() }
         context.restoreGState()
-        drawPeg(above: card, in: context)
     }
 
     private func drawCard(_ card: CGRect, in context: CGContext) {
@@ -343,26 +368,5 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
                 NSBezierPath(roundedRect: rect, xRadius: 1, yRadius: 1).fill()
             }
         }
-    }
-
-    private func drawPeg(above card: CGRect, in context: CGContext) {
-        let size = Token.pegSize
-        let peg = CGRect(x: card.midX - size.width / 2, y: card.minY - Token.cardOffset - Token.pegRise, width: size.width, height: size.height)
-        let path = NSBezierPath(roundedRect: peg, xRadius: Token.pegRadius, yRadius: Token.pegRadius)
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: -Token.lineShadowOffset), blur: Design.Space.xs,
-                          color: Token.shadowColor.cgColor)
-        (pegTint ?? Token.pegColors[2]).setFill()
-        path.fill()
-        context.restoreGState()
-        if pegTint == nil {
-            NSGradient(colors: Token.pegColors, atLocations: Token.pegColorStops, colorSpace: .sRGB)?.draw(in: path, angle: 0)
-        }
-        let edge = NSBezierPath(roundedRect: peg.insetBy(dx: 0.25, dy: 0.25), xRadius: Token.pegRadius, yRadius: Token.pegRadius)
-        edge.lineWidth = Design.ScreenshotShelf.hairline
-        Token.pegEdgeColor.setStroke()
-        edge.stroke()
-        Token.pegSlotColor.setFill()
-        NSBezierPath(rect: Token.pegSlot.offsetBy(dx: peg.minX, dy: peg.minY)).fill()
     }
 }

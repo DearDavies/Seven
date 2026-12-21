@@ -26,6 +26,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     private(set) var pegs: [UUID: ScreenshotClotheslinePeg] = [:]
     private var entries: [ScreenshotShelfStore.Entry] = []
     private var falling: [(peg: ScreenshotClotheslinePeg, start: CFTimeInterval, frame: CGRect, angle: CGFloat, turn: CGFloat)] = []
+    /// Pegs whose card was let go, still on the line for a moment.
+    private var emptyClips: [(clip: ScreenshotClotheslineClip, start: CFTimeInterval)] = []
+    private var unclippingID: UUID?
     private let line = ScreenshotClotheslineRope()
     /// Holds the cards, faded at both ends of the line.
     private let rail = ScreenshotClotheslineRail()
@@ -198,6 +201,12 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         if !animates { peg.tearDistance = Design.ScreenshotShelf.dragThreshold }
         peg.onClick = { [weak self] modifiers in self?.onClick(id, modifiers) }
         peg.onToggleSelection = { [weak self] in self?.onClick(id, .command) }
+        peg.onUnclip = { [weak self] in
+            guard let self else { return }
+            unclippingID = id
+            onAction(.delete, id)
+            unclippingID = nil
+        }
         peg.onPull = { [weak self] offset in
             guard let self else { return }
             motion.pull = offset.map { (id, $0) }
@@ -228,12 +237,24 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         for (index, peg) in leaving.enumerated() {
             guard let model = motion.pegs.first(where: { $0.id == peg.entry.id }) else { peg.removeFromSuperview(); continue }
             peg.hovered = false
+            if peg.entry.id == unclippingID { leaveClip(of: peg, at: now) }
+            peg.clipHovered = false
             peg.selectionOrder = nil
             peg.selectionActive = false
             peg.setAccessibilityElement(false)
             let wait = min(Double(index) * Token.fallStagger, Token.fallStaggerLimit)
             falling.append((peg, now + wait, peg.frame, model.rotation, model.lean < 0 ? -1 : 1))
         }
+    }
+
+    private func leaveClip(of peg: ScreenshotClotheslinePeg, at now: CFTimeInterval) {
+        peg.loseClip()
+        let clip = ScreenshotClotheslineClip()
+        clip.hang(over: peg.frame.midX, y: peg.frame.minY)
+        clip.setOpen(true, animated: false)
+        rail.addSubview(clip)
+        ThemeManager.shared.register(clip)
+        emptyClips.append((clip, now + Token.pegLinger))
     }
 
     /// How long until every card taken off `count` at once has fallen.
@@ -249,6 +270,12 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
             let eased = CGFloat(progress * progress * progress)
             item.peg.swing(by: item.angle + item.turn * Token.fallAngle * eased, offset: CGVector(dx: 0, dy: Token.fallDistance * eased))
             item.peg.alphaValue = 1 - eased
+            return false
+        }
+        emptyClips.removeAll { item in
+            let progress = (now - item.start) / Token.pegFade
+            guard progress < 1 else { item.clip.removeFromSuperview(); return true }
+            item.clip.alphaValue = 1 - max(0, progress)
             return false
         }
     }
@@ -275,7 +302,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         lastFrame = now
         place()
         advanceFalling(at: now)
-        if !moving, falling.isEmpty { stopFrames() }
+        if !moving, falling.isEmpty, emptyClips.isEmpty { stopFrames() }
     }
 
     private func stopFrames() {
@@ -290,6 +317,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         stopFrames()
         falling.forEach { $0.peg.removeFromSuperview() }
         falling = []
+        emptyClips.forEach { $0.clip.removeFromSuperview() }
+        emptyClips = []
         pegs.values.forEach { $0.removeFromSuperview() }
         pegs = [:]
         entries = []
@@ -370,15 +399,23 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     /// The card under `point`; the one in focus wins where cards overlap.
     func entryID(at point: CGPoint) -> UUID? {
-        guard !tagView.frame.contains(point), !motion.reservesTagZone || point.x < bounds.width - Token.tagZone + Token.trailingFade
+        guard !tagView.frame.contains(point), !isOnEmptyClip(point), !motion.reservesTagZone || point.x < bounds.width - Token.tagZone + Token.trailingFade
         else { return nil }
-        if let hoveredID, pegs[hoveredID]?.grabFrame.contains(point) == true { return hoveredID }
-        return motion.pegs.last { pegs[$0.id]?.grabFrame.contains(point) == true }?.id
+        if let hoveredID, takes(point, hoveredID) { return hoveredID }
+        return motion.pegs.last { takes(point, $0.id) }?.id
+    }
+
+    /// A second click right after a card dropped must neither drop the next one nor count as outside the shelf.
+    private func isOnEmptyClip(_ point: CGPoint) -> Bool { emptyClips.contains { $0.clip.frame.contains(point) } }
+
+    private func takes(_ point: CGPoint, _ id: UUID) -> Bool {
+        guard let peg = pegs[id] else { return false }
+        return peg.grabFrame.contains(point) || peg.clipFrame.contains(point)
     }
 
     /// Whether the shelf wants the pointer at `point`. Everywhere else belongs to the app behind.
     func isInteractive(at point: CGPoint) -> Bool {
-        tagView.frame.contains(point) || entryID(at: point) != nil
+        tagView.frame.contains(point) || isOnEmptyClip(point) || entryID(at: point) != nil
     }
 
     /// A press or a scroll in progress keeps the pointer even while it passes over a gap.
@@ -392,7 +429,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         if tagView.frame.contains(local) { return super.hitTest(point) }
-        return entryID(at: local).flatMap { pegs[$0] } ?? (bounds.contains(local) && holdsPointer ? self : nil)
+        return entryID(at: local).flatMap { pegs[$0] } ?? (bounds.contains(local) && (holdsPointer || isOnEmptyClip(local)) ? self : nil)
     }
 
     /// Follows the pointer; nil means it left the shelf.
@@ -400,11 +437,15 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         guard heldIDs.isEmpty, !motion.isScrolling, !isTagPressed, !pegs.values.contains(where: \.isPressed) else { return }
         guard let point else { setHovered(nil); return }
         setHovered(entryID(at: point))
+        if let hoveredID, let peg = pegs[hoveredID] { peg.clipHovered = peg.clipFrame.contains(point) }
     }
 
     private func setHovered(_ id: UUID?) {
         guard hoveredID != id else { return }
-        if let hoveredID { pegs[hoveredID]?.hovered = false }
+        if let hoveredID, let peg = pegs[hoveredID] {
+            peg.hovered = false
+            peg.clipHovered = false
+        }
         hoveredID = id
         if let id, let peg = pegs[id] {
             peg.hovered = true

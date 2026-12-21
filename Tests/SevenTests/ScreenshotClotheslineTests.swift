@@ -290,6 +290,33 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertFalse(panel.isPresented, "Once there, leaving closes it as usual.")
     }
 
+    func testClickingThePegDropsItsCardAndOnlyAClickThatStaysOnItDoes() async throws {
+        let store = try await makeStore(count: 3)
+        var copies = 0
+        let panel = makePanel(store: store, copy: { _ in copies += 1; return true })
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        let ids = store.entries.map(\.id)
+        let first = try peg(0, in: line)
+        XCTAssertLessThan(first.clipFrame.width, first.frame.width / 4)
+        let onPeg = CGPoint(x: first.clipFrame.midX, y: first.frame.minY - 2)
+        XCTAssertEqual(line.entryID(at: onPeg), ids[0], "The peg above the card belongs to it.")
+        func inWindow(_ point: CGPoint) -> CGPoint { line.convert(point, to: nil) }
+
+        first.mouseDown(with: try mouse(.leftMouseDown, at: inWindow(onPeg)))
+        first.mouseUp(with: try mouse(.leftMouseUp, at: inWindow(CGPoint(x: onPeg.x + 40, y: onPeg.y + 40))))
+        XCTAssertEqual(store.entries.count, 3)
+        XCTAssertEqual(copies, 0, "Moving off the peg calls the click off altogether.")
+
+        first.mouseDown(with: try mouse(.leftMouseDown, at: inWindow(onPeg)))
+        first.mouseUp(with: try mouse(.leftMouseUp, at: inWindow(onPeg)))
+        XCTAssertEqual(store.entries.map(\.id), Array(ids[1...]))
+        try press(6, on: panel, characters: "z", modifiers: .command)
+        XCTAssertEqual(store.entries.map(\.id), ids)
+        XCTAssertEqual(line.motion.pegs.map(\.id), ids)
+        XCTAssertEqual(copies, 0)
+    }
+
     // MARK: Shared actions
 
     func testCommandCCopiesTheSelectionInPickedOrder() async throws {
