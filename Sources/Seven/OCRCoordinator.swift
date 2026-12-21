@@ -37,7 +37,7 @@ enum OCRFailure:LocalizedError,Equatable {
     private(set) var task:Task<Void,Never>?
     init(recognizer:TextRecognizing? = nil,copyText:((String)->Bool)? = nil) {
         self.recognizer=recognizer ?? OCRPreferredTextRecognizer()
-        self.copyText=copyText ?? {text in NSPasteboard.general.clearContents();return NSPasteboard.general.setString(text,forType:.string)}
+        self.copyText=copyText ?? {text in NSPasteboard.general.clearForOwnWrite();return NSPasteboard.general.setString(text,forType:.string)}
     }
     func start(image:NSImage,mode:OCRMode,completed:@escaping(RecognizedOCRText?)->Void,failed:@escaping(OCRFailure)->Void) {
         cancel()

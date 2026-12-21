@@ -50,7 +50,7 @@ enum ScreenshotShelfExportAction {
     private let pasteboard: NSPasteboard
     private let clipboardWriter: (NSImage) -> (copied: Bool, backing: ScreenshotClipboardBacking?)
     var translatedTextWriter: (String) -> Void = { text in
-        NSPasteboard.general.clearContents()
+        NSPasteboard.general.clearForOwnWrite()
         NSPasteboard.general.setString(text, forType: .string)
     }
     private let savePreferences:ScreenshotSavePreferences

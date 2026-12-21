@@ -208,7 +208,7 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
             let copied = copy(backing, to: pasteboard)
             return (copied, copied ? backing : nil)
         }
-        pasteboard.clearContents()
+        pasteboard.clearForOwnWrite()
         return (pasteboard.writeObjects([image]), nil)
     }
 
@@ -223,7 +223,7 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
         let provider = ScreenshotPasteboard(source)
         let item = NSPasteboardItem()
         guard item.setDataProvider(provider, forTypes: [.png]) else { return false }
-        pasteboard.clearContents()
+        pasteboard.clearForOwnWrite()
         guard pasteboard.writeObjects([item]) else { return false }
         provider.changeCount = pasteboard.changeCount
         owners[pasteboard.name] = provider
@@ -264,7 +264,7 @@ final class ScreenshotClipboardBacking: @unchecked Sendable {
               pasteboard.changeCount == owner.changeCount else { return }
         let item = NSPasteboardItem()
         guard item.setData(data, forType: .png) else { return }
-        pasteboard.clearContents()
+        pasteboard.clearForOwnWrite()
         _ = pasteboard.writeObjects([item])
     }
 

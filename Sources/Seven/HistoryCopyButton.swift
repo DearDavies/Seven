@@ -20,7 +20,7 @@ struct HistoryCopyButton: NSViewRepresentable {
 
     func updateNSView(_ button: AnimatedSymbolButton, context: Context) {
         context.coordinator.copyText = {
-            pasteboard.clearContents()
+            pasteboard.clearForOwnWrite()
             return pasteboard.setString(text, forType: .string)
         }
         button.updateLocalizedLabel(label)

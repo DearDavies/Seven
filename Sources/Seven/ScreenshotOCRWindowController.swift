@@ -131,7 +131,7 @@ import UniformTypeIdentifiers
         let saved = defaults?.string(forKey: OCRRecognitionLanguages.preferenceKey) ?? LanguageCatalog.automatic
         language = self.supportedLanguages.contains(saved) ? saved : LanguageCatalog.automatic
         self.copy = copy ?? { text in
-            NSPasteboard.general.clearContents()
+            NSPasteboard.general.clearForOwnWrite()
             return NSPasteboard.general.setString(text, forType: .string)
         }
         let contentFontSize = contentFontSize ?? ContentFontSize(defaults: defaults)

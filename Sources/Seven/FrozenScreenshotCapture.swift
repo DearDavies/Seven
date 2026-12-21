@@ -459,7 +459,7 @@ final class FrozenSelectionView: ThemedDrawingView {
          fullScreen: @escaping () -> Void, previousArea: @escaping () -> Void,
          toggleWindow: @escaping (FrozenWindowCandidate) -> Void = { _ in }, finishWindows: @escaping () -> Void = {},
          writeColor: @escaping (String) -> Bool = { value in
-             NSPasteboard.general.clearContents()
+             NSPasteboard.general.clearForOwnWrite()
              return NSPasteboard.general.setString(value, forType: .string)
          },
          complete: @escaping (CGRect?, FrozenWindowCandidate?) -> Void) {

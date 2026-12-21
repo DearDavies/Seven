@@ -25,7 +25,7 @@ enum ScreenRecordingDelivery {
     ) throws -> (lease: Int, staged: ScreenRecordingStagedFile) {
         let filename = ScreenRecordingFormatting.defaultFilename(format: artifact.format)
         let staged = try ScreenRecordingTemporaryStore.stageForDelivery(source: artifact.url, filename: filename)
-        pasteboard.clearContents()
+        pasteboard.clearForOwnWrite()
         guard pasteboard.writeObjects([staged.fileURL as NSURL]) else {
             staged.cancel()
             throw ScreenRecordingError.exportFailed

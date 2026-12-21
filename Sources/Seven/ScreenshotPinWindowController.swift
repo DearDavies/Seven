@@ -363,7 +363,7 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
         displayOpacity = 1
         self.analyzer = analyzer ?? SystemOCRImageAnalyzer()
         self.textClipboardWriter = textClipboardWriter ?? { text in
-            NSPasteboard.general.clearContents(); return NSPasteboard.general.setString(text, forType: .string)
+            NSPasteboard.general.clearForOwnWrite(); return NSPasteboard.general.setString(text, forType: .string)
         }
         self.allowsTextSelection = preferences.allowsTextSelection
         super.init(frame: CGRect(origin:.zero,size:image.size)); self.image = image;imageRect=bounds

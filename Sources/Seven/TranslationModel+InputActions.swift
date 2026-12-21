@@ -21,7 +21,7 @@ extension TranslationModel {
     @discardableResult
     func copyResult(_ provider: TranslationProviderID) -> Bool {
         guard let value = serviceResults.first(where: { $0.id == provider })?.text, !value.isEmpty else { return false }
-        NSPasteboard.general.clearContents()
+        NSPasteboard.general.clearForOwnWrite()
         NSPasteboard.general.setString(value, forType: .string)
         status = "结果已复制"
         return true
@@ -146,7 +146,7 @@ extension TranslationModel {
     @discardableResult
     func copyInput() -> Bool {
         guard !input.isEmpty else { return false }
-        NSPasteboard.general.clearContents()
+        NSPasteboard.general.clearForOwnWrite()
         NSPasteboard.general.setString(input, forType: .string)
         status = "识别文字已复制"
         return true

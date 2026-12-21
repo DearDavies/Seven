@@ -21,6 +21,8 @@ enum InputReplacementClipboardProbe {
         try Task.checkCancellation()
         try checkTarget()
         isBusy = true
+        let loan = ClipboardOwnership.Loan(pasteboard)
+        defer { withExtendedLifetime(loan) {} }
         let saved = PasteboardSnapshot.capture(from: pasteboard)
         var ownedCount = pasteboard.changeCount
         defer {
@@ -32,7 +34,7 @@ enum InputReplacementClipboardProbe {
         for _ in 0..<2 {
             try Task.checkCancellation()
             try checkTarget()
-            pasteboard.clearContents()
+            pasteboard.clearForOwnWrite()
             let clearedCount = pasteboard.changeCount
             ownedCount = clearedCount
             try copy()

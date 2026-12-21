@@ -296,7 +296,7 @@ final class InputReplacementTarget: InputReplacementTargeting {
     private func paste(_ text: String) async throws {
         let pasteboard = NSPasteboard.general
         let previous = PasteboardSnapshot.capture(from: pasteboard)
-        pasteboard.clearContents()
+        pasteboard.clearForOwnWrite()
         let clearedCount = pasteboard.changeCount
         guard pasteboard.setString(text, forType: .string) else {
             _ = previous.restore(to: pasteboard, ifUnchangedSince: clearedCount)
