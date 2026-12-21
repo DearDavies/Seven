@@ -393,7 +393,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(clip.isRecording)
         var copiedFiles: [UUID] = [], copiedImages = 0, pinned = 0
         let panel = ScreenshotShelfPanel(store: store, copyImage: { _ in copiedImages += 1; return true },
-                                         copyFile: { copiedFiles.append($0.id); return true },
+                                         copyFiles: { copiedFiles += $0.map(\.id); return true },
                                          pinImage: { _ in pinned += 1 }, didDismiss: {})
         panel.animationsEnabled = false
         defer { panel.dismiss() }
@@ -418,7 +418,7 @@ final class ScreenshotShelfTests: XCTestCase {
         let clip = try XCTUnwrap(store.entries.first)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
-        XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard(clip, from: store, pasteboard: pasteboard))
+        XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard([clip], from: store, pasteboard: pasteboard))
         let urls = try XCTUnwrap(pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL])
         let pasted = try XCTUnwrap(urls.first)
         defer { try? FileManager.default.removeItem(at: pasted.deletingLastPathComponent()) }
@@ -1358,7 +1358,73 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(panel.contextMenu(for: nil).items.first).isEnabled)
     }
 
-    func testModifierClicksBuildAnOrderedSelectionThatOnlyDragsAndDeletes() async throws {
+    func testDeletionsUndoOneAtATimeInTheirOldPlacesAndNotAfterRelaunchOrClearing() async throws {
+        let folder = try directory()
+        let store = ScreenshotShelfStore(directory: folder, limits: .init(count: 4))
+        for width in [20, 30, 40, 50] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        let all = store.entries
+        let content = try all.map { try Data(contentsOf: $0.file) }
+        XCTAssertEqual(store.remove([all[1].id, all[3].id]), 2)
+        XCTAssertEqual(store.remove([all[0].id]), 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: all[1].file.fileSystemPath))
+        XCTAssertEqual(store.undoRemoval(), [all[0].id])
+        XCTAssertEqual(Set(store.undoRemoval()), [all[1].id, all[3].id])
+        XCTAssertEqual(store.entries, all)
+        XCTAssertEqual(try store.entries.map { try Data(contentsOf: $0.file) }, content)
+        XCTAssertTrue(store.undoRemoval().isEmpty)
+
+        // The shelf filled up meanwhile: the undo costs no other entry until something new arrives.
+        XCTAssertEqual(store.remove([all[3].id]), 1)
+        store.enqueue(try image(width: 60))
+        await store.waitForWrites()
+        XCTAssertEqual(store.undoRemoval(), [all[3].id])
+        XCTAssertEqual(store.entries.count, 5)
+        store.enqueue(try image(width: 70))
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.count, 4)
+
+        XCTAssertEqual(store.remove([store.entries[0].id]), 1)
+        store.stopPendingWrites()
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: folder.fileSystemPath).filter { $0.hasPrefix(".deleted-") }.isEmpty,
+                      "Quitting removes what was deleted for good.")
+        let relaunched = ScreenshotShelfStore(directory: folder, limits: .init(count: 4))
+        XCTAssertEqual(relaunched.entries.count, 3)
+        XCTAssertEqual(relaunched.remove([relaunched.entries[0].id]), 1)
+        XCTAssertTrue(relaunched.clear())
+        XCTAssertFalse(relaunched.canUndoRemoval)
+        XCTAssertTrue(relaunched.undoRemoval().isEmpty)
+    }
+
+    func testLowSpaceGivesUpUndoBeforeSkippingAScreenshot() async throws {
+        let folder = try directory()
+        let store = ScreenshotShelfStore(directory: folder, freeBytes: { url in
+            let held = (try? FileManager.default.contentsOfDirectory(atPath: url.fileSystemPath)) ?? []
+            return held.contains { $0.hasPrefix(".deleted-") } ? 0 : .max
+        })
+        store.enqueue(try image())
+        await store.waitForWrites()
+        XCTAssertEqual(store.remove([store.entries[0].id]), 1)
+        store.enqueue(try image(width: 30))
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertFalse(store.canUndoRemoval)
+    }
+
+    func testCopyingSeveralEntriesPutsNumberedFilesOnThePasteboardInOrder() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for width in [20, 30, 40] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        let picked = [store.entries[2], store.entries[0]]
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard(picked, from: store, pasteboard: pasteboard))
+        let urls = try XCTUnwrap(pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL])
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+        XCTAssertEqual(try urls.map { try Data(contentsOf: $0) }, try picked.map { try Data(contentsOf: $0.file) })
+        XCTAssertEqual(urls.map { $0.deletingPathExtension().lastPathComponent.suffix(2) }, ["_1", "_2"],
+                       "Files of one name would replace each other in a folder.")
+    }
+
+    func testModifierClicksBuildAnOrderedSelection() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         for width in [20, 30, 40, 50] { store.enqueue(try image(width: width)); await store.waitForWrites() }
         await store.waitForWrites()

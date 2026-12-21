@@ -80,6 +80,12 @@ final class ScreenshotShelfStore: ObservableObject {
 
     private enum Removal { case removed, staged, failed }
 
+    /// An entry the user deleted, whose file waits under a hidden name in case the deletion is undone.
+    private struct Removed {
+        let entry: Entry
+        let held: URL
+    }
+
     private enum Source {
         case screenshot(NSImage)
         case raster(Image)
@@ -128,6 +134,8 @@ final class ScreenshotShelfStore: ObservableObject {
     private var revision = UUID()
     private var acceptingWrites = true
     private var draining = false
+    /// Deletions that can be undone, latest last; each holds the entries that went together. Lives until the app quits.
+    private var removals: [[Removed]] = []
 
     /// `thumbnails` defaults to a hidden folder beside the catalog, which suits stores outside the app's own data.
     init(
@@ -292,6 +300,7 @@ final class ScreenshotShelfStore: ObservableObject {
     func stopPendingWrites() {
         draining = true
         invalidatePendingWrites()
+        forgetRemovals()
     }
 
     func thumbnailURL(for entry: Entry) -> URL {
@@ -330,6 +339,27 @@ final class ScreenshotShelfStore: ObservableObject {
                                             temporaryDirectory: temporaryDirectory)
     }
 
+    /// Copies for handing over several entries at once, or none if any fails. Names carry the time of delivery, so they are
+    /// numbered: files of one name would replace each other in a folder, and the numbers keep the picked order there.
+    func makeExports(for ids: [UUID], temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> [ScreenshotShelfDragExport] {
+        guard ids.count > 1 else { return try ids.map { try makeDragExport(for: $0, temporaryDirectory: temporaryDirectory) } }
+        var exports: [ScreenshotShelfDragExport] = []
+        do {
+            for (index, id) in ids.enumerated() {
+                guard let entry = entries.first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+                let name = Self.deliveredFilename(for: entry) as NSString
+                let number = String(format: "%0\(String(ids.count).count)d", index + 1)
+                exports.append(try ScreenshotShelfDragExport(
+                    source: entry.file, filename: "\(name.deletingPathExtension)_\(number).\(name.pathExtension)",
+                    temporaryDirectory: temporaryDirectory))
+            }
+        } catch {
+            exports.forEach { $0.cancel() }
+            throw error
+        }
+        return exports
+    }
+
     /// The name a copied or dragged file carries, matching what the same output would be called elsewhere in Seven.
     static func deliveredFilename(for entry: Entry) -> String {
         switch entry.kind {
@@ -357,6 +387,63 @@ final class ScreenshotShelfStore: ObservableObject {
         return NSImage(cgImage: raster, size: entry.size)
     }
 
+    /// Deletes entries the way a user does it: together, and so that `undoRemoval` can bring them back. Returns how many went.
+    func remove(_ ids: [UUID]) -> Int {
+        var held: [Removed] = []
+        var gone = 0
+        for id in ids {
+            guard let index = entries.firstIndex(where: { $0.id == id }) else { continue }
+            let entry = entries[index]
+            let name = entry.file.deletingLastPathComponent().appending(path: Self.heldName())
+            do {
+                try FileManager.default.moveItem(at: entry.file, to: name)
+                held.append(Removed(entry: entry, held: name))
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                try? FileManager.default.removeItem(at: thumbnailFile(id))
+            } catch { continue }
+            entries.remove(at: index)
+            gone += 1
+        }
+        if !held.isEmpty { removals.append(held) }
+        return gone
+    }
+
+    var canUndoRemoval: Bool { !removals.isEmpty }
+
+    /// Puts the latest deletion back where it was and returns its entries. The shelf may then hold more than its limit
+    /// until something new arrives, since an undo must not cost another entry. Files that cannot return stay undoable.
+    func undoRemoval() -> [UUID] {
+        guard let latest = removals.popLast() else { return [] }
+        var restored: [Entry] = [], left: [Removed] = []
+        for item in latest {
+            do {
+                try FileManager.default.moveItem(at: item.held, to: item.entry.file)
+                restored.append(item.entry)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                try? FileManager.default.removeItem(at: thumbnailFile(item.entry.id))
+            } catch { left.append(item) }
+        }
+        if !left.isEmpty { removals.append(left) }
+        if !restored.isEmpty { entries = (entries + restored).sorted(by: Self.isNewer) }
+        return restored.map(\.id)
+    }
+
+    /// Gives up on undoing and frees the space the deleted files take.
+    private func forgetRemovals() {
+        for item in removals.joined() {
+            try? FileManager.default.removeItem(at: item.held)
+            try? FileManager.default.removeItem(at: thumbnailFile(item.entry.id))
+        }
+        removals = []
+    }
+
+    nonisolated private static func isNewer(_ first: Entry, _ second: Entry) -> Bool {
+        first.date == second.date ? first.id.uuidString > second.id.uuidString : first.date > second.date
+    }
+
+    /// Whatever carries this name is removed at launch.
+    nonisolated private static func heldName() -> String { ".deleted-\(UUID().uuidString)" }
+
     @discardableResult
     func delete(_ id: UUID) -> Bool {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return true }
@@ -371,6 +458,8 @@ final class ScreenshotShelfStore: ObservableObject {
     @discardableResult
     func clear() -> Bool {
         invalidatePendingWrites()
+        // Clearing asks first and is final, for what was deleted before it too.
+        forgetRemovals()
         var succeeded = true
         for entry in entries {
             if !delete(entry.id) { succeeded = false }
@@ -417,6 +506,7 @@ final class ScreenshotShelfStore: ObservableObject {
                 return
             }
             // An unknown free space does not block writing; a known low one pauses collection until space returns.
+            if let free = freeBytes(directory), free < minimumFreeBytes { forgetRemovals() }
             guard !Task.isCancelled, freeBytes(directory).map({ $0 >= minimumFreeBytes }) ?? true else { return }
             // Long screenshots stay banded: flattening one would hold the main actor for the whole image.
             let bands = streamedBands(write.source)
@@ -460,8 +550,9 @@ final class ScreenshotShelfStore: ObservableObject {
     private func writeRecording(_ write: Write, _ recording: Recording, stage: URL, revision: UUID) async {
         let files = FileManager.default
         guard !Task.isCancelled, let size = try? Self.fileSize(recording.file), size > 0,
-              Int64(size) <= limits.recordingBytes,
-              let free = freeBytes(directory), free - Int64(size) >= limits.minimumFreeBytes else { return }
+              Int64(size) <= limits.recordingBytes else { return }
+        if let free = freeBytes(directory), free - Int64(size) < limits.minimumFreeBytes { forgetRemovals() }
+        guard let free = freeBytes(directory), free - Int64(size) >= limits.minimumFreeBytes else { return }
         do {
             try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -584,7 +675,7 @@ final class ScreenshotShelfStore: ObservableObject {
     /// Renaming out of the catalog prevents a partially removed entry from reappearing on launch.
     private func discard(_ url: URL) -> Removal {
         let files = FileManager.default
-        let discarded = url.deletingLastPathComponent().appending(path: ".deleted-\(UUID().uuidString)")
+        let discarded = url.deletingLastPathComponent().appending(path: Self.heldName())
         do {
             try files.moveItem(at: url, to: discarded)
         } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
@@ -628,7 +719,7 @@ final class ScreenshotShelfStore: ObservableObject {
             return Entry(id: id, date: record.date, size: record.size,
                          savedFile: Self.savedPath(record.savedPath.map { URL(filePath: $0) }).map { URL(filePath: $0) },
                          file: directory.appending(path: name), kind: kind, bytes: Int64(bytes))
-        }.sorted { $0.date == $1.date ? $0.id.uuidString > $1.id.uuidString : $0.date > $1.date }
+        }.sorted(by: Self.isNewer)
         trim()
         removeOrphanedThumbnails()
     }

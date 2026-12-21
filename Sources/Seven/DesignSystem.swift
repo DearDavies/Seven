@@ -369,6 +369,15 @@ enum Design {
         /// How long a clothesline opened from a side edge waits for the pointer to reach it at the top.
         static let arrivalDelay: Duration = .seconds(2)
 
+        /// The large view of one entry.
+        enum Preview {
+            static let radius = Space.m
+            static let inset = Space.xs
+            /// Room left between the preview, the shelf and the screen's edges.
+            static let margin = Space.xl
+            static let minimumSide: CGFloat = 2
+        }
+
         /// The clothesline style: cards pegged to a line across the top of the screen.
         enum Clothesline {
             // Line

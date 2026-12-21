@@ -292,6 +292,66 @@ final class ScreenshotClotheslineTests: XCTestCase {
 
     // MARK: Shared actions
 
+    func testCommandCCopiesTheSelectionInPickedOrder() async throws {
+        let store = try await makeStore(count: 3)
+        var copied: [[UUID]] = []
+        let panel = ScreenshotShelfPanel(store: store, style: .clothesline, copyFiles: { copied.append($0.map(\.id)); return true },
+                                         pinImage: { _ in }, didDismiss: {})
+        panel.animationsEnabled = false
+        panel.pointerLocation = { .zero }
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let line = try clothesline(in: panel)
+        let ids = store.entries.map(\.id)
+        panel.handleClick(on: ids[2], modifiers: .command)
+        panel.handleClick(on: ids[0], modifiers: .command)
+        try press(8, on: panel, characters: "c", modifiers: .command)
+        XCTAssertEqual(copied, [[ids[2], ids[0]]])
+        XCTAssertEqual(try (0..<3).map { try peg($0, in: line).isCopied }, [true, false, true])
+    }
+
+    func testSpacePreviewsTheFocusedCardAndFollowsArrowsAndDeletion() async throws {
+        let store = try await makeStore(count: 3)
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let ids = store.entries.map(\.id)
+        try press(49, on: panel, characters: " ")
+        XCTAssertEqual(panel.previewedID, ids[0])
+        try press(124, on: panel, characters: "\u{F703}")
+        XCTAssertEqual(panel.previewedID, ids[1])
+        let now = ContinuousClock.now
+        panel.updatePointerDismissal(at: now)
+        try press(51, on: panel, characters: "\u{7F}")
+        XCTAssertEqual(panel.previewedID, ids[2], "The next card takes the place of a deleted one.")
+        try press(53, on: panel, characters: "\u{1B}")
+        XCTAssertNil(panel.previewedID)
+        XCTAssertTrue(panel.isPresented, "Esc closes the preview before the shelf.")
+
+        let line = try clothesline(in: panel)
+        let last = try peg(1, in: line).frame
+        panel.pointerLocation = { panel.convertPoint(toScreen: line.convert(CGPoint(x: last.midX, y: last.midY), to: nil)) }
+        try press(123, on: panel, characters: "\u{F702}")
+        try press(49, on: panel, characters: " ")
+        XCTAssertEqual(panel.previewedID, ids[0], "A resting pointer does not outweigh the arrow keys.")
+        panel.dismiss()
+        XCTAssertNil(panel.previewedID)
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        try press(49, on: panel, characters: " ")
+        XCTAssertEqual(panel.previewedID, ids[2], "The card under the pointer comes first.")
+    }
+
+    func testPreviewFitsBesideTheShelfAndNeverEnlarges() {
+        let visible = CGRect(x: 0, y: 0, width: 1_000, height: 800)
+        let below = ScreenshotShelfGeometry.previewArea(beside: CGRect(x: 0, y: 600, width: 1_000, height: 200), edge: .top, visible: visible)
+        XCTAssertEqual(below, CGRect(x: 0, y: 0, width: 1_000, height: 600))
+        let beside = ScreenshotShelfGeometry.previewArea(beside: CGRect(x: 0, y: 100, width: 200, height: 500), edge: .left, visible: visible)
+        XCTAssertEqual(beside, CGRect(x: 200, y: 0, width: 800, height: 800))
+        let inset = 2 * Design.ScreenshotShelf.Preview.inset
+        XCTAssertEqual(ScreenshotShelfPreview.frame(for: CGSize(width: 100, height: 50), in: below).size, CGSize(width: 100 + inset, height: 50 + inset))
+        XCTAssertTrue(below.contains(ScreenshotShelfPreview.frame(for: CGSize(width: 900, height: 9_000), in: below)))
+    }
+
     func testTheMenuOffersEveryActionOnTheLine() async throws {
         let store = try await makeStore(count: 2)
         var edited = 0

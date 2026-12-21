@@ -35,7 +35,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     private var lastFrame: CFTimeInterval = 0
     private var lastScroll: CFTimeInterval = -.infinity
     private var selection: [UUID] = []
-    private var copiedID: UUID?
+    private var copiedIDs: Set<UUID> = []
     private var focusID: UUID?
     private var hoveredID: UUID?
     private var heldIDs: Set<UUID> = []
@@ -127,13 +127,12 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         pegs.values.forEach(refresh)
     }
 
-    func setCopied(_ id: UUID?) {
-        copiedID = id
+    func setCopied(_ ids: Set<UUID>) {
+        copiedIDs = ids
         pegs.values.forEach(refresh)
-        if let id {
-            motion.nudge(id)
-            wake()
-        }
+        guard !ids.isEmpty else { return }
+        ids.forEach { motion.nudge($0) }
+        wake()
     }
 
     /// Shows the keyboard's card and brings it into view; nil hides the focus ring.
@@ -171,7 +170,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         peg.hasKeyboardFocus = focusID == id
         peg.hovered = hoveredID == id
         peg.isHeld = heldIDs.contains(id)
-        peg.showCopied(copiedID == id)
+        peg.showCopied(copiedIDs.contains(id))
     }
 
     private func describe(_ peg: ScreenshotClotheslinePeg) {
@@ -300,7 +299,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         tagView.cancelPress()
         selection = []
         heldIDs = []
-        copiedID = nil
+        copiedIDs = []
         focusID = nil
         setHovered(nil)
     }

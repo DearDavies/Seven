@@ -29,7 +29,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private let store: ScreenshotShelfStore
     private let copyImage: (NSImage) -> Bool
-    private let copyFile: (ScreenshotShelfStore.Entry) -> Bool
+    private let copyFiles: ([ScreenshotShelfStore.Entry]) -> Bool
     private let pinImage: (NSImage) -> Void
     private let editImage: (NSImage) -> Void
     private let recognizeImage: (NSImage) -> Void
@@ -87,7 +87,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
     private var feedback: Task<Void, Never>?
-    private var copiedID: UUID?
+    private var copiedIDs: Set<UUID> = []
+    private var preview: ScreenshotShelfPreview?
+    /// Where the pointer rested when an arrow key last moved the focus; until it moves, the keyboard's card is meant.
+    private var pointerAtLastArrow: CGPoint?
     private var presentationID = UUID()
     /// Window room kept on the edge side while the bar moves; see `applyFrame(room:)`.
     private var travelRoom: CGFloat = 0
@@ -111,7 +114,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     var didMoveClotheslineTag: (CGFloat?) -> Void = { _ in }
 
     init(store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, copyImage: ((NSImage) -> Bool)? = nil,
-         copyFile: ((ScreenshotShelfStore.Entry) -> Bool)? = nil,
+         copyFiles: (([ScreenshotShelfStore.Entry]) -> Bool)? = nil,
          pinImage: @escaping (NSImage) -> Void, editImage: @escaping (NSImage) -> Void = { _ in },
          recognizeImage: @escaping (NSImage) -> Void = { _ in }, translateImage: @escaping (NSImage) -> Void = { _ in },
          revealFile: @escaping (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
@@ -121,7 +124,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         self.style = style
         clothesline = style == .clothesline ? ScreenshotClotheslineView() : nil
         self.copyImage = copyImage ?? { ScreenshotPasteboard.copy($0) }
-        self.copyFile = copyFile ?? { [store] in Self.copyToPasteboard($0, from: store) }
+        self.copyFiles = copyFiles ?? { [store] in Self.copyToPasteboard($0, from: store) }
         self.pinImage = pinImage
         self.editImage = editImage
         self.recognizeImage = recognizeImage
@@ -175,6 +178,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         awaitsPointer = fromEdge && clothesline != nil && position.isVertical
         edgeEntryPoint = fromEdge && !awaitsPointer ? pointerLocation() : nil
         armed = fromEdge && !awaitsPointer
+        pointerAtLastArrow = nil
         leftAt = nil
         if keyWindow !== self { previousKeyWindow = keyWindow }
         entries = store.entries
@@ -185,7 +189,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             applyFrame(room: 0)
             clotheslineFocus = entries.first?.id
             // Turning around mid-close keeps the cards as they hang; otherwise they swing as the line comes down.
-            clothesline.setCopied(nil)
+            clothesline.setCopied([])
             clothesline.show(entries, opening: !resumes)
         }
         observeEntries()
@@ -226,7 +230,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         stopPointerTracking()
         feedback?.cancel()
         feedback = nil
-        copiedID = nil
+        copiedIDs = []
+        closePreview()
         hoverResume?.cancel()
         hoverResume = nil
         hoverSuspended = false
@@ -305,14 +310,19 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func routeKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
-            if !event.isARepeat, let focusedID { perform(.copy, for: focusedID) }
+            if !event.isARepeat { copyFromKeyboard() }
+            return true
+        }
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "z" {
+            if !event.isARepeat { undoDeletion() }
             return true
         }
         guard modifiers.isEmpty else { return false }
         switch event.keyCode {
         case 53:
-            if selection.isEmpty { dismiss(animated: true) } else { clearSelection() }
-        case 36, 76: if !event.isARepeat, let focusedID { perform(.copy, for: focusedID) }
+            if preview != nil { closePreview() } else if selection.isEmpty { dismiss(animated: true) } else { clearSelection() }
+        case 49 where !(firstResponder is NSButton): if !event.isARepeat { togglePreview() }
+        case 36, 76: if !event.isARepeat { copyFromKeyboard() }
         case 51, 117: if !event.isARepeat { deleteFromKeyboard() }
         case 123 where !edge.isVertical, 126 where edge.isVertical: moveFocus(by: -1)
         case 124 where !edge.isVertical, 125 where edge.isVertical: moveFocus(by: 1)
@@ -525,7 +535,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         hoverTimer = timer
         let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         localClick = NSEvent.addLocalMonitorForEvents(matching: buttons) { [weak self] event in
-            if let self, event.window !== self { self.handleOutsideClick() }
+            if let self, event.window !== self, self.preview == nil || event.window !== self.preview { self.handleOutsideClick() }
             return event
         }
         globalClick = NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] _ in self?.handleOutsideClick() }
@@ -564,7 +574,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             armed = true
             awaitsPointer = false
         }
-        guard armed || awaitsPointer, !blocksPointerDismissal, feedback == nil, !safeFrame.contains(pointer) else { leftAt = nil; return }
+        guard armed || awaitsPointer, !blocksPointerDismissal, preview == nil, feedback == nil, !safeFrame.contains(pointer) else { leftAt = nil; return }
         let since = leftAt ?? now
         leftAt = since
         if since.duration(to: now) >= (awaitsPointer ? Design.ScreenshotShelf.arrivalDelay : Design.ScreenshotShelf.leaveDelay) { dismiss(animated: true) }
@@ -604,6 +614,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             clothesline.setSelection(selection)
             if entries.isEmpty { clotheslineFocus = nil }
             else { focus(entries.firstIndex { $0.id == id } ?? min(previousIndex ?? 0, entries.count - 1), scrollIntoView: false) }
+            refreshPreview()
             return
         }
         collection.reloadData()
@@ -615,6 +626,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
         emptyLabel.isHidden = !entries.isEmpty
         surface.needsLayout = true
+        refreshPreview()
     }
 
     /// Screenshots against their retention limit; recordings, limited by size instead, are not counted here.
@@ -649,6 +661,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         guard !entries.isEmpty else { return }
         showKeyboardFocus(true)
         focus(max(0, min(entries.count - 1, (focusedIndex ?? 0) + offset)), scrollIntoView: true)
+        pointerAtLastArrow = pointerLocation()
+        if preview != nil, let focusedID { showPreview(focusedID) }
     }
 
     private func showKeyboardFocus(_ visible: Bool) {
@@ -727,7 +741,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func perform(_ action: Action, for id: UUID) {
         guard isPresented, feedback == nil else { return }
         if action == .delete {
-            if store.delete(id) { playDeletionSound() } else { presentDeleteFailure() }
+            if store.remove([id]) > 0 { playDeletionSound() } else { presentDeleteFailure() }
             return
         }
         if action == .reveal {
@@ -737,15 +751,15 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             return
         }
         if let entry = entries.first(where: { $0.id == id }), entry.isRecording {
-            guard action == .copy, copyFile(entry) else { NSSound.beep(); return }
-            showCopyFeedback(for: id)
+            guard action == .copy, copyFiles([entry]) else { NSSound.beep(); return }
+            showCopyFeedback(for: [id])
             return
         }
         guard let image = store.image(for: id) else { NSSound.beep(); return }
         switch action {
         case .copy:
             guard copyImage(image) else { NSSound.beep(); return }
-            showCopyFeedback(for: id)
+            showCopyFeedback(for: [id])
         case .pin:
             if !keepsOpen { dismiss(animated: true) }
             pinImage(image)
@@ -756,28 +770,44 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
 
-    private func showCopyFeedback(for id: UUID) {
-        copiedID = id
-        clothesline?.setCopied(id)
-        if let index = entries.firstIndex(where: { $0.id == id }) {
-            (collection.item(at: IndexPath(item: index, section: 0)) as? ScreenshotShelfCard)?.tile?.showCopied(true)
+    /// The selection as files, in the order the cards were picked; otherwise the card in focus.
+    private func copyFromKeyboard() {
+        guard selection.count > 1 else {
+            if let id = selection.first ?? focusedID { perform(.copy, for: id) }
+            return
         }
+        guard isPresented, feedback == nil else { return }
+        let ids = selection
+        guard copyFiles(ids.compactMap { id in entries.first { $0.id == id } }) else { NSSound.beep(); return }
+        showCopyFeedback(for: ids)
+    }
+
+    private func showCopyFeedback(for ids: [UUID]) {
+        copiedIDs = Set(ids)
+        clothesline?.setCopied(copiedIDs)
+        markCopied(copiedIDs, true)
         feedback = Task { [weak self] in
             do { try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay) } catch { return }
             self?.finishCopyFeedback()
         }
     }
 
-    /// Copies a recording as a file URL to its own staged copy, kept for a day so a paste after the card is gone still works.
-    static func copyToPasteboard(_ entry: ScreenshotShelfStore.Entry, from store: ScreenshotShelfStore,
+    private func markCopied(_ ids: Set<UUID>, _ copied: Bool) {
+        for (index, entry) in entries.enumerated() where ids.contains(entry.id) {
+            (collection.item(at: IndexPath(item: index, section: 0)) as? ScreenshotShelfCard)?.tile?.showCopied(copied)
+        }
+    }
+
+    /// Copies entries as file URLs to their own staged copies, kept for a day so a paste after the cards are gone still works.
+    static func copyToPasteboard(_ entries: [ScreenshotShelfStore.Entry], from store: ScreenshotShelfStore,
                                  pasteboard: NSPasteboard = .general) -> Bool {
-        guard let export = try? store.makeDragExport(for: entry.id) else { return false }
+        guard let exports = try? store.makeExports(for: entries.map(\.id)) else { return false }
         pasteboard.clearContents()
-        guard pasteboard.writeObjects([export.pasteboardWriter()]) else {
-            export.cancel()
+        guard pasteboard.writeObjects(exports.map { $0.pasteboardWriter() }) else {
+            exports.forEach { $0.cancel() }
             return false
         }
-        export.retainForReceiver()
+        exports.forEach { $0.retainForReceiver() }
         return true
     }
 
@@ -785,12 +815,54 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         feedback = nil
         // A menu, confirmation or drag the user started meanwhile keeps the shelf open.
         guard keepsOpen || blocksPointerDismissal else { dismiss(animated: true); return }
-        let id = copiedID
-        copiedID = nil
-        clothesline?.setCopied(nil)
-        if let index = entries.firstIndex(where: { $0.id == id }) {
-            (collection.item(at: IndexPath(item: index, section: 0)) as? ScreenshotShelfCard)?.tile?.showCopied(false)
-        }
+        let ids = copiedIDs
+        copiedIDs = []
+        clothesline?.setCopied([])
+        markCopied(ids, false)
+        if ids.count > 1 { clearSelection() }
+    }
+
+    // MARK: Preview
+
+    var previewedID: UUID? { preview?.entryID }
+
+    /// Shows the card the user means: the one under the pointer, unless an arrow key has moved the focus since the pointer did.
+    private func togglePreview() {
+        guard preview == nil else { closePreview(); return }
+        guard isPresented, feedback == nil, activeDrags.isEmpty else { return }
+        let pointer = pointerLocation()
+        let pointed = pointer == pointerAtLastArrow || !targetFrame.contains(pointer) ? nil
+            : entryID(atWindowPoint: convertPoint(fromScreen: pointer))
+        guard let id = pointed ?? focusedID else { return }
+        showPreview(id)
+    }
+
+    private func showPreview(_ id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), let screen = anchorScreen else { return }
+        // Arrow keys go on from the card shown.
+        focus(index, scrollIntoView: false)
+        let shown = preview ?? ScreenshotShelfPreview(level: level, behavior: collectionBehavior)
+        preview = shown
+        shown.onClick = { [weak self] in self?.closePreview() }
+        let entry = entries[index]
+        let label = ScreenshotShelfCard.caption(mediaTag: ScreenshotShelfCard.mediaTag(for: entry.kind),
+                                                duration: ScreenshotShelfCard.duration(for: entry.kind),
+                                                pixels: store.pixelDimensions(for: id), date: entry.date).spoken
+        let margin = Design.ScreenshotShelf.Preview.margin
+        let area = ScreenshotShelfGeometry.previewArea(beside: targetFrame, edge: edge, visible: screen.visibleFrame)
+        shown.show(entry, thumbnail: thumbnail(for: id), label: label, in: area.insetBy(dx: margin, dy: margin),
+                   scale: screen.backingScaleFactor)
+    }
+
+    private func closePreview() {
+        preview?.hide()
+        preview = nil
+    }
+
+    /// Follows the focus when the card shown was deleted.
+    private func refreshPreview() {
+        guard let id = preview?.entryID, !entries.contains(where: { $0.id == id }) else { return }
+        if isPresented, let focusedID { showPreview(focusedID) } else { closePreview() }
     }
 
     // MARK: Hover while scrolling
@@ -895,10 +967,20 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     /// Deletes each record and reports one failure for the batch.
     func deleteEntries(_ ids: [UUID]) {
-        let deleted = ids.filter { store.delete($0) }.count
+        let deleted = store.remove(ids)
         clearSelection()
         if deleted > 0 { playDeletionSound() }
         if deleted < ids.count { presentDeleteFailure() }
+    }
+
+    /// Brings back what was deleted last, one deletion at a time, and shows where it went.
+    private func undoDeletion() {
+        guard isPresented, feedback == nil else { return }
+        let restored = Set(store.undoRemoval())
+        guard let index = entries.firstIndex(where: { restored.contains($0.id) }) else { NSSound.beep(); return }
+        showKeyboardFocus(true)
+        focus(index, scrollIntoView: true)
+        pointerAtLastArrow = pointerLocation()
     }
 
     @objc private func confirmClear() {
@@ -964,13 +1046,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func beginDragExports(for ids: [UUID],
                           temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> [ScreenshotShelfDragExport] {
         guard isPresented, feedback == nil, activeDrags.isEmpty, !ids.isEmpty else { return [] }
-        var exports: [ScreenshotShelfDragExport] = []
-        do {
-            for id in ids { exports.append(try store.makeDragExport(for: id, temporaryDirectory: temporaryDirectory)) }
-        } catch {
-            exports.forEach { $0.cancel() }
-            throw error
-        }
+        let exports = try store.makeExports(for: ids, temporaryDirectory: temporaryDirectory)
         activeDrags = exports
         leftAt = nil
         return exports
@@ -986,6 +1062,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         do {
             let exports = try beginDragExports(for: ids)
             guard !exports.isEmpty else { return }
+            closePreview()
             let offset = Design.Space.xs
             let images = dragImages(for: ids, grabbed: id, grabbedImage: image)
             let items = exports.enumerated().map { index, export in
@@ -1037,7 +1114,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let item = collectionView.makeItem(withIdentifier: ScreenshotShelfCard.identifier, for: indexPath)
         if let card = item as? ScreenshotShelfCard, let entry = entry(at: indexPath.item) {
             card.showsKeyboardFocus = showsKeyboardFocus
-            card.configure(url: store.thumbnailURL(for: entry), entry: entry, copied: copiedID == entry.id,
+            card.configure(url: store.thumbnailURL(for: entry), entry: entry, copied: copiedIDs.contains(entry.id),
                            selectionOrder: selection.firstIndex(of: entry.id).map { $0 + 1 })
             card.tile?.onClick = { [weak self] modifiers in self?.handleClick(on: entry.id, modifiers: modifiers) }
             card.tile?.onEdit = { [weak self] in self?.perform(.edit, for: entry.id) }
