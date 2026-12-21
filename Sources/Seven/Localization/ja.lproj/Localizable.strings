@@ -801,7 +801,7 @@
 "screenshotShelf.share" = "共有…";
 "screenshotShelf.retention" = "自動削除";
 "screenshotShelf.retention.never" = "しない";
-"screenshotShelf.retention.hint" = "一時保管棚に入れてから選択した期間を過ぎると、自動的に削除されます。";
+"screenshotShelf.retention.hint" = "一時保管棚に入れた項目は、選択した期間を過ぎると自動的に削除されます。";
 "screenshotShelf.recordingCopyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグでファイルを書き出します。";
 "screenshotShelf.clearSummary" = "%1$@と%2$@を削除します。";
 "screenshotShelf.copyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグで PNG を書き出します。";

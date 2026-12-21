@@ -801,7 +801,7 @@
 "screenshotShelf.share" = "共享…";
 "screenshotShelf.retention" = "自動清理";
 "screenshotShelf.retention.never" = "永不";
-"screenshotShelf.retention.hint" = "放入暫存架超過所選時間後自動刪除。";
+"screenshotShelf.retention.hint" = "放入暫存架的內容，超過所選時間後自動刪除。";
 "screenshotShelf.recordingCopyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出檔案。";
 "screenshotShelf.clearSummary" = "將刪除 %1$@和 %2$@。";
 "screenshotShelf.copyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出 PNG。";
