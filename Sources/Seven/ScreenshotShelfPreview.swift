@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import ImageIO
+import Quartz
 
 /// A large view of one shelf entry, shown beside the shelf. It never takes the keyboard, so the shelf keeps handling keys.
 @MainActor
@@ -13,6 +14,8 @@ final class ScreenshotShelfPreview: NSPanel {
     private let picture = NSImageView()
     private let player = ScreenshotShelfPreviewPlayer()
     private let page = ScreenshotShelfPreviewPage()
+    /// The system's own view of a copied file, with a full player for a video.
+    private let quickLook = QLPreviewView(frame: .zero, style: .normal)
     private var loading: Task<Void, Never>?
     /// Where the current entry is shown, kept so a copied file can take its own size once read.
     private var shownArea = CGRect.zero
@@ -39,6 +42,14 @@ final class ScreenshotShelfPreview: NSPanel {
             surface.addSubview(view)
         }
         page.text.onClick = { [weak self] in self?.onClick() }
+        if let quickLook {
+            quickLook.shouldCloseWithWindow = false
+            quickLook.isHidden = true
+            quickLook.wantsLayer = true
+            quickLook.layer?.cornerRadius = Token.radius - Token.inset
+            quickLook.layer?.masksToBounds = true
+            surface.addSubview(quickLook)
+        }
     }
 
     override var canBecomeKey: Bool { false }
@@ -59,8 +70,11 @@ final class ScreenshotShelfPreview: NSPanel {
         player.stop()
         shownArea = area
         shownScale = scale
-        // A recording's size is in pixels; copied files start at a fixed size until a video or picture is read.
+        // One copied file still where it was shows in the system's view; several, or a moved one, show the card's picture.
+        let file = entry.fileLook == .several ? nil : entry.files.first.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        // A recording's size is in pixels; a copied video or picture takes its own size once read.
         let size = entry.isText ? ScreenshotShelfPreviewPage.size(for: text ?? "", in: area)
+            : file != nil && entry.fileLook?.isMedia == false ? Token.documentSize
             : entry.fileLook != nil ? Token.fileSize
             : entry.isRecording ? CGSize(width: entry.size.width / scale, height: entry.size.height / scale) : entry.size
         let appears = !isVisible
@@ -69,11 +83,15 @@ final class ScreenshotShelfPreview: NSPanel {
         picture.setAccessibilityLabel(label)
         player.isHidden = true
         page.isHidden = !entry.isText
-        picture.isHidden = entry.isText
+        picture.isHidden = entry.isText || file != nil
+        quickLook?.isHidden = file == nil
+        quickLook?.previewItem = file as NSURL?
         if entry.isText {
             page.show(text ?? "")
             page.text.setAccessibilityLabel(label)
         }
+        if let file, case .video = entry.fileLook { fit(entry.id, to: file, video: true) }
+        if let file, entry.fileLook == .image { fit(entry.id, to: file, video: false) }
         load(entry, pixels: max(inner.width, inner.height) * scale)
         if appears {
             alphaValue = 0
@@ -93,15 +111,6 @@ final class ScreenshotShelfPreview: NSPanel {
             player.isHidden = false
         case .recording(.gif, _):
             if let animation = NSImage(contentsOf: entry.file) { picture.image = animation }
-        // A copied video or picture plays or shows itself, as its card already does; other files show their icon.
-        case .file(.video):
-            guard let file = entry.files.first else { break }
-            // The player shows once the video is read, so a moved file keeps its card's picture.
-            player.play(file)
-            fit(entry.id, to: file, video: true)
-        case .file(.image):
-            guard let file = entry.files.first else { break }
-            fit(entry.id, to: file, video: false)
         case .text, .link, .file: break
         case .screenshot, .picture:
             let file = entry.file
@@ -113,22 +122,14 @@ final class ScreenshotShelfPreview: NSPanel {
         }
     }
 
-    /// A copied file's size is only known once it is read, so the window opens at the cover's shape and then takes the
-    /// file's own, in points.
+    /// A copied video or picture's size is only known once it is read, so the window opens at a fixed size and then
+    /// takes the file's own, in points.
     private func fit(_ id: UUID, to file: URL, video: Bool) {
         loading = Task { [weak self] in
             guard let pixels = await Self.pixelSize(of: file, video: video),
                   let self, !Task.isCancelled, self.entryID == id else { return }
-            let inner = self.place(CGSize(width: pixels.width / self.shownScale, height: pixels.height / self.shownScale))
+            self.place(CGSize(width: pixels.width / self.shownScale, height: pixels.height / self.shownScale))
             self.invalidateShadow()
-            guard !video else { self.player.isHidden = false; return }
-            if file.pathExtension.lowercased() == "gif" {
-                if let animation = NSImage(contentsOf: file) { self.picture.image = animation }
-                return
-            }
-            let longest = Int((max(inner.width, inner.height) * self.shownScale).rounded(.up))
-            guard let image = await Self.decode(file, longestSide: longest), !Task.isCancelled, self.entryID == id else { return }
-            self.picture.image = NSImage(cgImage: image, size: self.picture.bounds.size)
         }
     }
 
@@ -137,7 +138,7 @@ final class ScreenshotShelfPreview: NSPanel {
     private func place(_ size: CGSize) -> CGRect {
         setFrame(Self.frame(for: size, in: shownArea), display: true)
         let inner = CGRect(origin: .zero, size: frame.size).insetBy(dx: Token.inset, dy: Token.inset)
-        for view in [picture, player, page] as [NSView] { view.frame = inner }
+        for view in [picture, player, page, quickLook].compactMap({ $0 }) as [NSView] { view.frame = inner }
         return inner
     }
 
@@ -175,12 +176,19 @@ final class ScreenshotShelfPreview: NSPanel {
         loading = nil
         entryID = nil
         player.stop()
+        // Letting go of the file stops a video that is playing.
+        quickLook?.previewItem = nil
+        quickLook?.isHidden = true
         picture.image = nil
         page.show("")
         orderOut(nil)
     }
 
-    override func mouseDown(with event: NSEvent) { onClick() }
+    /// A click on the system's view is for its player; anywhere else closes the preview.
+    override func mouseDown(with event: NSEvent) {
+        if let quickLook, !quickLook.isHidden, quickLook.frame.contains(surface.convert(event.locationInWindow, from: nil)) { return }
+        onClick()
+    }
 }
 
 /// The whole of a copied text on white paper, scrolling when it is long.
