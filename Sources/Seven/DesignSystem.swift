@@ -544,17 +544,33 @@ enum Design {
             static let pegEdgeColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7)
 
             // Tag with the count and buttons; it starts at the trailing end and slides along the line
-            static let tagWidth: CGFloat = 62
+            static let tagWidth: CGFloat = 74
             /// While a group is being named in it.
             static let tagNamingWidth: CGFloat = 108
             /// The tag's center from the trailing end of the line.
-            static let tagInset: CGFloat = 40
+            static let tagInset: CGFloat = 45
             /// Kept free of cards while the tag is inside it, so none rests behind the tag.
             static let tagZone: CGFloat = 130
             static let tagString: CGFloat = 20
             static let tagArrowSize = CGSize(width: 6, height: 3.5)
-            static let tagHoleSize: CGFloat = 5
-            static let tagRadius = Space.s
+            /// The recessed slot the string goes through.
+            static let tagSlotSize = CGSize(width: 16, height: 4)
+            static let tagRadius = Space.m
+            /// Inside the tag around its group key, count and button tray.
+            static let tagPadding: CGFloat = 6
+            /// The count's number; its unit stays at the note size.
+            static let tagCountText = Design.Text.sectionTitle
+            static let tagCountHeight: CGFloat = 30
+            /// The group key's box holding the up and down arrows.
+            static let tagChevronBox = CGSize(width: 13, height: 15)
+            static let tagChevronRadius = Space.xs
+            static let tagChevronGap: CGFloat = 1.5
+            static let tagTrayHeight: CGFloat = 29
+            static let tagTrayRadius: CGFloat = 7.5
+            /// Between the tray's edge and its keys, and between the two keys.
+            static let tagTrayInset = Space.xxs
+            static let tagKeyRadius: CGFloat = 5.5
+            static let tagKeyIcon: CGFloat = 13
             /// Cards fade out over this length before the tag, and over a shorter one at the leading edge.
             static let trailingFade: CGFloat = 48
             static let leadingFade: CGFloat = 22
