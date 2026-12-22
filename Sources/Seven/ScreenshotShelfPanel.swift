@@ -321,7 +321,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     func windowDidResignKey(_ notification: Notification) {
         commitNaming()
-        if !blocksPointerDismissal { dismiss(restoreFocus: false, animated: true) }
+        if !blocksPointerDismissal, !isOnPreview { dismiss(restoreFocus: false, animated: true) }
+    }
+
+    /// The system's player in the preview takes a click in a window of its own and the keyboard with it, so neither
+    /// means the user has left the shelf.
+    private var isOnPreview: Bool {
+        guard let preview, preview.isVisible else { return false }
+        return preview.frame.contains(pointerLocation())
     }
 
     func refreshLanguage() {
@@ -717,8 +724,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func handleOutsideClick() {
         // Picking a candidate in the input method's window belongs to the name being typed.
         if naming != nil, (firstResponder as? NSTextView)?.hasMarkedText() == true { return }
-        // The system's player in the preview can take a click in a window of its own.
-        if let preview, preview.isVisible, preview.frame.contains(pointerLocation()) { return }
+        if isOnPreview { return }
         let inside = contains(pointerLocation())
         if !inside { commitNaming() }
         if !blocksPointerDismissal, !inside { dismiss(restoreFocus: false, animated: true) }

@@ -473,6 +473,9 @@ final class ScreenshotClotheslineTests: XCTestCase {
         panel.handleOutsideClick()
         XCTAssertTrue(panel.isPresented)
         XCTAssertEqual(panel.previewedID, store.entries[0].id)
+        panel.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
+        XCTAssertTrue(panel.isPresented, "The player takes the keyboard with the click.")
+        XCTAssertEqual(panel.previewedID, store.entries[0].id)
     }
 
     func testPreviewFitsBesideTheShelfAndNeverEnlarges() {
