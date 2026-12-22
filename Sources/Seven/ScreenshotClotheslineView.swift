@@ -987,7 +987,7 @@ final class ScreenshotClotheslineGroupButton: NSButton, ThemeApplying {
             chevrons.line(to: CGPoint(x: box.midX, y: tip))
             chevrons.line(to: CGPoint(x: box.midX + arrow.width / 2, y: base))
         }
-        chevrons.lineWidth = Line.lineWidth
+        chevrons.lineWidth = Line.tagChevronStroke
         chevrons.lineCapStyle = .round
         chevrons.lineJoinStyle = .round
         palette.inkSecondary.setStroke()

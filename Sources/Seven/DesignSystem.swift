@@ -552,7 +552,7 @@ enum Design {
             /// Kept free of cards while the tag is inside it, so none rests behind the tag.
             static let tagZone: CGFloat = 130
             static let tagString: CGFloat = 20
-            static let tagArrowSize = CGSize(width: 6, height: 3.5)
+            static let tagArrowSize = CGSize(width: 5, height: 2.5)
             /// The recessed slot the string goes through.
             static let tagSlotSize = CGSize(width: 16, height: 4)
             static let tagRadius = Space.m
@@ -564,7 +564,8 @@ enum Design {
             /// The group key's box holding the up and down arrows.
             static let tagChevronBox = CGSize(width: 13, height: 15)
             static let tagChevronRadius = Space.xs
-            static let tagChevronGap: CGFloat = 1.5
+            static let tagChevronGap: CGFloat = 3
+            static let tagChevronStroke: CGFloat = 1.2
             static let tagTrayHeight: CGFloat = 29
             static let tagTrayRadius: CGFloat = 7.5
             /// Between the tray's edge and its keys, and between the two keys.
