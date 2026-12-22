@@ -700,7 +700,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if ignoresMouseEvents != passesThrough { ignoresMouseEvents = passesThrough }
         // A menu or a name being typed keeps the tray as it is.
         guard menuDepth == 0, !showingConfirmation, sharing == nil, naming == nil else { trayWish = nil; return }
-        let open = isInside && activeDrags.isEmpty && slidingID == nil && !isOnCard(pointer)
+        // A row's search field lives in the tray, so the tray stays out while searching.
+        let open = (searchField != nil && !surface.isVertical)
+            || (isInside && activeDrags.isEmpty && slidingID == nil && !isOnCard(pointer))
         guard open != surface.isTrayOpen else { trayWish = nil; return }
         let wish = trayWish.flatMap { $0.open == open ? $0 : nil } ?? (open: open, since: now)
         trayWish = wish
@@ -853,6 +855,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             searchField = field
             surface.searchField = field
             surface.placeTray()
+            if !surface.isVertical { setTrayOpen(true) }
         }
         if let searchField { makeFirstResponder(searchField) }
     }

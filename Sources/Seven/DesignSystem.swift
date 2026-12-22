@@ -404,10 +404,8 @@ enum Design {
             /// Outer corners, and the hollow ones where the tray meets the bar.
             static let radius: CGFloat = 14
             static let endInset = Space.s
-            /// Below a row: how far the tray reaches out, and how much of it stays out with the current group's name.
+            /// Below a row: how far the tray reaches out.
             static let rowDepth: CGFloat = 31
-            static let restingDepth: CGFloat = 26
-            static let restingWidth: CGFloat = 120
             /// Beside a column, where nothing stays out.
             static let columnDepth: CGFloat = 84
             static let columnInset: CGFloat = 6
@@ -415,7 +413,13 @@ enum Design {
             static let searchWidth: CGFloat = 140
             static let nameBorder: CGFloat = 1.5
             static let selectedFillOpacity: CGFloat = 0.12
-            static let slideTime: TimeInterval = 0.2
+            /// The tray grows out of the bar on a bounce-free spring while it fades in, and shrinks back fading out.
+            static let showDuration: TimeInterval = 0.32
+            static let fadeInDuration: TimeInterval = 0.18
+            static let hideDuration: TimeInterval = 0.16
+            /// How small the tray starts and ends: more across the edge it grows from than along it.
+            static let awayDepthScale: CGFloat = 0.82
+            static let awayLengthScale: CGFloat = 0.94
             /// Long enough that crossing a gap between cards does not bring the tray out.
             static let openDelay: Duration = .milliseconds(150)
             /// Long enough to cross a card on the way to a group.
