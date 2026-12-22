@@ -14,13 +14,13 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         return format.rawValue.uppercased()
     }
 
-    /// A recording's format, or one copied file's own extension, such as "PDF"; a folder or several files carry none.
-    static func mediaTag(for entry: ScreenshotShelfStore.Entry) -> String? {
-        switch entry.fileLook {
-        case nil: mediaTag(for: entry.kind)
-        case .folder, .several: nil
-        case .document, .image, .video:
-            entry.files.first.map { $0.pathExtension.uppercased() }.flatMap { $0.isEmpty ? nil : $0 }
+    /// The mark in a cover's corner, only where the cover cannot show it: a video, recorded or copied, or a GIF.
+    static func mediaMark(for entry: ScreenshotShelfStore.Entry) -> ScreenshotShelfMediaTag.Mark? {
+        switch entry.kind {
+        case .recording(let format, _): format == .gif ? .gif : .video
+        case .file(.video): .video
+        case .file(.image): entry.files.first?.pathExtension.lowercased() == "gif" ? .gif : nil
+        default: nil
         }
     }
 
@@ -40,9 +40,9 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         return entry.files.first?.lastPathComponent ?? ""
     }
 
-    /// The name the card shows: without the extension when the tag in the corner already says it.
+    /// The name the card shows: without the extension when the mark in the corner already says what it is.
     static func shownFileName(for entry: ScreenshotShelfStore.Entry) -> String {
-        guard mediaTag(for: entry) != nil, let file = entry.files.first, entry.fileLook != .several else { return fileName(for: entry) }
+        guard mediaMark(for: entry) != nil, let file = entry.files.first else { return fileName(for: entry) }
         return file.deletingPathExtension().lastPathComponent
     }
 
@@ -77,7 +77,7 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         self.url = url
         self.entry = entry
         tile?.refreshLanguage()
-        tile?.mediaTagText = Self.mediaTag(for: entry)
+        tile?.mediaMark = Self.mediaMark(for: entry)
         tile?.isGone = false
         tile?.showsIcon = entry.fileLook.map { !$0.isMedia } ?? false
         tile?.offersImageActions = entry.isImage

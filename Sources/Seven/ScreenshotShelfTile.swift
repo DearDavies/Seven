@@ -40,11 +40,11 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     var hasKeyboardFocus = false { didSet { updateRing() } }
     /// Position in the multi-selection, starting at 1; nil when the card is not selected.
     var selectionOrder: Int? { didSet { updateSelection() } }
-    /// A recording's format and length shown on its cover; nil for a screenshot.
-    var mediaTagText: String? {
+    /// A video or GIF mark on the cover; nil where the cover shows what it is.
+    var mediaMark: ScreenshotShelfMediaTag.Mark? {
         didSet {
-            mediaTag.text = mediaTagText ?? ""
-            mediaTag.isHidden = mediaTagText == nil
+            mediaTag.mark = mediaMark
+            mediaTag.isHidden = mediaMark == nil
             needsLayout = true
         }
     }
@@ -406,7 +406,21 @@ private final class ScreenshotShelfPicture: NSView {
 /// The format in the corner of a cover, legible on bright and dark frames alike.
 @MainActor
 final class ScreenshotShelfMediaTag: NSView {
+    enum Mark { case video, gif }
+
     var text = "" { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    /// Shows a play symbol for a video and the letters GIF for a GIF, in place of the text.
+    var mark: Mark? {
+        didSet { text = mark == .gif ? "GIF" : "" }
+    }
+
+    private var symbol: NSImage? {
+        guard mark == .video else { return nil }
+        let shelf = Design.ScreenshotShelf.self
+        let configuration = NSImage.SymbolConfiguration(pointSize: shelf.mediaTagFont.pointSize, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        return NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -418,13 +432,19 @@ final class ScreenshotShelfMediaTag: NSView {
 
     override var intrinsicContentSize: NSSize {
         let shelf = Design.ScreenshotShelf.self
-        return NSSize(width: ceil(label.size().width) + 2 * shelf.mediaTagPadding, height: shelf.mediaTagHeight)
+        let width = symbol?.size.width ?? label.size().width
+        return NSSize(width: ceil(width) + 2 * shelf.mediaTagPadding, height: shelf.mediaTagHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         let radius = Design.ScreenshotShelf.mediaTagRadius
         NSColor.black.withAlphaComponent(Design.ScreenshotShelf.mediaTagScrimOpacity).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        if let symbol {
+            let size = symbol.size
+            symbol.draw(in: CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height))
+            return
+        }
         let size = label.size()
         label.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
     }

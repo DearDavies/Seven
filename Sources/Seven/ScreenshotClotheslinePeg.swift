@@ -69,7 +69,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         canvas.frame = bounds.insetBy(dx: -Token.cardBleed, dy: -Token.cardBleed)
         let shelf = Design.ScreenshotShelf.self
         // A file's card already names it.
-        let tag = entry.fileLook != nil ? nil : ScreenshotShelfCard.mediaTag(for: entry)
+        let tag = entry.fileLook != nil ? nil : ScreenshotShelfCard.mediaTag(for: entry.kind)
         mediaTag.text = tag ?? ""
         mediaTag.isHidden = tag == nil
         let tagSize = mediaTag.fittingSize
