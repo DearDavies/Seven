@@ -40,6 +40,12 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         return entry.files.first?.lastPathComponent ?? ""
     }
 
+    /// The name the card shows: without the extension when the tag in the corner already says it.
+    static func shownFileName(for entry: ScreenshotShelfStore.Entry) -> String {
+        guard mediaTag(for: entry) != nil, let file = entry.files.first, entry.fileLook != .several else { return fileName(for: entry) }
+        return file.deletingPathExtension().lastPathComponent
+    }
+
     /// The icon of the app an entry was copied in, kept once looked up.
     static func sourceIcon(for entry: ScreenshotShelfStore.Entry) -> NSImage? {
         // Seven's own icon on Seven's shelf says nothing.
@@ -88,9 +94,11 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         let caption = Self.caption(for: entry, pixels: size, isGone: isGone)
         tile?.isGone = isGone
         tile?.setAccessibilityLabel(caption.spoken)
-        // A text shows the app it came from by its icon, and names it only when the icon is unknown.
-        let icon = entry.isText ? Self.sourceIcon(for: entry) : nil
-        tile?.setCaption(time: caption.age, size: icon == nil ? caption.detail : nil, icon: icon, iconName: entry.source)
+        // What came from another app shows that app by its icon; a text names it when the icon is unknown, and files that
+        // are gone say so instead.
+        let icon = entry.isFromClipboard && !isGone ? Self.sourceIcon(for: entry) : nil
+        let detail = entry.fileLook != nil && !isGone ? nil : caption.detail
+        tile?.setCaption(time: caption.age, size: icon == nil ? detail : nil, icon: icon, iconName: entry.source)
     }
 
     static func hint(for entry: ScreenshotShelfStore.Entry) -> String {
@@ -115,7 +123,7 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
             let name = fileName(for: entry)
             // Files are known by their paths alone, so there is no size or length to show.
             let detail: String? = isGone ? L10n.text("screenshotShelf.fileGone") : look == .folder ? L10n.text("screenshotShelf.folder") : nil
-            return ([name, detail, entry.source, time].compactMap { $0 }.joined(separator: ", "), name, detail)
+            return ([name, detail, entry.source, time].compactMap { $0 }.joined(separator: ", "), shownFileName(for: entry), detail)
         }
         if entry.isText {
             let excerpt = entry.excerpt.map { String($0.prefix(spokenLength)) }

@@ -403,7 +403,7 @@ private final class ScreenshotShelfPicture: NSView {
     }
 }
 
-/// A recording's format and length in the corner of its cover, legible on bright and dark frames alike.
+/// The format in the corner of a cover, legible on bright and dark frames alike.
 @MainActor
 final class ScreenshotShelfMediaTag: NSView {
     var text = "" { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
@@ -411,7 +411,7 @@ final class ScreenshotShelfMediaTag: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     private var label: NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: Design.ScreenshotShelf.badgeFont, .foregroundColor: NSColor.white])
+        NSAttributedString(string: text, attributes: [.font: Design.ScreenshotShelf.mediaTagFont, .foregroundColor: NSColor.white])
     }
 
     override var fittingSize: NSSize { intrinsicContentSize }
@@ -422,7 +422,7 @@ final class ScreenshotShelfMediaTag: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let radius = bounds.height / 2
+        let radius = Design.ScreenshotShelf.mediaTagRadius
         NSColor.black.withAlphaComponent(Design.ScreenshotShelf.mediaTagScrimOpacity).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
         let size = label.size()
