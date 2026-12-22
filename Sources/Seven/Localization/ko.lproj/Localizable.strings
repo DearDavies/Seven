@@ -795,6 +795,7 @@
 "screenshotShelf.capacity" = "용량";
 "screenshotShelf.limit" = "스크린샷 한도";
 "screenshotShelf.keepOpen" = "열어 두기";
+"screenshotShelf.openSettings" = "임시 보관함 설정";
 "screenshotShelf.recordingLimit" = "화면 녹화 한도";
 "screenshotShelf.recordingUsage" = "사용 중: %@";
 "screenshotShelf.share" = "공유…";

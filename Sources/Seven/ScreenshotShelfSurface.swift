@@ -13,6 +13,8 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"))
     /// Same plain symbol button as Keep Open: hover only deepens the glyph, with no background.
     let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"))
+    /// Opens the shelf's own page in Settings.
+    let settingsButton = SymbolButton(symbol: "switch.2", label: L10n.text("screenshotShelf.openSettings"))
     let tray = ScreenshotShelfTray()
     /// While searching, the tray shows the field in its magnifier's place.
     var searchField: NSView? {
@@ -62,7 +64,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         countLabel.lineBreakMode = .byClipping
         for line in [divider, topDivider] { line.wantsLayer = true }
         topDivider.isHidden = true
-        for button in [keepOpenButton, clearButton] { button.translatesAutoresizingMaskIntoConstraints = true }
+        for button in [settingsButton, keepOpenButton, clearButton] { button.translatesAutoresizingMaskIntoConstraints = true }
         scroll.wantsLayer = true
         scroll.layer?.mask = fade
         scroll.onScroll = { [weak self] in
@@ -71,7 +73,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         }
         for button in [backButton, upButton] { button.onPress = { [weak self] in self?.scroll.page(by: -1) } }
         for button in [forwardButton, downButton] { button.onPress = { [weak self] in self?.scroll.page(by: 1) } }
-        for view in [scroll, emptyLabel, divider, topDivider, countLabel, keepOpenButton, clearButton, tray, backButton, forwardButton,
+        for view in [scroll, emptyLabel, divider, topDivider, countLabel, settingsButton, keepOpenButton, clearButton, tray, backButton, forwardButton,
                      upButton, downButton] {
             addSubview(view)
         }
@@ -101,7 +103,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// The count and the two buttons at the end of a row's line.
     private var controlsWidth: CGFloat {
         let count = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs + Design.Space.xs
-        return count + 2 * Design.ScreenshotEditor.toolbarButtonSize
+        return count + 3 * Design.ScreenshotEditor.toolbarButtonSize
     }
 
     /// Height of a line of buttons and its divider, from the bar's edge to where the cards begin.
@@ -148,7 +150,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         updateScrollAffordances()
     }
 
-    /// The line of buttons along the bar's bottom edge: Clear at the trailing end, Keep Open before it.
+    /// The line of buttons along the bar's bottom edge: Clear at the trailing end, then Keep Open and Settings.
     private func bottomLine() -> CGRect {
         let shelf = Design.ScreenshotShelf.self
         let bar = barRect, button = Design.ScreenshotEditor.toolbarButtonSize
@@ -156,6 +158,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
                           width: max(0, bar.width - 2 * shelf.lineInset), height: button)
         clearButton.frame = CGRect(x: line.maxX - button, y: line.minY, width: button, height: button)
         keepOpenButton.frame = clearButton.frame.offsetBy(dx: -button, dy: 0)
+        settingsButton.frame = keepOpenButton.frame.offsetBy(dx: -button, dy: 0)
         divider.frame = CGRect(x: bar.minX + shelf.barInset, y: line.minY - shelf.lineGap - hairline,
                                width: max(0, bar.width - 2 * shelf.barInset), height: hairline)
         return line
@@ -170,9 +173,9 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         let countWidth = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs
         let countHeight = ceil(countLabel.intrinsicContentSize.height)
         countLabel.alignment = .right
-        countLabel.frame = CGRect(x: keepOpenButton.frame.minX - Design.Space.xs - countWidth, y: (line.midY - countHeight / 2).rounded(),
+        countLabel.frame = CGRect(x: settingsButton.frame.minX - Design.Space.xs - countWidth, y: (line.midY - countHeight / 2).rounded(),
                                   width: countWidth, height: countHeight)
-        let trayEnd = (countLabel.isHidden ? keepOpenButton.frame.minX : countLabel.frame.minX) - Design.Space.s
+        let trayEnd = (countLabel.isHidden ? settingsButton.frame.minX : countLabel.frame.minX) - Design.Space.s
         tray.frame = CGRect(x: line.minX, y: line.minY, width: max(0, trayEnd - line.minX), height: line.height)
         let inset = shelf.barInset - shelf.ringRoom
         let row = CGRect(x: bar.minX + inset, y: bar.minY + inset, width: max(0, bar.width - 2 * inset),
@@ -202,7 +205,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         // The count lines up with the groups' names above.
         let lead = ScreenshotShelfTray.Token.tabPadding
         countLabel.frame = CGRect(x: line.minX + lead, y: (line.midY - countHeight / 2).rounded(),
-                                  width: max(0, keepOpenButton.frame.minX - Design.Space.xs - line.minX - lead), height: countHeight)
+                                  width: max(0, settingsButton.frame.minX - Design.Space.xs - line.minX - lead), height: countHeight)
         let inset = shelf.barInset - shelf.ringRoom
         let cardsTop = topDivider.frame.maxY + shelf.lineGap - shelf.ringRoom
         let column = CGRect(x: bar.minX + inset, y: cardsTop, width: max(0, bar.width - 2 * inset),

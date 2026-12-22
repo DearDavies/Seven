@@ -62,6 +62,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let recognizeImage: (NSImage) -> Void
     private let translateImage: (NSImage) -> Void
     private let revealFile: ([URL]) -> Void
+    private let openSettings: () -> Void
     private let openLink: (URL) -> Void
     private let didDismiss: () -> Void
     private let didFinishDismiss: () -> Void
@@ -165,6 +166,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          recognizeImage: @escaping (NSImage) -> Void = { _ in }, translateImage: @escaping (NSImage) -> Void = { _ in },
          revealFile: @escaping ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
          openLink: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
+         openSettings: @escaping () -> Void = {},
          didDismiss: @escaping () -> Void,
          didFinishDismiss: @escaping () -> Void = {}) {
         self.store = store
@@ -178,6 +180,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         self.translateImage = translateImage
         self.revealFile = revealFile
         self.openLink = openLink
+        self.openSettings = openSettings
         self.didDismiss = didDismiss
         self.didFinishDismiss = didFinishDismiss
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -447,6 +450,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.keepOpenButton.action = #selector(toggleKeepOpen)
         surface.clearButton.target = self
         surface.clearButton.action = #selector(deleteFromBar)
+        surface.settingsButton.target = self
+        surface.settingsButton.action = #selector(showSettings)
         surface.tray.onPick = { [weak self] in self?.show($0) }
         surface.tray.onAdd = { [weak self] in self?.beginNaming(Naming()) }
         surface.tray.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
@@ -1436,6 +1441,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             card.tile?.selectionActive = !selection.isEmpty
         }
         updateCount()
+    }
+
+    @objc private func showSettings() {
+        dismiss(restoreFocus: false, animated: true)
+        openSettings()
     }
 
     /// The bar's trash names what it will remove: the selected cards, or the whole shelf.

@@ -795,6 +795,7 @@
 "screenshotShelf.capacity" = "Capacidad";
 "screenshotShelf.limit" = "Límite de capturas";
 "screenshotShelf.keepOpen" = "Mantener abierto";
+"screenshotShelf.openSettings" = "Ajustes de la bandeja temporal";
 "screenshotShelf.recordingLimit" = "Límite de grabaciones";
 "screenshotShelf.recordingUsage" = "En uso: %@";
 "screenshotShelf.share" = "Compartir…";

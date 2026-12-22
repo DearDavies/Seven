@@ -795,6 +795,7 @@
 "screenshotShelf.capacity" = "Capacity";
 "screenshotShelf.limit" = "Screenshot Limit";
 "screenshotShelf.keepOpen" = "Keep Open";
+"screenshotShelf.openSettings" = "Shelf Settings";
 "screenshotShelf.recordingLimit" = "Recording Limit";
 "screenshotShelf.recordingUsage" = "Using %@";
 "screenshotShelf.share" = "Share…";

@@ -234,6 +234,7 @@ extension AppDelegate {
     @objc func showSettings() { presentSettings() }
     func showTranslationSettings() { presentSettings(section: .translation) }
     func showOCRServiceSettings() { presentSettings(section: .ocrService) }
+    func showShelfSettings() { presentSettings(section: .shelf) }
     func showImageTranslationServiceSettings() -> NSWindow? {
         presentSettings(section: .service)
         return settingsWindowController.window

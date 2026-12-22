@@ -795,6 +795,7 @@
 "screenshotShelf.capacity" = "容量";
 "screenshotShelf.limit" = "截图上限";
 "screenshotShelf.keepOpen" = "保持展开";
+"screenshotShelf.openSettings" = "暂存架设置";
 "screenshotShelf.recordingLimit" = "录屏上限";
 "screenshotShelf.recordingUsage" = "已用 %@";
 "screenshotShelf.share" = "共享…";

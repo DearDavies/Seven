@@ -795,6 +795,7 @@
 "screenshotShelf.capacity" = "容量";
 "screenshotShelf.limit" = "スクリーンショットの上限";
 "screenshotShelf.keepOpen" = "開いたままにする";
+"screenshotShelf.openSettings" = "一時保管棚の設定";
 "screenshotShelf.recordingLimit" = "画面収録の上限";
 "screenshotShelf.recordingUsage" = "使用中：%@";
 "screenshotShelf.share" = "共有…";
