@@ -1,34 +1,35 @@
 import AppKit
 
-/// The groups along the bar's far side: under a row, or beside a column. It comes out whole while the pointer is off the
-/// cards and keeps nothing out at rest. It shows and lays out only; the surface draws and moves it, and the panel decides
-/// when it opens and what a group does.
+/// The groups on the bar's own line: along a row's bottom line, the magnifier, every group and the plus; along a column's
+/// top line, the current group, which opens the list, and the magnifier. It shows and lays out only; the panel decides
+/// what a group does.
 @MainActor
 final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     typealias Token = Design.ScreenshotShelf.Tray
 
     var onPick: (ScreenshotShelfFilter) -> Void = { _ in }
     var onAdd: () -> Void = {}
-    /// The magnifier at the start of an open row was pressed.
     var onSearch: () -> Void = {}
+    /// A column's current group was pressed; the panel lists the groups below it.
+    var onPicker: (NSView) -> Void = { _ in }
     /// The name typed; nil when it was called off. False keeps the field open for another try.
     var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
 
     var isVertical = false {
         didSet {
             guard isVertical != oldValue else { return }
-            scroll.isVertical = isVertical
             updateParts()
             arrange()
         }
     }
     private(set) var tabs: [ScreenshotShelfTab] = []
+    /// A column's one tab: the current group.
+    private(set) var picker = ScreenshotShelfTab(title: "")
     private let scroll = ScreenshotShelfScrollView()
     private let content = ScreenshotShelfTrayContent()
     private let addButton = ScreenshotShelfTab(title: "+")
-    /// Only a row has it; a column searches from the bar's bottom line.
     let searchButton = SymbolButton(symbol: "magnifyingglass", label: L10n.text("screenshotShelf.search"))
-    /// Shown while searching, in the magnifier's place.
+    /// Shown while searching, in the magnifier's place along a row and across the whole line of a column.
     var searchField: NSView? {
         didSet {
             guard searchField !== oldValue else { return }
@@ -42,11 +43,11 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     private var namedFilter: ScreenshotShelfFilter?
     private var selected = ScreenshotShelfFilter.all
 
-    /// Whether the tray is out, or on its way out; clicks reach the groups only then.
-    var isOpen = false
-
     private func updateParts() {
-        searchButton.isHidden = isVertical || searchField != nil
+        searchButton.isHidden = searchField != nil
+        scroll.isHidden = isVertical
+        addButton.isHidden = isVertical
+        picker.isHidden = !isVertical || searchField != nil || field != nil
         needsLayout = true
     }
 
@@ -55,12 +56,8 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         clipsToBounds = true
-        wantsLayer = true
         scroll.documentView = content
-        for view in [scroll, addButton, searchButton] {
-            addSubview(view)
-            view.wantsLayer = true
-        }
+        for view in [scroll, addButton, searchButton, picker] { addSubview(view) }
         addButton.target = self
         addButton.action = #selector(add)
         searchButton.translatesAutoresizingMaskIntoConstraints = true
@@ -87,31 +84,33 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
             content.addSubview(tab)
             return tab
         }
+        picker.removeFromSuperview()
+        picker = ScreenshotShelfTab(title: items.first { $0.filter == selected }?.title ?? "", filter: selected)
+        picker.showsChevron = true
+        picker.target = self
+        picker.action = #selector(openPicker)
+        addSubview(picker)
         let add = L10n.text("screenshotShelf.group.new")
         addButton.toolTip = add
         addButton.setAccessibilityLabel(add)
         setAccessibilityLabel(L10n.text("screenshotShelf.groups"))
+        updateParts()
         arrange()
         if moved { revealSelection() }
     }
 
     func tab(atWindowPoint point: CGPoint) -> ScreenshotShelfTab? {
-        guard isOpen, scroll.frame.contains(convert(point, from: nil)) else { return nil }
+        if isVertical { return !picker.isHidden && picker.convert(picker.bounds, to: nil).contains(point) ? picker : nil }
+        guard scroll.frame.contains(convert(point, from: nil)) else { return nil }
         return tabs.first { $0.convert($0.bounds, to: nil).contains(point) }
     }
 
     private func revealSelection() {
-        if let tab = tabs.first(where: \.isSelected) { content.scrollToVisible(tab.frame) }
-    }
-
-    /// What shows along the tray, in order, for popping in one by one.
-    var visibleParts: [NSView] {
-        let shown = scroll.documentVisibleRect
-        let tabs = tabs.filter { !$0.isHidden && $0.frame.intersects(shown) }
-        return ([searchField ?? searchButton] + tabs + [addButton]).filter { !$0.isHidden && $0.layer != nil }
+        if !isVertical, let tab = tabs.first(where: \.isSelected) { content.scrollToVisible(tab.frame) }
     }
 
     @objc private func pick(_ tab: ScreenshotShelfTab) { if let filter = tab.filter { onPick(filter) } }
+    @objc private func openPicker() { onPicker(picker) }
     @objc private func add() { onAdd() }
     @objc private func search() { onSearch() }
 
@@ -119,16 +118,18 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
 
     var isNaming: Bool { field != nil }
 
-    /// Puts a field in place of a group's tab, or at the end for a new group.
+    /// Puts a field in place of a group's tab, or at the end for a new group; in a column, in place of the current group.
     func beginNaming(_ name: String, for filter: ScreenshotShelfFilter?) {
         endNaming()
         let field = ScreenshotShelfNameField(name: name)
         field.delegate = self
         self.field = field
         namedFilter = filter
-        content.addSubview(field)
+        if isVertical { addSubview(field) } else { content.addSubview(field) }
+        updateParts()
         arrange()
-        content.scrollToVisible(field.frame)
+        layoutSubtreeIfNeeded()
+        if !isVertical { content.scrollToVisible(field.frame) }
         window?.makeFirstResponder(field)
     }
 
@@ -138,6 +139,7 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
         namedFilter = nil
         field.delegate = nil
         field.removeFromSuperview()
+        updateParts()
         arrange()
     }
 
@@ -160,79 +162,57 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
 
     // MARK: Layout
 
-    /// How long the tray is along the bar when everything in it shows.
+    /// How long a row's line is when every group shows.
     var fullLength: CGFloat {
         let count = CGFloat(tabs.count + (field != nil && namedFilter == nil ? 1 : 0))
-        let tabs = tabs.reduce(0) { $0 + extent(of: $1) } + (field != nil && namedFilter == nil ? fieldLength : 0)
-        return 2 * Token.endInset + leadLength + tabs + count * Token.tabSpacing + Token.tabHeight
+        let tabs = tabs.reduce(0) { $0 + extent(of: $1) } + (field != nil && namedFilter == nil ? Token.nameWidth : 0)
+        return leadLength + tabs + count * Token.tabSpacing + Token.tabHeight
     }
 
     /// The magnifier or the search field ahead of a row's groups, with the gap after it.
-    private var leadLength: CGFloat {
-        isVertical ? 0 : (searchField == nil ? Token.tabHeight : Token.searchWidth) + Token.tabSpacing
-    }
-
-    private var fieldLength: CGFloat { isVertical ? Token.tabHeight : Token.nameWidth }
+    private var leadLength: CGFloat { (searchField == nil ? Token.tabHeight : Token.searchWidth) + Token.tabSpacing }
 
     private func extent(of tab: ScreenshotShelfTab) -> CGFloat {
-        if tab.filter == namedFilter, field != nil { return fieldLength }
-        return isVertical ? Token.tabHeight : tab.fittingLength
+        tab.filter == namedFilter && field != nil ? Token.nameWidth : tab.fittingLength
     }
 
-    /// Lays the groups out for a tray `length` points long; a longer list scrolls, with the plus always in view.
-    func arrange(length: CGFloat? = nil) {
-        if let length { arrangedLength = length }
-        let room = max(0, min(arrangedLength, fullLength) - 2 * Token.endInset - Token.tabHeight - Token.tabSpacing - leadLength)
-        let across = isVertical ? Token.columnDepth - 2 * Token.columnInset : Token.tabHeight
-        func frame(_ start: CGFloat, _ length: CGFloat) -> CGRect {
-            isVertical ? CGRect(x: 0, y: start, width: across, height: length) : CGRect(x: start, y: 0, width: length, height: across)
-        }
+    /// Lays a row's groups out; a longer list scrolls, with the plus always in view.
+    func arrange() {
+        guard !isVertical else { needsLayout = true; return }
         var place: CGFloat = 0
         for tab in tabs {
             let length = extent(of: tab)
-            tab.frame = frame(place, length)
+            tab.frame = CGRect(x: place, y: 0, width: length, height: Token.tabHeight)
             tab.isHidden = field != nil && tab.filter == namedFilter
             if tab.isHidden { field?.frame = tab.frame }
             place += length + Token.tabSpacing
         }
         if let field, namedFilter == nil {
-            field.frame = frame(place, fieldLength)
-            place += fieldLength + Token.tabSpacing
+            field.frame = CGRect(x: place, y: 0, width: Token.nameWidth, height: Token.tabHeight)
+            place += Token.nameWidth + Token.tabSpacing
         }
-        content.frame.size = isVertical ? CGSize(width: across, height: max(0, place - Token.tabSpacing))
-            : CGSize(width: max(0, place - Token.tabSpacing), height: across)
-        scroll.frame.size = isVertical ? CGSize(width: across, height: room) : CGSize(width: room, height: across)
-        addButton.frame.size = CGSize(width: isVertical ? across : Token.tabHeight, height: Token.tabHeight)
+        content.frame.size = CGSize(width: max(0, place - Token.tabSpacing), height: Token.tabHeight)
+        addButton.frame.size = CGSize(width: Token.tabHeight, height: Token.tabHeight)
         needsLayout = true
     }
 
-    private var arrangedLength = CGFloat.greatestFiniteMagnitude
-
-    /// The groups centred along the tray; a column's lead from its outer end.
     override func layout() {
         super.layout()
-        let length = 2 * Token.endInset + (isVertical ? scroll.frame.height : scroll.frame.width) + Token.tabSpacing + Token.tabHeight
+        let height = Token.tabHeight
+        let y = ((bounds.height - height) / 2).rounded()
         if isVertical {
-            // From behind the bar: the outer end leads.
-            let x = opensLeftward ? Token.columnInset : bounds.width - Token.columnDepth + Token.columnInset
-            scroll.frame.origin = CGPoint(x: x, y: ((bounds.height - length) / 2).rounded() + Token.endInset)
-            addButton.frame.origin = CGPoint(x: x, y: scroll.frame.maxY + Token.tabSpacing)
-        } else {
-            let y = ((Token.rowDepth - Token.tabHeight) / 4).rounded()
-            let start = ((bounds.width - length - leadLength) / 2).rounded() + Token.endInset
-            searchButton.frame = CGRect(x: start, y: y, width: Token.tabHeight, height: Token.tabHeight)
-            scroll.frame.origin = CGPoint(x: start + leadLength, y: y)
-            addButton.frame.origin = CGPoint(x: scroll.frame.maxX + Token.tabSpacing, y: y)
-            searchField?.frame = CGRect(x: start, y: y, width: Token.searchWidth, height: Token.tabHeight)
+            searchButton.frame = CGRect(x: bounds.width - height, y: y, width: height, height: height)
+            let room = max(0, (searchField == nil ? searchButton.frame.minX - Token.tabSpacing : bounds.width))
+            picker.frame = CGRect(x: 0, y: y, width: min(picker.fittingLength, room), height: height)
+            field?.frame = CGRect(x: 0, y: y, width: room, height: height)
+            searchField?.frame = CGRect(x: 0, y: y, width: room, height: height)
+            return
         }
-    }
-
-    /// True beside a column at the right edge of the screen.
-    var opensLeftward = false { didSet { needsLayout = true } }
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
-        return isOpen || isNaming ? hit : self
+        searchButton.frame = CGRect(x: 0, y: y, width: height, height: height)
+        searchField?.frame = CGRect(x: 0, y: y, width: Token.searchWidth, height: height)
+        let room = max(0, bounds.width - leadLength - Token.tabSpacing - height)
+        scroll.frame = CGRect(x: leadLength, y: y, width: min(room, content.frame.width), height: height)
+        addButton.frame.origin = CGPoint(x: scroll.frame.maxX + Token.tabSpacing, y: y)
     }
 
     override func mouseDown(with event: NSEvent) {}
@@ -291,7 +271,19 @@ final class ScreenshotShelfTab: NSButton, ThemeApplying {
         ])
     }
 
-    var fittingLength: CGFloat { ceil(label(palette.ink).size().width) + 2 * Token.tabPadding }
+    /// Ends the name with a small chevron, for a tab that opens a list.
+    var showsChevron = false { didSet { needsDisplay = true } }
+
+    var fittingLength: CGFloat {
+        let chevron = showsChevron ? Token.chevronGap + ceil(chevron(palette.ink)?.size.width ?? Token.chevronSize) : 0
+        return ceil(label(palette.ink).size().width) + 2 * Token.tabPadding + chevron
+    }
+
+    private func chevron(_ color: NSColor) -> NSImage? {
+        let configuration = NSImage.SymbolConfiguration(pointSize: Token.chevronSize, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+        return NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -313,11 +305,21 @@ final class ScreenshotShelfTab: NSButton, ThemeApplying {
             fill.setFill()
             NSBezierPath(roundedRect: bounds, xRadius: Token.tabRadius, yRadius: Token.tabRadius).fill()
         }
-        let label = label(isSelected ? palette.accentInk : isHovering ? palette.ink : palette.inkSecondary)
+        let color = isSelected ? palette.accentInk : isHovering ? palette.ink : palette.inkSecondary
+        let label = label(color)
         let height = ceil(label.size().height)
         let inset = min(Token.tabPadding, Design.Space.xs)
-        label.draw(with: CGRect(x: inset, y: (bounds.height - height) / 2, width: bounds.width - 2 * inset, height: height),
-                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        var text = CGRect(x: inset, y: (bounds.height - height) / 2, width: bounds.width - 2 * inset, height: height)
+        if showsChevron, let chevron = chevron(color) {
+            // The name keeps its own width when it fits, with the chevron right after it.
+            let room = Token.chevronGap + ceil(chevron.size.width)
+            let width = min(ceil(label.size().width), max(0, bounds.width - 2 * Token.tabPadding - room))
+            text = CGRect(x: Token.tabPadding, y: text.minY, width: width, height: height)
+            chevron.draw(in: CGRect(x: text.maxX + Token.chevronGap, y: ((bounds.height - chevron.size.height) / 2).rounded(),
+                                    width: chevron.size.width, height: chevron.size.height),
+                         from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        label.draw(with: text, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 }
 

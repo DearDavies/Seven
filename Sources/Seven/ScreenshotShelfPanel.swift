@@ -93,7 +93,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var observation: AnyCancellable?
     private var groupObservation: AnyCancellable?
     /// Since when the pointer has asked for the tray to open or close.
-    private var trayWish: (open: Bool, since: ContinuousClock.Instant)?
     private weak var previousKeyWindow: NSWindow?
     private var edge: ScreenshotShelfPosition = .top
     private var showsKeyboardFocus = false
@@ -218,10 +217,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         ignoresMouseEvents = false
         edge = clothesline == nil ? position.panelEdge : .top
         surface.edge = edge
-        surface.trayRoom = ScreenshotShelfSurface.trayRoom(for: edge)
-        surface.setTrayOpen(false, animated: false)
-        // The groups wait for the bar to arrive before they come out.
-        trayWish = animate ? (open: true, since: .now.advanced(by: Design.ScreenshotShelf.Tray.arrivalWait)) : nil
         layout.scrollDirection = edge.isVertical ? .vertical : .horizontal
         showsKeyboardFocus = false
         keepsOpen = false
@@ -456,8 +451,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.tray.onAdd = { [weak self] in self?.beginNaming(Naming()) }
         surface.tray.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
         surface.tray.onSearch = { [weak self] in self?.beginSearch() }
-        surface.searchButton.target = self
-        surface.searchButton.action = #selector(searchFromButton)
+        surface.tray.onPicker = { [weak self] in self?.showGroupPicker(below: $0) }
         refreshLanguage()
     }
 
@@ -521,7 +515,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if !edge.isVertical {
             // A short row still leaves its groups room, up to the length of a full one.
             let longest = surface.windowSize(cardCount: limit, limit: limit).width
-            size.width = max(size.width, min(ceil(surface.fullTrayLength), longest))
+            size.width = max(size.width, min(ceil(surface.fullLineLength), longest))
         }
         targetFrame = ScreenshotShelfGeometry.panelFrame(for: edge, screen: screen.frame, visible: screen.visibleFrame,
                                                           safeTop: screen.safeAreaInsets.top, size: size, edgeGap: gap)
@@ -556,8 +550,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             return
         }
         travelRoom = room
-        let frame = ScreenshotShelfGeometry.frame(of: targetFrame, trayRoom: surface.trayRoom, edge: edge)
-        let travel = ScreenshotShelfGeometry.travelFrame(panel: frame, edge: edge, room: room,
+        let travel = ScreenshotShelfGeometry.travelFrame(panel: targetFrame, edge: edge, room: room,
                                                          screen: anchorScreen?.frame ?? targetFrame)
         setFrame(travel.frame, display: isVisible)
         surface.frame = travel.bar
@@ -646,7 +639,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateClotheslinePointer()
-                self?.updateTray()
+                self?.updatePassThrough()
                 self?.updatePointerDismissal()
             }
         }
@@ -684,43 +677,17 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// Whether `screenPoint` is on the shelf itself, not on the empty parts of its window.
     private func contains(_ screenPoint: CGPoint) -> Bool {
         guard let clothesline else {
-            return targetFrame.contains(screenPoint) || surface.trayRect.contains(surface.convert(convertPoint(fromScreen: screenPoint), from: nil))
+            return targetFrame.contains(screenPoint)
         }
         return clothesline.isInteractive(at: clothesline.convert(convertPoint(fromScreen: screenPoint), from: nil))
     }
 
-    var isTrayOpen: Bool { surface.isTrayOpen }
-
-    /// Brings the groups out while the pointer is not on a card, and lets clicks through beside the tray.
-    func updateTray(at now: ContinuousClock.Instant = .now) {
+    /// Lets clicks through the empty parts of the window around the bar.
+    func updatePassThrough() {
         guard isPresented, clothesline == nil else { return }
         let pointer = pointerLocation()
-        let isInside = contains(pointer)
-        // Elsewhere in the window, only the tray's room is left.
-        let passesThrough = !isInside && frame.contains(pointer) && !blocksPointerDismissal
+        let passesThrough = !contains(pointer) && frame.contains(pointer) && !blocksPointerDismissal
         if ignoresMouseEvents != passesThrough { ignoresMouseEvents = passesThrough }
-        // A menu or a name being typed keeps the tray as it is.
-        guard menuDepth == 0, !showingConfirmation, sharing == nil, naming == nil else { trayWish = nil; return }
-        // Out whenever the pointer is not on a card, in or out of the shelf; a row's search field lives in the tray, so
-        // the tray also stays out while searching.
-        let open = (searchField != nil && !surface.isVertical)
-            || (activeDrags.isEmpty && slidingID == nil && !isOnCard(pointer))
-        guard open != surface.isTrayOpen else { trayWish = nil; return }
-        let wish = trayWish.flatMap { $0.open == open ? $0 : nil } ?? (open: open, since: now)
-        trayWish = wish
-        typealias Token = Design.ScreenshotShelf.Tray
-        guard wish.since.duration(to: now) >= (open ? Token.openDelay : Token.closeDelay) else { return }
-        trayWish = nil
-        setTrayOpen(open)
-    }
-
-    private func isOnCard(_ screenPoint: CGPoint) -> Bool {
-        let point = convertPoint(fromScreen: screenPoint)
-        return surface.scroll.bounds.contains(surface.scroll.convert(point, from: nil)) && entryID(atWindowPoint: point) != nil
-    }
-
-    private func setTrayOpen(_ open: Bool) {
-        surface.setTrayOpen(open, animated: animationsEnabled && !Design.Motion.reduced)
     }
 
     func updatePointerDismissal(at now: ContinuousClock.Instant = .now) {
@@ -814,11 +781,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func updateCount() {
         let count = entries.count
         let spoken = filter.title(in: groups) + " · " + L10n.format("screenshotShelf.itemCount", Int64(count))
-        let namesGroup = clothesline == nil && edge.isVertical
-        countLabel.stringValue = namesGroup ? spoken : "\(count)"
+        countLabel.stringValue = "\(count)"
         countLabel.toolTip = spoken
         countLabel.setAccessibilityLabel(spoken)
-        countLabel.isHidden = count == 0 && !namesGroup
+        countLabel.isHidden = count == 0
+        // A row's groups end where the count begins.
+        surface.needsLayout = true
         clearButton.isEnabled = !selection.isEmpty || canClear
         updateTrashLabel()
     }
@@ -839,8 +807,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     // MARK: Searching
 
-    @objc private func searchFromButton() { beginSearch() }
-
     @objc private func cancelSearch() { endSearch() }
 
     /// Puts the search field where the current style keeps it and gives it the keyboard.
@@ -856,8 +822,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             field.cancelButton?.action = #selector(cancelSearch)
             searchField = field
             surface.searchField = field
-            surface.placeTray()
-            if !surface.isVertical { setTrayOpen(true) }
+            surface.needsLayout = true
         }
         if let searchField { makeFirstResponder(searchField) }
     }
@@ -898,7 +863,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         field.delegate = nil
         field.target = nil
         surface.searchField = nil
-        surface.placeTray()
+        surface.needsLayout = true
         let hadQuery = !query.isEmpty
         query = ""
         if isPresented { makeFirstResponder(clothesline ?? collection) }
@@ -956,8 +921,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             clothesline.beginNaming(name)
         } else {
             surface.tray.beginNaming(name, for: request.group.map { .group($0) })
-            setTrayOpen(true)
-            surface.placeTray()
+            surface.needsLayout = true
         }
     }
 
@@ -994,7 +958,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         leftAt = nil
         clothesline?.endNaming()
         surface.tray.endNaming()
-        surface.placeTray()
+        surface.needsLayout = true
         makeFirstResponder(clothesline ?? collection)
     }
 

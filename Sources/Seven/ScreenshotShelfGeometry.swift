@@ -108,44 +108,6 @@ enum ScreenshotShelfGeometry {
         return (frame, bar)
     }
 
-    /// The outline of a tray growing out of an edge of the bar: rounded outer corners, and hollow ones where the two meet.
-    /// `rect` is the tray without the hollow corners; `edge` is the side of the screen the bar belongs to. In a flipped view.
-    /// `hollow` widens the hollow corners alone, so a tray on its way out joins the bar in a wider neck.
-    static func trayOutline(_ rect: CGRect, edge: ScreenshotShelfPosition, radius: CGFloat, hollow: CGFloat? = nil) -> CGPath {
-        // Drawn as if hanging down from a horizontal edge, then turned.
-        let depth = edge.isVertical ? rect.width : rect.height
-        let start = edge.isVertical ? rect.minY : rect.minX, end = edge.isVertical ? rect.maxY : rect.maxX
-        let path = CGMutablePath()
-        guard depth > 0.5, end > start else { return path }
-        let corner = min(radius, depth / 2, (end - start) / 2)
-        let neck = max(0, min(hollow ?? corner, depth - corner))
-        // One point into the bar, so no seam shows between the two.
-        path.move(to: CGPoint(x: start - neck, y: -1))
-        path.addLine(to: CGPoint(x: start - neck, y: 0))
-        path.addArc(tangent1End: CGPoint(x: start, y: 0), tangent2End: CGPoint(x: start, y: neck), radius: neck)
-        path.addArc(tangent1End: CGPoint(x: start, y: depth), tangent2End: CGPoint(x: start + corner, y: depth), radius: corner)
-        path.addArc(tangent1End: CGPoint(x: end, y: depth), tangent2End: CGPoint(x: end, y: depth - corner), radius: corner)
-        path.addArc(tangent1End: CGPoint(x: end, y: 0), tangent2End: CGPoint(x: end + neck, y: 0), radius: neck)
-        path.addLine(to: CGPoint(x: end + neck, y: 0))
-        path.addLine(to: CGPoint(x: end + neck, y: -1))
-        path.closeSubpath()
-        var turn = switch edge {
-        case .top, .manual: CGAffineTransform(translationX: 0, y: rect.minY)
-        case .left: CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: rect.minX, ty: 0)
-        case .right: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: rect.maxX, ty: 0)
-        }
-        return path.copy(using: &turn) ?? path
-    }
-
-    /// The window around a bar, with `room` for its tray on the side away from the screen edge.
-    static func frame(of panel: CGRect, trayRoom room: CGFloat, edge: ScreenshotShelfPosition) -> CGRect {
-        switch edge {
-        case .left: CGRect(x: panel.minX, y: panel.minY, width: panel.width + room, height: panel.height)
-        case .right: CGRect(x: panel.minX - room, y: panel.minY, width: panel.width + room, height: panel.height)
-        case .top, .manual: CGRect(x: panel.minX, y: panel.minY - room, width: panel.width, height: panel.height + room)
-        }
-    }
-
     /// Room for the column along a side edge, used to fit whole cards rather than cut one off.
     static func sideColumnRoom(screen: CGRect, visible: CGRect, safeTop: CGFloat, edgeGap: CGFloat) -> CGFloat {
         max(0, min(visible.maxY, screen.maxY - safeTop) - visible.minY - 2 * edgeGap)

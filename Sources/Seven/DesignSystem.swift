@@ -395,49 +395,25 @@ enum Design {
         /// How far a copied file's icon stays in from its card's well.
         static let iconInset: CGFloat = 10
 
-        /// The groups that slide out of the bar's far side while the pointer is off the cards.
+        /// A line of buttons along a bar edge: in from the bar's sides and its edge, and apart from the cards by a divider
+        /// with this gap on each side.
+        static let lineInset = Space.s
+        static let lineEdgeInset = Space.xs
+        static let lineGap: CGFloat = 6
+
+        /// The groups on the bar's own line.
         enum Tray {
             static let tabHeight: CGFloat = 24
             static let tabPadding: CGFloat = 10
             static let tabRadius: CGFloat = 7
             static let tabSpacing: CGFloat = 2
-            /// Outer corners, and the hollow ones where the tray meets the bar.
-            static let radius: CGFloat = 14
-            static let endInset = Space.s
-            /// Below a row: how far the tray reaches out.
-            static let rowDepth: CGFloat = 31
-            /// Beside a column, where nothing stays out.
-            static let columnDepth: CGFloat = 84
-            static let columnInset: CGFloat = 6
             static let nameWidth: CGFloat = 92
             static let searchWidth: CGFloat = 140
             static let nameBorder: CGFloat = 1.5
             static let selectedFillOpacity: CGFloat = 0.12
-            /// Coming out: the depth springs out with a slight overshoot, the length follows a moment later from a narrow
-            /// bulge, and the neck where it meets the bar starts wide and tightens.
-            static let showResponse: Double = 0.3
-            static let lengthResponse: Double = 0.36
-            static let showDamping: Double = 0.74
-            static let lengthLag: TimeInterval = 0.03
-            static let showSettle: TimeInterval = 0.5
-            static let startLength: CGFloat = 0.3
-            static let neckSwell: CGFloat = 1.4
-            /// The groups pop in one by one once the shape is mostly out.
-            static let partDelay: TimeInterval = 0.06
-            static let partStagger: TimeInterval = 0.02
-            static let partDuration: TimeInterval = 0.24
-            static let partBounce: CGFloat = 0.2
-            static let partFade: TimeInterval = 0.16
-            static let partScale: CGFloat = 0.7
-            /// Going in: the groups fade at once while the shape draws back.
-            static let partHideFade: TimeInterval = 0.08
-            static let hideDuration: TimeInterval = 0.2
-            /// Added to the opening delay when the shelf itself has just come out, so the groups follow the bar.
-            static let arrivalWait: Duration = .milliseconds(150)
-            /// Long enough that crossing a gap between cards does not bring the tray out.
-            static let openDelay: Duration = .milliseconds(150)
-            /// Long enough to cross a card on the way to a group.
-            static let closeDelay: Duration = .milliseconds(300)
+            /// After a column's current group, which opens the list.
+            static let chevronSize: CGFloat = 8
+            static let chevronGap = Space.xxs
         }
 
         /// Copied text, shown as a sheet of white paper in every theme.

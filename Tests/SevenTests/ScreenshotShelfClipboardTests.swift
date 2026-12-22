@@ -416,7 +416,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(panel.order, [ids[2], ids[1], ids[0], ids[3]])
     }
 
-    func testTrayOpensOffTheCardsAndStaysForAMomentAcrossThem() throws {
+    func testGroupsSitOnTheBarWithTheShelf() throws {
         let store = try store()
         store.add(Clip(text: "a"))
         for position in [ScreenshotShelfPosition.top, .left, .right] {
@@ -424,45 +424,21 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             defer { panel.dismiss() }
             let surface = try surface(panel)
             surface.layoutSubtreeIfNeeded()
-            func onScreen(_ rect: CGRect, from view: NSView) -> CGPoint {
-                let frame = panel.convertToScreen(view.convert(rect, to: nil))
-                return CGPoint(x: frame.midX, y: frame.midY)
-            }
-            let tile = try XCTUnwrap(tiles(panel).first)
-            let card = onScreen(tile.bounds, from: tile)
-            let blank = onScreen(surface.clearButton.frame, from: surface)
-            var now = ContinuousClock.now
-            func rest(_ point: CGPoint, _ milliseconds: Int) {
-                panel.pointerLocation = { point }
-                panel.updateTray(at: now)
-                now = now.advanced(by: .milliseconds(milliseconds))
-                panel.updateTray(at: now)
-            }
-            rest(card, 1_000)
-            XCTAssertFalse(panel.isTrayOpen)
-            rest(blank, 100)
-            XCTAssertFalse(panel.isTrayOpen, "Crossing a gap does not open it.")
-            rest(blank, 200)
-            XCTAssertTrue(panel.isTrayOpen)
-            XCTAssertTrue(surface.bounds.contains(surface.trayRect), "It fits in the window.")
-            for tab in surface.tray.tabs {
+            let tray = surface.trayRect
+            XCTAssertFalse(tray.isEmpty)
+            XCTAssertTrue(surface.barRect.contains(tray), "The groups are part of the bar.")
+            XCTAssertFalse(tray.intersects(surface.scroll.frame), "They keep clear of the cards.")
+            let shown = position.isVertical ? [surface.tray.picker] : surface.tray.tabs
+            XCTAssertEqual(shown.isEmpty, false)
+            if position.isVertical { XCTAssertEqual(surface.tray.picker.filter, .all, "A column names the current group.") }
+            for tab in shown {
                 let frame = tab.convert(tab.bounds, to: nil)
                 XCTAssertEqual(frame, frame.integral, "Names sit on whole points, so rebuilding the tabs does not shift them.")
             }
-            let tray = onScreen(surface.trayRect, from: surface)
-            rest(card, 200)
-            XCTAssertTrue(panel.isTrayOpen, "A card on the way to a group does not close it at once.")
-            rest(tray, 1_000)
-            XCTAssertTrue(panel.isTrayOpen)
-            panel.updatePointerDismissal(at: now)
-            panel.updatePointerDismissal(at: now.advanced(by: .seconds(2)))
-            XCTAssertTrue(panel.isPresented, "The tray belongs to the shelf.")
-            rest(card, 400)
-            XCTAssertFalse(panel.isTrayOpen)
-            rest(tray, 0)
-            if position != .top { XCTAssertTrue(panel.ignoresMouseEvents, "Its room lets clicks through while it is in.") }
-            rest(CGPoint(x: panel.frame.minX - 200, y: panel.frame.minY - 200), 300)
-            XCTAssertTrue(panel.isTrayOpen, "Off the cards, even off the shelf, the groups come out.")
+            let point = surface.convert(CGPoint(x: tray.midX, y: tray.midY), to: nil)
+            panel.pointerLocation = { panel.convertPoint(toScreen: point) }
+            panel.updatePassThrough()
+            XCTAssertFalse(panel.ignoresMouseEvents, "The groups take clicks.")
         }
     }
 
