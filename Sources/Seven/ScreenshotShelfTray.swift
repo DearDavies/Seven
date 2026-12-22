@@ -410,4 +410,7 @@ final class ScreenshotShelfSearchField: NSSearchField {
 
     /// Whether the user is typing in it.
     var isEditing: Bool { currentEditor() != nil }
+
+    /// The ✕ that clears the field.
+    var cancelButton: NSButtonCell? { (cell as? NSSearchFieldCell)?.cancelButtonCell }
 }

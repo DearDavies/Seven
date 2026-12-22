@@ -296,35 +296,70 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
 
     // MARK: Searching
 
-    func testSearchLooksOnlyInTheCurrentViewAndEndsWithEscape() throws {
-        for style in ScreenshotShelfStyle.allCases {
-            let store = try store()
-            store.add(Clip(text: "Apple pie", source: "Notes"))
-            store.add(Clip(link: "https://example.com", title: "Bakery", source: "Safari"))
-            store.add(Clip(text: "pear"))
-            let panel = try panel(store, style: style)
-            defer { panel.dismiss() }
-            try press(0, on: panel, characters: "a")
-            let field = try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first, "Typing starts a search.")
-            panel.search("APP")
-            XCTAssertEqual(ids(panel), [store.entries[2].id])
-            panel.search("safari bak")
-            XCTAssertEqual(ids(panel), [store.entries[1].id], "Every word must match, in its source or title.")
-            panel.search("pie")
-            panel.show(.media)
-            XCTAssertTrue(ids(panel).isEmpty, "It looks only in the group shown.")
-            panel.show(.text)
-            XCTAssertEqual(ids(panel), [store.entries[2].id])
-            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
-            editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-            XCTAssertEqual(panel.query, "")
-            XCTAssertEqual(ids(panel).count, 3)
-            XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
-            panel.beginSearch()
-            panel.search("pear")
-            panel.dismiss()
-            XCTAssertEqual(panel.query, "", "Closing the shelf clears it.")
+    func testFilesAreToldApartByTheirPathsAlone() async throws {
+        func look(_ path: String) async -> ScreenshotShelfStore.FileLook {
+            await ScreenshotShelfStore.look(of: [URL(filePath: path)]).0
         }
+        let missing = "/nonexistent-\(UUID().uuidString)"
+        let folder = await look("\(missing)/Designs/"), video = await look("\(missing)/clip.MOV")
+        let picture = await look("\(missing)/a.png"), app = await look("\(missing)/Tool.app/")
+        let note = await look("\(missing)/notes.md")
+        XCTAssertEqual(folder, .folder)
+        XCTAssertEqual(video, .video(seconds: 0))
+        XCTAssertEqual(picture, .image)
+        XCTAssertEqual(app, .document, "An app is one file to the user.")
+        XCTAssertEqual(note, .document)
+        let pair = await ScreenshotShelfStore.look(of: [URL(filePath: "/a"), URL(filePath: "/b")]).0
+        XCTAssertEqual(pair, .several)
+    }
+
+    func testSearchLooksOnlyInTheCurrentGroupAndEndsWhenItChanges() throws {
+        let store = try store()
+        store.add(Clip(text: "Apple pie", source: "Notes"))
+        store.add(Clip(link: "https://example.com", title: "Bakery", source: "Safari"))
+        store.add(Clip(text: "pear"))
+        let panel = try panel(store)
+        defer { panel.dismiss() }
+        func field() -> ScreenshotShelfSearchField? { views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first }
+        try press(0, on: panel, characters: "a")
+        let search = try XCTUnwrap(field(), "Typing starts a search.")
+        panel.search("APP")
+        XCTAssertEqual(ids(panel), [store.entries[2].id])
+        panel.search("safari bak")
+        XCTAssertEqual(ids(panel), [store.entries[1].id], "Every word must match, in its source or title.")
+        let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(panel.query, "safari bak", "Return does nothing.")
+        panel.show(.text)
+        XCTAssertEqual(panel.query, "", "Another group starts without a search.")
+        XCTAssertNil(field())
+        XCTAssertEqual(ids(panel).count, 3)
+
+        panel.beginSearch()
+        panel.search("pear")
+        let cancel = try XCTUnwrap(field()?.cancelButton)
+        _ = NSApp.sendAction(try XCTUnwrap(cancel.action), to: cancel.target, from: cancel)
+        XCTAssertEqual(panel.query, "", "The clear button ends it.")
+        XCTAssertNil(field())
+
+        panel.beginSearch()
+        try XCTUnwrap(field()?.currentEditor() as? NSTextView).doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        XCTAssertNil(field(), "Esc ends it.")
+        panel.beginSearch()
+        panel.search("pear")
+        panel.dismiss()
+        XCTAssertEqual(panel.query, "", "Closing the shelf clears it.")
+    }
+
+    func testTheClotheslineHasNoSearch() throws {
+        let store = try store()
+        store.add(Clip(text: "a"))
+        let panel = try panel(store, style: .clothesline)
+        defer { panel.dismiss() }
+        try press(0, on: panel, characters: "a")
+        try press(3, on: panel, characters: "f", modifiers: .command)
+        panel.beginSearch()
+        XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
     }
 
     // MARK: Panel
@@ -550,7 +585,11 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
     private func panel(_ store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards,
                        position: ScreenshotShelfPosition = .top) throws -> ScreenshotShelfPanel {
         _ = NSApplication.shared
-        let panel = ScreenshotShelfPanel(store: store, style: style, pinImage: { _ in }, didDismiss: {})
+        // Copies land on a clipboard of the test's own.
+        let board = pasteboard()
+        let panel = ScreenshotShelfPanel(store: store, style: style,
+                                         copyFiles: { ScreenshotShelfPanel.copyToPasteboard($0, from: store, pasteboard: board) },
+                                         pinImage: { _ in }, didDismiss: {})
         panel.animationsEnabled = false
         panel.pointerLocation = { .zero }
         panel.show(on: try XCTUnwrap(NSScreen.main), position: position)

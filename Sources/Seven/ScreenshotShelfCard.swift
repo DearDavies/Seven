@@ -27,7 +27,9 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     /// The length, which VoiceOver still reads even though the card no longer shows it.
     static func duration(for kind: ScreenshotShelfStore.Kind) -> String? {
         switch kind {
-        case .recording(_, let seconds), .file(.video(let seconds)): ScreenRecordingFormatting.previewDurationText(seconds: seconds)
+        case .recording(_, let seconds): ScreenRecordingFormatting.previewDurationText(seconds: seconds)
+        // Copied videos are not opened, so only ones kept before that know their length.
+        case .file(.video(let seconds)) where seconds > 0: ScreenRecordingFormatting.previewDurationText(seconds: seconds)
         default: nil
         }
     }
@@ -35,12 +37,13 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     /// What copied files are called on their card: the one file's name, or how many there are.
     static func fileName(for entry: ScreenshotShelfStore.Entry) -> String {
         guard entry.fileLook != .several else { return L10n.format("screenshotShelf.fileCount", Int64(entry.files.count)) }
-        return entry.files.first.map { FileManager.default.displayName(atPath: $0.fileSystemPath) } ?? ""
+        return entry.files.first?.lastPathComponent ?? ""
     }
 
     /// The icon of the app an entry was copied in, kept once looked up.
     static func sourceIcon(for entry: ScreenshotShelfStore.Entry) -> NSImage? {
-        guard let bundle = entry.sourceBundle else { return nil }
+        // Seven's own icon on Seven's shelf says nothing.
+        guard let bundle = entry.sourceBundle, bundle != Bundle.main.bundleIdentifier else { return nil }
         if let icon = icons[bundle] { return icon }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
         let icon = NSWorkspace.shared.icon(forFile: app.fileSystemPath)
@@ -70,6 +73,7 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         tile?.refreshLanguage()
         tile?.mediaTagText = Self.mediaTag(for: entry)
         tile?.isGone = false
+        tile?.showsIcon = entry.fileLook != nil
         tile?.offersImageActions = entry.isImage
         showDimensions(nil)
         tile?.setAccessibilityHelp(Self.hint(for: entry))
@@ -109,14 +113,8 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         let age = age(of: entry.date)
         if let look = entry.fileLook {
             let name = fileName(for: entry)
-            let detail: String? = switch look {
-            case _ where isGone: L10n.text("screenshotShelf.fileGone")
-            case .video: duration(for: entry.kind)
-            case .image: pixels
-            case .folder: L10n.text("screenshotShelf.folder")
-            case .document: entry.files.first.flatMap(fileSize)
-            case .several: nil
-            }
+            // Files are known by their paths alone, so there is no size or length to show.
+            let detail: String? = isGone ? L10n.text("screenshotShelf.fileGone") : look == .folder ? L10n.text("screenshotShelf.folder") : nil
             return ([name, detail, entry.source, time].compactMap { $0 }.joined(separator: ", "), name, detail)
         }
         if entry.isText {
@@ -129,10 +127,6 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         return (spoken, age, duration ?? pixels)
     }
 
-    private static func fileSize(_ url: URL) -> String? {
-        guard let bytes = try? FileManager.default.attributesOfItem(atPath: url.fileSystemPath)[.size] as? Int64 else { return nil }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
 
     /// False when the cached thumbnail is missing, so the caller can draw it again.
     @discardableResult

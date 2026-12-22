@@ -69,6 +69,11 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 
     /// Copied files no longer where they were: the picture fades.
     var isGone = false { didSet { picture.alphaValue = isGone ? Design.ScreenshotShelf.goneOpacity : 1 } }
+    /// Copied files show an icon, which stands on its own without a page's frame.
+    var showsIcon: Bool {
+        get { picture.showsIcon }
+        set { picture.showsIcon = newValue }
+    }
 
     var isMiniBarVisible: Bool { miniBar.alphaValue > 0 && !miniBar.isHidden }
 
@@ -338,6 +343,7 @@ private final class ScreenshotShelfPicture: NSView {
     var palette = ThemePalette.system { didSet { needsDisplay = true } }
     /// Border colour for hover, selection or keyboard focus; nil leaves the card borderless.
     var highlight: NSColor? { didSet { if highlight != oldValue { needsDisplay = true } } }
+    var showsIcon = false { didSet { if showsIcon != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -368,7 +374,18 @@ private final class ScreenshotShelfPicture: NSView {
         palette.separator.setStroke()
 
         guard let image, image.size.width > 0, image.size.height > 0 else { return }
-        let well = Self.wellRect(in: bounds)
+        var well = Self.wellRect(in: bounds)
+        if showsIcon {
+            // An icon is drawn whole and unframed, a little in from the well's edges.
+            well = well.insetBy(dx: shelf.iconInset, dy: shelf.iconInset)
+            let scale = min(well.width / image.size.width, well.height / image.size.height)
+            let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+            image.draw(in: CGRect(x: (well.midX - size.width / 2).rounded(), y: (well.midY - size.height / 2).rounded(),
+                                  width: size.width, height: size.height),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                       hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            return
+        }
         let scale = min(well.width / image.size.width, well.height / image.size.height)
         let size = CGSize(width: max(1, (image.size.width * scale).rounded()), height: max(1, (image.size.height * scale).rounded()))
         let frame = CGRect(x: (well.midX - size.width / 2).rounded(), y: (well.midY - size.height / 2).rounded(),

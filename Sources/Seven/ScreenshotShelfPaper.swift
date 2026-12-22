@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 enum ScreenshotShelfPaper {
     typealias Token = Design.ScreenshotShelf.Paper
+    typealias Note = Design.ScreenshotShelf.Note
 
     enum Layout {
         /// Fills a standard card's well; the card has its own caption.
@@ -30,6 +31,21 @@ enum ScreenshotShelfPaper {
             Token.color.setFill()
             bounds.fill()
             var area = bounds.insetBy(dx: Token.inset.width, dy: Token.inset.height)
+            if layout == .hanging {
+                // A note: a strip of colour along the top, then a dashed rule.
+                (entry.kind == .link ? Note.linkStrip : Note.textStrip).setFill()
+                CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: Note.stripHeight).fill()
+                let rule = NSBezierPath()
+                let y = Note.stripHeight + Token.inset.height / 2
+                rule.move(to: CGPoint(x: bounds.minX + Token.inset.width, y: y))
+                rule.line(to: CGPoint(x: bounds.maxX - Token.inset.width, y: y))
+                rule.lineWidth = Design.ScreenshotShelf.hairline
+                rule.setLineDash(Note.ruleDash, count: Note.ruleDash.count, phase: 0)
+                Note.rule.setStroke()
+                rule.stroke()
+                area.origin.y = y + Token.inset.height / 2
+                area.size.height = bounds.maxY - Token.inset.height - area.minY
+            }
             if let footer {
                 area.size.height = bounds.maxY - Token.footerHeight - area.minY
                 let line = ceil(footer.size().height)
@@ -85,54 +101,41 @@ enum ScreenshotShelfPaper {
         return NSAttributedString(string: ScreenshotShelfCard.age(of: entry.date), attributes: attributes)
     }
 
-    /// Files on the line: an envelope with the first page, or the pile of them, peeking out above the front pocket, and
-    /// a label with the name. A gone file's envelope is faded and without colour.
-    static func envelope(for entry: ScreenshotShelfStore.Entry, cover: NSImage?, isGone: Bool) -> NSImage {
-        typealias Envelope = Design.ScreenshotShelf.Envelope
+    /// Files on the line: a white card with their icon over their name; a video's is in film, with the name in white. A gone file's card is faded and without colour.
+    static func fileCard(for entry: ScreenshotShelfStore.Entry, icon: NSImage, isGone: Bool) -> NSImage {
         let name = ScreenshotShelfCard.fileName(for: entry)
         return NSImage(size: Token.hangingSize, flipped: true) { bounds in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.setAlpha(isGone ? Envelope.goneOpacity : 1)
+            context.setAlpha(isGone ? Note.goneOpacity : 1)
             context.beginTransparencyLayer(auxiliaryInfo: nil)
-            Envelope.back.setFill()
-            bounds.fill()
-            let pocket = bounds.height * Envelope.pocketTop
-            if let cover, cover.size.width > 0, cover.size.height > 0 {
-                let room = CGRect(x: bounds.minX + Envelope.labelInset, y: Token.inset.height,
-                                  width: bounds.width - 2 * Envelope.labelInset, height: bounds.height - Token.inset.height - Envelope.labelHeight)
-                let scale = min(room.width / cover.size.width, room.height / cover.size.height)
-                let size = CGSize(width: cover.size.width * scale, height: cover.size.height * scale)
-                cover.draw(in: CGRect(x: room.midX - size.width / 2, y: room.minY, width: size.width, height: size.height),
-                           from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            // The card's own white, so taking the colour out leaves it white rather than grey.
+            if !entry.isFilm {
+                Token.color.setFill()
+                bounds.fill()
             }
-            let front = NSBezierPath()
-            front.move(to: CGPoint(x: bounds.minX, y: pocket))
-            front.line(to: CGPoint(x: bounds.midX, y: pocket + Envelope.pocketDip))
-            front.line(to: CGPoint(x: bounds.maxX, y: pocket))
-            front.line(to: CGPoint(x: bounds.maxX, y: bounds.maxY))
-            front.line(to: CGPoint(x: bounds.minX, y: bounds.maxY))
-            front.close()
-            Envelope.front.setFill()
-            front.fill()
-            Envelope.edge.setStroke()
-            front.lineWidth = Design.ScreenshotShelf.hairline
-            front.stroke()
-            let label = CGRect(x: bounds.minX + Envelope.labelInset, y: bounds.maxY - Envelope.labelInset - Envelope.labelHeight,
-                               width: bounds.width - 2 * Envelope.labelInset, height: Envelope.labelHeight)
-            Envelope.label.setFill()
-            NSBezierPath(roundedRect: label, xRadius: Envelope.labelRadius, yRadius: Envelope.labelRadius).fill()
+            let room = CGRect(x: bounds.minX + Token.inset.width, y: bounds.minY + Token.inset.height,
+                              width: bounds.width - 2 * Token.inset.width,
+                              height: bounds.height - Token.inset.height - Note.fileNameHeight)
+            if icon.size.width > 0, icon.size.height > 0 {
+                let scale = min(room.width / icon.size.width, room.height / icon.size.height)
+                let size = CGSize(width: icon.size.width * scale, height: icon.size.height * scale)
+                icon.draw(in: CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height),
+                          from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                          hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            }
             let style = NSMutableParagraphStyle()
+            style.alignment = .center
             style.lineBreakMode = .byTruncatingMiddle
-            let text = NSAttributedString(string: name, attributes: [.font: Envelope.labelFont, .foregroundColor: Envelope.ink, .paragraphStyle: style])
+            let text = NSAttributedString(string: name, attributes: [.font: Note.fileNameFont, .foregroundColor: entry.isFilm ? Note.filmInk : Token.ink,
+                                                                           .paragraphStyle: style])
             let line = ceil(text.size().height)
-            text.draw(with: CGRect(x: label.minX + Design.Space.xs, y: label.midY - line / 2, width: label.width - 2 * Design.Space.xs, height: line),
+            text.draw(with: CGRect(x: room.minX, y: bounds.maxY - (Note.fileNameHeight + line) / 2, width: room.width, height: line),
                       options: [.usesLineFragmentOrigin])
             context.endTransparencyLayer()
             if isGone {
                 // Takes the colour out of what was drawn.
-                context.setBlendMode(.saturation)
                 NSColor.gray.setFill()
-                bounds.fill()
+                bounds.fill(using: .saturation)
             }
             return true
         }

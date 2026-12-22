@@ -382,18 +382,15 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func routeKey(_ event: NSEvent) -> Bool {
         guard naming == nil else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        // Typing in the search field stays there; Return still copies the card in focus, and the field handles Esc.
-        if searchField?.isEditing == true {
-            guard modifiers.isEmpty, [36, 76].contains(event.keyCode), (firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
-            if !event.isARepeat { copyFromKeyboard() }
-            return true
-        }
-        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
+        // Typing in the search field stays there; the field handles Return and Esc.
+        if searchField?.isEditing == true { return false }
+        // The clothesline is the simpler view and has no search.
+        if clothesline == nil, modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
             beginSearch()
             return true
         }
         // Typing anywhere else starts a search, and the key goes on to the field so an input method can take it.
-        if modifiers.isEmpty || modifiers == .shift, Self.startsSearch(event) {
+        if clothesline == nil, modifiers.isEmpty || modifiers == .shift, Self.startsSearch(event) {
             beginSearch()
             return false
         }
@@ -491,8 +488,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         keepOpenButton.action = #selector(toggleKeepOpen)
         clearButton.target = self
         clearButton.action = #selector(deleteFromBar)
-        clothesline.searchButton.target = self
-        clothesline.searchButton.action = #selector(searchFromButton)
         refreshLanguage()
     }
 
@@ -842,19 +837,22 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     @objc private func searchFromButton() { beginSearch() }
 
+    @objc private func cancelSearch() { endSearch() }
+
     /// Puts the search field where the current style keeps it and gives it the keyboard.
     func beginSearch() {
-        guard isPresented, naming == nil else { return }
+        guard isPresented, naming == nil, clothesline == nil else { return }
         if searchField == nil {
             let field = ScreenshotShelfSearchField()
             field.delegate = self
             field.target = self
             field.action = #selector(searchChanged(_:))
+            // Its clear button ends the search, as Esc does.
+            field.cancelButton?.target = self
+            field.cancelButton?.action = #selector(cancelSearch)
             searchField = field
-            if let clothesline { clothesline.setSearchField(field) } else {
-                surface.searchField = field
-                surface.placeTray()
-            }
+            surface.searchField = field
+            surface.placeTray()
         }
         if let searchField { makeFirstResponder(searchField) }
     }
@@ -882,7 +880,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         guard control === searchField else { return false }
         switch selector {
         case #selector(NSResponder.cancelOperation(_:)): endSearch()
-        case #selector(NSResponder.insertNewline(_:)): copyFromKeyboard()
+        case #selector(NSResponder.insertNewline(_:)): break
         default: return false
         }
         return true
@@ -894,10 +892,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         searchField = nil
         field.delegate = nil
         field.target = nil
-        if let clothesline { clothesline.setSearchField(nil) } else {
-            surface.searchField = nil
-            surface.placeTray()
-        }
+        surface.searchField = nil
+        surface.placeTray()
         let hadQuery = !query.isEmpty
         query = ""
         if isPresented { makeFirstResponder(clothesline ?? collection) }
@@ -912,6 +908,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// Shows one group, starting from its first card.
     func show(_ filter: ScreenshotShelfFilter) {
         guard isPresented, filter != self.filter else { return }
+        // A search looks in one group, so another group starts without one.
+        endSearch(reloading: false)
         self.filter = filter
         clearSelection()
         closePreview()

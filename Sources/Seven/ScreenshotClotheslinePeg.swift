@@ -62,14 +62,14 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         self.entry = entry
         let isSolid = !entry.isImage || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         glass = isSolid ? nil : ScreenshotClotheslineGlass(size: size)
-        canvas = ScreenshotClotheslineCanvas(isRecording: entry.isFilm, paper: entry.isText ? Design.ScreenshotShelf.Paper.color
-                                                : entry.isFile ? Design.ScreenshotShelf.Envelope.back : nil, isGlass: !isSolid)
+        canvas = ScreenshotClotheslineCanvas(isRecording: entry.isFilm, paper: entry.isText || entry.fileLook != nil
+                                                ? Design.ScreenshotShelf.Paper.color : nil, isGlass: !isSolid)
         super.init(frame: CGRect(origin: .zero, size: size))
         wantsLayer = true
         canvas.frame = bounds.insetBy(dx: -Token.cardBleed, dy: -Token.cardBleed)
         let shelf = Design.ScreenshotShelf.self
-        // An envelope's label already names the file.
-        let tag = entry.isFile ? nil : ScreenshotShelfCard.mediaTag(for: entry)
+        // A file's card already names it.
+        let tag = entry.fileLook != nil ? nil : ScreenshotShelfCard.mediaTag(for: entry)
         mediaTag.text = tag ?? ""
         mediaTag.isHidden = tag == nil
         let tagSize = mediaTag.fittingSize
@@ -286,7 +286,7 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
 
     private let isRecording: Bool
-    /// The colour of a card that holds a sheet of paper or an envelope; nil for a picture's.
+    /// The colour of a card that holds a note or a file; nil for a picture's.
     private let paper: NSColor?
     /// The card itself is the glass view below; only its shadow and edge are drawn here.
     private let isGlass: Bool

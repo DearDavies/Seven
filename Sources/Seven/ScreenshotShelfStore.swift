@@ -2,7 +2,6 @@ import AppKit
 import AVFoundation
 import Combine
 import ImageIO
-import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
 /// Owns the committed catalog and orders all publication, removal, and eviction on the main actor.
@@ -408,31 +407,15 @@ final class ScreenshotShelfStore: ObservableObject {
     /// Whether copied files are all gone from where they were.
     func filesAreGone(_ entry: Entry) -> Bool { entry.fileLook != nil && existingFiles(for: entry.id).isEmpty }
 
-    /// One video or picture shows as itself, with its size in pixels; anything else counts as files.
+    /// What copied files are, told from their paths alone: reading a file, even its size, in a protected folder such as
+    /// the Desktop would make the system ask the user for access. One video or picture counts as media.
     nonisolated static func look(of urls: [URL]) async -> (FileLook, CGSize) {
         let none = CGSize(width: 1, height: 1)
         guard urls.count == 1, let url = urls.first else { return (.several, none) }
-        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .contentTypeKey])
-        if values?.isDirectory == true, values?.isPackage != true { return (.folder, none) }
-        let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension)
-        if type?.conforms(to: .movie) == true {
-            let asset = AVURLAsset(url: url)
-            if let duration = try? await asset.load(.duration), duration.seconds.isFinite, duration.seconds > 0,
-               let track = try? await asset.loadTracks(withMediaType: .video).first,
-               let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) {
-                let size = natural.applying(transform)
-                if abs(size.width) >= 1, abs(size.height) >= 1 {
-                    return (.video(seconds: duration.seconds), CGSize(width: abs(size.width), height: abs(size.height)))
-                }
-            }
-        }
-        if type?.conforms(to: .image) == true,
-           let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-           let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int,
-           width > 0, height > 0 {
-            return (.image, CGSize(width: width, height: height))
-        }
+        if url.hasDirectoryPath, !isPackage(url) { return (.folder, none) }
+        let type = UTType(filenameExtension: url.pathExtension)
+        if type?.conforms(to: .movie) == true { return (.video(seconds: 0), none) }
+        if type?.conforms(to: .image) == true { return (.image, none) }
         return (.document, none)
     }
 
@@ -589,12 +572,12 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     /// The picture a card shows: the cached thumbnail, nil when it has to be drawn again, or the text on a sheet of paper.
-    /// On the line, files other than a picture or video go in an envelope, with the thumbnail peeking out once it is drawn.
+    /// On the line, files show their icon over their name once the icon is drawn.
     func thumbnail(for entry: Entry, paper: ScreenshotShelfPaper.Layout = .card) -> NSImage? {
         if entry.isText { return ScreenshotShelfPaper.image(for: entry, layout: paper) }
         let cached = NSImage(contentsOf: thumbnailFile(entry.id))
-        guard paper == .hanging, entry.isFile else { return cached }
-        return ScreenshotShelfPaper.envelope(for: entry, cover: cached, isGone: filesAreGone(entry))
+        guard paper == .hanging, entry.fileLook != nil, let cached else { return cached }
+        return ScreenshotShelfPaper.fileCard(for: entry, icon: cached, isGone: filesAreGone(entry))
     }
 
     /// Draws a purged thumbnail again from the entry's file, off the main actor; nil when the entry is gone or unreadable.
@@ -671,7 +654,7 @@ final class ScreenshotShelfStore: ObservableObject {
 
     func pixelDimensions(for id: UUID) -> CGSize? {
         guard let entry = entries.first(where: { $0.id == id }) else { return nil }
-        if entry.isRecording || entry.fileLook?.isMedia == true { return entry.size }
+        if entry.isRecording { return entry.size }
         guard entry.isImage else { return nil }
         guard let source = CGImageSourceCreateWithURL(entry.file as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -1334,24 +1317,25 @@ final class ScreenshotShelfStore: ObservableObject {
         return makeThumbnail(source)
     }
 
-    /// What copied files look like: the system's thumbnail of one, such as a document's first page, or its icon; several
-    /// lie fanned out in a little pile.
+    /// What copied files look like, without opening them: the icon of their kind, or for several a little pile of icons.
     nonisolated static func makeFileCover(for files: [URL], look: FileLook) async -> CGImage? {
-        guard look == .several else { return await fileThumbnail(files.first, side: thumbnailSide) }
-        var covers: [CGImage] = []
-        for file in files.prefix(3) { if let cover = await fileThumbnail(file, side: thumbnailSide / 2) { covers.append(cover) } }
-        return pile(covers)
+        guard look == .several else { return fileIcon(files.first, look: look, side: thumbnailSide) }
+        return pile(files.prefix(3).compactMap { fileIcon($0, look: nil, side: thumbnailSide / 2) })
     }
 
-    nonisolated private static func fileThumbnail(_ file: URL?, side: Int) async -> CGImage? {
+    nonisolated private static func fileIcon(_ file: URL?, look: FileLook?, side: Int) -> CGImage? {
         guard let file else { return nil }
-        let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: side, height: side), scale: 1,
-                                                   representationTypes: .all)
-        if let thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { return thumbnail.cgImage }
-        // Gone from where it was: the icon of its kind.
-        let type = UTType(filenameExtension: file.pathExtension) ?? .data
+        let isFolder = look == .folder || (file.hasDirectoryPath && !isPackage(file))
+        let type = isFolder ? UTType.folder : isPackage(file) ? UTType(filenameExtension: file.pathExtension, conformingTo: .package)
+            : UTType(filenameExtension: file.pathExtension)
         var rect = CGRect(x: 0, y: 0, width: side, height: side)
-        return NSWorkspace.shared.icon(for: type).cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        return NSWorkspace.shared.icon(for: type ?? .data).cgImage(forProposedRect: &rect, context: nil, hints: nil)
+    }
+
+    /// A folder the system shows as one file, such as an app, known by its extension.
+    nonisolated private static func isPackage(_ url: URL) -> Bool {
+        guard !url.pathExtension.isEmpty, let type = UTType(filenameExtension: url.pathExtension, conformingTo: .package) else { return false }
+        return !type.isDynamic
     }
 
     /// Up to three covers, the first on top, turned a little apart.

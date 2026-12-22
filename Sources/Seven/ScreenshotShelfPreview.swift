@@ -54,10 +54,10 @@ final class ScreenshotShelfPreview: NSPanel {
         loading?.cancel()
         entryID = entry.id
         player.stop()
-        // A recording's size is in pixels, as is a copied picture's or video's; other files show their thumbnail.
+        // A recording's size is in pixels; copied files show their icon.
         let size = entry.isText ? ScreenshotShelfPreviewPage.size(for: text ?? "", in: area)
-            : entry.isRecording || entry.fileLook?.isMedia == true ? CGSize(width: entry.size.width / scale, height: entry.size.height / scale)
-            : entry.fileLook != nil ? thumbnail?.size ?? Token.fileSize : entry.size
+            : entry.fileLook != nil ? Token.fileSize
+            : entry.isRecording ? CGSize(width: entry.size.width / scale, height: entry.size.height / scale) : entry.size
         let frame = Self.frame(for: size, in: area)
         let appears = !isVisible
         setFrame(frame, display: true)
@@ -93,13 +93,10 @@ final class ScreenshotShelfPreview: NSPanel {
             player.isHidden = false
         case .recording(.gif, _):
             if let animation = NSImage(contentsOf: entry.file) { picture.image = animation }
-        case .text, .link, .file(.document), .file(.folder), .file(.several): break
-        case .file(.video):
-            guard let file = entry.files.first else { break }
-            player.play(file)
-            player.isHidden = false
-        case .screenshot, .picture, .file(.image):
-            guard let file = entry.fileLook == nil ? entry.file : entry.files.first else { break }
+        // Opening a copied file could make the system ask for access to its folder, so it shows its icon.
+        case .text, .link, .file: break
+        case .screenshot, .picture:
+            let file = entry.file
             loading = Task { [weak self] in
                 guard let image = await Self.decode(file, longestSide: Int(pixels.rounded(.up))),
                       let self, !Task.isCancelled, self.entryID == entry.id else { return }

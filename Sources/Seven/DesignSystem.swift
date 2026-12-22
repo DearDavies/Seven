@@ -386,12 +386,14 @@ enum Design {
             static let minimumSide: CGFloat = 2
         }
 
-        /// The groups that slide out of the bar's far side while the pointer is off the cards.
         /// The app icon at the end of a text card's caption.
         static let sourceIconSize: CGFloat = 14
         /// Copied files that are gone from where they were.
         static let goneOpacity: CGFloat = 0.4
+        /// How far a copied file's icon stays in from its card's well.
+        static let iconInset: CGFloat = 10
 
+        /// The groups that slide out of the bar's far side while the pointer is off the cards.
         enum Tray {
             static let tabHeight: CGFloat = 24
             static let tabPadding: CGFloat = 10
@@ -438,24 +440,22 @@ enum Design {
             static let previewInset = CGSize(width: 18, height: 16)
         }
 
-        /// Copied files on the clothesline: a kraft envelope, the same in every theme, with the first page peeking out.
-        /// The shadow under each sheet in a pile of copied files.
+        /// The shadow under each icon in a pile of copied files.
         static let pileShadow = CGColor(gray: 0, alpha: 0.25)
-        enum Envelope {
-            static let back = NSColor(srgbRed: 0.74, green: 0.55, blue: 0.31, alpha: 1)
-            static let front = NSColor(srgbRed: 0.84, green: 0.69, blue: 0.48, alpha: 1)
-            static let edge = NSColor(srgbRed: 0.64, green: 0.47, blue: 0.26, alpha: 1)
-            static let label = NSColor(srgbRed: 0.98, green: 0.96, blue: 0.92, alpha: 1)
-            static let ink = NSColor(srgbRed: 0.35, green: 0.26, blue: 0.13, alpha: 1)
-            static let labelFont = NSFont.systemFont(ofSize: 10)
-            /// Where the front pocket starts, as a part of the height; the page shows above it.
-            static let pocketTop: CGFloat = 0.42
-            /// How far the pocket's middle dips below its sides.
-            static let pocketDip: CGFloat = 10
-            static let labelHeight: CGFloat = 18
-            static let labelInset: CGFloat = 8
-            static let labelRadius: CGFloat = 3
-            /// A gone file's envelope is drawn at this opacity, without colour.
+
+        /// Texts on the clothesline are notes: a coloured strip along the top and a dashed rule under it, the same in
+        /// every theme. Copied files hang as white cards with their icon over their name.
+        enum Note {
+            static let textStrip = NSColor(srgbRed: 0.97, green: 0.84, blue: 0.36, alpha: 1)
+            static let linkStrip = NSColor(srgbRed: 0.56, green: 0.77, blue: 0.96, alpha: 1)
+            static let rule = NSColor(srgbRed: 0.85, green: 0.80, blue: 0.62, alpha: 1)
+            static let stripHeight: CGFloat = 12
+            static let ruleDash: [CGFloat] = [3, 2]
+            static let fileNameFont = NSFont.systemFont(ofSize: 10.5)
+            static let fileNameHeight: CGFloat = 22
+            /// A video file's name on its film.
+            static let filmInk = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.9)
+            /// A gone file's card is drawn at this opacity, without colour.
             static let goneOpacity: CGFloat = 0.55
         }
 

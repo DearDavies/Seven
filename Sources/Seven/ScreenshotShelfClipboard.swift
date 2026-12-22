@@ -106,7 +106,7 @@ enum ScreenshotShelfClipboard {
         }
         if SelectionTextDecoder.containsFilePayload(pasteboard) {
             let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
-                .filter(\.isFileURL)
+                .filter(\.isFileURL).map { ($0 as NSURL).isFileReferenceURL() ? ($0 as NSURL).filePathURL ?? $0 : $0 }
             return (1...fileLimit).contains(files.count) ? .files(files, source) : nil
         }
         let imageType = [NSPasteboard.PasteboardType.png, .tiff].first(where: types.contains)
