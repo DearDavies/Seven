@@ -807,6 +807,7 @@
 "screenshotShelf.copyHint" = "按一下複製，⌘ 按一下多選，拖曳匯出 PNG。";
 "screenshotShelf.filter.all" = "全部";
 "screenshotShelf.filter.text" = "文字";
+"screenshotShelf.filter.links" = "連結";
 "screenshotShelf.filter.media" = "媒體";
 "screenshotShelf.filter.files" = "檔案";
 "screenshotShelf.search" = "搜尋";

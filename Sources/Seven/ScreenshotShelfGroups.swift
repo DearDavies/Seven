@@ -15,17 +15,18 @@ struct ScreenshotShelfGroup: Codable, Identifiable, Equatable, Sendable {
 
 /// What the shelf shows: everything, one kind of content, or a group.
 enum ScreenshotShelfFilter: Hashable, Sendable {
-    case all, text, media, files
+    case all, text, links, media, files
     case group(UUID)
 
     var isGroup: Bool { if case .group = self { true } else { false } }
 
-    static let builtIn: [ScreenshotShelfFilter] = [.all, .text, .media, .files]
+    static let builtIn: [ScreenshotShelfFilter] = [.all, .text, .links, .media, .files]
 
     func includes(_ entry: ScreenshotShelfStore.Entry) -> Bool {
         switch self {
         case .all: true
-        case .text: entry.isText
+        case .text: entry.kind == .text
+        case .links: entry.kind == .link
         case .media: entry.isMedia
         case .files: entry.isFile
         case .group(let id): entry.group == id
@@ -42,6 +43,7 @@ enum ScreenshotShelfFilter: Hashable, Sendable {
         switch self {
         case .all: L10n.text("screenshotShelf.filter.all")
         case .text: L10n.text("screenshotShelf.filter.text")
+        case .links: L10n.text("screenshotShelf.filter.links")
         case .media: L10n.text("screenshotShelf.filter.media")
         case .files: L10n.text("screenshotShelf.filter.files")
         case .group(let id): groups.first { $0.id == id }?.name ?? ""

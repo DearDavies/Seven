@@ -807,6 +807,7 @@
 "screenshotShelf.copyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグで PNG を書き出します。";
 "screenshotShelf.filter.all" = "すべて";
 "screenshotShelf.filter.text" = "テキスト";
+"screenshotShelf.filter.links" = "リンク";
 "screenshotShelf.filter.media" = "メディア";
 "screenshotShelf.filter.files" = "ファイル";
 "screenshotShelf.search" = "検索";

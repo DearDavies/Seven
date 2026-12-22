@@ -1087,13 +1087,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             guard let self, isPresented, let clip = clips.last, clips.map({ self.store.add($0) }).contains(true) else { NSSound.beep(); return }
             // It would seem lost in a view that does not show it.
             let shown: ScreenshotShelfFilter = switch clip.content {
-            case .text, .link: .text
+            case .text: .text
+            case .link: .links
             case .image: .media
             case .files(_, let look, _): look.isMedia ? .media : .files
             }
             switch filter {
             case .all: break
-            case .text, .media, .files: if filter != shown { show(.all) }
+            case .text, .links, .media, .files: if filter != shown { show(.all) }
             case .group: if !entries.contains(where: { $0.digest == clip.digest }) { show(.all) }
             }
         }

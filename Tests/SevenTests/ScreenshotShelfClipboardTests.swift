@@ -344,7 +344,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         panel.show(.text)
         XCTAssertEqual(panel.query, "", "Another group starts without a search.")
         XCTAssertEqual(search.stringValue, "")
-        XCTAssertEqual(ids(panel).count, 3)
+        XCTAssertEqual(ids(panel).count, 2, "Links have a group of their own.")
 
         panel.beginSearch()
         panel.search("pear")
@@ -400,7 +400,9 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             let frame = panel.frame
             XCTAssertEqual(ids(panel), store.entries.map(\.id))
             panel.show(.text)
-            XCTAssertEqual(ids(panel), store.entries.filter(\.isText).map(\.id))
+            XCTAssertEqual(ids(panel), [store.entries[1].id])
+            panel.show(.links)
+            XCTAssertEqual(ids(panel), [store.entries[0].id])
             panel.show(.media)
             XCTAssertEqual(ids(panel), [store.entries[2].id])
             panel.show(.group(group.id))

@@ -807,6 +807,7 @@
 "screenshotShelf.copyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varias y arrastra para exportar PNG.";
 "screenshotShelf.filter.all" = "Todo";
 "screenshotShelf.filter.text" = "Texto";
+"screenshotShelf.filter.links" = "Enlaces";
 "screenshotShelf.filter.media" = "Multimedia";
 "screenshotShelf.filter.files" = "Archivos";
 "screenshotShelf.search" = "Buscar";
