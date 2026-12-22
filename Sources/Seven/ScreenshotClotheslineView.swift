@@ -790,15 +790,22 @@ private final class ScreenshotClotheslineTagPlate: ThemedDrawingView {
 
     override func draw(_ dirtyRect: NSRect) {
         let hairline = 1 / (window?.backingScaleFactor ?? 1)
-        theme.surface.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: Token.tagRadius, yRadius: Token.tagRadius).fill()
+        let look = ScreenshotClotheslineKeyFace.Look(theme)
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: Token.tagRadius, yRadius: Token.tagRadius)
+        NSGradient(starting: look.plateTop, ending: look.plateBottom)?.draw(in: shape, angle: 90)
         let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: hairline / 2, dy: hairline / 2),
                                    xRadius: Token.tagRadius - hairline / 2, yRadius: Token.tagRadius - hairline / 2)
         outline.lineWidth = hairline
         theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
         outline.stroke()
+        // A light catching the top edge.
+        look.plateHighlight.setFill()
+        NSGraphicsContext.saveGraphicsState()
+        shape.addClip()
+        NSBezierPath(rect: CGRect(x: 0, y: hairline, width: bounds.width, height: hairline)).fill()
+        NSGraphicsContext.restoreGraphicsState()
 
-        theme.segmentFill.setFill()
+        look.tray.setFill()
         NSBezierPath(roundedRect: tray, xRadius: Token.tagTrayRadius, yRadius: Token.tagTrayRadius).fill()
         for (index, key) in keys.enumerated() {
             let pressed = index == pressedKey
@@ -810,15 +817,58 @@ private final class ScreenshotClotheslineTagPlate: ThemedDrawingView {
 /// A raised key face: the group key and the tray's keys share it, and a held key takes the accent.
 @MainActor
 enum ScreenshotClotheslineKeyFace {
-    static func fill(_ palette: ThemePalette) -> NSColor { palette.isSystem ? .controlColor : palette.surfaceRaised }
+    typealias Token = Design.ScreenshotShelf.Clothesline
+
+    /// The tag's colors: fixed ones under the system look, so the plate and its keys stay apart however the panel
+    /// resolves system colors, and the theme's own otherwise.
+    struct Look {
+        let plateTop, plateBottom, plateHighlight, key, keyStroke, keyShadow, tray, chevron, slot, heldFill, heldRing: NSColor
+
+        init(_ palette: ThemePalette) {
+            let dark = palette.variant == .dark
+            func pick(_ pair: (NSColor, NSColor)) -> NSColor { dark ? pair.1 : pair.0 }
+            func strength(_ pair: (CGFloat, CGFloat)) -> CGFloat { dark ? pair.1 : pair.0 }
+            heldFill = palette.accent.withAlphaComponent(strength(Token.tagHeldFill))
+            heldRing = palette.accent.withAlphaComponent(strength(Token.tagHeldRing))
+            keyShadow = pick(Token.tagKeyShadow)
+            tray = pick(Token.tagTrayFill)
+            chevron = pick(Token.tagChevronFill)
+            slot = pick(Token.tagSlotFill)
+            plateHighlight = pick(Token.tagPlateHighlight)
+            if palette.isSystem {
+                plateTop = pick(Token.tagPlateTop)
+                plateBottom = pick(Token.tagPlateBottom)
+                key = pick(Token.tagKeyFill)
+                keyStroke = pick(Token.tagKeyStroke)
+            } else {
+                plateTop = palette.surface
+                plateBottom = palette.surface
+                key = palette.surfaceRaised
+                keyStroke = palette.separator
+            }
+        }
+    }
 
     static func draw(in rect: CGRect, radius: CGFloat, palette: ThemePalette, pressed: Bool) {
+        let look = Look(palette)
         let hairline: CGFloat = 1
         let path = NSBezierPath(roundedRect: rect.insetBy(dx: hairline / 2, dy: hairline / 2), xRadius: radius, yRadius: radius)
-        (pressed ? palette.toolbarSelectionFill : fill(palette)).setFill()
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = pressed ? .clear : look.keyShadow
+        shadow.shadowBlurRadius = Token.tagKeyShadowBlur
+        shadow.shadowOffset = CGSize(width: 0, height: -hairline)
+        shadow.set()
+        (pressed ? look.heldFill : look.key).setFill()
         path.fill()
-        path.lineWidth = pressed ? hairline : hairline / 2
-        (pressed ? palette.accent : palette.keycapStroke).setStroke()
+        NSGraphicsContext.restoreGraphicsState()
+        if pressed {
+            path.lineWidth = hairline
+            look.heldRing.setStroke()
+        } else {
+            path.lineWidth = hairline / 2
+            look.keyStroke.setStroke()
+        }
         path.stroke()
     }
 }
@@ -909,7 +959,7 @@ final class ScreenshotClotheslineGroupButton: NSButton, ThemeApplying {
         let inset = Design.Space.xxs + Design.Space.xs / 2
         let box = CGRect(x: bounds.maxX - inset - Line.tagChevronBox.width, y: (bounds.height - Line.tagChevronBox.height) / 2,
                          width: Line.tagChevronBox.width, height: Line.tagChevronBox.height)
-        palette.toolbarHoverFill.setFill()
+        ScreenshotClotheslineKeyFace.Look(palette).chevron.setFill()
         NSBezierPath(roundedRect: box, xRadius: Line.tagChevronRadius, yRadius: Line.tagChevronRadius).fill()
         let arrow = Line.tagArrowSize
         let chevrons = NSBezierPath()
@@ -940,7 +990,7 @@ final class ScreenshotClotheslineGroupButton: NSButton, ThemeApplying {
 
 /// The string into the slot at the top of the tag.
 @MainActor
-private final class ScreenshotClotheslineTagString: NSView {
+private final class ScreenshotClotheslineTagString: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -948,7 +998,7 @@ private final class ScreenshotClotheslineTagString: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let size = Token.tagSlotSize
         let slot = CGRect(x: bounds.midX - size.width / 2, y: Token.tagString + Token.tagPadding, width: size.width, height: size.height)
-        Token.pegSlotColor.setFill()
+        ScreenshotClotheslineKeyFace.Look(theme).slot.setFill()
         NSBezierPath(roundedRect: slot, xRadius: size.height / 2, yRadius: size.height / 2).fill()
         Token.lineColor.setFill()
         let width = Token.lineWidth
