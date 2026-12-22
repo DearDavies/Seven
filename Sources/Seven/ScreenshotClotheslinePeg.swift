@@ -60,7 +60,8 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
 
     init(entry: ScreenshotShelfStore.Entry, size: CGSize) {
         self.entry = entry
-        let isSolid = !entry.isImage || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        // Pictures and notes sit in the same glass; files and film are cards of their own.
+        let isSolid = !(entry.isImage || entry.isText) || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         glass = isSolid ? nil : ScreenshotClotheslineGlass(size: size)
         canvas = ScreenshotClotheslineCanvas(isRecording: entry.isFilm, paper: entry.isText || entry.fileLook != nil
                                                 ? Design.ScreenshotShelf.Paper.color : nil, isGlass: !isSolid)
