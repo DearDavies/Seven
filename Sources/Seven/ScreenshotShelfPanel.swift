@@ -356,6 +356,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                     if hit is ScreenshotShelfNameField || hit is NSTextView { super.sendEvent(event); return }
                     commitNaming()
                 }
+                // The cards and the bar take no keyboard focus, so a click on them would leave it in the field.
+                if let searchField, searchField.isEditing,
+                   contentView?.hitTest(event.locationInWindow)?.isDescendant(of: searchField) != true {
+                    makeFirstResponder(collection)
+                }
             }
             if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
                 let point = event.locationInWindow

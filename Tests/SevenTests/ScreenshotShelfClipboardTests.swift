@@ -359,6 +359,17 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertTrue(search === field(), "The field stays on the bar.")
         panel.beginSearch()
         panel.search("pear")
+        let surface = try surface(panel)
+        let count = surface.countLabel
+        let point = count.convert(CGPoint(x: count.bounds.midX, y: count.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            panel.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        XCTAssertNil(search.currentEditor(), "A click elsewhere on the shelf lets go of the field.")
+        XCTAssertEqual(panel.query, "pear", "The results stay.")
+        panel.beginSearch()
+        panel.search("pear")
         panel.dismiss()
         XCTAssertEqual(panel.query, "", "Closing the shelf clears it.")
     }
