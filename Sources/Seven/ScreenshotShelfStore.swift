@@ -407,8 +407,7 @@ final class ScreenshotShelfStore: ObservableObject {
     /// Whether copied files are all gone from where they were.
     func filesAreGone(_ entry: Entry) -> Bool { entry.fileLook != nil && existingFiles(for: entry.id).isEmpty }
 
-    /// What copied files are, told from their paths alone: reading a file, even its size, in a protected folder such as
-    /// the Desktop would make the system ask the user for access. One video or picture counts as media.
+    /// What copied files are, told from their paths alone, without reading them. One video or picture counts as media.
     nonisolated static func look(of urls: [URL]) async -> (FileLook, CGSize) {
         let none = CGSize(width: 1, height: 1)
         guard urls.count == 1, let url = urls.first else { return (.several, none) }
@@ -1304,9 +1303,9 @@ final class ScreenshotShelfStore: ObservableObject {
         return try fileSize(url)
     }
 
-    /// The card picture: a scaled screenshot or GIF, or the first frame of an MP4.
+    /// The card picture: a scaled screenshot or picture, or the first frame of a video.
     nonisolated static func makeCover(for file: URL) async -> CGImage? {
-        if file.pathExtension == "mp4" {
+        if UTType(filenameExtension: file.pathExtension)?.conforms(to: .movie) == true {
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: thumbnailSide, height: thumbnailSide)
@@ -1317,8 +1316,10 @@ final class ScreenshotShelfStore: ObservableObject {
         return makeThumbnail(source)
     }
 
-    /// What copied files look like, without opening them: the icon of their kind, or for several a little pile of icons.
+    /// What copied files look like: a picture or video as itself, read from the file, which in a protected folder makes the
+    /// system ask once for that folder; the icon of their kind when that fails or for other files; a pile for several.
     nonisolated static func makeFileCover(for files: [URL], look: FileLook) async -> CGImage? {
+        if look.isMedia, let file = files.first, let cover = await makeCover(for: file) { return cover }
         guard look == .several else { return fileIcon(files.first, look: look, side: thumbnailSide) }
         return pile(files.prefix(3).compactMap { fileIcon($0, look: nil, side: thumbnailSide / 2) })
     }

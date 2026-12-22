@@ -73,7 +73,7 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         tile?.refreshLanguage()
         tile?.mediaTagText = Self.mediaTag(for: entry)
         tile?.isGone = false
-        tile?.showsIcon = entry.fileLook != nil
+        tile?.showsIcon = entry.fileLook.map { !$0.isMedia } ?? false
         tile?.offersImageActions = entry.isImage
         showDimensions(nil)
         tile?.setAccessibilityHelp(Self.hint(for: entry))
