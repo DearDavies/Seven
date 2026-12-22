@@ -653,8 +653,12 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
                                    height: Design.ScreenshotShelf.Tray.tabHeight)
         groupButton.isHidden = field != nil
         field?.frame = groupButton.frame
-        countLabel.frame = CGRect(x: 0, y: groupButton.frame.maxY, width: width, height: Token.tagCountHeight)
-        let tray = CGRect(x: inset, y: countLabel.frame.maxY, width: width - 2 * inset, height: Token.tagTrayHeight)
+        // The digits, not the line around them, sit midway between the group key and the tray.
+        let line = countLabel.lineHeight, font = ScreenshotClotheslineCountLabel.numberFont
+        let middle = groupButton.frame.maxY + Token.tagCountHeight / 2
+        countLabel.frame = CGRect(x: 0, y: (middle - font.ascender + font.capHeight / 2).rounded(), width: width, height: line)
+        let tray = CGRect(x: inset, y: groupButton.frame.maxY + Token.tagCountHeight, width: width - 2 * inset,
+                          height: Token.tagTrayHeight)
         let gap = Token.tagTrayInset
         let keys = tray.insetBy(dx: gap, dy: gap)
         let key = (keys.width - gap) / 2
@@ -897,6 +901,19 @@ final class ScreenshotClotheslineCountLabel: NSTextField {
 
     private func restyle() { super.attributedStringValue = styled(stringValue) }
 
+    /// The height the field needs for a line holding the number.
+    var lineHeight: CGFloat {
+        let measure = NSTextFieldCell(textCell: "")
+        measure.isBordered = false
+        measure.attributedStringValue = NSAttributedString(string: "0", attributes: [.font: Self.numberFont])
+        return ceil(measure.cellSize.height)
+    }
+
+    static var numberFont: NSFont {
+        let base = Token.tagCountText.nsFont
+        return NSFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: base.pointSize) ?? base
+    }
+
     private func styled(_ text: String) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
@@ -904,8 +921,7 @@ final class ScreenshotClotheslineCountLabel: NSTextField {
         let styled = NSMutableAttributedString(string: text, attributes: [
             .font: unit, .foregroundColor: palette.inkSecondary, .paragraphStyle: style
         ])
-        let base = Token.tagCountText.nsFont
-        let number = NSFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: base.pointSize) ?? base
+        let number = Self.numberFont
         let digits = text as NSString
         var range = digits.rangeOfCharacter(from: .decimalDigits)
         while range.location != NSNotFound {
