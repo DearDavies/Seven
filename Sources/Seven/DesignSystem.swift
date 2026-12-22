@@ -413,13 +413,25 @@ enum Design {
             static let searchWidth: CGFloat = 140
             static let nameBorder: CGFloat = 1.5
             static let selectedFillOpacity: CGFloat = 0.12
-            /// The tray grows out of the bar on a bounce-free spring while it fades in, and shrinks back fading out.
-            static let showDuration: TimeInterval = 0.32
-            static let fadeInDuration: TimeInterval = 0.18
-            static let hideDuration: TimeInterval = 0.16
-            /// How small the tray starts and ends: more across the edge it grows from than along it.
-            static let awayDepthScale: CGFloat = 0.82
-            static let awayLengthScale: CGFloat = 0.94
+            /// Coming out: the depth springs out with a slight overshoot, the length follows a moment later from a narrow
+            /// bulge, and the neck where it meets the bar starts wide and tightens.
+            static let showResponse: Double = 0.42
+            static let lengthResponse: Double = 0.5
+            static let showDamping: Double = 0.74
+            static let lengthLag: TimeInterval = 0.05
+            static let showSettle: TimeInterval = 0.7
+            static let startLength: CGFloat = 0.3
+            static let neckSwell: CGFloat = 1.4
+            /// The groups pop in one by one once the shape is mostly out.
+            static let partDelay: TimeInterval = 0.1
+            static let partStagger: TimeInterval = 0.03
+            static let partDuration: TimeInterval = 0.3
+            static let partBounce: CGFloat = 0.2
+            static let partFade: TimeInterval = 0.16
+            static let partScale: CGFloat = 0.7
+            /// Going in: the groups fade at once while the shape draws back.
+            static let partHideFade: TimeInterval = 0.08
+            static let hideDuration: TimeInterval = 0.2
             /// Long enough that crossing a gap between cards does not bring the tray out.
             static let openDelay: Duration = .milliseconds(150)
             /// Long enough to cross a card on the way to a group.

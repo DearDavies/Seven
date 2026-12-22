@@ -57,7 +57,10 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
         clipsToBounds = true
         wantsLayer = true
         scroll.documentView = content
-        for view in [scroll, addButton, searchButton] { addSubview(view) }
+        for view in [scroll, addButton, searchButton] {
+            addSubview(view)
+            view.wantsLayer = true
+        }
         addButton.target = self
         addButton.action = #selector(add)
         searchButton.translatesAutoresizingMaskIntoConstraints = true
@@ -99,6 +102,13 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
 
     private func revealSelection() {
         if let tab = tabs.first(where: \.isSelected) { content.scrollToVisible(tab.frame) }
+    }
+
+    /// What shows along the tray, in order, for popping in one by one.
+    var visibleParts: [NSView] {
+        let shown = scroll.documentVisibleRect
+        let tabs = tabs.filter { !$0.isHidden && $0.frame.intersects(shown) }
+        return ([searchField ?? searchButton] + tabs + [addButton]).filter { !$0.isHidden && $0.layer != nil }
     }
 
     @objc private func pick(_ tab: ScreenshotShelfTab) { if let filter = tab.filter { onPick(filter) } }

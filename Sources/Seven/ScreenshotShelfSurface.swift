@@ -55,8 +55,6 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// Holds the tray and its outline so they come and go as one; hidden while the tray is in.
     private let trayHost = ScreenshotShelfTrayHost()
     private let trayBackdrop = ScreenshotShelfTrayBackdrop()
-    /// Counts tray motions, so a finished one does not settle a newer one.
-    private var trayMotion = 0
     private var pageButtons: (back: ScreenshotShelfPageButton, forward: ScreenshotShelfPageButton) {
         isVertical ? (upButton, downButton) : (backButton, forwardButton)
     }
@@ -131,8 +129,10 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         return CGRect(x: edge == .right ? bar.minX - depth : bar.maxX, y: bar.midY - open / 2, width: depth, height: open)
     }
 
-    /// Brings the tray out whole, or takes it in: it grows from where it meets the bar while it fades in, on a
-    /// bounce-free spring, and shrinks back while fading out. The motion runs on layers, so nothing is drawn again.
+    /// Brings the tray out whole, or takes it in. Coming out it swells from the bar like something thick: a narrow bulge
+    /// pushes out on a slightly overshooting spring, widens a moment later through a wide neck, and its groups then pop in
+    /// one after another. Going in, the groups fade at once and the shape draws back. Only the small outline is drawn
+    /// again as it moves; the groups move on their layers.
     func setTrayOpen(_ open: Bool, animated: Bool) {
         guard open != isTrayOpen else {
             if !animated { settleTray() }
@@ -141,90 +141,165 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         isTrayOpen = open
         tray.isOpen = open
         placeTray()
-        guard animated, window != nil, let layer = trayHost.layer else { settleTray(); return }
-        trayMotion += 1
-        let motion = trayMotion
-        let token = ScreenshotShelfTray.Token.self
-        let current = layer.presentation()
-        let away = trayAwayTransform
-        let fromTransform = current?.sublayerTransform ?? (open ? away : CATransform3DIdentity)
-        let fromOpacity = current?.opacity ?? (open ? 0 : 1)
+        guard animated, window != nil else { settleTray(); return }
         trayHost.isHidden = false
-        let grow: CABasicAnimation
-        let fade = CABasicAnimation(keyPath: "opacity")
-        if open {
-            let spring = CASpringAnimation(perceptualDuration: token.showDuration, bounce: 0)
-            spring.duration = spring.settlingDuration
-            grow = spring
-            fade.duration = token.fadeInDuration
-            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        } else {
-            grow = CABasicAnimation()
-            grow.duration = token.hideDuration
-            grow.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            fade.duration = token.hideDuration
-            fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        trayFrom = trayShape
+        trayStartTime = CACurrentMediaTime()
+        if trayLink == nil {
+            let link = displayLink(target: self, selector: #selector(stepTray))
+            link.add(to: .main, forMode: .common)
+            trayLink = link
         }
-        grow.keyPath = "sublayerTransform"
-        grow.fromValue = NSValue(caTransform3D: fromTransform)
-        grow.toValue = NSValue(caTransform3D: open ? CATransform3DIdentity : away)
-        fade.fromValue = fromOpacity
-        fade.toValue = open ? 1 : 0
+        if open { popTrayParts() } else { fadeTrayParts() }
+        stepTray()
+    }
+
+    /// How far out the tray is now: across the edge it grows from, and along it.
+    private var trayShape: (depth: CGFloat, length: CGFloat) = (0, 0)
+    private var trayFrom: (depth: CGFloat, length: CGFloat) = (0, 0)
+    private var trayStartTime: CFTimeInterval = 0
+    private var trayLink: CADisplayLink?
+
+    @objc private func stepTray() {
+        let token = ScreenshotShelfTray.Token.self
+        let time = CACurrentMediaTime() - trayStartTime
+        let done: Bool
+        if isTrayOpen {
+            let depth = Self.spring(time, response: token.showResponse, damping: token.showDamping)
+            let length = Self.spring(max(0, time - token.lengthLag), response: token.lengthResponse, damping: token.showDamping)
+            trayShape = (trayFrom.depth + (1 - trayFrom.depth) * depth, trayFrom.length + (1 - trayFrom.length) * length)
+            done = time >= token.showSettle
+        } else {
+            // Accelerating away, the length a little ahead of the depth so it ends as a small bead.
+            let progress = min(1, time / token.hideDuration)
+            let eased = progress * progress
+            let length = min(1, eased * 1.25)
+            trayShape = (trayFrom.depth * (1 - eased), trayFrom.length * (1 - length))
+            done = progress >= 1
+        }
+        if done { settleTray() } else { drawTrayShape() }
+    }
+
+    /// A damped spring from 0 to 1 at `time` seconds; below critical damping it passes 1 a little and comes back.
+    private static func spring(_ time: CFTimeInterval, response: Double, damping: Double) -> CGFloat {
+        guard time > 0 else { return 0 }
+        let omega = 2 * Double.pi / response
+        let decay = damping * omega
+        let ringing = omega * (1 - damping * damping).squareRoot()
+        return CGFloat(1 - exp(-decay * time) * (cos(ringing * time) + decay / ringing * sin(ringing * time)))
+    }
+
+    /// The groups pop in one after another, once the shape is mostly out.
+    private func popTrayParts() {
+        let token = ScreenshotShelfTray.Token.self
+        tray.layer?.removeAllAnimations()
+        tray.layer?.opacity = 1
+        let now = CACurrentMediaTime()
+        // From the middle outward, following the shape as it widens.
+        let middle = CGPoint(x: tray.bounds.midX, y: tray.bounds.midY)
+        let parts = tray.visibleParts.sorted {
+            let first = $0.convert($0.bounds, to: tray), second = $1.convert($1.bounds, to: tray)
+            return isVertical ? abs(first.midY - middle.y) < abs(second.midY - middle.y)
+                : abs(first.midX - middle.x) < abs(second.midX - middle.x)
+        }
+        for (index, part) in parts.enumerated() {
+            guard let layer = part.layer else { continue }
+            let center = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
+            var small = CATransform3DMakeTranslation(center.x, center.y, 0)
+            small = CATransform3DScale(small, token.partScale, token.partScale, 1)
+            small = CATransform3DTranslate(small, -center.x, -center.y, 0)
+            let grow = CASpringAnimation(perceptualDuration: token.partDuration, bounce: token.partBounce)
+            grow.keyPath = "transform"
+            grow.fromValue = NSValue(caTransform3D: small)
+            grow.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+            grow.duration = grow.settlingDuration
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = token.partFade
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            for animation in [grow, fade] as [CAAnimation] {
+                animation.beginTime = now + token.partDelay + Double(index) * token.partStagger
+                animation.fillMode = .backwards
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.removeAllAnimations()
+            layer.opacity = 1
+            layer.transform = CATransform3DIdentity
+            layer.add(grow, forKey: "pop")
+            layer.add(fade, forKey: "popFade")
+            CATransaction.commit()
+        }
+    }
+
+    private func fadeTrayParts() {
+        guard let layer = tray.layer else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = layer.presentation()?.opacity ?? 1
+        fade.toValue = 0
+        fade.duration = ScreenshotShelfTray.Token.partHideFade
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.trayMotion == motion else { return }
-                self.settleTray()
-            }
-        }
-        layer.removeAllAnimations()
-        layer.opacity = open ? 1 : 0
-        layer.sublayerTransform = open ? CATransform3DIdentity : away
-        layer.add(grow, forKey: "grow")
+        layer.opacity = 0
         layer.add(fade, forKey: "fade")
         CATransaction.commit()
     }
 
-    /// Ends any motion and leaves the tray out in place, or hidden.
+    /// Ends any motion and leaves the tray out in full, or hidden.
     private func settleTray() {
-        trayMotion += 1
+        trayLink?.invalidate()
+        trayLink = nil
+        trayShape = isTrayOpen ? (1, 1) : (0, 0)
         trayHost.isHidden = !isTrayOpen
-        guard let layer = trayHost.layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.removeAllAnimations()
-        layer.opacity = 1
-        layer.sublayerTransform = CATransform3DIdentity
+        tray.layer?.removeAllAnimations()
+        tray.layer?.opacity = 1
+        if !isTrayOpen {
+            for part in tray.visibleParts { part.layer?.removeAllAnimations() }
+        }
         CATransaction.commit()
-    }
-
-    /// The tray drawn in a little toward where it meets the bar, more across that edge than along it.
-    private var trayAwayTransform: CATransform3D {
-        let token = ScreenshotShelfTray.Token.self
-        let rect = openTrayRect
-        // The middle of the side touching the bar; the host's sublayers take the view's flipped coordinates.
-        let pivot = isVertical ? CGPoint(x: edge == .right ? rect.maxX : rect.minX, y: rect.midY) : CGPoint(x: rect.midX, y: rect.minY)
-        let scale = isVertical ? (x: token.awayDepthScale, y: token.awayLengthScale) : (x: token.awayLengthScale, y: token.awayDepthScale)
-        var transform = CATransform3DMakeTranslation(pivot.x, pivot.y, 0)
-        transform = CATransform3DScale(transform, scale.x, scale.y, 1)
-        return CATransform3DTranslate(transform, -pivot.x, -pivot.y, 0)
+        drawTrayShape()
     }
 
     func placeTray() {
         tray.arrange(length: max(0, (isVertical ? barRect.height : barRect.width) - Self.trayEndRoom))
-        let rect = openTrayRect
         trayHost.frame = bounds
-        trayBackdrop.frame = bounds
-        tray.frame = rect
-        let bar = barRect, hairline = self.hairline
-        trayBackdrop.outline = ScreenshotShelfGeometry.trayOutline(rect, edge: edge, radius: ScreenshotShelfTray.Token.radius)
-        // Only past the bar's own edge line, which the tray's fill covers where the two meet.
-        trayBackdrop.reach = switch edge {
-        case .top, .manual: CGRect(x: bounds.minX, y: bar.maxY - hairline, width: bounds.width, height: bounds.maxY - bar.maxY + hairline)
-        case .left: CGRect(x: bar.maxX - hairline, y: bounds.minY, width: bounds.maxX - bar.maxX + hairline, height: bounds.height)
-        case .right: CGRect(x: bounds.minX, y: bounds.minY, width: bar.minX + hairline - bounds.minX, height: bounds.height)
+        tray.frame = openTrayRect
+        drawTrayShape()
+    }
+
+    /// Draws the outline at its present size, in a backdrop just big enough for it and its lift.
+    private func drawTrayShape() {
+        let token = ScreenshotShelfTray.Token.self
+        let open = openTrayRect, bar = barRect, hairline = self.hairline
+        let shape = trayShape
+        let along = token.startLength + (1 - token.startLength) * shape.length
+        let rect: CGRect
+        if isVertical {
+            let depth = open.width * shape.depth, length = open.height * along
+            rect = CGRect(x: edge == .right ? open.maxX - depth : open.minX, y: open.midY - length / 2, width: depth, height: length)
+        } else {
+            let depth = open.height * shape.depth, length = open.width * along
+            rect = CGRect(x: open.midX - length / 2, y: open.minY, width: length, height: depth)
         }
+        let radius = token.radius
+        let hollow = radius * (1 + token.neckSwell * (1 - min(1, shape.length)))
+        // Room for the widest neck and the lift around the full tray.
+        let room = radius * (1 + token.neckSwell) + Design.ScreenshotEditor.toolbarShadowBlur
+        let frame = open.insetBy(dx: -room, dy: -room).intersection(bounds).integral
+        trayBackdrop.frame = frame
+        var shift = CGAffineTransform(translationX: -frame.minX, y: -frame.minY)
+        let outline = ScreenshotShelfGeometry.trayOutline(rect, edge: edge, radius: radius, hollow: hollow)
+        trayBackdrop.outline = outline.copy(using: &shift)
+        // Only past the bar's own edge line, which the tray's fill covers where the two meet.
+        let reach: CGRect = switch edge {
+        case .top, .manual: CGRect(x: frame.minX, y: bar.maxY - hairline, width: frame.width, height: frame.maxY - bar.maxY + hairline)
+        case .left: CGRect(x: bar.maxX - hairline, y: frame.minY, width: frame.maxX - bar.maxX + hairline, height: frame.height)
+        case .right: CGRect(x: frame.minX, y: frame.minY, width: bar.minX + hairline - frame.minX, height: frame.height)
+        }
+        trayBackdrop.reach = reach.offsetBy(dx: -frame.minX, dy: -frame.minY)
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -587,7 +662,7 @@ final class ScreenshotShelfTrayHost: NSView {
     }
 }
 
-/// The tray's outline with the bar's lift and edge, drawn once each time the tray is placed rather than as it moves.
+/// The tray's outline with the bar's lift and edge, in a view only as big as the tray, so drawing it as it moves stays cheap.
 @MainActor
 final class ScreenshotShelfTrayBackdrop: ThemedDrawingView {
     var outline: CGPath? { didSet { needsDisplay = true } }
