@@ -591,6 +591,8 @@ enum Design {
             static let tagPull: CGFloat = 7
             static let tagSwing: CGFloat = 1.6
             static let nudgeImpulse: CGFloat = 60
+            /// How hard a card swept by the pointer swings, as a share of a nudge's three.
+            static let brushSpin: CGFloat = 1.5
             static let tearImpulse: CGFloat = 170
             static let fallDuration: TimeInterval = 0.55
             static let fallStagger: TimeInterval = 0.055

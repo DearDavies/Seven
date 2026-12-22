@@ -195,6 +195,13 @@ struct ScreenshotClotheslineMotion {
 
     /// A nudge after copying a card.
     mutating func nudge(_ id: UUID) { push(id, spin: Token.swing * 3, dip: Token.nudgeImpulse) }
+    /// A card the pointer has just swept off swings after it; `direction` is the pointer's way along the line.
+    mutating func brush(_ id: UUID, direction: CGFloat) {
+        guard direction != 0, !isStill, let index = pegs.firstIndex(where: { $0.id == id }) else { return }
+        // A positive angle carries the card's foot back along the line, so the push is against the pointer's way.
+        pegs[index].angleVelocity -= (direction > 0 ? 1 : -1) * Token.swing * Token.brushSpin
+    }
+
     /// The line springs up when cards are torn off it.
     mutating func release(_ ids: [UUID]) { ids.forEach { push($0, spin: 0, dip: -Token.tearImpulse) } }
     /// Cards clip back on after a drag that nobody accepted.

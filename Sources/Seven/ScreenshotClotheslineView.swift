@@ -47,6 +47,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     private var copiedIDs: Set<UUID> = []
     private var focusID: UUID?
     private var hoveredID: UUID?
+    /// Where the pointer was last seen on the line, to tell which way it swept off a card.
+    private var lastPointerX: CGFloat?
     private var heldIDs: Set<UUID> = []
     /// Where the tag hangs between openings; see `ScreenshotClotheslineMotion.tagPosition`.
     var tagPosition: CGFloat? { didSet { motion.hangTag(at: tagPosition) } }
@@ -463,8 +465,12 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     /// Follows the pointer; nil means it left the shelf.
     func trackPointer(_ point: CGPoint?) {
         guard heldIDs.isEmpty, !motion.isScrolling, !isTagPressed, !pegs.values.contains(where: \.isPressed) else { return }
-        guard let point else { setHovered(nil); return }
+        guard let point else { lastPointerX = nil; setHovered(nil); return }
+        let swept = hoveredID
+        let direction = lastPointerX.map { point.x - $0 } ?? 0
+        lastPointerX = point.x
         setHovered(entryID(at: point))
+        if let swept, swept != hoveredID { motion.brush(swept, direction: direction) }
         if let hoveredID, let peg = pegs[hoveredID] { peg.clipHovered = peg.clipFrame.contains(point) }
     }
 
