@@ -14,6 +14,9 @@ final class ScreenshotShelfPreview: NSPanel {
     private let player = ScreenshotShelfPreviewPlayer()
     private let page = ScreenshotShelfPreviewPage()
     private var loading: Task<Void, Never>?
+    /// Where the current entry is shown, kept so a copied file can take its own size once read.
+    private var shownArea = CGRect.zero
+    private var shownScale: CGFloat = 1
 
     init(level: NSWindow.Level, behavior: NSWindow.CollectionBehavior) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -54,23 +57,20 @@ final class ScreenshotShelfPreview: NSPanel {
         loading?.cancel()
         entryID = entry.id
         player.stop()
-        // A recording's size is in pixels; copied files show their icon.
+        shownArea = area
+        shownScale = scale
+        // A recording's size is in pixels; copied files start at a fixed size until a video or picture is read.
         let size = entry.isText ? ScreenshotShelfPreviewPage.size(for: text ?? "", in: area)
             : entry.fileLook != nil ? Token.fileSize
             : entry.isRecording ? CGSize(width: entry.size.width / scale, height: entry.size.height / scale) : entry.size
-        let frame = Self.frame(for: size, in: area)
         let appears = !isVisible
-        setFrame(frame, display: true)
-        let inner = CGRect(origin: .zero, size: frame.size).insetBy(dx: Token.inset, dy: Token.inset)
-        picture.frame = inner
-        player.frame = inner
+        let inner = place(size)
         picture.image = thumbnail
         picture.setAccessibilityLabel(label)
         player.isHidden = true
         page.isHidden = !entry.isText
         picture.isHidden = entry.isText
         if entry.isText {
-            page.frame = inner
             page.show(text ?? "")
             page.text.setAccessibilityLabel(label)
         }
@@ -93,7 +93,15 @@ final class ScreenshotShelfPreview: NSPanel {
             player.isHidden = false
         case .recording(.gif, _):
             if let animation = NSImage(contentsOf: entry.file) { picture.image = animation }
-        // Opening a copied file could make the system ask for access to its folder, so it shows its icon.
+        // A copied video or picture plays or shows itself, as its card already does; other files show their icon.
+        case .file(.video):
+            guard let file = entry.files.first else { break }
+            // The player shows once the video is read, so a moved file keeps its card's picture.
+            player.play(file)
+            fit(entry.id, to: file, video: true)
+        case .file(.image):
+            guard let file = entry.files.first else { break }
+            fit(entry.id, to: file, video: false)
         case .text, .link, .file: break
         case .screenshot, .picture:
             let file = entry.file
@@ -103,6 +111,51 @@ final class ScreenshotShelfPreview: NSPanel {
                 self.picture.image = NSImage(cgImage: image, size: self.picture.bounds.size)
             }
         }
+    }
+
+    /// A copied file's size is only known once it is read, so the window opens at the cover's shape and then takes the
+    /// file's own, in points.
+    private func fit(_ id: UUID, to file: URL, video: Bool) {
+        loading = Task { [weak self] in
+            guard let pixels = await Self.pixelSize(of: file, video: video),
+                  let self, !Task.isCancelled, self.entryID == id else { return }
+            let inner = self.place(CGSize(width: pixels.width / self.shownScale, height: pixels.height / self.shownScale))
+            self.invalidateShadow()
+            guard !video else { self.player.isHidden = false; return }
+            if file.pathExtension.lowercased() == "gif" {
+                if let animation = NSImage(contentsOf: file) { self.picture.image = animation }
+                return
+            }
+            let longest = Int((max(inner.width, inner.height) * self.shownScale).rounded(.up))
+            guard let image = await Self.decode(file, longestSide: longest), !Task.isCancelled, self.entryID == id else { return }
+            self.picture.image = NSImage(cgImage: image, size: self.picture.bounds.size)
+        }
+    }
+
+    /// Sizes the window for content of `size` points in the current area and lays the content out; returns its frame.
+    @discardableResult
+    private func place(_ size: CGSize) -> CGRect {
+        setFrame(Self.frame(for: size, in: shownArea), display: true)
+        let inner = CGRect(origin: .zero, size: frame.size).insetBy(dx: Token.inset, dy: Token.inset)
+        for view in [picture, player, page] as [NSView] { view.frame = inner }
+        return inner
+    }
+
+    nonisolated private static func pixelSize(of file: URL, video: Bool) async -> CGSize? {
+        if video {
+            guard let track = try? await AVURLAsset(url: file).loadTracks(withMediaType: .video).first,
+                  let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+            let turned = natural.applying(transform)
+            return CGSize(width: abs(turned.width), height: abs(turned.height))
+        }
+        return await Task.detached {
+            guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+                  let height = properties[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
+            let turned = (properties[kCGImagePropertyOrientation] as? Int).map { $0 >= 5 } ?? false
+            return turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        }.value
     }
 
     /// Decodes no more pixels than are shown, off the main actor, so a long screenshot does not fill memory.
