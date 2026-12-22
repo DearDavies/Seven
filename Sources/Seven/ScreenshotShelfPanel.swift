@@ -781,7 +781,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func updateCount() {
         let count = entries.count
         let spoken = filter.title(in: groups) + " · " + L10n.format("screenshotShelf.itemCount", Int64(count))
-        countLabel.stringValue = "\(count)"
+        countLabel.stringValue = L10n.format("screenshotShelf.entryCount", Int64(count))
         countLabel.toolTip = spoken
         countLabel.setAccessibilityLabel(spoken)
         countLabel.isHidden = count == 0

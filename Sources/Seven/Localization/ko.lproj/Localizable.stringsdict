@@ -324,6 +324,20 @@
 			<string>항목이 %lld개 있습니다. 그룹만 삭제하면 항목은 “전체”에 남고 한도와 자동 삭제가 다시 적용됩니다.</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.entryCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld개</string>
+		</dict>
+	</dict>
 	<key>screenshotShelf.fileCount</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

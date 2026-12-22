@@ -374,9 +374,9 @@ final class ScreenshotShelfTests: XCTestCase {
         panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
         let surface = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
             .compactMap { $0 as? ScreenshotShelfSurface }.first)
-        XCTAssertEqual(surface.countLabel.stringValue, "3")
+        XCTAssertEqual(surface.countLabel.stringValue, L10n.format("screenshotShelf.entryCount", Int64(3)))
         store.setCountLimit(2)
-        XCTAssertEqual(surface.countLabel.stringValue, "2")
+        XCTAssertEqual(surface.countLabel.stringValue, L10n.format("screenshotShelf.entryCount", Int64(2)))
         panel.show(.text)
         XCTAssertTrue(surface.countLabel.isHidden)
     }
@@ -399,7 +399,7 @@ final class ScreenshotShelfTests: XCTestCase {
         panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
         let surface = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
             .compactMap { $0 as? ScreenshotShelfSurface }.first)
-        XCTAssertEqual(surface.countLabel.stringValue, "2")
+        XCTAssertEqual(surface.countLabel.stringValue, L10n.format("screenshotShelf.entryCount", Int64(2)))
         XCTAssertEqual(panel.contextMenu(for: clip.id).items.filter { $0.submenu == nil }.map(\.tag),
                        ScreenshotShelfPanel.Action.recordingMenuActions.map(\.rawValue))
         XCTAssertEqual(ScreenshotShelfCard.mediaTag(for: clip.kind), "GIF")
