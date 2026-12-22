@@ -1,15 +1,14 @@
 import AppKit
 
-/// The groups on the bar's own line: along a row's bottom line, the magnifier, every group and the plus; along a column's
-/// top line, the current group, which opens the list, and the magnifier. It shows and lays out only; the panel decides
-/// what a group does.
+/// The groups on the bar's own line: along a row's bottom line, the search field, every group and the plus; along a
+/// column's top line, the current group, which opens the list, and the search field. It shows and lays out only; the
+/// panel decides what a group does.
 @MainActor
 final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     typealias Token = Design.ScreenshotShelf.Tray
 
     var onPick: (ScreenshotShelfFilter) -> Void = { _ in }
     var onAdd: () -> Void = {}
-    var onSearch: () -> Void = {}
     /// A column's current group was pressed; the panel lists the groups below it.
     var onPicker: (NSView) -> Void = { _ in }
     /// The name typed; nil when it was called off. False keeps the field open for another try.
@@ -28,8 +27,7 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     private let scroll = ScreenshotShelfScrollView()
     private let content = ScreenshotShelfTrayContent()
     private let addButton = ScreenshotShelfTab(title: "+")
-    let searchButton = SymbolButton(symbol: "magnifyingglass", label: L10n.text("screenshotShelf.search"))
-    /// Shown while searching, in the magnifier's place along a row and across the whole line of a column.
+    /// Always there: leading a row's line, and after a column's current group.
     var searchField: NSView? {
         didSet {
             guard searchField !== oldValue else { return }
@@ -44,10 +42,11 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     private var selected = ScreenshotShelfFilter.all
 
     private func updateParts() {
-        searchButton.isHidden = searchField != nil
         scroll.isHidden = isVertical
         addButton.isHidden = isVertical
-        picker.isHidden = !isVertical || searchField != nil || field != nil
+        // A name being typed in a column takes the whole line.
+        picker.isHidden = !isVertical || field != nil
+        searchField?.isHidden = isVertical && field != nil
         needsLayout = true
     }
 
@@ -57,12 +56,9 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
         super.init(frame: frameRect)
         clipsToBounds = true
         scroll.documentView = content
-        for view in [scroll, addButton, searchButton, picker] { addSubview(view) }
+        for view in [scroll, addButton, picker] { addSubview(view) }
         addButton.target = self
         addButton.action = #selector(add)
-        searchButton.translatesAutoresizingMaskIntoConstraints = true
-        searchButton.target = self
-        searchButton.action = #selector(search)
         updateParts()
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
@@ -112,7 +108,6 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     @objc private func pick(_ tab: ScreenshotShelfTab) { if let filter = tab.filter { onPick(filter) } }
     @objc private func openPicker() { onPicker(picker) }
     @objc private func add() { onAdd() }
-    @objc private func search() { onSearch() }
 
     // MARK: Naming
 
@@ -169,8 +164,11 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
         return leadLength + tabs + count * Token.tabSpacing + Token.tabHeight
     }
 
-    /// The magnifier or the search field ahead of a row's groups, with the gap after it.
-    private var leadLength: CGFloat { (searchField == nil ? Token.tabHeight : Token.searchWidth) + Token.tabSpacing }
+    /// The search field ahead of a row's groups, with the gap after it.
+    private var leadLength: CGFloat { searchField == nil ? 0 : Self.fieldEdge + Token.searchWidth + Token.tabSpacing }
+
+    /// The line runs to the buttons' edge, but a bordered field lines up with the dividers, which sit further in.
+    private static let fieldEdge = Design.ScreenshotShelf.barInset - Design.ScreenshotShelf.lineInset
 
     private func extent(of tab: ScreenshotShelfTab) -> CGFloat {
         tab.filter == namedFilter && field != nil ? Token.nameWidth : tab.fittingLength
@@ -201,15 +199,14 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
         let height = Token.tabHeight
         let y = ((bounds.height - height) / 2).rounded()
         if isVertical {
-            searchButton.frame = CGRect(x: bounds.width - height, y: y, width: height, height: height)
-            let room = max(0, (searchField == nil ? searchButton.frame.minX - Token.tabSpacing : bounds.width))
-            picker.frame = CGRect(x: 0, y: y, width: min(picker.fittingLength, room), height: height)
-            field?.frame = CGRect(x: 0, y: y, width: room, height: height)
-            searchField?.frame = CGRect(x: 0, y: y, width: room, height: height)
+            // The current group keeps its own width, up to half the line; the field takes the rest.
+            picker.frame = CGRect(x: 0, y: y, width: min(picker.fittingLength, (bounds.width / 2).rounded()), height: height)
+            field?.frame = CGRect(x: 0, y: y, width: bounds.width, height: height)
+            let start = picker.frame.maxX + Token.tabSpacing
+            searchField?.frame = CGRect(x: start, y: y, width: max(0, bounds.width - Self.fieldEdge - start), height: height)
             return
         }
-        searchButton.frame = CGRect(x: 0, y: y, width: height, height: height)
-        searchField?.frame = CGRect(x: 0, y: y, width: Token.searchWidth, height: height)
+        searchField?.frame = CGRect(x: Self.fieldEdge, y: y, width: Token.searchWidth, height: height)
         let room = max(0, bounds.width - leadLength - Token.tabSpacing - height)
         scroll.frame = CGRect(x: leadLength, y: y, width: min(room, content.frame.width), height: height)
         addButton.frame.origin = CGPoint(x: scroll.frame.maxX + Token.tabSpacing, y: y)

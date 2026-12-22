@@ -455,8 +455,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.tray.onPick = { [weak self] in self?.show($0) }
         surface.tray.onAdd = { [weak self] in self?.beginNaming(Naming()) }
         surface.tray.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
-        surface.tray.onSearch = { [weak self] in self?.beginSearch() }
         surface.tray.onPicker = { [weak self] in self?.showGroupPicker(below: $0) }
+        if clothesline == nil { makeSearchField() }
         refreshLanguage()
     }
 
@@ -814,22 +814,23 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     @objc private func cancelSearch() { endSearch() }
 
-    /// Puts the search field where the current style keeps it and gives it the keyboard.
+    /// The cards keep a search field on the bar for as long as the shelf exists; the clothesline has none.
+    private func makeSearchField() {
+        let field = ScreenshotShelfSearchField()
+        field.delegate = self
+        field.target = self
+        field.action = #selector(searchChanged(_:))
+        // Its clear button ends the search, as Esc does.
+        field.cancelButton?.target = self
+        field.cancelButton?.action = #selector(cancelSearch)
+        searchField = field
+        surface.searchField = field
+    }
+
+    /// Gives the search field the keyboard.
     func beginSearch() {
-        guard isPresented, naming == nil, clothesline == nil else { return }
-        if searchField == nil {
-            let field = ScreenshotShelfSearchField()
-            field.delegate = self
-            field.target = self
-            field.action = #selector(searchChanged(_:))
-            // Its clear button ends the search, as Esc does.
-            field.cancelButton?.target = self
-            field.cancelButton?.action = #selector(cancelSearch)
-            searchField = field
-            surface.searchField = field
-            surface.needsLayout = true
-        }
-        if let searchField { makeFirstResponder(searchField) }
+        guard isPresented, naming == nil, let searchField else { return }
+        makeFirstResponder(searchField)
     }
 
     /// Looks for `text` in the current view, as typing it in the field does.
@@ -846,11 +847,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if let field = notification.object as? NSSearchField, field === searchField { search(field.stringValue) }
     }
 
-    func controlTextDidEndEditing(_ notification: Notification) {
-        // Leaving an empty field puts the magnifier back.
-        if let field = notification.object as? NSSearchField, field === searchField, field.stringValue.isEmpty { endSearch() }
-    }
-
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard control === searchField else { return false }
         switch selector {
@@ -861,17 +857,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         return true
     }
 
-    /// Clears the search and takes the field away.
+    /// Clears the search and hands the keyboard back to the cards.
     func endSearch(reloading: Bool = true) {
         guard let field = searchField else { return }
-        searchField = nil
-        field.delegate = nil
-        field.target = nil
-        surface.searchField = nil
-        surface.needsLayout = true
+        let wasEditing = field.isEditing
+        field.stringValue = ""
         let hadQuery = !query.isEmpty
         query = ""
-        if isPresented { makeFirstResponder(clothesline ?? collection) }
+        if isPresented, wasEditing { makeFirstResponder(clothesline ?? collection) }
         if reloading, hadQuery, isPresented { reload(store.entries, switching: true) }
     }
 
@@ -1443,11 +1436,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         updateCount()
     }
 
-    @objc private func showSettings() {
-        dismiss(restoreFocus: false, animated: true)
-        openSettings()
-    }
-
     /// The bar's trash names what it will remove: the selected cards, or the whole shelf.
     private func updateTrashLabel() {
         clearButton.updateLocalizedLabel(selection.isEmpty ? clearTitle
@@ -1455,6 +1443,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     /// With cards selected the bar's trash deletes them, as the Delete key does; otherwise it offers to clear the shelf.
+    @objc private func showSettings() {
+        dismiss(restoreFocus: false, animated: true)
+        openSettings()
+    }
+
     @objc private func deleteFromBar() {
         if selection.isEmpty { confirmClear() } else { deleteFromKeyboard() }
     }

@@ -1,9 +1,9 @@
 import AppKit
 import QuartzCore
 
-/// The shelf bar: the screenshot toolbar's material holding a row of cards over a line with the groups leading and the
-/// count, Keep Open and Clear trailing. Along a side edge the cards stack into a column between a top line with the
-/// current group and the magnifier and a bottom line with the count and the two buttons.
+/// The shelf bar: the screenshot toolbar's material holding a row of cards over a line with the search field and the
+/// groups leading and the count, Settings, Keep Open and Clear trailing. Along a side edge the cards stack into a column
+/// between a top line with the current group and the search field and a bottom line with the count and the buttons.
 @MainActor
 final class ScreenshotShelfSurface: ThemedDrawingView {
     let scroll = ScreenshotShelfScrollView()
@@ -16,7 +16,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// Opens the shelf's own page in Settings.
     let settingsButton = SymbolButton(symbol: "switch.2", label: L10n.text("screenshotShelf.openSettings"))
     let tray = ScreenshotShelfTray()
-    /// While searching, the tray shows the field in its magnifier's place.
+    /// The cards' search field, which the tray keeps on its line.
     var searchField: NSView? {
         didSet {
             guard searchField !== oldValue else { return }
@@ -100,7 +100,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         return gutter.left + gutter.right + 2 * shelf.lineInset + tray.fullLength + Design.Space.s + controlsWidth
     }
 
-    /// The count and the two buttons at the end of a row's line.
+    /// The count and the three buttons at the end of a row's line.
     private var controlsWidth: CGFloat {
         let count = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs + Design.Space.xs
         return count + 3 * Design.ScreenshotEditor.toolbarButtonSize

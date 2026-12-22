@@ -330,8 +330,10 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         let panel = try panel(store)
         defer { panel.dismiss() }
         func field() -> ScreenshotShelfSearchField? { views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first }
+        let search = try XCTUnwrap(field(), "The cards keep the field on the bar.")
+        XCTAssertNil(search.currentEditor())
         try press(0, on: panel, characters: "a")
-        let search = try XCTUnwrap(field(), "Typing starts a search.")
+        XCTAssertNotNil(search.currentEditor(), "Typing goes to the field.")
         panel.search("APP")
         XCTAssertEqual(ids(panel), [store.entries[2].id])
         panel.search("safari bak")
@@ -341,7 +343,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(panel.query, "safari bak", "Return does nothing.")
         panel.show(.text)
         XCTAssertEqual(panel.query, "", "Another group starts without a search.")
-        XCTAssertNil(field())
+        XCTAssertEqual(search.stringValue, "")
         XCTAssertEqual(ids(panel).count, 3)
 
         panel.beginSearch()
@@ -349,11 +351,12 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         let cancel = try XCTUnwrap(field()?.cancelButton)
         _ = NSApp.sendAction(try XCTUnwrap(cancel.action), to: cancel.target, from: cancel)
         XCTAssertEqual(panel.query, "", "The clear button ends it.")
-        XCTAssertNil(field())
+        XCTAssertNil(search.currentEditor())
 
         panel.beginSearch()
         try XCTUnwrap(field()?.currentEditor() as? NSTextView).doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-        XCTAssertNil(field(), "Esc ends it.")
+        XCTAssertNil(search.currentEditor(), "Esc ends it.")
+        XCTAssertTrue(search === field(), "The field stays on the bar.")
         panel.beginSearch()
         panel.search("pear")
         panel.dismiss()
