@@ -47,8 +47,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     private var copiedIDs: Set<UUID> = []
     private var focusID: UUID?
     private var hoveredID: UUID?
-    /// Where the pointer was last seen on the line, to tell which way it swept off a card.
+    /// Where the pointer was last seen on the line and which way it was going, to tell how it swept off a card.
     private var lastPointerX: CGFloat?
+    private var pointerDirection: CGFloat = 0
     private var heldIDs: Set<UUID> = []
     /// Where the tag hangs between openings; see `ScreenshotClotheslineMotion.tagPosition`.
     var tagPosition: CGFloat? { didSet { motion.hangTag(at: tagPosition) } }
@@ -465,13 +466,18 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     /// Follows the pointer; nil means it left the shelf.
     func trackPointer(_ point: CGPoint?) {
         guard heldIDs.isEmpty, !motion.isScrolling, !isTagPressed, !pegs.values.contains(where: \.isPressed) else { return }
-        guard let point else { lastPointerX = nil; setHovered(nil); return }
         let swept = hoveredID
-        let direction = lastPointerX.map { point.x - $0 } ?? 0
-        lastPointerX = point.x
-        setHovered(entryID(at: point))
-        if let swept, swept != hoveredID { motion.brush(swept, direction: direction) }
-        if let hoveredID, let peg = pegs[hoveredID] { peg.clipHovered = peg.clipFrame.contains(point) }
+        if let point {
+            if let lastPointerX, point.x != lastPointerX { pointerDirection = point.x - lastPointerX }
+            lastPointerX = point.x
+            setHovered(entryID(at: point))
+            if let hoveredID, let peg = pegs[hoveredID] { peg.clipHovered = peg.clipFrame.contains(point) }
+        } else {
+            // Off every card, into a gap or off the line: the pointer went on the way it was going.
+            lastPointerX = nil
+            setHovered(nil)
+        }
+        if let swept, swept != hoveredID { motion.brush(swept, direction: pointerDirection) }
     }
 
     private func setHovered(_ id: UUID?) {

@@ -25,7 +25,7 @@ struct ScreenshotClotheslineMotion {
         /// How much the card weighs on the line right now; it grows and fades so the line never jumps.
         fileprivate(set) var load: CGFloat = 0
         fileprivate var xVelocity: CGFloat = 0
-        fileprivate var angleVelocity: CGFloat = 0
+        fileprivate(set) var angleVelocity: CGFloat = 0
         fileprivate var dipVelocity: CGFloat = 0
 
         init(id: UUID, size: CGSize) {

@@ -468,6 +468,21 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(panel.previewedID, ids[2], "The card under the pointer comes first.")
     }
 
+    func testACardSweptIntoAGapSwingsAfterThePointer() async throws {
+        let store = try await makeStore(count: 2)
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        line.animates = true
+        let card = try peg(0, in: line).frame
+        line.trackPointer(CGPoint(x: card.midX, y: card.midY))
+        line.trackPointer(CGPoint(x: card.midX + 4, y: card.midY))
+        XCTAssertEqual(line.motion.pegs[0].angleVelocity, 0)
+        // Between cards the shelf reports no point at all.
+        line.trackPointer(nil)
+        XCTAssertLessThan(line.motion.pegs[0].angleVelocity, 0, "Swept to the right, it swings to the right.")
+    }
+
     func testAClickOnThePreviewKeepsTheShelfAndThePreview() async throws {
         let store = try await makeStore(count: 1)
         let panel = makePanel(store: store)
