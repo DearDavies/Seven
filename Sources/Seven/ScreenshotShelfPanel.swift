@@ -1103,7 +1103,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func paste() {
         guard isPresented, feedback == nil, let reading = ScreenshotShelfClipboard.read(clipboard) else { NSSound.beep(); return }
         Task { [weak self] in
-            guard let clip = await reading.clip(), let self, isPresented, store.add(clip) else { NSSound.beep(); return }
+            let clips = await reading.clips()
+            guard let self, isPresented, let clip = clips.last, clips.map({ self.store.add($0) }).contains(true) else { NSSound.beep(); return }
             // It would seem lost in a view that does not show it.
             let shown: ScreenshotShelfFilter = switch clip.content {
             case .text, .link: .text

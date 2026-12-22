@@ -284,6 +284,15 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertTrue(store.remove([store.entries[1].id]) > 0, "A card for gone files can be deleted.")
     }
 
+    func testFilesCopiedTogetherGetACardEachInTheirOrder() async throws {
+        let store = try store()
+        let urls = ["a.txt", "b/", "c.png"].map { URL(filePath: "/tmp/\($0)") }
+        for clip in await ScreenshotShelfClipboard.Reading.files(urls, .init(name: "Finder")).clips() { store.add(clip) }
+        XCTAssertEqual(store.entries.map(\.files), urls.map { [$0] })
+        XCTAssertEqual(store.entries.map(\.fileLook), [.document, .folder, .image])
+        XCTAssertEqual(store.entries.map(\.source), ["Finder", "Finder", "Finder"])
+    }
+
     func testFilesCountTowardTheClipboardLimit() async throws {
         let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 5, clipboardCount: 2))
         store.add(Clip(text: "a"))

@@ -230,8 +230,8 @@ final class ScreenshotShelfClipboardMonitor {
         let reading = ScreenshotShelfClipboard.read(pasteboard, source: source)
         // Read across a change, it could belong to either copy.
         guard pasteboard.changeCount == count, let reading, preferences?.excludes(reading.source.bundle) != true,
-              let clip = await reading.clip(), !Task.isCancelled else { return }
-        store?.add(clip)
+              case let clips = await reading.clips(), !Task.isCancelled else { return }
+        for clip in clips { store?.add(clip) }
     }
 }
 
@@ -243,12 +243,19 @@ extension ScreenshotShelfClipboard.Reading {
         }
     }
 
+    /// One clip for each file copied together, in the order to add them so the first file ends up in front.
     @MainActor
-    func clip() async -> ScreenshotShelfClip? {
+    func clips() async -> [ScreenshotShelfClip] {
         switch self {
-        case .text(let clip): clip
-        case .image(let data, let source): await ScreenshotShelfClip.image(data, source: source.name, sourceBundle: source.bundle)
-        case .files(let urls, let source): await ScreenshotShelfClip.files(urls, source: source.name, sourceBundle: source.bundle)
+        case .text(let clip): return [clip]
+        case .image(let data, let source):
+            return await ScreenshotShelfClip.image(data, source: source.name, sourceBundle: source.bundle).map { [$0] } ?? []
+        case .files(let urls, let source):
+            var clips: [ScreenshotShelfClip] = []
+            for url in urls.reversed() {
+                if let clip = await ScreenshotShelfClip.files([url], source: source.name, sourceBundle: source.bundle) { clips.append(clip) }
+            }
+            return clips
         }
     }
 }
