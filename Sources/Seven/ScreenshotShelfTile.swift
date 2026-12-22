@@ -409,7 +409,7 @@ final class ScreenshotShelfMediaTag: NSView {
     enum Mark { case video, gif }
 
     var text = "" { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
-    /// Shows a play symbol for a video and the letters GIF for a GIF, in place of the text.
+    /// Shows a camera symbol for a video and the letters GIF for a GIF, in place of the text.
     var mark: Mark? {
         didSet { text = mark == .gif ? "GIF" : "" }
     }
@@ -419,7 +419,7 @@ final class ScreenshotShelfMediaTag: NSView {
         let shelf = Design.ScreenshotShelf.self
         let configuration = NSImage.SymbolConfiguration(pointSize: shelf.mediaTagFont.pointSize, weight: .semibold)
             .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-        return NSImage(systemSymbolName: "play.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+        return NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
