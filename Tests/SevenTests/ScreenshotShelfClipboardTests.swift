@@ -461,6 +461,8 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             XCTAssertFalse(panel.isTrayOpen)
             rest(tray, 0)
             if position != .top { XCTAssertTrue(panel.ignoresMouseEvents, "Its room lets clicks through while it is in.") }
+            rest(CGPoint(x: panel.frame.minX - 200, y: panel.frame.minY - 200), 300)
+            XCTAssertTrue(panel.isTrayOpen, "Off the cards, even off the shelf, the groups come out.")
         }
     }
 

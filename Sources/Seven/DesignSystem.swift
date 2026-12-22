@@ -432,6 +432,8 @@ enum Design {
             /// Going in: the groups fade at once while the shape draws back.
             static let partHideFade: TimeInterval = 0.08
             static let hideDuration: TimeInterval = 0.2
+            /// Added to the opening delay when the shelf itself has just come out, so the groups follow the bar.
+            static let arrivalWait: Duration = .milliseconds(150)
             /// Long enough that crossing a gap between cards does not bring the tray out.
             static let openDelay: Duration = .milliseconds(150)
             /// Long enough to cross a card on the way to a group.

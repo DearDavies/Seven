@@ -220,7 +220,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.edge = edge
         surface.trayRoom = ScreenshotShelfSurface.trayRoom(for: edge)
         surface.setTrayOpen(false, animated: false)
-        trayWish = nil
+        // The groups wait for the bar to arrive before they come out.
+        trayWish = animate ? (open: true, since: .now.advanced(by: Design.ScreenshotShelf.Tray.arrivalWait)) : nil
         layout.scrollDirection = edge.isVertical ? .vertical : .horizontal
         showsKeyboardFocus = false
         keepsOpen = false
@@ -690,7 +691,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     var isTrayOpen: Bool { surface.isTrayOpen }
 
-    /// Brings the groups out while the pointer is on the bar but not on a card, and lets clicks through beside the tray.
+    /// Brings the groups out while the pointer is not on a card, and lets clicks through beside the tray.
     func updateTray(at now: ContinuousClock.Instant = .now) {
         guard isPresented, clothesline == nil else { return }
         let pointer = pointerLocation()
@@ -700,9 +701,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if ignoresMouseEvents != passesThrough { ignoresMouseEvents = passesThrough }
         // A menu or a name being typed keeps the tray as it is.
         guard menuDepth == 0, !showingConfirmation, sharing == nil, naming == nil else { trayWish = nil; return }
-        // A row's search field lives in the tray, so the tray stays out while searching.
+        // Out whenever the pointer is not on a card, in or out of the shelf; a row's search field lives in the tray, so
+        // the tray also stays out while searching.
         let open = (searchField != nil && !surface.isVertical)
-            || (isInside && activeDrags.isEmpty && slidingID == nil && !isOnCard(pointer))
+            || (activeDrags.isEmpty && slidingID == nil && !isOnCard(pointer))
         guard open != surface.isTrayOpen else { trayWish = nil; return }
         let wish = trayWish.flatMap { $0.open == open ? $0 : nil } ?? (open: open, since: now)
         trayWish = wish
