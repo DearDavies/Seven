@@ -271,8 +271,8 @@ final class ScreenshotShelfTab: NSButton, ThemeApplying {
 
     required init?(coder: NSCoder) { nil }
 
+    /// No tooltip: the tab already shows its whole name.
     private func didChangeName() {
-        toolTip = name
         setAccessibilityLabel(name)
         needsDisplay = true
     }
