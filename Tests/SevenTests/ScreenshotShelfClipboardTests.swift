@@ -445,6 +445,10 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             rest(blank, 200)
             XCTAssertTrue(panel.isTrayOpen)
             XCTAssertTrue(surface.bounds.contains(surface.trayRect), "It fits in the window.")
+            for tab in surface.tray.tabs {
+                let frame = tab.convert(tab.bounds, to: nil)
+                XCTAssertEqual(frame, frame.integral, "Names sit on whole points, so rebuilding the tabs does not shift them.")
+            }
             let tray = onScreen(surface.trayRect, from: surface)
             rest(card, 200)
             XCTAssertTrue(panel.isTrayOpen, "A card on the way to a group does not close it at once.")

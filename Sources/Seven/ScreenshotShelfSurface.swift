@@ -124,9 +124,10 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         let token = ScreenshotShelfTray.Token.self
         let bar = barRect
         let open = max(0, min(tray.fullLength, (isVertical ? bar.height : bar.width) - Self.trayEndRoom))
-        guard isVertical else { return CGRect(x: bar.midX - open / 2, y: bar.maxY, width: open, height: token.rowDepth) }
+        // On whole points, so the groups' names do not land between pixels and shift as the tabs are rebuilt.
+        guard isVertical else { return CGRect(x: (bar.midX - open / 2).rounded(), y: bar.maxY, width: open, height: token.rowDepth) }
         let depth = token.columnDepth
-        return CGRect(x: edge == .right ? bar.minX - depth : bar.maxX, y: bar.midY - open / 2, width: depth, height: open)
+        return CGRect(x: edge == .right ? bar.minX - depth : bar.maxX, y: (bar.midY - open / 2).rounded(), width: depth, height: open)
     }
 
     /// Brings the tray out whole, or takes it in. Coming out it swells from the bar like something thick: a narrow bulge

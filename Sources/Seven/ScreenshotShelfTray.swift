@@ -215,10 +215,10 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
         if isVertical {
             // From behind the bar: the outer end leads.
             let x = opensLeftward ? Token.columnInset : bounds.width - Token.columnDepth + Token.columnInset
-            scroll.frame.origin = CGPoint(x: x, y: (bounds.height - length) / 2 + Token.endInset)
+            scroll.frame.origin = CGPoint(x: x, y: ((bounds.height - length) / 2).rounded() + Token.endInset)
             addButton.frame.origin = CGPoint(x: x, y: scroll.frame.maxY + Token.tabSpacing)
         } else {
-            let y = (Token.rowDepth - Token.tabHeight) / 4
+            let y = ((Token.rowDepth - Token.tabHeight) / 4).rounded()
             let start = ((bounds.width - length - leadLength) / 2).rounded() + Token.endInset
             searchButton.frame = CGRect(x: start, y: y, width: Token.tabHeight, height: Token.tabHeight)
             scroll.frame.origin = CGPoint(x: start + leadLength, y: y)
