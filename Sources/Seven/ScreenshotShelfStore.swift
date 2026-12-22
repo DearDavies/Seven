@@ -68,8 +68,14 @@ final class ScreenshotShelfStore: ObservableObject {
         var isMedia: Bool { !isText && fileLook?.isMedia != false }
         /// Files that are neither a picture nor a video.
         var isFile: Bool { fileLook.map { !$0.isMedia } ?? false }
-        /// Shown on film like a recording.
-        var isFilm: Bool { if isRecording { true } else if case .video = fileLook { true } else { false } }
+        /// Shown on film: recordings, and a copied video or GIF.
+        var isFilm: Bool {
+            switch kind {
+            case .recording, .file(.video): true
+            case .file(.image): files.first?.pathExtension.lowercased() == "gif"
+            default: false
+            }
+        }
     }
 
     /// A delivered recording, read from a file that outlives the window that produced it.
