@@ -415,17 +415,17 @@ enum Design {
             static let selectedFillOpacity: CGFloat = 0.12
             /// Coming out: the depth springs out with a slight overshoot, the length follows a moment later from a narrow
             /// bulge, and the neck where it meets the bar starts wide and tightens.
-            static let showResponse: Double = 0.42
-            static let lengthResponse: Double = 0.5
+            static let showResponse: Double = 0.3
+            static let lengthResponse: Double = 0.36
             static let showDamping: Double = 0.74
-            static let lengthLag: TimeInterval = 0.05
-            static let showSettle: TimeInterval = 0.7
+            static let lengthLag: TimeInterval = 0.03
+            static let showSettle: TimeInterval = 0.5
             static let startLength: CGFloat = 0.3
             static let neckSwell: CGFloat = 1.4
             /// The groups pop in one by one once the shape is mostly out.
-            static let partDelay: TimeInterval = 0.1
-            static let partStagger: TimeInterval = 0.03
-            static let partDuration: TimeInterval = 0.3
+            static let partDelay: TimeInterval = 0.06
+            static let partStagger: TimeInterval = 0.02
+            static let partDuration: TimeInterval = 0.24
             static let partBounce: CGFloat = 0.2
             static let partFade: TimeInterval = 0.16
             static let partScale: CGFloat = 0.7
