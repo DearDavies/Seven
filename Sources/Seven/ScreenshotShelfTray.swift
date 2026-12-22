@@ -165,7 +165,10 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     }
 
     /// The search field ahead of a row's groups, with the gap after it.
-    private var leadLength: CGFloat { searchField == nil ? 0 : Self.fieldEdge + Token.searchWidth + Token.tabSpacing }
+    private var leadLength: CGFloat { searchField == nil ? 0 : Self.fieldEdge + Token.searchWidth + Self.fieldGap }
+
+    /// Wide enough that the field's focus ring stays clear of the first group.
+    private static let fieldGap = Design.Space.m
 
     /// The line runs to the buttons' edge, but a bordered field lines up with the dividers, which sit further in.
     private static let fieldEdge = Design.ScreenshotShelf.barInset - Design.ScreenshotShelf.lineInset
