@@ -28,6 +28,17 @@ struct ScreenshotShelfSettings: View {
                               explanation: L10n.text(preferences.collectsClipboard && clipboardIsBlocked
                                                         ? "screenshotShelf.clipboard.blocked" : "screenshotShelf.clipboard.hint"))
                 .disabled(!preferences.isEnabled)
+            SettingsExcludedAppsRow(bundleIDs: preferences.excludedApps, title: L10n.text("screenshotShelf.excludedApps")) {
+                SettingsExcludedAppsPicker(
+                    bundleIDs: preferences.excludedApps,
+                    title: L10n.text("screenshotShelf.excludedApps"),
+                    explanation: L10n.text("screenshotShelf.excludedApps.hint"),
+                    emptyMessage: L10n.text("screenshotShelf.excludedApps.empty"),
+                    add: { preferences.exclude($0) },
+                    remove: { preferences.include($0) }
+                )
+            }
+            .disabled(!preferences.isEnabled || !preferences.collectsClipboard)
         }
         .onChange(of: preferences.activePosition, initial: true) { refreshConflict() }
         .onChange(of: preferences.collectsClipboard) { refreshConflict() }

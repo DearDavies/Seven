@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Combine
 import ImageIO
+import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
 /// Owns the committed catalog and orders all publication, removal, and eviction on the main actor.
@@ -15,6 +16,22 @@ final class ScreenshotShelfStore: ObservableObject {
         case recording(ScreenRecordingExportFormat, seconds: Double)
         /// An image, text or web address copied in another app.
         case picture, text, link
+        /// Files copied in Finder, kept by where they are.
+        case file(FileLook)
+    }
+
+    /// How copied files show: one video or picture as itself, a folder, any other single file, or several files at once.
+    enum FileLook: Equatable, Sendable {
+        case document, folder, image
+        case video(seconds: Double)
+        case several
+
+        var isMedia: Bool {
+            switch self {
+            case .image, .video: true
+            case .document, .folder, .several: false
+            }
+        }
     }
 
     struct Entry: Identifiable, Equatable, Sendable {
@@ -35,14 +52,25 @@ final class ScreenshotShelfStore: ObservableObject {
         var title: String?
         /// The app a clipboard entry was copied in.
         var source: String?
+        /// The same app's bundle identifier, for its icon; absent in entries made before icons were shown.
+        var sourceBundle: String?
         var digest: String?
         var group: UUID?
+        /// Where copied files are; the shelf holds no copy of them.
+        var files: [URL] = []
 
         var isRecording: Bool { if case .recording = kind { true } else { false } }
         var isText: Bool { kind == .text || kind == .link }
         /// Can be edited, pinned and recognized.
         var isImage: Bool { kind == .screenshot || kind == .picture }
-        var isFromClipboard: Bool { isText || kind == .picture }
+        var isFromClipboard: Bool { isText || kind == .picture || fileLook != nil }
+        var fileLook: FileLook? { if case .file(let look) = kind { look } else { nil } }
+        /// Pictures and moving pictures, whatever brought them.
+        var isMedia: Bool { !isText && fileLook?.isMedia != false }
+        /// Files that are neither a picture nor a video.
+        var isFile: Bool { fileLook.map { !$0.isMedia } ?? false }
+        /// Shown on film like a recording.
+        var isFilm: Bool { if isRecording { true } else if case .video = fileLook { true } else { false } }
     }
 
     /// A delivered recording, read from a file that outlives the window that produced it.
@@ -89,18 +117,25 @@ final class ScreenshotShelfStore: ObservableObject {
         /// Present only for recordings.
         var format: String?
         var seconds: Double?
-        /// Present only for clipboard contents: "text", "link" or "image".
+        /// Present only for clipboard contents: "text", "link", "image" or "files".
         var content: String?
         var title: String?
         var source: String?
+        var sourceBundle: String?
         var digest: String?
         /// The group the user put the entry in.
         var group: UUID?
+        /// Present only for files: "document", "folder", "image", "video" or "several"; a video's length is in `seconds`.
+        var look: String?
     }
 
     /// In bytes, so that a record always fits its size limit.
     private static let titleBytes = 360
     private static let sourceBytes = 120
+    /// Bundle identifiers are at most 255 characters.
+    private static let bundleBytes = 255
+    /// The list of paths a files entry holds; a thousand long paths fit.
+    nonisolated private static let fileListBytes = 1_024 * 1_024
     /// Read back for a card; a web address is kept whole up to here too.
     nonisolated private static let excerptBytes = 4_096
     private static let groupsFile = "Groups.json"
@@ -313,12 +348,13 @@ final class ScreenshotShelfStore: ObservableObject {
     // MARK: Clipboard contents
 
     /// Puts copied contents on the shelf. The same contents copied again move to the front instead of appearing twice.
-    /// Text is written at once; false means it was not taken. An image follows in the background, as screenshots do.
+    /// Text and files are written at once; false means it was not taken. An image follows in the background, as screenshots do.
     @discardableResult
     func add(_ clip: ScreenshotShelfClip) -> Bool {
         guard acceptingWrites, !draining else { return false }
         let id = UUID(), date = Date()
         let text: String
+        var kind = Kind.text, pathExtension = "txt", size = CGSize(width: 1, height: 1)
         switch clip.content {
         case .image(let image):
             guard canEnqueue, accepts(width: image.raster.width, height: image.raster.height, size: image.size) else { return false }
@@ -326,7 +362,15 @@ final class ScreenshotShelfStore: ObservableObject {
             startNextWrite()
             return true
         case .text(let content): text = content
-        case .link(let address, _): text = address
+        case .link(let address, _): text = address; kind = .link
+        case .files(let urls, let look, let fileSize):
+            let paths = urls.compactMap { Self.savedPath($0) }
+            guard paths.count == urls.count, let list = try? JSONEncoder().encode(paths), list.count <= Self.fileListBytes,
+                  fileSize.width > 0, fileSize.height > 0 else { return false }
+            text = String(decoding: list, as: UTF8.self)
+            kind = .file(look)
+            pathExtension = "files"
+            size = fileSize
         }
         if let free = freeBytes(directory), free < limits.minimumFreeBytes { forgetRemovals() }
         guard freeBytes(directory).map({ $0 >= limits.minimumFreeBytes }) ?? true else { return false }
@@ -337,13 +381,12 @@ final class ScreenshotShelfStore: ObservableObject {
             try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             let data = Data(text.utf8)
-            let staged = stage.appending(path: Self.stagedName("txt"))
+            let staged = stage.appending(path: Self.stagedName(pathExtension))
             try data.write(to: staged)
             try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.fileSystemPath)
             let write = Write(id: id, date: date, source: .clip, savedFile: nil, clip: clip)
             // A size is part of every record; text has none of its own.
-            try publish(write, size: CGSize(width: 1, height: 1), imageBytes: data.count, stage: stage,
-                        kind: { if case .link = clip.content { .link } else { .text } }())
+            try publish(write, size: size, imageBytes: data.count, stage: stage, kind: kind)
             return entries.contains { $0.id == id }
         } catch {
             return false
@@ -354,6 +397,43 @@ final class ScreenshotShelfStore: ObservableObject {
     func text(for id: UUID) -> String? {
         guard let entry = entries.first(where: { $0.id == id }), entry.isText else { return nil }
         return try? String(contentsOf: entry.file, encoding: .utf8)
+    }
+
+    /// The copied files still where they were, checked on disk each time; empty when every one is gone.
+    func existingFiles(for id: UUID) -> [URL] {
+        guard let entry = entries.first(where: { $0.id == id }) else { return [] }
+        return entry.files.filter { FileManager.default.fileExists(atPath: $0.fileSystemPath) }
+    }
+
+    /// Whether copied files are all gone from where they were.
+    func filesAreGone(_ entry: Entry) -> Bool { entry.fileLook != nil && existingFiles(for: entry.id).isEmpty }
+
+    /// One video or picture shows as itself, with its size in pixels; anything else counts as files.
+    nonisolated static func look(of urls: [URL]) async -> (FileLook, CGSize) {
+        let none = CGSize(width: 1, height: 1)
+        guard urls.count == 1, let url = urls.first else { return (.several, none) }
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .contentTypeKey])
+        if values?.isDirectory == true, values?.isPackage != true { return (.folder, none) }
+        let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension)
+        if type?.conforms(to: .movie) == true {
+            let asset = AVURLAsset(url: url)
+            if let duration = try? await asset.load(.duration), duration.seconds.isFinite, duration.seconds > 0,
+               let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) {
+                let size = natural.applying(transform)
+                if abs(size.width) >= 1, abs(size.height) >= 1 {
+                    return (.video(seconds: duration.seconds), CGSize(width: abs(size.width), height: abs(size.height)))
+                }
+            }
+        }
+        if type?.conforms(to: .image) == true,
+           let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int,
+           width > 0, height > 0 {
+            return (.image, CGSize(width: width, height: height))
+        }
+        return (.document, none)
     }
 
     // MARK: Groups
@@ -509,8 +589,12 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     /// The picture a card shows: the cached thumbnail, nil when it has to be drawn again, or the text on a sheet of paper.
+    /// On the line, files other than a picture or video go in an envelope, with the thumbnail peeking out once it is drawn.
     func thumbnail(for entry: Entry, paper: ScreenshotShelfPaper.Layout = .card) -> NSImage? {
-        entry.isText ? ScreenshotShelfPaper.image(for: entry, layout: paper) : NSImage(contentsOf: thumbnailFile(entry.id))
+        if entry.isText { return ScreenshotShelfPaper.image(for: entry, layout: paper) }
+        let cached = NSImage(contentsOf: thumbnailFile(entry.id))
+        guard paper == .hanging, entry.isFile else { return cached }
+        return ScreenshotShelfPaper.envelope(for: entry, cover: cached, isGone: filesAreGone(entry))
     }
 
     /// Draws a purged thumbnail again from the entry's file, off the main actor; nil when the entry is gone or unreadable.
@@ -518,10 +602,11 @@ final class ScreenshotShelfStore: ObservableObject {
         guard !entry.isText else { return nil }
         let destination = thumbnailFile(entry.id)
         if FileManager.default.fileExists(atPath: destination.fileSystemPath) { return destination }
-        let source = entry.file, folder = thumbnails
+        let source = entry.file, folder = thumbnails, files = entry.files, look = entry.fileLook
         let stage = folder.appending(path: ".pending-\(UUID().uuidString).png")
         let drawn = await Task.detached(priority: .utility) { () -> Bool in
-            guard let thumbnail = await Self.makeCover(for: source) else { return false }
+            let cover = if let look { await Self.makeFileCover(for: files, look: look) } else { await Self.makeCover(for: source) }
+            guard let thumbnail = cover else { return false }
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
@@ -542,6 +627,7 @@ final class ScreenshotShelfStore: ObservableObject {
 
     func makeDragExport(for id: UUID, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> ScreenshotShelfDragExport {
         guard let entry = entries.first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+        if entry.fileLook != nil { return try ScreenshotShelfDragExport(references: existingFiles(for: id)) }
         return try ScreenshotShelfDragExport(source: entry.file, filename: Self.deliveredFilename(for: entry),
                                             text: text(for: id), isLink: entry.kind == .link, temporaryDirectory: temporaryDirectory)
     }
@@ -554,6 +640,11 @@ final class ScreenshotShelfStore: ObservableObject {
         do {
             for (index, id) in ids.enumerated() {
                 guard let entry = entries.first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+                // The user's own files go as they are, under their own names.
+                if entry.fileLook != nil {
+                    exports.append(try ScreenshotShelfDragExport(references: existingFiles(for: id)))
+                    continue
+                }
                 let name = Self.deliveredFilename(for: entry) as NSString
                 let number = String(format: "%0\(String(ids.count).count)d", index + 1)
                 exports.append(try ScreenshotShelfDragExport(
@@ -574,12 +665,13 @@ final class ScreenshotShelfStore: ObservableObject {
         case .text, .link:
             (ScreenshotSaving.filename(date: entry.date, format: .png) as NSString).deletingPathExtension + ".txt"
         case .recording(let format, _): ScreenRecordingFormatting.defaultFilename(format: format, date: entry.date)
+        case .file: entry.files.first?.lastPathComponent ?? ""
         }
     }
 
     func pixelDimensions(for id: UUID) -> CGSize? {
         guard let entry = entries.first(where: { $0.id == id }) else { return nil }
-        if entry.isRecording { return entry.size }
+        if entry.isRecording || entry.fileLook?.isMedia == true { return entry.size }
         guard entry.isImage else { return nil }
         guard let source = CGImageSourceCreateWithURL(entry.file as CFURL, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -817,16 +909,22 @@ final class ScreenshotShelfStore: ObservableObject {
             case .link(let address, let title):
                 excerpt = address
                 record.title = title.map { Self.excerpt(of: Data($0.utf8.prefix(Self.titleBytes))) }
-            case .image, nil: break
+            case .image, .files, nil: break
             }
         case .recording(let format, let seconds):
             pathExtension = format.fileExtension
             record.format = format.rawValue
             record.seconds = seconds
+        case .file(let look):
+            pathExtension = "files"
+            record.content = "files"
+            record.look = Self.name(of: look)
+            if case .video(let seconds) = look { record.seconds = seconds }
         }
         // The same contents copied before leave their place, and pass on their group.
         let earlier = write.clip.flatMap { clip in entries.first { $0.isFromClipboard && $0.digest == clip.digest } }
         record.source = write.clip?.source.map { Self.excerpt(of: Data($0.utf8.prefix(Self.sourceBytes))) }
+        record.sourceBundle = write.clip?.sourceBundle.flatMap { $0.utf8.count <= Self.bundleBytes ? $0 : nil }
         record.digest = write.clip?.digest
         record.group = earlier?.group
         let metadata = try Self.encode(record)
@@ -838,9 +936,11 @@ final class ScreenshotShelfStore: ObservableObject {
         // After the entry exists, so a failed rename leaves no thumbnail behind in the cache.
         moveThumbnail(stage.appending(path: "Thumbnail.png"), for: write.id)
         let bytes = Int64((try? Self.fileSize(destination)) ?? imageBytes)
+        var files: [URL] = []
+        if case .files(let urls, _, _) = write.clip?.content { files = urls.map(\.standardizedFileURL) }
         let entry = Entry(id: write.id, date: write.date, size: size, savedFile: savedPath.map { URL(filePath: $0) }, file: destination,
-                          kind: kind, bytes: bytes, excerpt: excerpt, title: record.title, source: record.source, digest: record.digest,
-                          group: record.group)
+                          kind: kind, bytes: bytes, excerpt: excerpt, title: record.title, source: record.source,
+                          sourceBundle: record.sourceBundle, digest: record.digest, group: record.group, files: files)
         var kept = entries
         if let earlier, discard(earlier.file) != .failed {
             try? FileManager.default.removeItem(at: thumbnailFile(earlier.id))
@@ -866,6 +966,7 @@ final class ScreenshotShelfStore: ObservableObject {
         switch pathExtension {
         case "png": "Image.png"
         case "txt": "Text.txt"
+        case "files": "Files.files"
         default: "Recording.\(pathExtension)"
         }
     }
@@ -912,7 +1013,7 @@ final class ScreenshotShelfStore: ObservableObject {
         "\(date.formatted(fileDateFormat))-\(id.uuidString).\(pathExtension)"
     }
 
-    nonisolated private static let entryExtensions: Set<String> = ["png", "mp4", "gif", "txt"]
+    nonisolated private static let entryExtensions: Set<String> = ["png", "mp4", "gif", "txt", "files"]
 
     /// The identifier in an entry's file name, which ends with `-<UUID>` and one of the extensions above.
     nonisolated private static func entryID(fileName name: String) -> UUID? {
@@ -989,10 +1090,21 @@ final class ScreenshotShelfStore: ObservableObject {
                 return nil
             }
             let excerpt = item.pathExtension == "txt" ? Self.readExcerpt(item) : nil
+            var paths: [URL] = []
+            if item.pathExtension == "files" {
+                guard bytes <= Self.fileListBytes, let data = try? Data(contentsOf: item),
+                      let list = try? JSONDecoder().decode([String].self, from: data), !list.isEmpty,
+                      list.allSatisfy({ $0.hasPrefix("/") }) else {
+                    _ = discard(item)
+                    return nil
+                }
+                paths = list.map { URL(filePath: $0) }
+            }
             return Entry(id: id, date: record.date, size: record.size,
                          savedFile: Self.savedPath(record.savedPath.map { URL(filePath: $0) }).map { URL(filePath: $0) },
                          file: directory.appending(path: name), kind: kind, bytes: Int64(bytes), excerpt: excerpt,
-                         title: record.title, source: record.source, digest: record.digest, group: record.group)
+                         title: record.title, source: record.source, sourceBundle: record.sourceBundle, digest: record.digest,
+                         group: record.group, files: paths)
         }.sorted(by: Self.isNewer)
         loadGroups()
         trim()
@@ -1050,6 +1162,7 @@ final class ScreenshotShelfStore: ObservableObject {
             case ("text", "txt"): .text
             case ("link", "txt"): .link
             case ("image", "png"): .picture
+            case ("files", "files"): look(named: record.look, seconds: record.seconds).map { .file($0) }
             default: nil
             }
         }
@@ -1057,6 +1170,27 @@ final class ScreenshotShelfStore: ObservableObject {
         guard let format = ScreenRecordingExportFormat(rawValue: raw), format.fileExtension == pathExtension,
               let seconds = record.seconds, seconds.isFinite, seconds >= 0 else { return nil }
         return .recording(format, seconds: seconds)
+    }
+
+    nonisolated private static func name(of look: FileLook) -> String {
+        switch look {
+        case .document: "document"
+        case .folder: "folder"
+        case .image: "image"
+        case .video: "video"
+        case .several: "several"
+        }
+    }
+
+    nonisolated private static func look(named name: String?, seconds: Double?) -> FileLook? {
+        switch name {
+        case "document": .document
+        case "folder": .folder
+        case "image": .image
+        case "several": .several
+        case "video": seconds.flatMap { $0.isFinite && $0 >= 0 ? .video(seconds: $0) : nil }
+        default: nil
+        }
     }
 
     nonisolated private static func setRecord(_ data: Data, on url: URL) throws {
@@ -1198,6 +1332,48 @@ final class ScreenshotShelfStore: ObservableObject {
         let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
         guard let source = CGImageSourceCreateWithURL(file as CFURL, noCache as CFDictionary) else { return nil }
         return makeThumbnail(source)
+    }
+
+    /// What copied files look like: the system's thumbnail of one, such as a document's first page, or its icon; several
+    /// lie fanned out in a little pile.
+    nonisolated static func makeFileCover(for files: [URL], look: FileLook) async -> CGImage? {
+        guard look == .several else { return await fileThumbnail(files.first, side: thumbnailSide) }
+        var covers: [CGImage] = []
+        for file in files.prefix(3) { if let cover = await fileThumbnail(file, side: thumbnailSide / 2) { covers.append(cover) } }
+        return pile(covers)
+    }
+
+    nonisolated private static func fileThumbnail(_ file: URL?, side: Int) async -> CGImage? {
+        guard let file else { return nil }
+        let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: side, height: side), scale: 1,
+                                                   representationTypes: .all)
+        if let thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { return thumbnail.cgImage }
+        // Gone from where it was: the icon of its kind.
+        let type = UTType(filenameExtension: file.pathExtension) ?? .data
+        var rect = CGRect(x: 0, y: 0, width: side, height: side)
+        return NSWorkspace.shared.icon(for: type).cgImage(forProposedRect: &rect, context: nil, hints: nil)
+    }
+
+    /// Up to three covers, the first on top, turned a little apart.
+    nonisolated private static func pile(_ covers: [CGImage]) -> CGImage? {
+        guard !covers.isEmpty else { return nil }
+        let side = thumbnailSide, cover = CGFloat(side) * 0.62
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let angles: [CGFloat] = covers.count == 1 ? [0] : covers.count == 2 ? [-0.12, 0.1] : [-0.16, 0.02, 0.18]
+        let shifts: [CGFloat] = covers.count == 1 ? [0] : covers.count == 2 ? [-0.1, 0.1] : [-0.16, 0, 0.16]
+        for (index, image) in covers.enumerated().reversed() {
+            let scale = min(cover / CGFloat(image.width), cover / CGFloat(image.height))
+            let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+            context.saveGState()
+            context.translateBy(x: CGFloat(side) * (0.5 + shifts[index]), y: CGFloat(side) / 2)
+            context.rotate(by: -angles[index])
+            context.setShadow(offset: CGSize(width: 0, height: -2), blur: 6, color: Design.ScreenshotShelf.pileShadow)
+            context.draw(image, in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
+            context.restoreGState()
+        }
+        return context.makeImage()
     }
 
     nonisolated private static func makeThumbnail(_ source: CGImageSource) -> CGImage? {

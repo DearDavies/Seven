@@ -3,7 +3,8 @@ import Combine
 import QuartzCore
 
 @MainActor
-final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate, NSDraggingSource {
+final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate, NSDraggingSource,
+    NSSearchFieldDelegate {
     enum Action: Int, CaseIterable {
         case copy, pin, edit, recognize, delete, translate, reveal, share
         var key: String {
@@ -24,10 +25,22 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         /// A recording's menu leaves out the picture-only actions.
         static let recordingMenuActions: [Action] = [.copy, .share, .reveal]
         static let textMenuActions: [Action] = [.copy, .share]
+        static let fileMenuActions: [Action] = [.copy, .share, .reveal]
         /// The clothesline has no hover buttons, so its menu holds everything, in groups.
         static let clotheslineMenuActions: [[Action]] = [[.copy, .edit, .pin], [.recognize, .translate, .share, .reveal], [.delete]]
         static let clotheslineRecordingMenuActions: [[Action]] = [[.copy, .share, .reveal], [.delete]]
         static let clotheslineTextMenuActions: [[Action]] = [[.copy, .share], [.delete]]
+        static let clotheslineFileMenuActions: [[Action]] = [[.copy, .share, .reveal], [.delete]]
+
+        static func menu(for entry: ScreenshotShelfStore.Entry?) -> [Action] {
+            entry?.isRecording == true ? recordingMenuActions : entry?.isText == true ? textMenuActions
+                : entry?.fileLook != nil ? fileMenuActions : menuActions
+        }
+
+        static func clotheslineMenu(for entry: ScreenshotShelfStore.Entry) -> [[Action]] {
+            entry.isRecording ? clotheslineRecordingMenuActions : entry.isText ? clotheslineTextMenuActions
+                : entry.fileLook != nil ? clotheslineFileMenuActions : clotheslineMenuActions
+        }
     }
 
     /// A group's name being typed: a new group, which then takes `entries`, or the one being renamed.
@@ -48,7 +61,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let editImage: (NSImage) -> Void
     private let recognizeImage: (NSImage) -> Void
     private let translateImage: (NSImage) -> Void
-    private let revealFile: (URL) -> Void
+    private let revealFile: ([URL]) -> Void
     private let openLink: (URL) -> Void
     private let didDismiss: () -> Void
     private let didFinishDismiss: () -> Void
@@ -74,6 +87,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private(set) var filter = ScreenshotShelfFilter.all
     private var groups: [ScreenshotShelfGroup] = []
     private var naming: Naming?
+    /// What the user is looking for in the current view; empty shows everything. Cleared whenever the shelf closes.
+    private(set) var query = ""
+    private var searchField: ScreenshotShelfSearchField?
     private var observation: AnyCancellable?
     private var groupObservation: AnyCancellable?
     /// Since when the pointer has asked for the tray to open or close.
@@ -124,7 +140,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private(set) var isPresented = false
     private var blocksPointerDismissal: Bool {
         keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil || slidingID != nil || naming != nil
-            || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true
+            || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true || searchField?.isEditing == true
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
@@ -148,7 +164,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          copyFiles: (([ScreenshotShelfStore.Entry]) -> Bool)? = nil,
          pinImage: @escaping (NSImage) -> Void, editImage: @escaping (NSImage) -> Void = { _ in },
          recognizeImage: @escaping (NSImage) -> Void = { _ in }, translateImage: @escaping (NSImage) -> Void = { _ in },
-         revealFile: @escaping (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
+         revealFile: @escaping ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
          openLink: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          didDismiss: @escaping () -> Void,
          didFinishDismiss: @escaping () -> Void = {}) {
@@ -264,6 +280,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         isPresented = false
         presentationID = UUID()
         endNaming()
+        endSearch(reloading: false)
         let id = presentationID
         let windowToRestore = isKeyWindow && restoreFocus ? previousKeyWindow : nil
         stopPointerTracking()
@@ -365,6 +382,21 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func routeKey(_ event: NSEvent) -> Bool {
         guard naming == nil else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        // Typing in the search field stays there; Return still copies the card in focus, and the field handles Esc.
+        if searchField?.isEditing == true {
+            guard modifiers.isEmpty, [36, 76].contains(event.keyCode), (firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+            if !event.isARepeat { copyFromKeyboard() }
+            return true
+        }
+        if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
+            beginSearch()
+            return true
+        }
+        // Typing anywhere else starts a search, and the key goes on to the field so an input method can take it.
+        if modifiers.isEmpty || modifiers == .shift, Self.startsSearch(event) {
+            beginSearch()
+            return false
+        }
         if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "c" {
             if !event.isARepeat { copyFromKeyboard() }
             return true
@@ -389,6 +421,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         default: return false
         }
         return true
+    }
+
+    /// A key that types a character: not Space, which previews, nor a control or function key.
+    private static func startsSearch(_ event: NSEvent) -> Bool {
+        guard let scalar = event.characters?.unicodeScalars.first, scalar != " " else { return false }
+        return !CharacterSet.controlCharacters.contains(scalar) && !(0xF700...0xF8FF).contains(scalar.value)
     }
 
     private func configureContent() {
@@ -419,6 +457,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.tray.onPick = { [weak self] in self?.show($0) }
         surface.tray.onAdd = { [weak self] in self?.beginNaming(Naming()) }
         surface.tray.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
+        surface.tray.onSearch = { [weak self] in self?.beginSearch() }
+        surface.searchButton.target = self
+        surface.searchButton.action = #selector(searchFromButton)
         refreshLanguage()
     }
 
@@ -427,7 +468,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         drawer.addSubview(clothesline)
         contentView = drawer
         clothesline.thumbnail = { [store] in store.thumbnail(for: $0, paper: .hanging) }
-        clothesline.restoreThumbnail = { [store] in await store.restoreThumbnail(for: $0).flatMap { NSImage(contentsOf: $0) } }
+        clothesline.restoreThumbnail = { [store] entry in
+            guard await store.restoreThumbnail(for: entry) != nil else { return nil }
+            return store.thumbnail(for: entry, paper: .hanging)
+        }
         clothesline.pixelDimensions = { [store] in store.pixelDimensions(for: $0) }
         clothesline.onClick = { [weak self] id, modifiers in self?.handleClick(on: id, modifiers: modifiers) }
         clothesline.onAction = { [weak self] action, id in self?.perform(action, for: id) }
@@ -447,6 +491,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         keepOpenButton.action = #selector(toggleKeepOpen)
         clearButton.target = self
         clearButton.action = #selector(deleteFromBar)
+        clothesline.searchButton.target = self
+        clothesline.searchButton.action = #selector(searchFromButton)
         refreshLanguage()
     }
 
@@ -754,6 +800,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collection.reloadData()
         if entries.isEmpty {
             collection.selectionIndexPaths = []
+            refreshEmptyMessage()
         } else {
             let index = entries.firstIndex { $0.id == id } ?? min(previousIndex ?? 0, entries.count - 1)
             focus(index, scrollIntoView: id == nil || switching)
@@ -773,16 +820,93 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         countLabel.toolTip = spoken
         countLabel.setAccessibilityLabel(spoken)
         countLabel.isHidden = count == 0 && !namesGroup
-        clearButton.isEnabled = !selection.isEmpty || entries.contains(where: filter.clears)
+        clearButton.isEnabled = !selection.isEmpty || canClear
         updateTrashLabel()
     }
+
+    /// A search shows part of the view, so clearing, which takes all of it, waits until the search ends.
+    private var canClear: Bool { query.isEmpty && entries.contains(where: filter.clears) }
 
     // MARK: Groups
 
     var visibleIDs: [UUID] { entries.map(\.id) }
 
     private func visible(_ entries: [ScreenshotShelfStore.Entry]) -> [ScreenshotShelfStore.Entry] {
-        arranged(entries).filter(filter.includes)
+        let terms = ScreenshotShelfSearch.terms(query)
+        return arranged(entries).filter { entry in
+            filter.includes(entry) && terms.map { ScreenshotShelfSearch.matches(entry, terms: $0) } ?? true
+        }
+    }
+
+    // MARK: Searching
+
+    @objc private func searchFromButton() { beginSearch() }
+
+    /// Puts the search field where the current style keeps it and gives it the keyboard.
+    func beginSearch() {
+        guard isPresented, naming == nil else { return }
+        if searchField == nil {
+            let field = ScreenshotShelfSearchField()
+            field.delegate = self
+            field.target = self
+            field.action = #selector(searchChanged(_:))
+            searchField = field
+            if let clothesline { clothesline.setSearchField(field) } else {
+                surface.searchField = field
+                surface.placeTray()
+            }
+        }
+        if let searchField { makeFirstResponder(searchField) }
+    }
+
+    /// Looks for `text` in the current view, as typing it in the field does.
+    func search(_ text: String) {
+        guard query != text else { return }
+        query = text
+        clearSelection()
+        reload(store.entries, switching: true)
+    }
+
+    @objc private func searchChanged(_ field: NSSearchField) { search(field.stringValue) }
+
+    func controlTextDidChange(_ notification: Notification) {
+        if let field = notification.object as? NSSearchField, field === searchField { search(field.stringValue) }
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        // Leaving an empty field puts the magnifier back.
+        if let field = notification.object as? NSSearchField, field === searchField, field.stringValue.isEmpty { endSearch() }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard control === searchField else { return false }
+        switch selector {
+        case #selector(NSResponder.cancelOperation(_:)): endSearch()
+        case #selector(NSResponder.insertNewline(_:)): copyFromKeyboard()
+        default: return false
+        }
+        return true
+    }
+
+    /// Clears the search and takes the field away.
+    func endSearch(reloading: Bool = true) {
+        guard let field = searchField else { return }
+        searchField = nil
+        field.delegate = nil
+        field.target = nil
+        if let clothesline { clothesline.setSearchField(nil) } else {
+            surface.searchField = nil
+            surface.placeTray()
+        }
+        let hadQuery = !query.isEmpty
+        query = ""
+        if isPresented { makeFirstResponder(clothesline ?? collection) }
+        if reloading, hadQuery, isPresented { reload(store.entries, switching: true) }
+    }
+
+    private func refreshEmptyMessage() {
+        emptyLabel.stringValue = query.isEmpty ? L10n.text(filter.isGroup ? "screenshotShelf.group.empty" : "screenshotShelf.empty")
+            : L10n.format("screenshotShelf.search.empty", query)
     }
 
     /// Shows one group, starting from its first card.
@@ -811,7 +935,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func refreshGroups() {
         let title = filter.title(in: groups)
-        emptyLabel.stringValue = L10n.text(filter.isGroup ? "screenshotShelf.group.empty" : "screenshotShelf.empty")
+        refreshEmptyMessage()
         if let clothesline {
             clothesline.setGroup(title)
             return
@@ -983,11 +1107,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         Task { [weak self] in
             guard let clip = await reading.clip(), let self, isPresented, store.add(clip) else { NSSound.beep(); return }
             // It would seem lost in a view that does not show it.
-            let isText = if case .image = clip.content { false } else { true }
+            let shown: ScreenshotShelfFilter = switch clip.content {
+            case .text, .link: .text
+            case .image: .media
+            case .files(_, let look, _): look.isMedia ? .media : .files
+            }
             switch filter {
             case .all: break
-            case .text: if !isText { show(.all) }
-            case .media: if isText { show(.all) }
+            case .text, .media, .files: if filter != shown { show(.all) }
             case .group: if !entries.contains(where: { $0.digest == clip.digest }) { show(.all) }
             }
         }
@@ -1047,16 +1174,15 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             menu.addItem(item)
         } else if let id {
             let entry = entries.first { $0.id == id }
-            let isRecording = entry?.isRecording == true, isText = entry?.isText == true
             guard let entry, clothesline != nil else {
-                addActions(isRecording ? Action.recordingMenuActions : isText ? Action.textMenuActions : Action.menuActions, for: id, to: menu)
+                addActions(Action.menu(for: entry), for: id, to: menu)
                 return menu
             }
             let caption = ScreenshotShelfCard.caption(for: entry, pixels: store.pixelDimensions(for: id))
             let details = NSMenuItem(title: [caption.age, caption.detail].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: "")
             details.isEnabled = false
             menu.addItem(details)
-            for group in isRecording ? Action.clotheslineRecordingMenuActions : isText ? Action.clotheslineTextMenuActions : Action.clotheslineMenuActions {
+            for group in Action.clotheslineMenu(for: entry) {
                 menu.addItem(.separator())
                 addActions(group, for: id, to: menu)
             }
@@ -1089,7 +1215,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func clearItem() -> NSMenuItem {
         let item = NSMenuItem(title: clearTitle, action: #selector(confirmClear), keyEquivalent: "")
         item.target = self
-        item.isEnabled = entries.contains(where: filter.clears)
+        item.isEnabled = canClear
         return item
     }
 
@@ -1115,9 +1241,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
         if action == .share { share([id], from: id); return }
         if action == .reveal {
-            guard let file = store.revealableFile(for: id) else { NSSound.beep(); return }
+            let files = entries.first(where: { $0.id == id })?.fileLook != nil ? store.existingFiles(for: id)
+                : store.revealableFile(for: id).map { [$0] } ?? []
+            guard !files.isEmpty else { NSSound.beep(); return }
             dismiss()
-            revealFile(file)
+            revealFile(files)
             return
         }
         if let entry = entries.first(where: { $0.id == id }), !entry.isImage {
@@ -1200,8 +1328,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
 
-    /// Copies text as itself, several texts one per line, and anything else as file URLs to its own staged copies, kept for
-    /// a day so a paste after the cards are gone still works.
+    /// Copies text as itself, several texts one per line, copied files as themselves, and anything else as file URLs to its
+    /// own staged copies, kept for a day so a paste after the cards are gone still works.
     static func copyToPasteboard(_ entries: [ScreenshotShelfStore.Entry], from store: ScreenshotShelfStore,
                                  pasteboard: NSPasteboard = .general) -> Bool {
         if !entries.isEmpty, entries.allSatisfy(\.isText) {
@@ -1214,7 +1342,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
         guard let exports = try? store.makeExports(for: entries.map(\.id)) else { return false }
         pasteboard.clearForOwnWrite()
-        guard pasteboard.writeObjects(exports.map { $0.pasteboardWriter() }) else {
+        guard pasteboard.writeObjects(exports.flatMap(\.pasteboardWriters)) else {
             exports.forEach { $0.cancel() }
             return false
         }
@@ -1394,7 +1522,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     @objc private func confirmClear() {
-        guard entries.contains(where: filter.clears), !showingConfirmation else { return }
+        guard canClear, !showingConfirmation else { return }
         showingConfirmation = true
         let alert = NSAlert()
         let filter = filter
@@ -1541,10 +1669,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             closePreview()
             let offset = Design.Space.xs
             let images = dragImages(for: ids, grabbed: id, grabbedImage: image)
-            let items = exports.enumerated().map { index, export in
-                let item = NSDraggingItem(pasteboardWriter: export.dragWriter())
-                let frame = frame.offsetBy(dx: CGFloat(index) * offset, dy: CGFloat(index) * offset)
-                item.setDraggingFrame(frame, contents: images[index])
+            // Several files from one card each go as their own item, behind the card's picture.
+            let writers = exports.enumerated().flatMap { index, export in export.dragWriters.map { (index, $0) } }
+            let items = writers.enumerated().map { place, pair in
+                let item = NSDraggingItem(pasteboardWriter: pair.1)
+                let frame = frame.offsetBy(dx: CGFloat(place) * offset, dy: CGFloat(place) * offset)
+                item.setDraggingFrame(frame, contents: images[pair.0])
                 return item
             }
             view.beginDraggingSession(with: items, event: event, source: self)
@@ -1616,7 +1746,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 if let restored = await store.restoreThumbnail(for: entry) { card?.loadRestoredThumbnail(restored) }
             }
         }
-        card.showDimensions(store.pixelDimensions(for: entry.id))
+        card.showDimensions(store.pixelDimensions(for: entry.id), isGone: store.filesAreGone(entry))
     }
 
     func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {

@@ -807,6 +807,14 @@
 "screenshotShelf.filter.all" = "All";
 "screenshotShelf.filter.text" = "Text";
 "screenshotShelf.filter.media" = "Media";
+"screenshotShelf.filter.files" = "Files";
+"screenshotShelf.search" = "Search";
+"screenshotShelf.search.empty" = "No results for “%@”";
+"screenshotShelf.fileGone" = "No longer there";
+"screenshotShelf.folder" = "Folder";
+"screenshotShelf.excludedApps" = "Excluded Apps";
+"screenshotShelf.excludedApps.hint" = "What you copy in these apps is not put on the shelf automatically. You can still add it with ⌘V on the shelf.";
+"screenshotShelf.excludedApps.empty" = "Click ＋ to add an app to the exclusion list.";
 "screenshotShelf.link" = "Link";
 "screenshotShelf.openLink" = "Open Link";
 "screenshotShelf.textCopyHint" = "Click to copy. ⌘-click to select several. Drag into another app.";
@@ -826,7 +834,7 @@
 "screenshotShelf.confirmClearGroup" = "Clear “%@”?";
 "screenshotShelf.clearKeepsGroups" = "Items in your own groups are kept.";
 "screenshotShelf.clipboard" = "Collect Clipboard Automatically";
-"screenshotShelf.clipboard.hint" = "Text, links and images you copy are put on the shelf automatically.";
+"screenshotShelf.clipboard.hint" = "Text, links, images and files you copy are put on the shelf automatically.";
 "screenshotShelf.clipboard.blocked" = "Paused: macOS does not let Seven read the clipboard on its own. Allow it in System Settings → Privacy & Security.";
 "screenshotShelf.clipboardLimit" = "Clipboard Limit";
 "screenshotShelf.clipboardLimit.hint" = "Items in your own groups don’t count.";

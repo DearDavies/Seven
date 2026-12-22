@@ -324,5 +324,19 @@
 			<string>裡面有 %lld 項內容。只刪除群組時，內容仍在「全部」裡，並重新按上限和自動清理計算。</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.fileCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 個檔案</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

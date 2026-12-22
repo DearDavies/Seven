@@ -807,6 +807,14 @@
 "screenshotShelf.filter.all" = "全部";
 "screenshotShelf.filter.text" = "文字";
 "screenshotShelf.filter.media" = "媒體";
+"screenshotShelf.filter.files" = "檔案";
+"screenshotShelf.search" = "搜尋";
+"screenshotShelf.search.empty" = "找不到「%@」";
+"screenshotShelf.fileGone" = "已不存在";
+"screenshotShelf.folder" = "檔案夾";
+"screenshotShelf.excludedApps" = "不收錄的 App";
+"screenshotShelf.excludedApps.hint" = "從這些 App 複製的內容不會自動放入暫存架。在暫存架裡按 ⌘V 仍可手動放入。";
+"screenshotShelf.excludedApps.empty" = "按一下左下角的 ＋ 加入不收錄的 App";
 "screenshotShelf.link" = "連結";
 "screenshotShelf.openLink" = "打開連結";
 "screenshotShelf.textCopyHint" = "按一下複製，⌘ 按一下多選，拖曳到其他 App 中放入。";
@@ -826,7 +834,7 @@
 "screenshotShelf.confirmClearGroup" = "清空「%@」？";
 "screenshotShelf.clearKeepsGroups" = "自訂群組裡的內容會保留。";
 "screenshotShelf.clipboard" = "自動收錄剪貼簿";
-"screenshotShelf.clipboard.hint" = "複製的文字、連結和圖片會自動放入暫存架。";
+"screenshotShelf.clipboard.hint" = "複製的文字、連結、圖片和檔案會自動放入暫存架。";
 "screenshotShelf.clipboard.blocked" = "系統未允許 Seven 直接讀取剪貼簿，自動收錄已暫停。請在「系統設定 → 隱私權與安全性」中允許。";
 "screenshotShelf.clipboardLimit" = "剪貼簿上限";
 "screenshotShelf.clipboardLimit.hint" = "自訂群組裡的內容不計入。";

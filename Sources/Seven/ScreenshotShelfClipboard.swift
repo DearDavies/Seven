@@ -11,24 +11,36 @@ struct ScreenshotShelfClip: Sendable {
         /// `title` is the page's name when the browser gave one.
         case link(String, title: String?)
         case image(ScreenshotShelfStore.Image)
+        /// Files copied in Finder, by where they are; the shelf keeps no copy of them.
+        case files([URL], ScreenshotShelfStore.FileLook, size: CGSize)
     }
 
     let content: Content
     /// The app it was copied in, by the name shown to the user.
     let source: String?
+    /// The same app by its bundle identifier, for its icon.
+    let sourceBundle: String?
     /// Tells the same content copied twice.
     let digest: String
 
-    init(text: String, source: String? = nil) {
-        self.init(content: .text(text), data: Data(text.utf8), source: source)
+    init(text: String, source: String? = nil, sourceBundle: String? = nil) {
+        self.init(content: .text(text), data: Data(text.utf8), source: source, sourceBundle: sourceBundle)
     }
 
-    init(link: String, title: String? = nil, source: String? = nil) {
-        self.init(content: .link(link, title: title), data: Data(link.utf8), source: source)
+    init(link: String, title: String? = nil, source: String? = nil, sourceBundle: String? = nil) {
+        self.init(content: .link(link, title: title), data: Data(link.utf8), source: source, sourceBundle: sourceBundle)
+    }
+
+    /// Looks at the files off the main actor: one video or picture shows as itself, anything else as files.
+    static func files(_ urls: [URL], source: String? = nil, sourceBundle: String? = nil) async -> ScreenshotShelfClip? {
+        guard !urls.isEmpty else { return nil }
+        let (look, size) = await ScreenshotShelfStore.look(of: urls)
+        let data = Data(urls.map { $0.standardizedFileURL.path(percentEncoded: false) }.joined(separator: "\n").utf8)
+        return ScreenshotShelfClip(content: .files(urls, look, size: size), data: data, source: source, sourceBundle: sourceBundle)
     }
 
     /// Decodes and fingerprints off the main actor; nil when the data is no image.
-    static func image(_ data: Data, source: String?) async -> ScreenshotShelfClip? {
+    static func image(_ data: Data, source: String?, sourceBundle: String? = nil) async -> ScreenshotShelfClip? {
         await Task.detached(priority: .utility) {
             guard let file = CGImageSourceCreateWithData(data as CFData, nil),
                   let raster = CGImageSourceCreateImageAtIndex(file, 0, nil) else { return nil }
@@ -38,21 +50,25 @@ struct ScreenshotShelfClip: Sendable {
                 return CGFloat(Double(pixels) / density * 72)
             }
             let size = CGSize(width: points(raster.width, kCGImagePropertyDPIWidth), height: points(raster.height, kCGImagePropertyDPIHeight))
-            return ScreenshotShelfClip(content: .image(.init(raster: raster, size: size)), data: data, source: source)
+            return ScreenshotShelfClip(content: .image(.init(raster: raster, size: size)), data: data, source: source,
+                                       sourceBundle: sourceBundle)
         }.value
     }
 
-    private init(content: Content, data: Data, source: String?) {
+    private init(content: Content, data: Data, source: String?, sourceBundle: String?) {
         self.content = content
         self.source = source
+        self.sourceBundle = sourceBundle
         digest = SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 }
 
-/// Reads what the user copied: text without its formatting, a web link, or an image.
+/// Reads what the user copied: text without its formatting, a web link, an image, or files.
 @MainActor
 enum ScreenshotShelfClipboard {
     static let textByteLimit = 1_024 * 1_024
+    /// More files than this at once are left out, as a copy of a whole disk would be.
+    static let fileLimit = 1_000
     private static let remoteType = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
     private static let sourceType = NSPasteboard.PasteboardType("org.nspasteboard.source")
     private static let linkTitleType = NSPasteboard.PasteboardType("public.url-name")
@@ -62,9 +78,16 @@ enum ScreenshotShelfClipboard {
         .init("com.typeit4me.clipping"), .init("Pasteboard generator type"), .init("net.antelle.keeweb")
     ]
 
+    /// The app a copy came from.
+    struct Source: Equatable, Sendable {
+        var name: String?
+        var bundle: String?
+    }
+
     enum Reading {
         case text(ScreenshotShelfClip)
-        case image(Data, source: String?)
+        case image(Data, Source)
+        case files([URL], Source)
     }
 
     static func isPrivate(_ pasteboard: NSPasteboard) -> Bool {
@@ -74,22 +97,30 @@ enum ScreenshotShelfClipboard {
 
     static func isFromAnotherDevice(_ pasteboard: NSPasteboard) -> Bool { pasteboard.types?.contains(remoteType) == true }
 
-    /// Nil when there is nothing the shelf takes, such as files copied in Finder or a password.
-    static func read(_ pasteboard: NSPasteboard, source: String? = nil) -> Reading? {
-        guard let types = pasteboard.types, !types.isEmpty, !isPrivate(pasteboard),
-              !SelectionTextDecoder.containsFilePayload(pasteboard) else { return nil }
-        let source = pasteboard.string(forType: sourceType).flatMap(appName) ?? source
+    /// Nil when there is nothing the shelf takes, such as a password, or files promised rather than given.
+    static func read(_ pasteboard: NSPasteboard, source: Source = Source()) -> Reading? {
+        guard let types = pasteboard.types, !types.isEmpty, !isPrivate(pasteboard) else { return nil }
+        var source = source
+        if let bundle = pasteboard.string(forType: sourceType), let name = appName(bundleIdentifier: bundle) {
+            source = Source(name: name, bundle: bundle)
+        }
+        if SelectionTextDecoder.containsFilePayload(pasteboard) {
+            let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
+                .filter(\.isFileURL)
+            return (1...fileLimit).contains(files.count) ? .files(files, source) : nil
+        }
         let imageType = [NSPasteboard.PasteboardType.png, .tiff].first(where: types.contains)
         let text = pasteboard.string(forType: .string) ?? (imageType == nil ? pasteboard.string(forType: .URL) : nil) ?? ""
         let link = webLink(text)
         // Spreadsheets add a picture of the cells to their text; browsers add an address to a picture.
         if let imageType, link != nil || text.allSatisfy(\.isWhitespace) {
-            return pasteboard.data(forType: imageType).map { .image($0, source: source) }
+            return pasteboard.data(forType: imageType).map { .image($0, source) }
         }
         guard !text.allSatisfy(\.isWhitespace), text.utf8.count <= textByteLimit else { return nil }
-        guard let link else { return .text(.init(text: text, source: source)) }
+        guard let link else { return .text(.init(text: text, source: source.name, sourceBundle: source.bundle)) }
         let title = pasteboard.string(forType: linkTitleType)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .text(.init(link: link, title: title.flatMap { $0.isEmpty || $0 == link ? nil : $0 }, source: source))
+        return .text(.init(link: link, title: title.flatMap { $0.isEmpty || $0 == link ? nil : $0 },
+                           source: source.name, sourceBundle: source.bundle))
     }
 
     /// The whole text as one web address; text that merely contains one stays text.
@@ -117,12 +148,16 @@ final class ScreenshotShelfClipboardMonitor {
 
     private let pasteboard: NSPasteboard
     private weak var store: ScreenshotShelfStore?
+    private weak var preferences: ScreenshotShelfPreferences?
     private var timer: Timer?
     private var reading: Task<Void, Never>?
     private var handled = 0
     private var observation: AnyCancellable?
 
-    var frontmostApplicationName: () -> String? = { NSWorkspace.shared.frontmostApplication?.localizedName }
+    var frontmostApplication: () -> ScreenshotShelfClipboard.Source = {
+        let app = NSWorkspace.shared.frontmostApplication
+        return .init(name: app?.localizedName, bundle: app?.bundleIdentifier)
+    }
     /// On while a password field anywhere has the keyboard.
     var isTypingPassword: () -> Bool = { IsSecureEventInputEnabled() }
     var accessIsBlocked: () -> Bool
@@ -143,6 +178,7 @@ final class ScreenshotShelfClipboardMonitor {
 
     func start(preferences: ScreenshotShelfPreferences) {
         store = preferences.store
+        self.preferences = preferences
         observation = preferences.$isEnabled.combineLatest(preferences.$collectsClipboard).map { $0 && $1 }.removeDuplicates()
             .sink { [weak self] in self?.setRunning($0) }
     }
@@ -170,7 +206,7 @@ final class ScreenshotShelfClipboardMonitor {
     private func check() {
         guard reading == nil, pasteboard.changeCount != handled, !ClipboardOwnership.isBorrowed(pasteboard) else { return }
         let count = pasteboard.changeCount
-        let source = frontmostApplicationName()
+        let source = frontmostApplication()
         let wasTypingPassword = isTypingPassword()
         reading = Task { [weak self] in
             try? await Task.sleep(for: Self.settling)
@@ -180,7 +216,7 @@ final class ScreenshotShelfClipboardMonitor {
         }
     }
 
-    private func collect(_ count: Int, source: String?, wasTypingPassword: Bool) async {
+    private func collect(_ count: Int, source: ScreenshotShelfClipboard.Source, wasTypingPassword: Bool) async {
         // Still changing, or Seven borrowed it meanwhile: the next check starts over.
         guard pasteboard.changeCount == count, !ClipboardOwnership.isBorrowed(pasteboard) else { return }
         guard !ClipboardOwnership.wroteCurrentContents(of: pasteboard), !wasTypingPassword, !accessIsBlocked() else {
@@ -193,17 +229,26 @@ final class ScreenshotShelfClipboardMonitor {
         guard !ScreenshotShelfClipboard.isFromAnotherDevice(pasteboard) else { return }
         let reading = ScreenshotShelfClipboard.read(pasteboard, source: source)
         // Read across a change, it could belong to either copy.
-        guard pasteboard.changeCount == count, let clip = await reading?.clip(), !Task.isCancelled else { return }
+        guard pasteboard.changeCount == count, let reading, preferences?.excludes(reading.source.bundle) != true,
+              let clip = await reading.clip(), !Task.isCancelled else { return }
         store?.add(clip)
     }
 }
 
 extension ScreenshotShelfClipboard.Reading {
+    var source: ScreenshotShelfClipboard.Source {
+        switch self {
+        case .text(let clip): .init(name: clip.source, bundle: clip.sourceBundle)
+        case .image(_, let source), .files(_, let source): source
+        }
+    }
+
     @MainActor
     func clip() async -> ScreenshotShelfClip? {
         switch self {
         case .text(let clip): clip
-        case .image(let data, let source): await ScreenshotShelfClip.image(data, source: source)
+        case .image(let data, let source): await ScreenshotShelfClip.image(data, source: source.name, sourceBundle: source.bundle)
+        case .files(let urls, let source): await ScreenshotShelfClip.files(urls, source: source.name, sourceBundle: source.bundle)
         }
     }
 }

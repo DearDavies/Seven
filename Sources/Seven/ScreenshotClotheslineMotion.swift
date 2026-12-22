@@ -453,7 +453,7 @@ struct ScreenshotClotheslineMotion {
     }
 
     static func cardSize(for entry: ScreenshotShelfStore.Entry) -> CGSize {
-        guard entry.isText else { return cardSize(for: entry.size, isRecording: entry.isRecording) }
+        guard entry.isText || entry.isFile else { return cardSize(for: entry.size, isRecording: entry.isFilm) }
         let paper = Design.ScreenshotShelf.Paper.hangingSize
         return CGSize(width: paper.width + 2 * Token.glassInset, height: paper.height + 2 * Token.glassInset)
     }

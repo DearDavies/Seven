@@ -14,6 +14,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     private let mediaTag = ScreenshotShelfMediaTag()
     private let timeLabel = NSTextField(labelWithString: "")
     private let sizeLabel = NSTextField(labelWithString: "")
+    private let sourceIcon = NSImageView()
     private let check = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.checkSize / 2)
     private let checkmark = CheckmarkView()
     private var tracking: NSTrackingArea?
@@ -55,12 +56,19 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             needsLayout = true
         }
     }
-    /// Caption text: how long ago the screenshot was taken, and its pixel size when known.
-    func setCaption(time: String, size: String?) {
+    /// Caption text: how long ago the screenshot was taken, and its pixel size when known; or, at the trailing end, the
+    /// icon of the app a text came from, named in its tooltip.
+    func setCaption(time: String, size: String?, icon: NSImage? = nil, iconName: String? = nil) {
         timeLabel.stringValue = time
         sizeLabel.stringValue = size ?? ""
+        sourceIcon.image = icon
+        sourceIcon.isHidden = icon == nil
+        sourceIcon.toolTip = iconName
         needsLayout = true
     }
+
+    /// Copied files no longer where they were: the picture fades.
+    var isGone = false { didSet { picture.alphaValue = isGone ? Design.ScreenshotShelf.goneOpacity : 1 } }
 
     var isMiniBarVisible: Bool { miniBar.alphaValue > 0 && !miniBar.isHidden }
 
@@ -78,6 +86,10 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             label.setAccessibilityElement(false)
             addSubview(label)
         }
+        sourceIcon.imageScaling = .scaleProportionallyUpOrDown
+        sourceIcon.setAccessibilityElement(false)
+        sourceIcon.isHidden = true
+        addSubview(sourceIcon)
 
         let stack = NSStackView(views: [editButton, pinButton, deleteButton])
         stack.spacing = 0
@@ -151,6 +163,13 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         let row = CGRect(x: inset - Self.labelPadding / 2, y: well.maxY + (bounds.maxY - well.maxY - line) / 2,
                          width: max(0, bounds.width - 2 * inset + Self.labelPadding), height: line)
         let time = ceil(timeLabel.attributedStringValue.size().width) + Self.labelPadding
+        let icon = Design.ScreenshotShelf.sourceIconSize
+        sourceIcon.frame = CGRect(x: row.maxX - Self.labelPadding / 2 - icon, y: row.midY - icon / 2, width: icon, height: icon)
+        if !sourceIcon.isHidden {
+            sizeLabel.isHidden = true
+            timeLabel.frame = CGRect(x: row.minX, y: row.minY, width: max(0, sourceIcon.frame.minX - Design.Space.s - row.minX), height: line)
+            return
+        }
         let size = sizeLabel.stringValue.isEmpty ? 0 : ceil(sizeLabel.attributedStringValue.size().width) + Self.labelPadding
         let fits = size > 0 && time + Design.Space.s + size <= row.width
         sizeLabel.isHidden = !fits

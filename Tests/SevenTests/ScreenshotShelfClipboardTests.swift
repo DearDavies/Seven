@@ -14,7 +14,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         func reading(_ fill: (NSPasteboard) -> Void) -> ScreenshotShelfClipboard.Reading? {
             board.clearContents()
             fill(board)
-            return ScreenshotShelfClipboard.read(board, source: "Notes")
+            return ScreenshotShelfClipboard.read(board, source: .init(name: "Notes"))
         }
         guard case .text(let styled) = reading({
             $0.setString("plain", forType: .string)
@@ -39,7 +39,12 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             $0.setData(png, forType: .png)
         }) else { return XCTFail("Cells copied in a spreadsheet are text.") }
 
-        XCTAssertNil(reading { $0.writeObjects([URL(filePath: "/tmp/file.txt") as NSURL]) }, "Files stay out.")
+        let copied = [URL(filePath: "/tmp/a.txt"), URL(filePath: "/tmp/b.mov")]
+        guard case .files(let files, _) = reading({ $0.writeObjects(copied.map { $0 as NSURL }) }) else { return XCTFail("Files are taken.") }
+        XCTAssertEqual(files, copied, "Files copied together stay together.")
+        XCTAssertNil(reading {
+            $0.writeObjects((0...ScreenshotShelfClipboard.fileLimit).map { URL(filePath: "/tmp/\($0)") as NSURL })
+        }, "A copy of a whole disk stays out.")
         XCTAssertNil(reading { $0.setString(" \n", forType: .string) })
         XCTAssertNil(reading { $0.setString(String(repeating: "a", count: ScreenshotShelfClipboard.textByteLimit + 1), forType: .string) })
         for type in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "com.agilebits.onepassword"] {
@@ -57,7 +62,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         let preferences = ScreenshotShelfPreferences(store: store, defaults: try defaults())
         XCTAssertFalse(preferences.collectsClipboard, "Off until the user turns it on.")
         let monitor = ScreenshotShelfClipboardMonitor(pasteboard: board)
-        monitor.frontmostApplicationName = { "Notes" }
+        monitor.frontmostApplication = { .init(name: "Notes", bundle: "com.apple.Notes") }
         monitor.isTypingPassword = { false }
         monitor.accessIsBlocked = { false }
         monitor.start(preferences: preferences)
@@ -97,6 +102,17 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         copy("second", to: board)
         await until { store.entries.count == 2 }
         XCTAssertEqual(texts(store), ["second", "first"])
+
+        preferences.exclude(["com.apple.Notes"])
+        copy("excluded", to: board)
+        await pause()
+        XCTAssertEqual(texts(store), ["second", "first"], "Excluded apps stay out.")
+        let panel = try panel(store)
+        defer { panel.dismiss() }
+        panel.clipboard = board
+        try press(9, on: panel, characters: "v", modifiers: .command)
+        await until { store.entries.count == 3 }
+        XCTAssertEqual(texts(store).first, "excluded", "Pasting on the shelf takes it anyway.")
 
         preferences.isEnabled = false
         XCTAssertFalse(monitor.isRunning, "Turning the shelf off stops collecting.")
@@ -231,6 +247,84 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         let relaunched = try self.store(root)
         XCTAssertEqual(relaunched.groups.map(\.id), [group.id])
         XCTAssertEqual(texts(relaunched), ["kept"])
+    }
+
+    // MARK: Files
+
+    func testCopiedFilesAreKeptWhereTheyAreAndGoBackAsThemselves() async throws {
+        let folder = try directory()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let note = folder.appending(path: "Report.txt"), photo = folder.appending(path: "Photo.png")
+        try Data("report".utf8).write(to: note)
+        try png.write(to: photo)
+        let root = try directory(), store = try store(root), board = pasteboard()
+        let several = await Clip.files([note, photo], source: "Finder")
+        XCTAssertTrue(store.add(try XCTUnwrap(several)))
+        let single = await Clip.files([photo], source: "Finder")
+        XCTAssertTrue(store.add(try XCTUnwrap(single)))
+        await store.waitForWrites()
+        XCTAssertEqual(store.entries.map(\.fileLook), [.image, .several])
+        XCTAssertEqual(store.entries.map(\.files), [[photo], [note, photo]])
+        XCTAssertTrue(ScreenshotShelfFilter.media.includes(store.entries[0]), "A picture file is media.")
+        XCTAssertTrue(ScreenshotShelfFilter.files.includes(store.entries[1]))
+        XCTAssertFalse(ScreenshotShelfFilter.files.includes(store.entries[0]))
+        XCTAssertFalse(ScreenshotShelfFilter.text.includes(store.entries[1]))
+        XCTAssertEqual(try self.store(root).entries, store.entries)
+
+        XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard([store.entries[1]], from: store, pasteboard: board))
+        XCTAssertEqual(board.readObjects(forClasses: [NSURL.self]) as? [URL], [note, photo], "Pasting gives the files themselves.")
+        XCTAssertTrue(ClipboardOwnership.wroteCurrentContents(of: board))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: note.fileSystemPath), "Nothing is copied or removed.")
+
+        try FileManager.default.removeItem(at: note)
+        XCTAssertEqual(store.existingFiles(for: store.entries[1].id), [photo], "What is left still goes.")
+        try FileManager.default.removeItem(at: photo)
+        XCTAssertTrue(store.filesAreGone(store.entries[1]))
+        XCTAssertFalse(ScreenshotShelfPanel.copyToPasteboard([store.entries[1]], from: store, pasteboard: board))
+        XCTAssertTrue(store.remove([store.entries[1].id]) > 0, "A card for gone files can be deleted.")
+    }
+
+    func testFilesCountTowardTheClipboardLimit() async throws {
+        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 5, clipboardCount: 2))
+        store.add(Clip(text: "a"))
+        let files = await Clip.files([URL(filePath: "/tmp/x.txt")])
+        store.add(try XCTUnwrap(files))
+        store.add(Clip(text: "b"))
+        XCTAssertEqual(store.entries.count, 2)
+        XCTAssertNotNil(store.entries.last?.fileLook)
+    }
+
+    // MARK: Searching
+
+    func testSearchLooksOnlyInTheCurrentViewAndEndsWithEscape() throws {
+        for style in ScreenshotShelfStyle.allCases {
+            let store = try store()
+            store.add(Clip(text: "Apple pie", source: "Notes"))
+            store.add(Clip(link: "https://example.com", title: "Bakery", source: "Safari"))
+            store.add(Clip(text: "pear"))
+            let panel = try panel(store, style: style)
+            defer { panel.dismiss() }
+            try press(0, on: panel, characters: "a")
+            let field = try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first, "Typing starts a search.")
+            panel.search("APP")
+            XCTAssertEqual(ids(panel), [store.entries[2].id])
+            panel.search("safari bak")
+            XCTAssertEqual(ids(panel), [store.entries[1].id], "Every word must match, in its source or title.")
+            panel.search("pie")
+            panel.show(.media)
+            XCTAssertTrue(ids(panel).isEmpty, "It looks only in the group shown.")
+            panel.show(.text)
+            XCTAssertEqual(ids(panel), [store.entries[2].id])
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            XCTAssertEqual(panel.query, "")
+            XCTAssertEqual(ids(panel).count, 3)
+            XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
+            panel.beginSearch()
+            panel.search("pear")
+            panel.dismiss()
+            XCTAssertEqual(panel.query, "", "Closing the shelf clears it.")
+        }
     }
 
     // MARK: Panel

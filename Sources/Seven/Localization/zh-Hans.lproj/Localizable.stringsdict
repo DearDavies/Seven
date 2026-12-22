@@ -324,5 +324,19 @@
 			<string>里面有 %lld 项内容。只删除分组时，内容仍在「全部」里，并重新按上限和自动清理计算。</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.fileCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 个文件</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

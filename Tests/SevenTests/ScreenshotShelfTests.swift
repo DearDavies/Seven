@@ -1019,7 +1019,7 @@ final class ScreenshotShelfTests: XCTestCase {
         var translated = 0
         _ = NSApplication.shared
         let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, translateImage: { _ in translated += 1 },
-                                         revealFile: { revealed.append($0) }, didDismiss: {})
+                                         revealFile: { revealed.append(contentsOf: $0) }, didDismiss: {})
         panel.animationsEnabled = false
         defer { panel.dismiss() }
         let screen = try XCTUnwrap(NSScreen.main)

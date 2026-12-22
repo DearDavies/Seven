@@ -62,12 +62,14 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
         self.entry = entry
         let isSolid = !entry.isImage || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         glass = isSolid ? nil : ScreenshotClotheslineGlass(size: size)
-        canvas = ScreenshotClotheslineCanvas(isRecording: entry.isRecording, isPaper: entry.isText, isGlass: !isSolid)
+        canvas = ScreenshotClotheslineCanvas(isRecording: entry.isFilm, paper: entry.isText ? Design.ScreenshotShelf.Paper.color
+                                                : entry.isFile ? Design.ScreenshotShelf.Envelope.back : nil, isGlass: !isSolid)
         super.init(frame: CGRect(origin: .zero, size: size))
         wantsLayer = true
         canvas.frame = bounds.insetBy(dx: -Token.cardBleed, dy: -Token.cardBleed)
         let shelf = Design.ScreenshotShelf.self
-        let tag = ScreenshotShelfCard.mediaTag(for: entry.kind)
+        // An envelope's label already names the file.
+        let tag = entry.isFile ? nil : ScreenshotShelfCard.mediaTag(for: entry)
         mediaTag.text = tag ?? ""
         mediaTag.isHidden = tag == nil
         let tagSize = mediaTag.fittingSize
@@ -97,7 +99,7 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
 
     /// The picture inside the card, for the image that follows the pointer in a drag.
     var pictureFrame: CGRect {
-        ScreenshotClotheslineCanvas.pictureFrame(in: bounds, isRecording: entry.isRecording)
+        ScreenshotClotheslineCanvas.pictureFrame(in: bounds, isRecording: entry.isFilm)
     }
 
     /// What the pointer hits: the card, or a larger area around a very thin one.
@@ -284,7 +286,8 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
 
     private let isRecording: Bool
-    private let isPaper: Bool
+    /// The colour of a card that holds a sheet of paper or an envelope; nil for a picture's.
+    private let paper: NSColor?
     /// The card itself is the glass view below; only its shadow and edge are drawn here.
     private let isGlass: Bool
     var image: NSImage? { didSet { needsDisplay = true } }
@@ -295,9 +298,9 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    init(isRecording: Bool, isPaper: Bool, isGlass: Bool) {
+    init(isRecording: Bool, paper: NSColor?, isGlass: Bool) {
         self.isRecording = isRecording
-        self.isPaper = isPaper
+        self.paper = paper
         self.isGlass = isGlass
         super.init(frame: .zero)
         wantsLayer = true
@@ -339,7 +342,7 @@ private final class ScreenshotClotheslineCanvas: ThemedDrawingView {
                           blur: isLifted ? Token.liftShadowBlur : Token.cardShadowBlur,
                           color: Token.shadowColor.withAlphaComponent(isLifted ? Token.liftShadowOpacity : Token.cardShadowOpacity).cgColor)
         context.addPath(body)
-        context.setFillColor((isRecording ? Token.filmColor : isPaper ? Design.ScreenshotShelf.Paper.color : theme.surfaceRaised).cgColor)
+        context.setFillColor((isRecording ? Token.filmColor : paper ?? theme.surfaceRaised).cgColor)
         context.fillPath()
         context.restoreGState()
 

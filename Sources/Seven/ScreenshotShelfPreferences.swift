@@ -34,6 +34,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let collectsClipboardKey = "screenshotShelf.collectsClipboard.v1"
     private static let clipboardCountKey = "screenshotShelf.clipboardCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
+    private static let excludedAppsKey = "screenshotShelf.excludedApps.v1"
     private let defaults: UserDefaults
     let store: ScreenshotShelfStore
     /// Lets the app close the panel and release the shortcut when the feature is turned off.
@@ -50,6 +51,19 @@ final class ScreenshotShelfPreferences: ObservableObject {
 
     /// Puts what the user copies in any app on the shelf; see `ScreenshotShelfClipboardMonitor`.
     @Published var collectsClipboard: Bool { didSet { defaults.set(collectsClipboard, forKey: Self.collectsClipboardKey) } }
+
+    /// Apps whose copies are never collected, by bundle identifier. Putting something on the shelf with ⌘V is not affected.
+    @Published private(set) var excludedApps: Set<String> {
+        didSet { if excludedApps != oldValue { defaults.set(excludedApps.sorted(), forKey: Self.excludedAppsKey) } }
+    }
+
+    func exclude(_ bundleIDs: [String]) {
+        excludedApps.formUnion(bundleIDs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+    }
+
+    func include(_ bundleID: String) { excludedApps.remove(bundleID) }
+
+    func excludes(_ bundleID: String?) -> Bool { bundleID.map(excludedApps.contains) ?? false }
 
     @Published var style: ScreenshotShelfStyle {
         didSet {
@@ -151,6 +165,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
         style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
         collectsClipboard = defaults.bool(forKey: Self.collectsClipboardKey)
+        excludedApps = Set(defaults.stringArray(forKey: Self.excludedAppsKey) ?? [])
         let count = Self.storedCount(defaults, key: Self.countKey)
         let clips = Self.storedCount(defaults, key: Self.clipboardCountKey)
         clipboardCount = clips ?? ScreenshotShelfStore.Limits.defaultCount

@@ -807,6 +807,14 @@
 "screenshotShelf.filter.all" = "すべて";
 "screenshotShelf.filter.text" = "テキスト";
 "screenshotShelf.filter.media" = "メディア";
+"screenshotShelf.filter.files" = "ファイル";
+"screenshotShelf.search" = "検索";
+"screenshotShelf.search.empty" = "「%@」は見つかりません";
+"screenshotShelf.fileGone" = "元のファイルがありません";
+"screenshotShelf.folder" = "フォルダ";
+"screenshotShelf.excludedApps" = "収集しないアプリ";
+"screenshotShelf.excludedApps.hint" = "これらのアプリでコピーした内容は一時保管棚に自動で入りません。一時保管棚で ⌘V を押せば手動で入れられます。";
+"screenshotShelf.excludedApps.empty" = "左下の ＋ で収集しないアプリを追加します。";
 "screenshotShelf.link" = "リンク";
 "screenshotShelf.openLink" = "リンクを開く";
 "screenshotShelf.textCopyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグでほかの App に挿入します。";
@@ -826,7 +834,7 @@
 "screenshotShelf.confirmClearGroup" = "「%@」をすべて消去しますか？";
 "screenshotShelf.clearKeepsGroups" = "自分で作ったグループの項目は残ります。";
 "screenshotShelf.clipboard" = "クリップボードを自動で保存";
-"screenshotShelf.clipboard.hint" = "コピーしたテキスト、リンク、画像が自動的に一時保管棚に入ります。";
+"screenshotShelf.clipboard.hint" = "コピーしたテキスト、リンク、画像、ファイルが自動的に一時保管棚に入ります。";
 "screenshotShelf.clipboard.blocked" = "macOS が Seven によるクリップボードの読み取りを許可していないため、一時停止中です。「システム設定 → プライバシーとセキュリティ」で許可してください。";
 "screenshotShelf.clipboardLimit" = "クリップボードの上限";
 "screenshotShelf.clipboardLimit.hint" = "自分で作ったグループの項目は数えません。";

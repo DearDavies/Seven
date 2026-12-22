@@ -11,6 +11,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     var countLabel: NSTextField { tagView.countLabel }
     var keepOpenButton: AnimatedSymbolButton { tagView.keepOpenButton }
     var clearButton: SymbolButton { tagView.clearButton }
+    var searchButton: SymbolButton { tagView.searchButton }
 
     var onClick: (UUID, NSEvent.ModifierFlags) -> Void = { _, _ in }
     var onAction: (ScreenshotShelfPanel.Action, UUID) -> Void = { _, _ in }
@@ -509,6 +510,12 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     func commitNaming() { tagView.commitNaming() }
 
+    /// The search field under the group's name, on a wider tag; nil takes it away.
+    func setSearchField(_ field: NSView?) {
+        tagView.searchField = field
+        place()
+    }
+
     func endNaming() {
         tagView.endNaming()
         place()
@@ -595,7 +602,17 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
     let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"))
     let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"))
     let groupButton = ScreenshotClotheslineGroupButton()
+    let searchButton = SymbolButton(symbol: "magnifyingglass", label: L10n.text("screenshotShelf.search"))
     private(set) var field: ScreenshotShelfNameField?
+    var searchField: NSView? {
+        didSet {
+            guard searchField !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let searchField { addSubview(searchField) }
+            resize()
+        }
+    }
+    private let restingHeight: CGFloat
     private let plate = ScreenshotToolbarSurface(cornerRadius: Token.tagRadius)
     private let string = ScreenshotClotheslineTagString()
 
@@ -616,7 +633,8 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         let count = ceil(Design.Text.noteDigits.nsFont.boundingRectForFont.height)
         let holeRoom = Token.tagHoleSize + Design.Space.s
         let group = Design.ScreenshotShelf.Tray.tabHeight
-        let height = Token.tagString + holeRoom + group + Design.Space.xs + count + 2 * button + Design.Space.xs
+        let height = Token.tagString + holeRoom + group + Design.Space.xs + count + 3 * button + Design.Space.xs
+        restingHeight = height
         super.init(frame: CGRect(x: 0, y: 0, width: Token.tagWidth, height: height))
         wantsLayer = true
         let shadow = NSShadow()
@@ -629,9 +647,10 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         countLabel.alignment = .center
         keepOpenButton.translatesAutoresizingMaskIntoConstraints = true
         clearButton.translatesAutoresizingMaskIntoConstraints = true
+        searchButton.translatesAutoresizingMaskIntoConstraints = true
         groupButton.target = self
         groupButton.action = #selector(pickGroup)
-        for view in [plate, string, groupButton, countLabel, keepOpenButton, clearButton] { addSubview(view) }
+        for view in [plate, string, groupButton, countLabel, searchButton, keepOpenButton, clearButton] { addSubview(view) }
         arrange()
     }
 
@@ -646,10 +665,25 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
                                    height: Design.ScreenshotShelf.Tray.tabHeight)
         groupButton.isHidden = field != nil
         field?.frame = groupButton.frame
+        var below = groupButton.frame.maxY
+        if let searchField {
+            searchField.frame = groupButton.frame.offsetBy(dx: 0, dy: groupButton.frame.height + inset)
+            below = searchField.frame.maxY
+        }
         let count = ceil(Design.Text.noteDigits.nsFont.boundingRectForFont.height)
-        countLabel.frame = CGRect(x: 0, y: groupButton.frame.maxY + inset, width: width, height: count)
-        keepOpenButton.frame = CGRect(x: (width - button) / 2, y: countLabel.frame.maxY, width: button, height: button)
+        countLabel.frame = CGRect(x: 0, y: below + inset, width: width, height: count)
+        searchButton.isHidden = searchField != nil
+        searchButton.frame = CGRect(x: (width - button) / 2, y: countLabel.frame.maxY, width: button, height: searchField == nil ? button : 0)
+        keepOpenButton.frame = CGRect(x: (width - button) / 2, y: searchButton.frame.maxY, width: button, height: button)
         clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: button)
+    }
+
+    /// Wider while a name or a search is typed; a search swaps the magnifier's row for the field's.
+    private func resize() {
+        let wide = field != nil || searchField != nil
+        let extra = searchField == nil ? 0 : Design.ScreenshotShelf.Tray.tabHeight + Design.Space.xs - Design.ScreenshotEditor.toolbarButtonSize
+        setFrameSize(CGSize(width: wide ? Token.tagNamingWidth : Token.tagWidth, height: restingHeight + extra))
+        arrange()
     }
 
     // MARK: Group
@@ -663,8 +697,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         field.delegate = self
         self.field = field
         addSubview(field)
-        setFrameSize(CGSize(width: Token.tagNamingWidth, height: frame.height))
-        arrange()
+        resize()
     }
 
     func endNaming() {
@@ -672,8 +705,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         self.field = nil
         field.delegate = nil
         field.removeFromSuperview()
-        setFrameSize(CGSize(width: Token.tagWidth, height: frame.height))
-        arrange()
+        resize()
     }
 
     func commitNaming() {
@@ -705,6 +737,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         if let field, hit === field || hit.isDescendant(of: field) { return hit }
+        if let searchField, hit === searchField || hit.isDescendant(of: searchField) { return hit }
         return NSApp.currentEvent?.type == .leftMouseDown ? self : hit
     }
 
@@ -744,7 +777,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
 
     private func button(at event: NSEvent) -> NSButton? {
         let point = convert(event.locationInWindow, from: nil)
-        return [groupButton, keepOpenButton, clearButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
+        return [groupButton, searchButton, keepOpenButton, clearButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
     }
 
     func swing(by degrees: CGFloat) {

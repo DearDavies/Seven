@@ -13,6 +13,18 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// Same plain symbol button as Keep Open: hover only deepens the glyph, with no background.
     let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"))
     let tray = ScreenshotShelfTray()
+    /// A column's way to search, beside Keep Open; a row has its magnifier in the tray.
+    let searchButton = SymbolButton(symbol: "magnifyingglass", label: L10n.text("screenshotShelf.search"))
+    /// While searching, a column shows the field in place of the count, and a row hands it to the tray.
+    var searchField: NSView? {
+        didSet {
+            guard searchField !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if isVertical, let searchField { addSubview(searchField) }
+            tray.searchField = isVertical ? nil : searchField
+            needsLayout = true
+        }
+    }
     private let divider = NSView()
     private let backButton = ScreenshotShelfPageButton(symbol: "chevron.left")
     private let forwardButton = ScreenshotShelfPageButton(symbol: "chevron.right")
@@ -30,6 +42,9 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
             scroll.isVertical = isVertical
             tray.isVertical = isVertical
             tray.opensLeftward = edge == .right
+            let field = searchField
+            searchField = nil
+            searchField = field
             countLabel.lineBreakMode = isVertical ? .byTruncatingMiddle : .byClipping
             needsLayout = true
         }
@@ -55,7 +70,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         countLabel.font = Design.Text.noteDigits.nsFont
         countLabel.alignment = .right
         divider.wantsLayer = true
-        for button in [keepOpenButton, clearButton] { button.translatesAutoresizingMaskIntoConstraints = true }
+        for button in [keepOpenButton, clearButton, searchButton] { button.translatesAutoresizingMaskIntoConstraints = true }
         scroll.wantsLayer = true
         scroll.layer?.mask = fade
         scroll.onScroll = { [weak self] in
@@ -64,7 +79,8 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         }
         for button in [backButton, upButton] { button.onPress = { [weak self] in self?.scroll.page(by: -1) } }
         for button in [forwardButton, downButton] { button.onPress = { [weak self] in self?.scroll.page(by: 1) } }
-        for view in [scroll, emptyLabel, divider, countLabel, keepOpenButton, clearButton, backButton, forwardButton, upButton, downButton, tray] {
+        for view in [scroll, emptyLabel, divider, countLabel, keepOpenButton, clearButton, searchButton, backButton, forwardButton, upButton,
+                     downButton, tray] {
             addSubview(view)
         }
     }
@@ -200,6 +216,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 
     override func layout() {
         super.layout()
+        searchButton.isHidden = !isVertical
         if isVertical { layoutColumn() } else { layoutRow() }
         for button in [backButton, forwardButton, upButton, downButton] { button.isHidden = true }
         placeTray()
@@ -250,11 +267,20 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         clearButton.frame = CGRect(x: bar.maxX - shelf.barInset - button, y: bar.maxY - shelf.barInset - button,
                                    width: button, height: button)
         keepOpenButton.frame = clearButton.frame.offsetBy(dx: -button, dy: 0)
+        searchButton.frame = keepOpenButton.frame.offsetBy(dx: -button, dy: 0)
         let countHeight = ceil(countLabel.intrinsicContentSize.height)
         countLabel.alignment = .left
-        countLabel.frame = CGRect(x: bar.minX + shelf.barInset, y: clearButton.frame.midY - countHeight / 2,
-                                  width: max(0, keepOpenButton.frame.minX - shelf.barInset - bar.minX - shelf.barInset),
-                                  height: countHeight)
+        let line = CGRect(x: bar.minX + shelf.barInset, y: clearButton.frame.minY,
+                          width: max(0, searchButton.frame.minX - shelf.barInset - bar.minX - shelf.barInset), height: button)
+        countLabel.frame = CGRect(x: line.minX, y: line.midY - countHeight / 2, width: line.width, height: countHeight)
+        // Searching, the field takes the line up to Keep Open, and the count and magnifier give way.
+        countLabel.isHidden = searchField != nil || countLabel.stringValue.isEmpty
+        searchButton.isHidden = searchField != nil
+        if let searchField {
+            let height = ScreenshotShelfTray.Token.tabHeight
+            searchField.frame = CGRect(x: line.minX, y: line.midY - height / 2,
+                                       width: max(0, keepOpenButton.frame.minX - Design.Space.xs - line.minX), height: height)
+        }
         divider.frame = CGRect(x: bar.minX + shelf.barInset, y: clearButton.frame.minY - shelf.barInset - 1,
                                width: max(0, bar.width - 2 * shelf.barInset), height: hairline)
         let inset = shelf.barInset - shelf.ringRoom

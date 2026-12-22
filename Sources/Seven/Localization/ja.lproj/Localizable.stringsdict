@@ -324,5 +324,19 @@
 			<string>%lld 項目が入っています。グループだけを削除すると、項目は「すべて」に残り、上限と自動削除が再び適用されます。</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.fileCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 個のファイル</string>
+		</dict>
+	</dict>
 </dict>
 </plist>
