@@ -462,6 +462,19 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(panel.previewedID, ids[2], "The card under the pointer comes first.")
     }
 
+    func testAClickOnThePreviewKeepsTheShelfAndThePreview() async throws {
+        let store = try await makeStore(count: 1)
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        try press(49, on: panel, characters: " ")
+        let preview = try XCTUnwrap(NSApp.windows.first { $0 is ScreenshotShelfPreview && $0.isVisible })
+        // The system's player can take the click in a window of its own, so it reaches the shelf as one from outside.
+        panel.pointerLocation = { CGPoint(x: preview.frame.midX, y: preview.frame.midY) }
+        panel.handleOutsideClick()
+        XCTAssertTrue(panel.isPresented)
+        XCTAssertEqual(panel.previewedID, store.entries[0].id)
+    }
+
     func testPreviewFitsBesideTheShelfAndNeverEnlarges() {
         let visible = CGRect(x: 0, y: 0, width: 1_000, height: 800)
         let below = ScreenshotShelfGeometry.previewArea(beside: CGRect(x: 0, y: 600, width: 1_000, height: 200), edge: .top, visible: visible)

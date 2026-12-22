@@ -717,6 +717,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func handleOutsideClick() {
         // Picking a candidate in the input method's window belongs to the name being typed.
         if naming != nil, (firstResponder as? NSTextView)?.hasMarkedText() == true { return }
+        // The system's player in the preview can take a click in a window of its own.
+        if let preview, preview.isVisible, preview.frame.contains(pointerLocation()) { return }
         let inside = contains(pointerLocation())
         if !inside { commitNaming() }
         if !blocksPointerDismissal, !inside { dismiss(restoreFocus: false, animated: true) }
