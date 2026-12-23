@@ -814,7 +814,7 @@
 "screenshotShelf.fileGone" = "Ya no existe";
 "screenshotShelf.folder" = "Carpeta";
 "screenshotShelf.excludedApps" = "Apps excluidas";
-"screenshotShelf.excludedApps.hint" = "Lo que copies en estas apps no se añade solo a la bandeja. Puedes añadirlo con ⌘V en la bandeja.";
+"screenshotShelf.excludedApps.hint" = "Lo que copies en estas apps no se añade solo a la bandeja. Los gestores de contraseñas de este Mac se añaden por omisión; puedes quitarlos. Puedes añadirlo con ⌘V en la bandeja.";
 "screenshotShelf.excludedApps.empty" = "Pulsa ＋ para excluir una app.";
 "screenshotShelf.link" = "Enlace";
 "screenshotShelf.openLink" = "Abrir enlace";
@@ -945,7 +945,7 @@
 "selectionBubble.clipboardFallbackDescription" = "Si Seven no puede leer el texto seleccionado directamente, intenta copiarlo. Esto puede modificar el portapapeles.";
 "selectionBubble.clipboardFallbackHelp" = "Para apps como WeChat, VS Code u Office. Las apps de historial del portapapeles pueden registrarlo. Desactívalo para usar solo Accesibilidad.";
 "selectionBubble.excludedApps" = "Apps excluidas";
-"selectionBubble.excludedAppsPickerExplanation" = "El icono de traducción no aparece al seleccionar texto en estas apps. Seven desactiva esta función automáticamente en apps sensibles como Contraseñas.";
+"selectionBubble.excludedAppsPickerExplanation" = "El icono de traducción no aparece al seleccionar texto en estas apps. Los gestores de contraseñas de este Mac se añaden por omisión; puedes quitarlos.";
 "selectionBubble.excludedAppsEmpty" = "Pulsa ＋ para excluir una app.";
 "selectionBubble.accessibilityLabel" = "Traducir texto seleccionado";
 "selectionBubble.tooltip" = "Traducir texto seleccionado (clic derecho para opciones)";

@@ -33,6 +33,7 @@ struct SettingsFeatureIntroduction: View {
     @Environment(\.theme) private var theme
 
     static let quickPasteGuide = URL(string: "https://appseven.top/features/#quick-paste")!
+    static let shelfGuide = URL(string: "https://appseven.top/features/#history")!
 
     private var introduction: AttributedString {
         var text = AttributedString(text)

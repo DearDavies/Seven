@@ -814,7 +814,7 @@
 "screenshotShelf.fileGone" = "已不存在";
 "screenshotShelf.folder" = "文件夹";
 "screenshotShelf.excludedApps" = "不收录的应用";
-"screenshotShelf.excludedApps.hint" = "从这些应用复制的内容不会自动放入暂存架。在暂存架里按 ⌘V 仍可手动放入。";
+"screenshotShelf.excludedApps.hint" = "从这些应用复制的内容不会自动放入暂存架。默认已加入本机的密码应用，可以移除。在暂存架里按 ⌘V 仍可手动放入。";
 "screenshotShelf.excludedApps.empty" = "点击左下角的 ＋ 添加不收录的应用";
 "screenshotShelf.link" = "链接";
 "screenshotShelf.openLink" = "打开链接";
@@ -945,7 +945,7 @@
 "selectionBubble.clipboardFallbackDescription" = "无法直接读取选中文字时，尝试通过复制取词。可能影响剪贴板内容。";
 "selectionBubble.clipboardFallbackHelp" = "适用于微信、VS Code、Office 等应用；可能会被剪贴板历史工具记录。关闭后仅使用无障碍接口，不触碰剪贴板。";
 "selectionBubble.excludedApps" = "禁用应用";
-"selectionBubble.excludedAppsPickerExplanation" = "在以下应用中划词时，不显示翻译图标。已自动禁用密码等敏感应用。";
+"selectionBubble.excludedAppsPickerExplanation" = "在以下应用中划词时，不显示翻译图标。默认已加入本机的密码应用，可以移除。";
 "selectionBubble.excludedAppsEmpty" = "点击左下角的 ＋ 添加要禁用鼠标划词的应用";
 "selectionBubble.accessibilityLabel" = "翻译选中文字";
 "selectionBubble.tooltip" = "翻译选中文字（右键查看更多操作）";

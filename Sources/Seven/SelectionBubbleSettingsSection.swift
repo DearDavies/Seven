@@ -48,7 +48,7 @@ private struct SelectionBubbleExcludedAppsRow: View {
     @ObservedObject var preferences: SelectionBubblePreferences
 
     var body: some View {
-        SettingsExcludedAppsRow(bundleIDs: preferences.excludedBundleIDs, title: L10n.text("selectionBubble.excludedApps")) {
+        SettingsExcludedAppsRow(bundleIDs: preferences.listedBundleIDs, title: L10n.text("selectionBubble.excludedApps")) {
             SelectionBubbleExcludedAppsPicker(preferences: preferences)
         }
     }
@@ -60,7 +60,7 @@ struct SelectionBubbleExcludedAppsPicker: View {
 
     var body: some View {
         SettingsExcludedAppsPicker(
-            bundleIDs: preferences.excludedBundleIDs,
+            bundleIDs: preferences.listedBundleIDs,
             title: L10n.text("selectionBubble.excludedApps"),
             explanation: L10n.text("selectionBubble.excludedAppsPickerExplanation"),
             emptyMessage: L10n.text("selectionBubble.excludedAppsEmpty"),

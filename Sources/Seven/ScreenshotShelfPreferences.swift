@@ -37,6 +37,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
     private static let collectsClipboardKey = "screenshotShelf.collectsClipboard.v1"
     private static let excludedAppsKey = "screenshotShelf.excludedApps.v1"
+    private static let allowedSensitiveAppsKey = "screenshotShelf.allowedSensitiveApps.v1"
     private let defaults: UserDefaults
     let store: ScreenshotShelfStore
     /// Lets the app close the panel and release the shortcut when the feature is turned off.
@@ -59,13 +60,29 @@ final class ScreenshotShelfPreferences: ObservableObject {
         didSet { if excludedApps != oldValue { defaults.set(excludedApps.sorted(), forKey: Self.excludedAppsKey) } }
     }
 
-    func exclude(_ bundleIDs: [String]) {
-        excludedApps.formUnion(bundleIDs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+    /// Password managers the user took out of the list, lowercased; see `SensitiveApplications`.
+    @Published private(set) var allowedSensitiveApps: Set<String> {
+        didSet { if allowedSensitiveApps != oldValue { defaults.set(allowedSensitiveApps.sorted(), forKey: Self.allowedSensitiveAppsKey) } }
     }
 
-    func include(_ bundleID: String) { excludedApps.remove(bundleID) }
+    /// The apps the list shows, password managers on this Mac included.
+    var listedApps: Set<String> { SensitiveApplications.listed(excludedApps, allowed: allowedSensitiveApps) }
 
-    func excludes(_ bundleID: String?) -> Bool { bundleID.map(excludedApps.contains) ?? false }
+    func exclude(_ bundleIDs: [String]) {
+        let valid = bundleIDs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        excludedApps.formUnion(valid)
+        allowedSensitiveApps.subtract(valid.map(SensitiveApplications.key))
+    }
+
+    func include(_ bundleID: String) {
+        let key = SensitiveApplications.key(bundleID)
+        excludedApps = excludedApps.filter { SensitiveApplications.key($0) != key }
+        if SensitiveApplications.contains(bundleID) { allowedSensitiveApps.insert(key) }
+    }
+
+    func excludes(_ bundleID: String?) -> Bool {
+        SensitiveApplications.excludes(bundleID, chosen: excludedApps, allowed: allowedSensitiveApps)
+    }
 
     @Published var style: ScreenshotShelfStyle {
         didSet {
@@ -152,6 +169,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
         collectsClipboard = defaults.bool(forKey: Self.collectsClipboardKey)
         excludedApps = Set(defaults.stringArray(forKey: Self.excludedAppsKey) ?? [])
+        allowedSensitiveApps = Set(defaults.stringArray(forKey: Self.allowedSensitiveAppsKey) ?? [])
         let count = Self.storedCount(defaults)
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
         retentionDays = (defaults.object(forKey: Self.retentionKey) as? Int).flatMap { Self.retentionOptions.contains($0) ? $0 : nil } ?? 0

@@ -17,7 +17,8 @@ struct ScreenshotShelfSettings: View {
 
     var body: some View {
         SettingsGroup {
-            SettingsFeatureIntroduction(section: .shelf, text: L10n.text("screenshotShelf.explanation"))
+            SettingsFeatureIntroduction(section: .shelf, text: L10n.text("screenshotShelf.explanation"),
+                                        guide: SettingsFeatureIntroduction.shelfGuide)
         }
         SettingsGroup() {
             SettingsToggleRow(L10n.text("screenshotShelf.enabled"), isOn: $preferences.isEnabled)
@@ -144,7 +145,7 @@ struct ScreenshotShelfClipboardSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
         SettingsGroup(L10n.text("screenshotShelf.excludedApps")) {
             SettingsApplicationList(
-                bundleIDs: preferences.excludedApps,
+                bundleIDs: preferences.listedApps,
                 title: L10n.text("screenshotShelf.excludedApps"),
                 explanation: L10n.text("screenshotShelf.excludedApps.hint"),
                 emptyMessage: L10n.text("screenshotShelf.excludedApps.empty"),

@@ -814,7 +814,7 @@
 "screenshotShelf.fileGone" = "원본 없음";
 "screenshotShelf.folder" = "폴더";
 "screenshotShelf.excludedApps" = "수집하지 않을 앱";
-"screenshotShelf.excludedApps.hint" = "이 앱에서 복사한 내용은 임시 보관함에 자동으로 들어가지 않습니다. 임시 보관함에서 ⌘V를 누르면 직접 넣을 수 있습니다.";
+"screenshotShelf.excludedApps.hint" = "이 앱에서 복사한 내용은 임시 보관함에 자동으로 들어가지 않습니다. 이 Mac의 암호 관리 앱은 기본으로 추가되며, 제거할 수 있습니다. 임시 보관함에서 ⌘V를 누르면 직접 넣을 수 있습니다.";
 "screenshotShelf.excludedApps.empty" = "왼쪽 아래의 ＋를 클릭하여 수집하지 않을 앱을 추가하세요.";
 "screenshotShelf.link" = "링크";
 "screenshotShelf.openLink" = "링크 열기";
@@ -945,7 +945,7 @@
 "selectionBubble.clipboardFallbackDescription" = "선택한 텍스트를 직접 읽을 수 없으면 복사를 시도합니다. 클립보드 내용이 변경될 수 있습니다.";
 "selectionBubble.clipboardFallbackHelp" = "WeChat, VS Code, Office 같은 앱에 적용됩니다. 클립보드 기록 도구에 남을 수 있으며, 끄면 손쉬운 사용만 사용합니다.";
 "selectionBubble.excludedApps" = "제외할 앱";
-"selectionBubble.excludedAppsPickerExplanation" = "다음 앱에서 텍스트를 선택할 때 번역 아이콘을 표시하지 않습니다. 암호 앱 등 민감한 정보를 다루는 앱에서는 이 기능이 자동으로 꺼집니다.";
+"selectionBubble.excludedAppsPickerExplanation" = "다음 앱에서 텍스트를 선택할 때 번역 아이콘을 표시하지 않습니다. 이 Mac의 암호 관리 앱은 기본으로 추가되며, 제거할 수 있습니다.";
 "selectionBubble.excludedAppsEmpty" = "왼쪽 아래의 ＋를 클릭하여 제외할 앱을 추가하세요.";
 "selectionBubble.accessibilityLabel" = "선택한 텍스트 번역";
 "selectionBubble.tooltip" = "선택한 텍스트 번역(오른쪽 클릭으로 옵션 보기)";

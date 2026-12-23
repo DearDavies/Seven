@@ -814,7 +814,7 @@
 "screenshotShelf.fileGone" = "元のファイルがありません";
 "screenshotShelf.folder" = "フォルダ";
 "screenshotShelf.excludedApps" = "収集しないアプリ";
-"screenshotShelf.excludedApps.hint" = "これらのアプリでコピーした内容は一時保管棚に自動で入りません。一時保管棚で ⌘V を押せば手動で入れられます。";
+"screenshotShelf.excludedApps.hint" = "これらのアプリでコピーした内容は一時保管棚に自動で入りません。この Mac のパスワード管理アプリは最初から追加されています。削除することもできます。一時保管棚で ⌘V を押せば手動で入れられます。";
 "screenshotShelf.excludedApps.empty" = "左下の ＋ で収集しないアプリを追加します。";
 "screenshotShelf.link" = "リンク";
 "screenshotShelf.openLink" = "リンクを開く";
@@ -945,7 +945,7 @@
 "selectionBubble.clipboardFallbackDescription" = "選択したテキストを直接読み取れない場合はコピーを試みます。クリップボードの内容が変わることがあります。";
 "selectionBubble.clipboardFallbackHelp" = "WeChat、VS Code、Office などで有効です。クリップボード履歴ツールに記録される場合があります。オフにするとアクセシビリティのみを使用します。";
 "selectionBubble.excludedApps" = "無効にするアプリ";
-"selectionBubble.excludedAppsPickerExplanation" = "以下のアプリでテキストを選択しても翻訳アイコンは表示されません。「パスワード」など、機密情報を扱うアプリではこの機能が自動的に無効になります。";
+"selectionBubble.excludedAppsPickerExplanation" = "以下のアプリでテキストを選択しても翻訳アイコンは表示されません。この Mac のパスワード管理アプリは最初から追加されています。削除することもできます。";
 "selectionBubble.excludedAppsEmpty" = "左下の ＋ で無効にするアプリを追加します。";
 "selectionBubble.accessibilityLabel" = "選択したテキストを翻訳";
 "selectionBubble.tooltip" = "選択したテキストを翻訳（右クリックでオプションを表示）";

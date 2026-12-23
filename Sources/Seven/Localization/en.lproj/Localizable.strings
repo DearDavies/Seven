@@ -814,7 +814,7 @@
 "screenshotShelf.fileGone" = "No longer there";
 "screenshotShelf.folder" = "Folder";
 "screenshotShelf.excludedApps" = "Excluded Apps";
-"screenshotShelf.excludedApps.hint" = "What you copy in these apps is not put on the shelf automatically. You can still add it with ⌘V on the shelf.";
+"screenshotShelf.excludedApps.hint" = "What you copy in these apps is not put on the shelf automatically. Password managers on this Mac are added by default; you can remove them. You can still add it with ⌘V on the shelf.";
 "screenshotShelf.excludedApps.empty" = "Click ＋ to add an app to the exclusion list.";
 "screenshotShelf.link" = "Link";
 "screenshotShelf.openLink" = "Open Link";
@@ -945,7 +945,7 @@
 "selectionBubble.clipboardFallbackDescription" = "If Seven can’t read selected text directly, it tries to copy it. This may change the clipboard.";
 "selectionBubble.clipboardFallbackHelp" = "Supports apps like WeChat, VS Code, and Office. Clipboard history tools may still record it. Turn off to stay Accessibility-only.";
 "selectionBubble.excludedApps" = "Disabled Apps";
-"selectionBubble.excludedAppsPickerExplanation" = "The translation icon stays hidden when you select text in these apps. Seven automatically disables this feature in sensitive apps such as Passwords.";
+"selectionBubble.excludedAppsPickerExplanation" = "The translation icon stays hidden when you select text in these apps. Password managers on this Mac are added by default; you can remove them.";
 "selectionBubble.excludedAppsEmpty" = "Click ＋ to add an app to the exclusion list.";
 "selectionBubble.accessibilityLabel" = "Translate Selected Text";
 "selectionBubble.tooltip" = "Translate selected text (right-click for options)";

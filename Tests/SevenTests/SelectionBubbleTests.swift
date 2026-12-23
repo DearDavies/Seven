@@ -90,7 +90,10 @@ final class SelectionBubbleTests: XCTestCase {
     }
 
     func testFallbackHostAndCommandPlanningProtectRemoteDesktopAndExcludedApps() {
-        XCTAssertTrue(SelectionBubblePolicy.isBlockedHostBundleID("com.1password.1password"))
+        XCTAssertFalse(SelectionBubblePolicy.isBlockedHostBundleID("com.1password.1password"),
+                       "Password managers are in the user's list, where they can be seen and removed.")
+        XCTAssertFalse(SelectionBubblePolicy.allowsClipboardFallback(forBundleID: "com.1password.1password"),
+                       "No synthetic copy in a password manager, listed or not.")
         XCTAssertTrue(SelectionBubblePolicy.isBlockedHostBundleID("com.apple.ScreenContinuity"))
         XCTAssertTrue(SelectionBubblePolicy.isBlockedHostBundleID("com.electron.lark.helper"))
         XCTAssertFalse(SelectionBubblePolicy.allowsClipboardFallback(forBundleID: "com.apple.finder"))
@@ -136,6 +139,8 @@ final class SelectionBubbleTests: XCTestCase {
         let delivery = ScreenshotDeliveryPreferences(defaults: defaults)
         let id = "example.selection.chat"
         selection.isEnabled = true
+        // Password managers on this Mac would also be listed; taking them out leaves the one row this test is about.
+        for installed in SensitiveApplications.installed() { selection.setExcluded(false, bundleID: installed) }
         selection.exclude([id, id])
         delivery.allow([id])
         let host = NSHostingView(rootView: SelectionBubbleExcludedAppsPicker(preferences: selection))
@@ -195,6 +200,34 @@ final class SelectionBubbleTests: XCTestCase {
 
         reloaded.setExcluded(false, bundleID: "com.apple.Terminal")
         XCTAssertFalse(reloaded.isExcluded("com.apple.Terminal"))
+    }
+
+    @MainActor
+    func testPasswordManagersAreExcludedUntilTheUserRemovesThem() throws {
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = SelectionBubblePreferences(defaults: defaults)
+        XCTAssertTrue(prefs.isExcluded("com.apple.Passwords"))
+        XCTAssertTrue(prefs.isExcluded("com.bitwarden.desktop"))
+        XCTAssertFalse(prefs.isExcluded("com.apple.TextEdit"))
+
+        prefs.setExcluded(false, bundleID: "com.apple.Passwords")
+        XCTAssertFalse(prefs.isExcluded("com.apple.Passwords"))
+        XCTAssertFalse(SelectionBubblePreferences(defaults: defaults).isExcluded("com.apple.Passwords"), "The removal is kept.")
+        XCTAssertTrue(prefs.isExcluded("com.bitwarden.desktop"), "Only the one removed is let through.")
+        prefs.exclude(["com.apple.Passwords"])
+        XCTAssertTrue(SelectionBubblePreferences(defaults: defaults).isExcluded("com.apple.Passwords"), "Adding it back excludes it again.")
+    }
+
+    func testListsShowTheInstalledPasswordManagersTheUserKept() {
+        let installed: Set<String> = ["com.apple.Passwords", "com.bitwarden.desktop"]
+        XCTAssertEqual(SensitiveApplications.listed(["com.apple.Terminal"], allowed: [], installed: installed),
+                       ["com.apple.Terminal", "com.apple.Passwords", "com.bitwarden.desktop"])
+        XCTAssertEqual(SensitiveApplications.listed([], allowed: ["com.apple.passwords"], installed: installed),
+                       ["com.bitwarden.desktop"], "A removed one stays out of the list.")
+        XCTAssertEqual(SensitiveApplications.listed(["com.apple.Passwords"], allowed: [], installed: installed),
+                       ["com.apple.Passwords", "com.bitwarden.desktop"], "One the user also added shows once.")
     }
 
     func testLosslessPasteboardSnapshotPreservesAllRepresentationsAndRespectsSizeCapAndTransientFlag() {

@@ -814,7 +814,7 @@
 "screenshotShelf.fileGone" = "已不存在";
 "screenshotShelf.folder" = "檔案夾";
 "screenshotShelf.excludedApps" = "不收錄的 App";
-"screenshotShelf.excludedApps.hint" = "從這些 App 複製的內容不會自動放入暫存架。在暫存架裡按 ⌘V 仍可手動放入。";
+"screenshotShelf.excludedApps.hint" = "從這些 App 複製的內容不會自動放入暫存架。預設已加入本機的密碼 App，可以移除。在暫存架裡按 ⌘V 仍可手動放入。";
 "screenshotShelf.excludedApps.empty" = "按一下左下角的 ＋ 加入不收錄的 App";
 "screenshotShelf.link" = "連結";
 "screenshotShelf.openLink" = "打開連結";
@@ -945,7 +945,7 @@
 "selectionBubble.clipboardFallbackDescription" = "無法直接讀取所選文字時，嘗試透過複製取詞。這可能影響剪貼簿內容。";
 "selectionBubble.clipboardFallbackHelp" = "適用於 WeChat、VS Code、Office 等 App；可能會被剪貼簿歷史工具記錄。關閉後僅使用輔助使用介面，不觸碰剪貼簿。";
 "selectionBubble.excludedApps" = "停用 App";
-"selectionBubble.excludedAppsPickerExplanation" = "在下列 App 中選取文字時，不顯示翻譯圖示。「密碼」等敏感 App 已自動停用此功能。";
+"selectionBubble.excludedAppsPickerExplanation" = "在下列 App 中選取文字時，不顯示翻譯圖示。預設已加入本機的密碼 App，可以移除。";
 "selectionBubble.excludedAppsEmpty" = "按一下左下角的 ＋ 加入要停用滑鼠劃詞的 App";
 "selectionBubble.accessibilityLabel" = "翻譯選取文字";
 "selectionBubble.tooltip" = "翻譯選取文字（右鍵查看更多操作）";

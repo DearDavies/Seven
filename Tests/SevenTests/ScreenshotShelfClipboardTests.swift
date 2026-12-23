@@ -210,6 +210,18 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(try self.store(root).entries.count, 3)
     }
 
+    func testPasswordManagersAreLeftOutUntilTheUserRemovesThem() throws {
+        let defaults = try defaults(), root = try directory()
+        let preferences = ScreenshotShelfPreferences(store: try store(root), defaults: defaults)
+        XCTAssertTrue(preferences.excludes("com.1password.1password"))
+        XCTAssertFalse(preferences.excludes("com.apple.TextEdit"))
+        preferences.include("com.1password.1password")
+        XCTAssertFalse(ScreenshotShelfPreferences(store: try store(root), defaults: defaults).excludes("com.1password.1password"))
+        XCTAssertTrue(preferences.excludes("com.apple.Passwords"))
+        preferences.exclude(["com.1password.1password"])
+        XCTAssertTrue(ScreenshotShelfPreferences(store: try store(root), defaults: defaults).excludes("com.1password.1password"))
+    }
+
     func testOneCountCoversEveryKindAndLeavesGroupsOut() async throws {
         let root = try directory()
         let store = ScreenshotShelfStore(directory: root, limits: .init(count: 3))
