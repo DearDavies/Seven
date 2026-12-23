@@ -1099,10 +1099,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// Puts what is on the clipboard on the shelf, whether or not that happens by itself.
     func paste() {
         guard isPresented, feedback == nil, let reading = ScreenshotShelfClipboard.read(clipboard) else { NSSound.beep(); return }
+        let id = presentationID
         Task { [weak self] in
             let clips = await reading.clips()
-            // Closed while it decoded: nothing to show and nothing to warn about.
-            guard let self, isPresented else { return }
+            // Closed while it decoded, even if opened again since: nothing to show and nothing to warn about.
+            guard let self, isPresented, presentationID == id else { return }
             guard let clip = clips.last, clips.map({ self.store.add($0) }).contains(true) else { NSSound.beep(); return }
             // It would seem lost in a view that does not show it, a search included.
             if !query.isEmpty { endSearch() }

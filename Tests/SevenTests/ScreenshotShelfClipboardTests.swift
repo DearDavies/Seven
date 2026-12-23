@@ -562,6 +562,22 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         once("Clearing") { XCTAssertTrue(store.clear()) }
     }
 
+    func testAPasteFromAnEarlierOpeningIsDropped() async throws {
+        let store = try store(), board = pasteboard()
+        store.add(Clip(text: "apple"))
+        let panel = try panel(store)
+        defer { panel.dismiss() }
+        panel.clipboard = board
+        copy("plum", to: board)
+        panel.paste()
+        panel.dismiss()
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        panel.search("apple")
+        await pause()
+        XCTAssertEqual(texts(store), ["apple"], "What was pasted into a shelf since closed is not put on the one opened after.")
+        XCTAssertEqual(panel.query, "apple")
+    }
+
     func testTheBarChoiceIsKept() throws {
         let defaults = try defaults()
         let store = try store()
