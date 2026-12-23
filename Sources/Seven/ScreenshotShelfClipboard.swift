@@ -156,6 +156,11 @@ final class ScreenshotShelfClipboardMonitor {
     private var timer: Timer?
     private var reading: Task<Void, Never>?
     private var handled = 0
+    /// Reads that found the clipboard emptied and not yet filled, for the change being read.
+    private var emptyReads = (count: 0, reads: 0)
+    /// About three seconds of waiting for an app to fill what it emptied, since filling does not count as a change; after
+    /// that the empty clipboard counts as read.
+    private static let emptyReadLimit = 10
     private var observation: AnyCancellable?
 
     var frontmostApplication: () -> ScreenshotShelfClipboard.Source = {
@@ -227,8 +232,12 @@ final class ScreenshotShelfClipboardMonitor {
             handled = count
             return
         }
-        // Emptied but not filled yet.
-        guard pasteboard.types?.isEmpty == false else { return }
+        // Emptied but not filled yet; one that stays empty is left alone until the next change.
+        guard pasteboard.types?.isEmpty == false else {
+            emptyReads = (count, emptyReads.count == count ? emptyReads.reads + 1 : 1)
+            if emptyReads.reads >= Self.emptyReadLimit { handled = count }
+            return
+        }
         handled = count
         guard !ScreenshotShelfClipboard.isFromAnotherDevice(pasteboard) else { return }
         // Checked before the contents are read, so nothing of an excluded app's copy or a password is touched.

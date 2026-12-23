@@ -172,6 +172,31 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: Self.preferencesFile(name).path(percentEncoded: false)))
     }
 
+    func testAnEmptiedClipboardIsLeftAloneOnceItStaysEmpty() async throws {
+        let store = try store(), board = pasteboard()
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: try defaults())
+        let monitor = ScreenshotShelfClipboardMonitor(pasteboard: board)
+        var looks = 0
+        monitor.frontmostApplication = { looks += 1; return .init(name: "Notes", bundle: "com.apple.Notes") }
+        monitor.isTypingPassword = { false }
+        monitor.accessIsBlocked = { false }
+        preferences.collectsClipboard = true
+        monitor.start(preferences: preferences)
+        defer { monitor.stop() }
+        board.clearContents()
+        try? await Task.sleep(for: .seconds(4))
+        looks = 0
+        try? await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(looks, 0, "A clipboard left empty is not read again and again.")
+        copy("later", to: board)
+        await until { store.entries.count == 1 }
+        board.clearContents()
+        try? await Task.sleep(for: .seconds(1))
+        board.setString("filled late", forType: .string)
+        await until { store.entries.count == 2 }
+        XCTAssertEqual(texts(store).first, "filled late", "An app that fills what it emptied a little later is still read.")
+    }
+
     func testEveryClipboardWriteInTheAppIsRegistered() throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let sources = root.appending(path: "Sources/Seven")
