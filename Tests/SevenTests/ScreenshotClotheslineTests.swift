@@ -110,6 +110,37 @@ final class ScreenshotClotheslineTests: XCTestCase {
                        "Before its frame is drawn, it hangs as large as a wide video, not shrunk to a sliver.")
     }
 
+    func testACopiedPictureTakesItsShapeOnceItsCoverIsDrawn() async throws {
+        let folder = try directory()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "tall.png")
+        let image = try XCTUnwrap(picture(width: 100).cgImage(forProposedRect: nil, context: nil, hints: nil))
+        try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: url)
+        let store = ScreenshotShelfStore(directory: try directory())
+        XCTAssertTrue(store.add(ScreenshotShelfClip(file: url)))
+        await store.waitForWrites()
+        let entry = try XCTUnwrap(store.entries.first)
+        XCTAssertNil(store.thumbnailSize(for: entry), "Its cover is not drawn yet.")
+        let view = ScreenshotClotheslineView(frame: CGRect(x: 0, y: 0, width: 1_200, height: 500))
+        view.animates = false
+        view.thumbnail = { store.thumbnail(for: $0, paper: .hanging) }
+        view.coverSize = { store.thumbnailSize(for: $0) }
+        view.restoreThumbnail = { entry in
+            guard await store.restoreThumbnail(for: entry) != nil else { return nil }
+            return store.thumbnail(for: entry, paper: .hanging)
+        }
+        view.show(store.entries, opening: true)
+        let wide = try XCTUnwrap(view.pegs[entry.id]).frame.size
+        XCTAssertGreaterThan(wide.width, wide.height, "A wide frame stands in.")
+        for _ in 0..<100 where (view.pegs[entry.id]?.frame.height ?? 0) <= (view.pegs[entry.id]?.frame.width ?? 0) {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        let card = try XCTUnwrap(view.pegs[entry.id])
+        XCTAssertGreaterThan(card.frame.height, card.frame.width, "Once drawn, the card takes the picture's tall shape.")
+        XCTAssertNotNil(card.image)
+        XCTAssertEqual(view.motion.pegs.first?.size, card.frame.size)
+    }
+
     func testACopiedPictureHangsLikeAScreenshotOfItsShape() async throws {
         let folder = try directory()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

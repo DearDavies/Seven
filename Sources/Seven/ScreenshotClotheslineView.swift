@@ -122,12 +122,28 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         }
         if let hoveredID, !kept.contains(hoveredID) { setHovered(nil) }
         entries = newEntries
-        motion.hang(newEntries.map { ($0.id, ScreenshotClotheslineMotion.cardSize(for: $0, cover: $0.fileLook?.isMedia == true ? coverSize($0) : nil)) },
-                    arriving: !opening)
+        motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, arriving: !opening)
         if opening { motion.swingOnOpening() }
         let isEmpty = newEntries.isEmpty && showsEmptyMessage
         emptyLabel.isHidden = !isEmpty
         emptyBacking.isHidden = !isEmpty
+        place()
+        wake()
+    }
+
+    private func cardSize(for entry: ScreenshotShelfStore.Entry) -> CGSize {
+        ScreenshotClotheslineMotion.cardSize(for: entry, cover: entry.fileLook?.isMedia == true ? coverSize(entry) : nil)
+    }
+
+    /// A copied picture's or video's card hangs in a wide stand-in until its cover is drawn, then takes the cover's shape.
+    private func fitCover(of entry: ScreenshotShelfStore.Entry, peg: ScreenshotClotheslinePeg) {
+        // Not while the card is held, which would lose its view under the pointer; the next showing fits it.
+        guard entry.fileLook?.isMedia == true, pegs[entry.id] === peg, slide == nil, motion.carried == nil,
+              unclippingID != entry.id, motion.pull?.id != entry.id,
+              let model = motion.pegs.first(where: { $0.id == entry.id }), cardSize(for: entry) != model.size else { return }
+        // A card's size is fixed when it is made, so the next placing makes it again at the new size.
+        pegs.removeValue(forKey: entry.id)?.removeFromSuperview()
+        motion.hang(entries.map { ($0.id, cardSize(for: $0)) }, arriving: false)
         place()
         wake()
     }
@@ -246,7 +262,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         } else {
             Task { [weak self, weak peg] in
                 let image = await self?.restoreThumbnail(entry)
-                peg?.image = image
+                guard let self, let peg else { return }
+                peg.image = image
+                if image != nil { fitCover(of: entry, peg: peg) }
             }
         }
         describe(peg)
