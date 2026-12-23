@@ -17,14 +17,14 @@ extension AppDelegate {
             if !enabled { self?.hideScreenshotShelf() }
         }
         // After the picker's menu has closed, so the shelf opens over a settled window.
-        screenshotShelfPreferences.barChanged = { DispatchQueue.main.async { [weak self] in self?.previewScreenshotShelf() } }
+        screenshotShelfPreferences.lookChanged = { DispatchQueue.main.async { [weak self] in self?.previewScreenshotShelf() } }
     }
 
     var canOpenScreenshotShelf: Bool {
         canOpenImageEntry && NSApp.modalWindow == nil
     }
 
-    /// Opens the shelf on the settings window's screen after the bar is changed there; a shelf already open is rebuilt.
+    /// Opens the shelf on the settings window's screen after its style or bar is changed there; one already open is rebuilt.
     private func previewScreenshotShelf() {
         guard let screen = settingsWindowController.window?.screen ?? NSScreen.main else { return }
         showScreenshotShelf(on: screen)

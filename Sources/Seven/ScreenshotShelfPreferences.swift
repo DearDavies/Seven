@@ -97,6 +97,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         didSet {
             defaults.set(style.rawValue, forKey: Self.styleKey)
             refreshActivePosition()
+            if style != oldValue { lookChanged() }
         }
     }
 
@@ -104,11 +105,11 @@ final class ScreenshotShelfPreferences: ObservableObject {
     @Published var bar: ScreenshotShelfBar {
         didSet {
             defaults.set(bar.rawValue, forKey: Self.barKey)
-            if bar != oldValue { barChanged() }
+            if bar != oldValue { lookChanged() }
         }
     }
-    /// Lets the app open the shelf, so the user sees the bar they picked.
-    var barChanged: () -> Void = {}
+    /// Lets the app open the shelf, so the user sees the style or bar they picked.
+    var lookChanged: () -> Void = {}
 
     /// Where the clothesline's tag was left, as a part of the line's width; nil is its usual place at the trailing end.
     var clotheslineTagPosition: CGFloat? {
