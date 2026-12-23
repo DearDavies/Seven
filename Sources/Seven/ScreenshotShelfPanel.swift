@@ -1085,7 +1085,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         Task { [weak self] in
             let clips = await reading.clips()
             guard let self, isPresented, let clip = clips.last, clips.map({ self.store.add($0) }).contains(true) else { NSSound.beep(); return }
-            // It would seem lost in a view that does not show it.
+            // It would seem lost in a view that does not show it, a search included.
+            if !query.isEmpty { endSearch() }
             let shown: ScreenshotShelfFilter = switch clip.content {
             case .text: .text
             case .link: .links
@@ -1499,7 +1500,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func undoDeletion() {
         guard isPresented, feedback == nil else { return }
         let restored = Set(store.undoRemoval())
-        if !restored.isEmpty, !entries.contains(where: { restored.contains($0.id) }) { show(.all) }
+        if !restored.isEmpty, !entries.contains(where: { restored.contains($0.id) }) {
+            if !query.isEmpty { endSearch() }
+            if !entries.contains(where: { restored.contains($0.id) }) { show(.all) }
+        }
         guard let index = entries.firstIndex(where: { restored.contains($0.id) }) else { NSSound.beep(); return }
         showKeyboardFocus(true)
         focus(index, scrollIntoView: true)

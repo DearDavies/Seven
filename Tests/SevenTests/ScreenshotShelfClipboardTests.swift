@@ -567,6 +567,28 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(panel.filter, .all)
     }
 
+    func testUndoAndPasteShowWhatTheyBringBackPastASearch() async throws {
+        let store = try store(), board = pasteboard()
+        store.add(Clip(text: "apple"))
+        store.add(Clip(text: "pear"))
+        let panel = try panel(store)
+        defer { panel.dismiss() }
+        panel.clipboard = board
+        let pear = try XCTUnwrap(store.entries.first?.id)
+        panel.search("apple")
+        XCTAssertEqual(store.remove([pear]), 1)
+        try press(6, on: panel, characters: "z", modifiers: .command)
+        XCTAssertEqual(panel.query, "", "Undoing ends a search that would hide what came back.")
+        XCTAssertTrue(ids(panel).contains(pear))
+
+        panel.search("apple")
+        copy("plum", to: board)
+        try press(9, on: panel, characters: "v", modifiers: .command)
+        await until { store.entries.count == 3 }
+        await until { panel.query.isEmpty }
+        XCTAssertEqual(ids(panel).first, store.entries.first?.id, "What was pasted shows.")
+    }
+
     func testCopyingTextPutsTheWholeTextOnTheClipboard() throws {
         let store = try store(), board = pasteboard()
         let long = String(repeating: "word ", count: 2_000)
