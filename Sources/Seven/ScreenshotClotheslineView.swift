@@ -408,6 +408,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        // Worked out once for the whole frame: the line, every card on it and the tag all read the same shape.
+        let shape = motion.lineShape()
         for model in motion.pegs {
             let center = motion.screenX(of: model)
             let reach = model.size.width / 2 + Token.cardBleed
@@ -423,20 +425,20 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
                 pegs[model.id] = peg
             } else { continue }
             let x = center - model.size.width / 2
-            let y = motion.lineY(at: center) + Token.cardOffset
+            let y = shape.y(at: center) + Token.cardOffset
             // Frames stay on whole pixels so a card at rest is sharp; the rest of the movement goes to the layer.
             let origin = CGPoint(x: (x * scale).rounded() / scale, y: (y * scale).rounded() / scale)
             if peg.frame.origin != origin { peg.setFrameOrigin(origin) }
             peg.swing(by: model.rotation, offset: CGVector(dx: 0, dy: model.drop), lift: model.lift)
             peg.layer?.zPosition = model.id == motion.carried?.id ? 3 : model.drop != 0 ? 2 : model.id == hoveredID || model.id == focusID ? 1 : 0
         }
-        line.update { motion.lineY(at: $0) }
+        line.update { shape.y(at: $0) }
         rail.reservesTagZone = motion.reservesTagZone
         let tagCenter = motion.tagCenter
         // Wider while a group is being named, it must not reach past the end of the line.
         let tagX = min(max(Design.Space.s, tagCenter - tagView.frame.width / 2), bounds.width - tagView.frame.width - Design.Space.s)
         tagView.setFrameOrigin(CGPoint(x: (tagX * scale).rounded() / scale,
-                                       y: (motion.lineY(at: tagCenter) * scale).rounded() / scale))
+                                       y: (shape.y(at: tagCenter) * scale).rounded() / scale))
         tagView.swing(by: motion.tagAngle)
         placeEmptyMessage()
     }

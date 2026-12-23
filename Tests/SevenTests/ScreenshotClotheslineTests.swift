@@ -110,6 +110,36 @@ final class ScreenshotClotheslineTests: XCTestCase {
                        "Before its frame is drawn, it hangs as large as a wide video, not shrunk to a sliver.")
     }
 
+    func testTheLineShapeMatchesAddingUpEveryCard() {
+        var motion = line(widths: (0..<80).map { CGFloat(90 + ($0 * 37) % 160) })
+        motion.width = 2_560
+        motion.scroll(by: 700)
+        for id in motion.pegs.prefix(30).map(\.id) { motion.nudge(id) }
+        for _ in 0..<8 { _ = motion.advance(by: 1.0 / 120) }
+        XCTAssertTrue(motion.pegs.contains { $0.dip != 0 }, "Some cards are being tugged.")
+        // The line as it was worked out before: every card at every point.
+        func reference(_ x: CGFloat) -> CGFloat {
+            let part = min(1, max(0, x / motion.width))
+            var total: CGFloat = 0
+            for peg in motion.pegs {
+                let place = (peg.x - motion.scroll) / motion.width
+                guard place > 0, place < 1 else { continue }
+                total += peg.load * min(part, place) * (1 - max(part, place))
+            }
+            let limit = Token.sag(width: motion.width) - Token.bareSag
+            var y = Token.lineTop + Token.bareSag * 4 * part * (1 - part) + limit * (1 - exp(-total * Token.loadSag / limit))
+            for peg in motion.pegs where peg.dip != 0 {
+                let distance = (x - motion.screenX(of: peg)) / Token.dipReach
+                if abs(distance) < 3 { y += peg.dip * exp(-distance * distance) }
+            }
+            return y
+        }
+        let shape = motion.lineShape()
+        for x in stride(from: CGFloat(-8), through: 2_568, by: 8) {
+            XCTAssertEqual(shape.y(at: x), reference(x), accuracy: 1e-9, "At \(x)")
+        }
+    }
+
     func testACopiedPictureTakesItsShapeOnceItsCoverIsDrawn() async throws {
         let folder = try directory()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

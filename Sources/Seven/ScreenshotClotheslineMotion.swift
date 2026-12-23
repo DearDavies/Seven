@@ -113,37 +113,71 @@ struct ScreenshotClotheslineMotion {
 
     func screenX(of peg: Peg) -> CGFloat { peg.x - scroll }
 
-    /// How far cards of the given places and weights pull a taut line down at `x`, all as parts of its width.
-    private func loadedSag(at part: CGFloat) -> CGFloat {
-        func pull(_ x: CGFloat, _ load: CGFloat) -> CGFloat {
-            let place = (x - scroll) / width
-            guard place > 0, place < 1 else { return 0 }
-            return load * min(part, place) * (1 - max(part, place))
+    /// The line as it hangs now, worked out once so that drawing it and placing the cards does not add up every card at
+    /// every point.
+    struct LineShape {
+        fileprivate var width: CGFloat = 0
+        /// Places along the line, as parts of its width, of the cards weighing on it, in order.
+        fileprivate var places: [CGFloat] = []
+        /// For each count of leading places, the sum of load × place over those cards, and of load × (1 − place) over
+        /// the rest.
+        fileprivate var leading: [CGFloat] = [0]
+        fileprivate var trailing: [CGFloat] = [0]
+        fileprivate var dips: [(x: CGFloat, dip: CGFloat)] = []
+
+        /// The line's height at `x`: nearly straight when bare, bent by the number, places and sizes of its cards, and
+        /// pulled down further where one is being tugged.
+        func y(at x: CGFloat) -> CGFloat {
+            guard width > 0 else { return Token.lineTop }
+            let part = min(1, max(0, x / width))
+            var y = Token.lineTop + Token.bareSag * 4 * part * (1 - part) + loadedSag(at: part)
+            for dip in dips {
+                let distance = (x - dip.x) / Token.dipReach
+                if abs(distance) < 3 { y += dip.dip * exp(-distance * distance) }
+            }
+            return y
         }
-        var total: CGFloat = 0
-        for peg in pegs { total += pull(peg.x, peg.load) }
-        for fading in fadingLoads { total += pull(fading.x, fading.load) }
-        // The more it carries, the less it gives, so it never sags past its limit.
-        let limit = Token.sag(width: width) - Token.bareSag
-        return limit * (1 - exp(-total * Token.loadSag / limit))
+
+        /// How far the cards pull a taut line down at `part` of its width. A card at place p pulls by load × p × (1 −
+        /// part) when it is before `part`, and by load × part × (1 − p) after, so two running sums cover them all.
+        private func loadedSag(at part: CGFloat) -> CGFloat {
+            var low = 0, high = places.count
+            while low < high {
+                let middle = (low + high) / 2
+                if places[middle] <= part { low = middle + 1 } else { high = middle }
+            }
+            let total = (1 - part) * leading[low] + part * trailing[low]
+            // The more it carries, the less it gives, so it never sags past its limit.
+            let limit = Token.sag(width: width) - Token.bareSag
+            return limit * (1 - exp(-total * Token.loadSag / limit))
+        }
     }
 
-    /// The line's height at `x`: nearly straight when bare, bent by the number, places and sizes of its cards, and pulled
-    /// down further where one is being tugged.
-    func lineY(at x: CGFloat) -> CGFloat {
-        guard width > 0 else { return Token.lineTop }
-        let part = min(1, max(0, x / width))
-        var y = Token.lineTop + Token.bareSag * 4 * part * (1 - part) + loadedSag(at: part)
-        for peg in pegs where peg.dip != 0 {
-            let distance = (x - screenX(of: peg)) / Token.dipReach
-            if abs(distance) < 3 { y += peg.dip * exp(-distance * distance) }
+    func lineShape() -> LineShape {
+        var shape = LineShape()
+        shape.width = width
+        guard width > 0 else { return shape }
+        var loads: [(place: CGFloat, load: CGFloat)] = []
+        func add(_ x: CGFloat, _ load: CGFloat) {
+            let place = (x - scroll) / width
+            // Cards off the line's ends do not weigh on it.
+            if place > 0, place < 1 { loads.append((place, load)) }
         }
-        if tagDip != 0 {
-            let distance = (x - tagCenter) / Token.dipReach
-            y += tagDip * exp(-distance * distance)
-        }
-        return y
+        for peg in pegs { add(peg.x, peg.load) }
+        for fading in fadingLoads { add(fading.x, fading.load) }
+        loads.sort { $0.place < $1.place }
+        shape.places = loads.map(\.place)
+        shape.leading = loads.reduce(into: [0]) { $0.append($0[$0.count - 1] + $1.load * $1.place) }
+        var trailing = [CGFloat](repeating: 0, count: loads.count + 1)
+        for index in loads.indices.reversed() { trailing[index] = trailing[index + 1] + loads[index].load * (1 - loads[index].place) }
+        shape.trailing = trailing
+        shape.dips = pegs.filter { $0.dip != 0 }.map { (screenX(of: $0), $0.dip) }
+        if tagDip != 0 { shape.dips.append((tagCenter, tagDip)) }
+        return shape
     }
+
+    /// The line's height at `x`; see `LineShape`. Placing many points at once should take one shape for them all.
+    func lineY(at x: CGFloat) -> CGFloat { lineShape().y(at: x) }
 
     // MARK: Changes
 
