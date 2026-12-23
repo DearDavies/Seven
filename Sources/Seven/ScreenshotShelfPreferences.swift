@@ -104,7 +104,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
     }
 
     /// Days offered before entries are deleted by themselves; 0 keeps them.
-    static let retentionOptions = [0, 1, 7, 30]
+    static let retentionOptions = [0, 1, 7, 30, 90]
 
     @Published var retentionDays: Int {
         didSet {
