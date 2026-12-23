@@ -16,6 +16,9 @@ struct ScreenshotShelfSettings: View {
     }
 
     var body: some View {
+        SettingsGroup {
+            SettingsFeatureIntroduction(section: .shelf, text: L10n.text("screenshotShelf.explanation"))
+        }
         SettingsGroup() {
             SettingsToggleRow(L10n.text("screenshotShelf.enabled"), isOn: $preferences.isEnabled)
             SettingsPickerRow(L10n.text("screenshotShelf.style"), selection: $preferences.style) {

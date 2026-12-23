@@ -771,6 +771,7 @@
 "theme.systemDefault" = "システムデフォルト";
 
 "screenshotShelf.title" = "一時保管棚";
+"screenshotShelf.explanation" = "コピー、保存、ピン留めしたスクリーンショットや収録はここに保管され、いつでも見つけ直したり、ドラッグで取り出したり、もう一度使ったりできます。";
 "screenshotShelf.empty" = "まだ何もありません";
 "screenshotShelf.pin" = "ピン留め";
 "screenshotShelf.clear" = "消去";
@@ -836,8 +837,8 @@
 "screenshotShelf.clearGroup" = "「%@」を消去…";
 "screenshotShelf.confirmClearGroup" = "「%@」をすべて消去しますか？";
 "screenshotShelf.clearKeepsGroups" = "自分で作ったグループの項目は残ります。";
-"screenshotShelf.clipboard" = "クリップボードを自動で保存";
-"screenshotShelf.clipboard.hint" = "コピーしたテキスト、リンク、画像、ファイルが自動的に一時保管棚に入ります。";
+"screenshotShelf.clipboard" = "クリップボードの内容を保存";
+"screenshotShelf.clipboard.hint" = "コピーしたテキスト、リンク、画像、ファイルなどが自動的に一時保管棚に入ります。";
 "screenshotShelf.clipboard.blocked" = "macOS が Seven によるクリップボードの読み取りを許可していないため、一時停止中です。「システム設定 → プライバシーとセキュリティ」で許可してください。";
 
 "capture.deliver.group" = "クイック貼り付け";

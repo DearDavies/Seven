@@ -771,6 +771,7 @@
 "theme.systemDefault" = "Predeterminado del sistema";
 
 "screenshotShelf.title" = "Bandeja temporal";
+"screenshotShelf.explanation" = "Las capturas y grabaciones que copias, guardas o fijas se quedan aquí, listas para recuperarlas, arrastrarlas o volver a usarlas.";
 "screenshotShelf.empty" = "Aún no hay nada";
 "screenshotShelf.pin" = "Fijar";
 "screenshotShelf.clear" = "Vaciar";
@@ -836,8 +837,8 @@
 "screenshotShelf.clearGroup" = "Vaciar «%@»…";
 "screenshotShelf.confirmClearGroup" = "¿Vaciar «%@»?";
 "screenshotShelf.clearKeepsGroups" = "Se conservan los elementos de tus propios grupos.";
-"screenshotShelf.clipboard" = "Guardar el portapapeles automáticamente";
-"screenshotShelf.clipboard.hint" = "El texto, los enlaces, las imágenes y los archivos que copies se añaden solos a la bandeja.";
+"screenshotShelf.clipboard" = "Guardar el contenido del portapapeles";
+"screenshotShelf.clipboard.hint" = "El texto, los enlaces, las imágenes, los archivos y más que copies se añaden solos a la bandeja.";
 "screenshotShelf.clipboard.blocked" = "En pausa: macOS no permite que Seven lea el portapapeles por su cuenta. Permítelo en Ajustes del Sistema → Privacidad y seguridad.";
 
 "capture.deliver.group" = "Pegado rápido";

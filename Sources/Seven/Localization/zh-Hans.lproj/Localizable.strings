@@ -771,6 +771,7 @@
 "theme.systemDefault" = "系统默认";
 
 "screenshotShelf.title" = "暂存架";
+"screenshotShelf.explanation" = "截图和录屏在复制、保存或钉图后暂存在这里，随时可以找回、拖出或再次使用。";
 "screenshotShelf.empty" = "暂无内容";
 "screenshotShelf.pin" = "钉图";
 "screenshotShelf.clear" = "清空";
@@ -836,8 +837,8 @@
 "screenshotShelf.clearGroup" = "清空「%@」…";
 "screenshotShelf.confirmClearGroup" = "清空「%@」？";
 "screenshotShelf.clearKeepsGroups" = "自定义分组里的内容会保留。";
-"screenshotShelf.clipboard" = "自动收录剪贴板";
-"screenshotShelf.clipboard.hint" = "复制的文字、链接、图片和文件会自动放入暂存架。";
+"screenshotShelf.clipboard" = "收录剪贴板内容";
+"screenshotShelf.clipboard.hint" = "复制的文字、链接、图片和文件等会自动放入暂存架。";
 "screenshotShelf.clipboard.blocked" = "系统未允许 Seven 直接读取剪贴板，自动收录已暂停。请在「系统设置 → 隐私与安全性」中允许。";
 
 "capture.deliver.group" = "快捷粘贴";

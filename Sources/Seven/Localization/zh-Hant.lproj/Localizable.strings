@@ -771,6 +771,7 @@
 "theme.systemDefault" = "系統預設";
 
 "screenshotShelf.title" = "暫存架";
+"screenshotShelf.explanation" = "截圖和錄影在複製、儲存或釘圖後暫存在這裡，隨時可以找回、拖出或再次使用。";
 "screenshotShelf.empty" = "暫無內容";
 "screenshotShelf.pin" = "釘圖";
 "screenshotShelf.clear" = "清空";
@@ -836,8 +837,8 @@
 "screenshotShelf.clearGroup" = "清空「%@」…";
 "screenshotShelf.confirmClearGroup" = "清空「%@」？";
 "screenshotShelf.clearKeepsGroups" = "自訂群組裡的內容會保留。";
-"screenshotShelf.clipboard" = "自動收錄剪貼簿";
-"screenshotShelf.clipboard.hint" = "複製的文字、連結、圖片和檔案會自動放入暫存架。";
+"screenshotShelf.clipboard" = "收錄剪貼簿內容";
+"screenshotShelf.clipboard.hint" = "複製的文字、連結、圖片和檔案等會自動放入暫存架。";
 "screenshotShelf.clipboard.blocked" = "系統未允許 Seven 直接讀取剪貼簿，自動收錄已暫停。請在「系統設定 → 隱私權與安全性」中允許。";
 
 "capture.deliver.group" = "快捷貼上";

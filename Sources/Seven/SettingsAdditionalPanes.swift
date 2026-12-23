@@ -114,7 +114,8 @@ extension SettingsView {
         @Bindable var deliveryPreferences = ScreenshotDeliveryPreferences.shared
         return SettingsForm {
             SettingsGroup {
-                ScreenshotDeliveryIntroduction()
+                SettingsFeatureIntroduction(section: .delivery, text: L10n.text("capture.deliver.explanation"),
+                                            guide: SettingsFeatureIntroduction.quickPasteGuide)
             }
             SettingsGroup {
                 SettingsToggleRow(L10n.text("capture.deliver.enabled"), isOn: $deliveryPreferences.isEnabled)

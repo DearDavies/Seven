@@ -771,6 +771,7 @@
 "theme.systemDefault" = "System Default";
 
 "screenshotShelf.title" = "Shelf";
+"screenshotShelf.explanation" = "Screenshots and recordings you copy, save or pin are kept here, ready to find again, drag out or use once more.";
 "screenshotShelf.empty" = "Nothing here yet";
 "screenshotShelf.pin" = "Pin";
 "screenshotShelf.clear" = "Clear";
@@ -836,8 +837,8 @@
 "screenshotShelf.clearGroup" = "Clear “%@”…";
 "screenshotShelf.confirmClearGroup" = "Clear “%@”?";
 "screenshotShelf.clearKeepsGroups" = "Items in your own groups are kept.";
-"screenshotShelf.clipboard" = "Collect Clipboard Automatically";
-"screenshotShelf.clipboard.hint" = "Text, links, images and files you copy are put on the shelf automatically.";
+"screenshotShelf.clipboard" = "Collect Clipboard Contents";
+"screenshotShelf.clipboard.hint" = "Text, links, images, files and more that you copy are put on the shelf automatically.";
 "screenshotShelf.clipboard.blocked" = "Paused: macOS does not let Seven read the clipboard on its own. Allow it in System Settings → Privacy & Security.";
 
 "capture.deliver.group" = "Quick Paste";
