@@ -109,7 +109,9 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     var fullLineLength: CGFloat {
         let shelf = Design.ScreenshotShelf.self
         let gutter = shelf.shadowGutter
-        let groups = showsTray ? tray.fullLength + Design.Space.s : 0
+        // The compact row keeps its controls in a column at the end, so it needs no room along a line.
+        guard showsTray else { return 0 }
+        let groups = tray.fullLength + Design.Space.s
         return gutter.left + gutter.right + 2 * shelf.lineInset + groups + controlsWidth
     }
 
@@ -149,15 +151,20 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         } else {
             let cards = count == 0 ? ceil(emptyLabel.intrinsicContentSize.width)
                 : visible * shelf.cardSize.width + (visible - 1) * shelf.cardSpacing
-            width = shelf.barInset + cards + shelf.barInset
-            height = shelf.barInset + shelf.cardSize.height + Self.lineHeight
+            if showsTray {
+                width = shelf.barInset + cards + shelf.barInset
+                height = shelf.barInset + shelf.cardSize.height + Self.lineHeight
+            } else {
+                width = shelf.barInset + cards + controlColumnLength + shelf.barInset
+                height = 2 * shelf.barInset + shelf.cardSize.height
+            }
         }
         return CGSize(width: ceil(width + gutter.left + gutter.right), height: ceil(height + gutter.top + gutter.bottom))
     }
 
     override func layout() {
         super.layout()
-        if isVertical { layoutColumn() } else { layoutRow() }
+        if isVertical { layoutColumn() } else if showsTray { layoutRow() } else { layoutCompactRow() }
         for button in [backButton, forwardButton, upButton, downButton] { button.isHidden = true }
         needsDisplay = true
         updateScrollAffordances()
@@ -193,6 +200,48 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         let inset = shelf.barInset - shelf.ringRoom
         let row = CGRect(x: bar.minX + inset, y: bar.minY + inset, width: max(0, bar.width - 2 * inset),
                          height: max(0, divider.frame.minY - shelf.lineGap + shelf.ringRoom - bar.minY - inset))
+        scroll.frame = row
+        let label = emptyLabel.sizeThatFits(CGSize(width: row.width, height: .greatestFiniteMagnitude)).height
+        emptyLabel.frame = CGRect(x: row.minX, y: row.midY - label / 2, width: row.width, height: label)
+        let page = backButton.fittingSize
+        let wellMid = row.minY + shelf.ringRoom + shelf.wellInset
+            + (shelf.cardSize.height - shelf.wellInset - shelf.captionHeight) / 2
+        backButton.frame = CGRect(x: row.minX + shelf.pageButtonMargin, y: wellMid - page.height / 2, width: page.width, height: page.height)
+        forwardButton.frame = CGRect(x: row.maxX - shelf.pageButtonMargin - page.width, y: backButton.frame.minY,
+                                     width: page.width, height: page.height)
+    }
+
+    /// The compact row's controls: a card-high divider, then one column as wide as a button or the count.
+    private var controlColumnLength: CGFloat {
+        let count = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs
+        return Design.ScreenshotShelf.barInset + 1 + Design.ScreenshotShelf.barInset
+            + max(Design.ScreenshotEditor.toolbarButtonSize, count)
+    }
+
+    /// Cards leading; after a card-high divider, Keep Open, Clear and Settings stack down from the thumbnails' top edge,
+    /// in the clothesline tag's order, and the count sits on the cards' caption line.
+    private func layoutCompactRow() {
+        let shelf = Design.ScreenshotShelf.self
+        let bar = barRect, button = Design.ScreenshotEditor.toolbarButtonSize
+        let card = CGRect(x: bar.minX + shelf.barInset, y: bar.minY + shelf.barInset,
+                          width: shelf.cardSize.width, height: shelf.cardSize.height)
+        let well = ScreenshotShelfTile.wellRect(in: CGRect(origin: .zero, size: shelf.cardSize))
+        let width = controlColumnLength - 2 * shelf.barInset - 1
+        let column = CGRect(x: bar.maxX - shelf.barInset - width, y: card.minY, width: width, height: card.height)
+        // The glyph, not the button's hit area, lines up with the top of the thumbnails.
+        let glyphInset = (button - Design.Icon.action) / 2
+        keepOpenButton.frame = CGRect(x: column.midX - button / 2, y: card.minY + well.minY - glyphInset, width: button, height: button)
+        clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: button)
+        settingsButton.frame = clearButton.frame.offsetBy(dx: 0, dy: button)
+        let countHeight = ceil(countLabel.intrinsicContentSize.height)
+        countLabel.alignment = .center
+        countLabel.frame = CGRect(x: column.minX, y: card.minY + well.maxY + (card.height - well.maxY - countHeight) / 2,
+                                  width: column.width, height: countHeight)
+        divider.frame = CGRect(x: column.minX - shelf.barInset - hairline, y: card.minY, width: hairline, height: card.height)
+        let inset = shelf.barInset - shelf.ringRoom
+        let row = CGRect(x: bar.minX + inset, y: bar.minY + inset,
+                         width: max(0, divider.frame.minX - shelf.barInset + shelf.ringRoom - bar.minX - inset),
+                         height: max(0, bar.height - 2 * inset))
         scroll.frame = row
         let label = emptyLabel.sizeThatFits(CGSize(width: row.width, height: .greatestFiniteMagnitude)).height
         emptyLabel.frame = CGRect(x: row.minX, y: row.midY - label / 2, width: row.width, height: label)
