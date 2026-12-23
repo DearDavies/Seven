@@ -162,6 +162,15 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         }
     }
 
+    func testIsolatedDefaultsLeaveNoFileBehind() throws {
+        let name = "SevenTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defaults.set(true, forKey: "written")
+        defaults.synchronize()
+        Self.discardDefaults(defaults, suiteName: name)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Self.preferencesFile(name).path(percentEncoded: false)))
+    }
+
     func testEveryClipboardWriteInTheAppIsRegistered() throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let sources = root.appending(path: "Sources/Seven")
@@ -628,11 +637,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
 
     private func store(_ root: URL? = nil) throws -> ScreenshotShelfStore { ScreenshotShelfStore(directory: try root ?? directory()) }
 
-    private func defaults() throws -> UserDefaults {
-        let name = "Seven-ShelfClipboardTests-\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
-        return try XCTUnwrap(UserDefaults(suiteName: name))
-    }
+    private func defaults() throws -> UserDefaults { try XCTUnwrap(isolatedDefaults()) }
 
     private func pasteboard() -> NSPasteboard {
         let board = NSPasteboard.withUniqueName()
