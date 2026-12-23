@@ -277,7 +277,7 @@ final class ScreenshotShelfStore: ObservableObject {
             guard let lifetime else { return false }
             return entry.group == nil && now.timeIntervalSince(entry.date) >= lifetime
         }
-        for entry in entries where isExpired(entry) { delete(entry.id) }
+        removeAll(where: isExpired)
         forgetRemovals(where: isExpired)
     }
 
@@ -664,9 +664,11 @@ final class ScreenshotShelfStore: ObservableObject {
     func remove(_ ids: [UUID]) -> Int {
         var held: [Removed] = []
         var gone = 0
+        // Changed together, so the shelf hears of it once.
+        var kept = entries
         for id in ids {
-            guard let index = entries.firstIndex(where: { $0.id == id }) else { continue }
-            let entry = entries[index]
+            guard let index = kept.firstIndex(where: { $0.id == id }) else { continue }
+            let entry = kept[index]
             let name = entry.file.deletingLastPathComponent().appending(path: Self.heldName())
             do {
                 try FileManager.default.moveItem(at: entry.file, to: name)
@@ -674,9 +676,10 @@ final class ScreenshotShelfStore: ObservableObject {
             } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
                 try? FileManager.default.removeItem(at: thumbnailFile(id))
             } catch { continue }
-            entries.remove(at: index)
+            kept.remove(at: index)
             gone += 1
         }
+        if gone > 0 { entries = kept }
         if !held.isEmpty { removals.append(held) }
         return gone
     }
@@ -723,12 +726,30 @@ final class ScreenshotShelfStore: ObservableObject {
     @discardableResult
     func delete(_ id: UUID) -> Bool {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return true }
-        let result = discard(entries[index].file)
-        if result != .failed {
-            entries.remove(at: index)
-            try? FileManager.default.removeItem(at: thumbnailFile(id))
-        }
+        let result = discardFiles(of: entries[index])
+        if result != .failed { entries.remove(at: index) }
         return result == .removed
+    }
+
+    /// Removes an entry's files; the caller takes it off `entries`, so that removing many publishes once.
+    private func discardFiles(of entry: Entry) -> Removal {
+        let result = discard(entry.file)
+        if result != .failed { try? FileManager.default.removeItem(at: thumbnailFile(entry.id)) }
+        return result
+    }
+
+    /// Deletes every entry that `matches` for good; false when one of them could not be removed completely.
+    @discardableResult
+    private func removeAll(where matches: (Entry) -> Bool) -> Bool {
+        var succeeded = true
+        var gone = Set<UUID>()
+        for entry in entries where matches(entry) {
+            let result = discardFiles(of: entry)
+            if result != .failed { gone.insert(entry.id) }
+            if result != .removed { succeeded = false }
+        }
+        if !gone.isEmpty { entries.removeAll { gone.contains($0.id) } }
+        return succeeded
     }
 
     /// Removes for good what a view of the shelf holds. Entries in groups stay unless their own group is cleared.
@@ -737,10 +758,7 @@ final class ScreenshotShelfStore: ObservableObject {
         if filter == .all { invalidatePendingWrites() }
         // Clearing asks first and is final, for what was deleted before it too.
         forgetRemovals(where: filter.clears)
-        var succeeded = true
-        for entry in entries where filter.clears(entry) {
-            if !delete(entry.id) { succeeded = false }
-        }
+        let succeeded = removeAll(where: filter.clears)
         return filter == .all ? removeUnreadableEntries() && succeeded : succeeded
     }
 
@@ -924,8 +942,7 @@ final class ScreenshotShelfStore: ObservableObject {
             try? FileManager.default.removeItem(at: thumbnailFile(earlier.id))
             kept.removeAll { $0.id == earlier.id }
         }
-        entries = [entry] + kept
-        trim()
+        entries = evicting([entry] + kept)
         // Eviction that could not remove older entries removes the new one, so the limit still holds.
         if entry.group == nil, keptCount > limits.count { _ = delete(write.id) }
     }
@@ -948,15 +965,19 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     private func trim() {
-        evict(while: { keptCount > limits.count }, Self.isLimited)
+        let kept = evicting(entries)
+        if kept.count != entries.count { entries = kept }
     }
 
-    /// Removes the oldest matching entries until the limit holds, or one refuses to go.
-    private func evict(while isOverLimit: () -> Bool, _ matches: (Entry) -> Bool) {
-        while isOverLimit(), let oldest = entries.last(where: matches) {
-            _ = delete(oldest.id)
-            if entries.contains(where: { $0.id == oldest.id }) { break }
+    /// `list` without its oldest counted entries beyond the limit, stopping at one that refuses to go. Works on a copy so
+    /// that the shelf hears of the change once.
+    private func evicting(_ list: [Entry]) -> [Entry] {
+        var list = list
+        while list.count(where: Self.isLimited) > limits.count, let oldest = list.lastIndex(where: Self.isLimited) {
+            guard discardFiles(of: list[oldest]) != .failed else { break }
+            list.remove(at: oldest)
         }
+        return list
     }
 
     private func file(for id: UUID) -> URL? {

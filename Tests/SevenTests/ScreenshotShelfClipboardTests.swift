@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import XCTest
 @testable import Seven
 
@@ -512,6 +513,28 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         defer { full.dismiss(); compact.dismiss() }
         XCTAssertLessThan(compact.frame.height, full.frame.height)
         XCTAssertEqual(full.frame.width, compact.frame.width)
+    }
+
+    func testRemovingManyEntriesTellsTheShelfOnce() throws {
+        let store = try store()
+        for index in 0..<12 { store.add(Clip(text: "\(index)")) }
+        var changes = 0
+        let watch = store.$entries.dropFirst().sink { _ in changes += 1 }
+        defer { watch.cancel() }
+        func once(_ what: String, _ body: () -> Void) {
+            changes = 0
+            body()
+            XCTAssertEqual(changes, 1, what)
+        }
+        once("Deleting a selection") { XCTAssertEqual(store.remove(Array(store.entries.prefix(3).map(\.id))), 3) }
+        once("Lowering the count") { store.setCountLimit(5) }
+        XCTAssertEqual(store.entries.count, 5)
+        once("Adding past the count") { store.add(Clip(text: "new")) }
+        XCTAssertEqual(store.entries.count, 5)
+        once("Expiring") { store.setLifetime(0) }
+        XCTAssertTrue(store.entries.isEmpty)
+        for index in 0..<4 { store.add(Clip(text: "again \(index)")) }
+        once("Clearing") { XCTAssertTrue(store.clear()) }
     }
 
     func testTheBarChoiceIsKept() throws {
