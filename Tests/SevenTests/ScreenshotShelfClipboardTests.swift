@@ -452,8 +452,23 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
 
     // MARK: Panel
 
+    func testTheClotheslineAlwaysShowsEverything() async throws {
+        let store = try store()
+        store.add(Clip(text: "a"))
+        store.add(Clip(link: "https://example.com"))
+        let group = try XCTUnwrap(store.addGroup(named: "Replies"))
+        let panel = try panel(store, style: .clothesline)
+        defer { panel.dismiss() }
+        panel.show(.text)
+        panel.show(.group(group.id))
+        XCTAssertEqual(panel.filter, .all)
+        XCTAssertEqual(ids(panel), store.entries.map(\.id))
+        XCTAssertTrue(store.move([store.entries[0].id], to: group.id), "Cards still go into groups.")
+        XCTAssertEqual(ids(panel), store.entries.map(\.id))
+    }
+
     func testSwitchingGroupsShowsTheirCardsAndKeepsTheBarInPlace() async throws {
-        for style in ScreenshotShelfStyle.allCases {
+        for style in [ScreenshotShelfStyle.cards] {
             let store = try store()
             store.enqueue(NSImage(cgImage: try raster(), size: CGSize(width: 8, height: 8)))
             await store.waitForWrites()
@@ -548,7 +563,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             let group = try XCTUnwrap(store.groups.first)
             XCTAssertEqual(group.name, "Replies")
             XCTAssertEqual(store.entries.first?.group, group.id)
-            XCTAssertEqual(panel.filter, .group(group.id))
+            XCTAssertEqual(panel.filter, style == .clothesline ? .all : .group(group.id), "The clothesline stays on everything.")
 
             perform(L10n.text("screenshotShelf.group.rename"), in: panel.groupMenu(for: group.id))
             let rename = try XCTUnwrap(field()?.currentEditor() as? NSTextView)

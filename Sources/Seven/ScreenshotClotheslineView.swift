@@ -18,9 +18,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     var onTagMove: (CGFloat?) -> Void = { _ in }
     /// A card was slid to another place; gives every card in its new order.
     var onReorder: ([UUID]) -> Void = { _ in }
-    /// The current group's name on the tag was pressed.
-    var onPickGroup: (NSView) -> Void = { _ in }
-    /// The name typed on the tag; see `ScreenshotShelfTray.onName`.
+    /// The name typed on the tag for a new group; see `ScreenshotShelfTray.onName`.
     var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
     var onDrag: (UUID, ScreenshotClotheslinePeg, NSEvent) -> Void = { _, _, _ in }
     /// The entry's cached thumbnail, or nil when it has to be drawn again.
@@ -65,7 +63,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         super.init(frame: frameRect)
         wantsLayer = true
         emptyLabel.font = Design.Text.body.nsFont
-        tagView.onPickGroup = { [weak self] in self?.onPickGroup($0) }
         tagView.onName = { [weak self] in self?.onName($0, $1) ?? true }
         tagView.onGrab = { [weak self] in
             guard let self else { return }
@@ -511,8 +508,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     // MARK: Groups
 
-    func setGroup(_ name: String) { tagView.groupButton.name = name }
-
     func beginNaming(_ name: String) {
         tagView.beginNaming(name)
         place()
@@ -599,20 +594,18 @@ private final class ScreenshotClotheslineRail: NSView {
     }
 }
 
-/// The tag tied to the line: a matte plate with a raised key for the current group, the count set into it, and Keep Open
-/// and Clear as two keys in a tray. Dragging it anywhere, its buttons included, slides it along.
+/// The tag tied to the line: a matte plate with the count set into it, and Keep Open and Clear as two keys in a tray. The
+/// line always shows everything, so the tag names no group. Dragging it anywhere, its buttons included, slides it along.
 @MainActor
 private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDelegate {
     typealias Token = Design.ScreenshotShelf.Clothesline
     let countLabel = ScreenshotClotheslineCountLabel()
     let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"), size: Token.tagKeyIcon)
     let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"), size: Token.tagKeyIcon)
-    let groupButton = ScreenshotClotheslineGroupButton()
     private(set) var field: ScreenshotShelfNameField?
     private let plate = ScreenshotClotheslineTagPlate()
     private let string = ScreenshotClotheslineTagString()
 
-    var onPickGroup: (NSView) -> Void = { _ in }
     var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
     var onGrab: () -> Void = {}
     /// How far the pointer is from where it took the tag, to the right.
@@ -626,8 +619,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
 
     init() {
         let top = 2 * Token.tagPadding + Token.tagSlotSize.height
-        let height = Token.tagString + top + Design.ScreenshotShelf.Tray.tabHeight + Token.tagCountHeight + Token.tagTrayHeight
-            + Token.tagPadding
+        let height = Token.tagString + top + Token.tagCountHeight + Token.tagTrayHeight + Token.tagPadding
         super.init(frame: CGRect(x: 0, y: 0, width: Token.tagWidth, height: height))
         wantsLayer = true
         let shadow = NSShadow()
@@ -638,9 +630,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         plate.shadow = shadow
         keepOpenButton.translatesAutoresizingMaskIntoConstraints = true
         clearButton.translatesAutoresizingMaskIntoConstraints = true
-        groupButton.target = self
-        groupButton.action = #selector(pickGroup)
-        for view in [plate, string, groupButton, countLabel, keepOpenButton, clearButton] { addSubview(view) }
+        for view in [plate, string, countLabel, keepOpenButton, clearButton] { addSubview(view) }
         arrange()
     }
 
@@ -649,16 +639,17 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         plate.frame = CGRect(x: 0, y: Token.tagString, width: width, height: bounds.height - Token.tagString)
         string.frame = bounds
         string.needsDisplay = true
-        groupButton.frame = CGRect(x: inset, y: plate.frame.minY + 2 * inset + Token.tagSlotSize.height, width: width - 2 * inset,
-                                   height: Design.ScreenshotShelf.Tray.tabHeight)
-        groupButton.isHidden = field != nil
-        field?.frame = groupButton.frame
-        // The digits, not the line around them, sit midway between the group key and the tray.
+        let band = plate.frame.minY + 2 * inset + Token.tagSlotSize.height
+        // The digits, not the line around them, sit midway between the slot and the tray.
         let line = countLabel.lineHeight, font = ScreenshotClotheslineCountLabel.numberFont
-        let middle = groupButton.frame.maxY + Token.tagCountHeight / 2
-        countLabel.frame = CGRect(x: 0, y: (middle - font.ascender + font.capHeight / 2).rounded(), width: width, height: line)
-        let tray = CGRect(x: inset, y: groupButton.frame.maxY + Token.tagCountHeight, width: width - 2 * inset,
-                          height: Token.tagTrayHeight)
+        let middle = band + Token.tagCountHeight / 2
+        countLabel.frame = CGRect(x: inset, y: (middle - font.ascender + font.capHeight / 2).rounded(), width: width - 2 * inset,
+                                  height: line)
+        // A new group's name is typed where the count is.
+        countLabel.isHidden = field != nil
+        let fieldHeight = Design.ScreenshotShelf.Tray.tabHeight
+        field?.frame = CGRect(x: inset, y: (middle - fieldHeight / 2).rounded(), width: width - 2 * inset, height: fieldHeight)
+        let tray = CGRect(x: inset, y: band + Token.tagCountHeight, width: width - 2 * inset, height: Token.tagTrayHeight)
         let gap = Token.tagTrayInset
         let keys = tray.insetBy(dx: gap, dy: gap)
         let key = (keys.width - gap) / 2
@@ -668,11 +659,9 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         plate.keys = [keepOpenButton.frame, clearButton.frame].map { $0.offsetBy(dx: 0, dy: -plate.frame.minY) }
     }
 
-    // MARK: Group
+    // MARK: Naming
 
-    @objc private func pickGroup() { onPickGroup(groupButton) }
-
-    /// Swaps the group's name for a field, in a wider tag.
+    /// Swaps the count for a field naming a new group, in a wider tag.
     func beginNaming(_ name: String) {
         endNaming()
         let field = ScreenshotShelfNameField(name: name)
@@ -760,7 +749,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
 
     private func button(at event: NSEvent) -> NSButton? {
         let point = convert(event.locationInWindow, from: nil)
-        return [groupButton, keepOpenButton, clearButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
+        return [keepOpenButton, clearButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
     }
 
     func swing(by degrees: CGFloat) {
@@ -818,7 +807,7 @@ private final class ScreenshotClotheslineTagPlate: ThemedDrawingView {
     }
 }
 
-/// A raised key face: the group key and the tray's keys share it, and a held key takes the accent.
+/// A raised key face in the tag's tray; a held key takes the accent.
 @MainActor
 enum ScreenshotClotheslineKeyFace {
     typealias Token = Design.ScreenshotShelf.Clothesline
@@ -826,7 +815,7 @@ enum ScreenshotClotheslineKeyFace {
     /// The tag's colors: fixed ones under the system look, so the plate and its keys stay apart however the panel
     /// resolves system colors, and the theme's own otherwise.
     struct Look {
-        let plateTop, plateBottom, plateHighlight, key, keyStroke, keyShadow, tray, chevron, slot, heldFill, heldRing: NSColor
+        let plateTop, plateBottom, plateHighlight, key, keyStroke, keyShadow, tray, slot, heldFill, heldRing: NSColor
 
         init(_ palette: ThemePalette) {
             let dark = palette.variant == .dark
@@ -836,7 +825,6 @@ enum ScreenshotClotheslineKeyFace {
             heldRing = palette.accent.withAlphaComponent(strength(Token.tagHeldRing))
             keyShadow = pick(Token.tagKeyShadow)
             tray = pick(Token.tagTrayFill)
-            chevron = pick(Token.tagChevronFill)
             slot = pick(Token.tagSlotFill)
             plateHighlight = pick(Token.tagPlateHighlight)
             if palette.isSystem {
@@ -890,16 +878,30 @@ final class ScreenshotClotheslineCountLabel: NSTextField {
         isBordered = false
         drawsBackground = false
         alignment = .center
+        usesSingleLineMode = true
+        maximumNumberOfLines = 1
+        cell?.lineBreakMode = .byClipping
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        restyle()
     }
 
     required init?(coder: NSCoder) { nil }
 
     override var stringValue: String {
-        get { super.stringValue }
-        set { super.attributedStringValue = styled(newValue) }
+        get { text }
+        set {
+            text = newValue
+            super.attributedStringValue = styled(newValue)
+        }
     }
 
-    private func restyle() { super.attributedStringValue = styled(stringValue) }
+    /// The whole count as set, which the field may show only the number of.
+    private var text = ""
+
+    private func restyle() { super.attributedStringValue = styled(text) }
 
     /// The height the field needs for a line holding the number.
     var lineHeight: CGFloat {
@@ -929,78 +931,13 @@ final class ScreenshotClotheslineCountLabel: NSTextField {
             let next = NSMaxRange(range)
             range = digits.rangeOfCharacter(from: .decimalDigits, range: NSRange(location: next, length: digits.length - next))
         }
+        // Too long a unit, as in some languages, leaves the number alone rather than wrap or clip it.
+        let room = bounds.width - 2 * Design.Space.xxs
+        if room > 0, styled.size().width > room {
+            let number = text.filter(\.isNumber)
+            if !number.isEmpty, number != text { return self.styled(number) }
+        }
         return styled
-    }
-}
-
-/// The current group's name on the tag, which opens the list of groups.
-@MainActor
-final class ScreenshotClotheslineGroupButton: NSButton, ThemeApplying {
-    typealias Token = Design.ScreenshotShelf.Tray
-    var name = "" {
-        didSet {
-            toolTip = name
-            setAccessibilityLabel(L10n.text("screenshotShelf.groups"))
-            setAccessibilityValue(name)
-            needsDisplay = true
-        }
-    }
-    private var palette = ThemePalette.system
-
-    init() {
-        super.init(frame: .zero)
-        isBordered = false
-        title = ""
-        setAccessibilityRole(.popUpButton)
-        ThemeManager.shared.register(self)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func applyTheme(_ palette: ThemePalette) {
-        self.palette = palette
-        needsDisplay = true
-    }
-
-    override var isFlipped: Bool { true }
-
-    /// Drawn as a raised key with the name at its leading edge and a box of up and down arrows at its trailing one.
-    override func draw(_ dirtyRect: NSRect) {
-        typealias Line = Design.ScreenshotShelf.Clothesline
-        ScreenshotClotheslineKeyFace.draw(in: bounds, radius: Token.tabRadius, palette: palette, pressed: false)
-        if isHighlighted {
-            palette.toolbarHoverFill.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: Token.tabRadius, yRadius: Token.tabRadius).fill()
-        }
-        let inset = Design.Space.xxs + Design.Space.xs / 2
-        let box = CGRect(x: bounds.maxX - inset - Line.tagChevronBox.width, y: (bounds.height - Line.tagChevronBox.height) / 2,
-                         width: Line.tagChevronBox.width, height: Line.tagChevronBox.height)
-        ScreenshotClotheslineKeyFace.Look(palette).chevron.setFill()
-        NSBezierPath(roundedRect: box, xRadius: Line.tagChevronRadius, yRadius: Line.tagChevronRadius).fill()
-        let arrow = Line.tagArrowSize
-        let chevrons = NSBezierPath()
-        for direction: CGFloat in [-1, 1] {
-            // -1 points up, above the middle; 1 points down, below it.
-            let tip = box.midY + direction * (Line.tagChevronGap / 2 + arrow.height)
-            let base = box.midY + direction * Line.tagChevronGap / 2
-            chevrons.move(to: CGPoint(x: box.midX - arrow.width / 2, y: base))
-            chevrons.line(to: CGPoint(x: box.midX, y: tip))
-            chevrons.line(to: CGPoint(x: box.midX + arrow.width / 2, y: base))
-        }
-        chevrons.lineWidth = Line.tagChevronStroke
-        chevrons.lineCapStyle = .round
-        chevrons.lineJoinStyle = .round
-        palette.inkSecondary.setStroke()
-        chevrons.stroke()
-
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        let font = NSFont.systemFont(ofSize: Design.Text.body.size, weight: .semibold)
-        let label = NSAttributedString(string: name, attributes: [.font: font, .foregroundColor: palette.ink, .paragraphStyle: style])
-        let lead = Design.Space.xs + Design.Space.xxs
-        let height = ceil(label.size().height)
-        label.draw(with: CGRect(x: lead, y: (bounds.height - height) / 2, width: box.minX - Design.Space.xxs - lead, height: height),
-                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 }
 

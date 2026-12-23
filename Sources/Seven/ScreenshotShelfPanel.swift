@@ -489,7 +489,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             keepOrder(ofVisible: order)
             entries = arranged(entries)
         }
-        clothesline.onPickGroup = { [weak self] in self?.showGroupPicker(below: $0) }
         clothesline.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
         clothesline.onTagMove = { [weak self] in self?.didMoveClotheslineTag($0) }
         clothesline.onDrag = { [weak self] id, peg, event in
@@ -888,7 +887,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     /// Shows one group, starting from its first card.
     func show(_ filter: ScreenshotShelfFilter) {
-        guard isPresented, filter != self.filter else { return }
+        // The clothesline always shows everything; entries still move into groups from its menu.
+        guard isPresented, filter != self.filter, clothesline == nil else { return }
         // A search looks in one group, so another group starts without one.
         endSearch(reloading: false)
         self.filter = filter
@@ -913,12 +913,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     private func refreshGroups() {
-        let title = filter.title(in: groups)
         refreshEmptyMessage()
-        if let clothesline {
-            clothesline.setGroup(title)
-            return
-        }
+        // The clothesline always shows everything.
+        if clothesline != nil { return }
         let filters = ScreenshotShelfFilter.builtIn + groups.map { .group($0.id) }
         surface.tray.show(filters.map { ($0, $0.title(in: groups)) }, selected: filter)
         surface.needsLayout = true
@@ -973,7 +970,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         makeFirstResponder(clothesline ?? collection)
     }
 
-    /// Every group, the clothesline's way to switch, with what can be done to the one shown.
+    /// Every group, the side bar's way to switch, with what can be done to the one shown.
     private func showGroupPicker(below button: NSView) {
         let menu = groupPicker()
         trackContextMenu { menu.popUp(positioning: nil, at: CGPoint(x: 0, y: button.isFlipped ? button.bounds.maxY : 0), in: button) }

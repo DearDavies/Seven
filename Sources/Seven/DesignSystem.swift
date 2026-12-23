@@ -550,22 +550,17 @@ enum Design {
             /// The tag's center from the trailing end of the line.
             static let tagInset: CGFloat = 45
             /// Kept free of cards while the tag is inside it, so none rests behind the tag.
-            static let tagZone: CGFloat = 130
+            /// With the fade before the tag, cards are gone by the tag's leading edge: the inset plus half the width.
+            static let tagZone: CGFloat = 134
             static let tagString: CGFloat = 20
-            static let tagArrowSize = CGSize(width: 5, height: 2.5)
             /// The recessed slot the string goes through.
             static let tagSlotSize = CGSize(width: 16, height: 4)
             static let tagRadius = Space.m
-            /// Inside the tag around its group key, count and button tray.
+            /// Inside the tag around its count and button tray.
             static let tagPadding: CGFloat = 6
             /// The count's number; its unit stays at the note size.
             static let tagCountText = Design.Text.sectionTitle
             static let tagCountHeight: CGFloat = 30
-            /// The group key's box holding the up and down arrows.
-            static let tagChevronBox = CGSize(width: 13, height: 15)
-            static let tagChevronRadius = Space.xs
-            static let tagChevronGap: CGFloat = 3
-            static let tagChevronStroke: CGFloat = 1.2
             static let tagTrayHeight: CGFloat = 29
             static let tagTrayRadius: CGFloat = 7.5
             /// Between the tray's edge and its keys, and between the two keys.
@@ -582,7 +577,6 @@ enum Design {
             static let tagKeyStroke = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.11), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.09))
             static let tagKeyShadow = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.10), NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.32))
             static let tagTrayFill = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.065), NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.32))
-            static let tagChevronFill = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.055), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.09))
             static let tagSlotFill = (NSColor(srgbRed: 0.43, green: 0.46, blue: 0.51, alpha: 0.42), NSColor(srgbRed: 0.03, green: 0.04, blue: 0.05, alpha: 0.78))
             /// A held key: the accent at these strengths for its fill and its ring, light then dark.
             static let tagHeldFill: (CGFloat, CGFloat) = (0.14, 0.27)

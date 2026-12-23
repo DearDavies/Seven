@@ -601,6 +601,17 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertTrue(panel.isVisible)
     }
 
+    func testACountTooLongForTheTagShowsItsNumberAlone() async throws {
+        let panel = try await makePanel(count: 1)
+        defer { panel.dismiss() }
+        let label = try clothesline(in: panel).countLabel
+        label.stringValue = "10 elementos"
+        XCTAssertEqual(label.stringValue, "10 elementos")
+        XCTAssertEqual(label.attributedStringValue.string, "10", "It does not wrap and lose its unit below the field.")
+        label.stringValue = "9 条"
+        XCTAssertEqual(label.attributedStringValue.string, "9 条")
+    }
+
     // MARK: Helpers
 
     private func line(widths: [CGFloat]) -> ScreenshotClotheslineMotion {
