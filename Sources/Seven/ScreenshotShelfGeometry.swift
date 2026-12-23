@@ -35,19 +35,6 @@ enum ScreenshotShelfGeometry {
         }
     }
 
-    /// The part of the desktop a shelf on `edge` leaves free, where a preview goes.
-    static func previewArea(beside panel: CGRect, edge: ScreenshotShelfPosition, visible: CGRect) -> CGRect {
-        var area = visible
-        switch edge {
-        case .top, .manual: area.size.height = max(0, panel.minY - visible.minY)
-        case .left:
-            area.origin.x = panel.maxX
-            area.size.width = max(0, visible.maxX - panel.maxX)
-        case .right: area.size.width = max(0, panel.minX - visible.minX)
-        }
-        return area
-    }
-
     /// The panel plus the corridor back to the edge it opened from, where leaving does not close it.
     static func safeHoverFrame(panel: CGRect, screen: CGRect, edge: ScreenshotShelfPosition,
                                entryPoint: CGPoint?) -> CGRect {

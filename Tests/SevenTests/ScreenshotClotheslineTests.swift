@@ -495,6 +495,38 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(panel.previewedID, ids[2], "The card under the pointer comes first.")
     }
 
+    func testQuickLookShowsEachEntrysOwnFileAndKeepsTheShelfWhenItTakesTheKeyboard() async throws {
+        let store = try await makeStore(count: 1)
+        XCTAssertTrue(store.add(ScreenshotShelfClip(text: "a note")))
+        let folder = try directory()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copied = folder.appending(path: "report.pdf"), moved = folder.appending(path: "moved.pdf")
+        for url in [copied, moved] { try Data("%PDF".utf8).write(to: url) }
+        XCTAssertTrue(store.add(ScreenshotShelfClip(file: moved)))
+        XCTAssertTrue(store.add(ScreenshotShelfClip(file: copied)))
+        await store.waitForWrites()
+        try FileManager.default.removeItem(at: moved)
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        try press(49, on: panel, characters: " ")
+        let entries = store.entries
+        let items = panel.quickLook.items
+        XCTAssertEqual(items.map(\.id), entries.map(\.id), "Every card is listed, in order, so the panel's arrows go on.")
+        XCTAssertEqual(items[0].previewItemURL, copied)
+        XCTAssertEqual(items[0].previewItemTitle, "report.pdf")
+        XCTAssertEqual(items[1].previewItemURL, store.thumbnailURL(for: entries[1]), "A moved file shows its card's picture.")
+        XCTAssertEqual(items[2].previewItemURL, entries[2].file, "A note shows its own stored text, with no copy made.")
+        XCTAssertEqual(items[3].previewItemURL, entries[3].file)
+
+        // The system's panel takes the keyboard when it opens, and a click in it reaches the shelf as one from outside.
+        panel.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
+        XCTAssertTrue(panel.isPresented)
+        XCTAssertEqual(panel.previewedID, entries[0].id)
+        try press(49, on: panel, characters: " ")
+        XCTAssertNil(panel.previewedID)
+        XCTAssertTrue(panel.quickLook.items.isEmpty)
+    }
+
     func testACardSweptIntoAGapSwingsAfterThePointer() async throws {
         let store = try await makeStore(count: 2)
         let panel = makePanel(store: store)
@@ -508,33 +540,6 @@ final class ScreenshotClotheslineTests: XCTestCase {
         // Between cards the shelf reports no point at all.
         line.trackPointer(nil)
         XCTAssertLessThan(line.motion.pegs[0].angleVelocity, 0, "Swept to the right, it swings to the right.")
-    }
-
-    func testAClickOnThePreviewKeepsTheShelfAndThePreview() async throws {
-        let store = try await makeStore(count: 1)
-        let panel = makePanel(store: store)
-        defer { panel.dismiss() }
-        try press(49, on: panel, characters: " ")
-        let preview = try XCTUnwrap(NSApp.windows.first { $0 is ScreenshotShelfPreview && $0.isVisible })
-        // The system's player can take the click in a window of its own, so it reaches the shelf as one from outside.
-        panel.pointerLocation = { CGPoint(x: preview.frame.midX, y: preview.frame.midY) }
-        panel.handleOutsideClick()
-        XCTAssertTrue(panel.isPresented)
-        XCTAssertEqual(panel.previewedID, store.entries[0].id)
-        panel.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
-        XCTAssertTrue(panel.isPresented, "The player takes the keyboard with the click.")
-        XCTAssertEqual(panel.previewedID, store.entries[0].id)
-    }
-
-    func testPreviewFitsBesideTheShelfAndNeverEnlarges() {
-        let visible = CGRect(x: 0, y: 0, width: 1_000, height: 800)
-        let below = ScreenshotShelfGeometry.previewArea(beside: CGRect(x: 0, y: 600, width: 1_000, height: 200), edge: .top, visible: visible)
-        XCTAssertEqual(below, CGRect(x: 0, y: 0, width: 1_000, height: 600))
-        let beside = ScreenshotShelfGeometry.previewArea(beside: CGRect(x: 0, y: 100, width: 200, height: 500), edge: .left, visible: visible)
-        XCTAssertEqual(beside, CGRect(x: 200, y: 0, width: 800, height: 800))
-        let inset = 2 * Design.ScreenshotShelf.Preview.inset
-        XCTAssertEqual(ScreenshotShelfPreview.frame(for: CGSize(width: 100, height: 50), in: below).size, CGSize(width: 100 + inset, height: 50 + inset))
-        XCTAssertTrue(below.contains(ScreenshotShelfPreview.frame(for: CGSize(width: 900, height: 9_000), in: below)))
     }
 
     func testTheMenuOffersEveryActionOnTheLine() async throws {
@@ -682,6 +687,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         _ = NSApplication.shared
         let panel = ScreenshotShelfPanel(store: store, style: .clothesline, copyImage: copy, pinImage: { _ in }, didDismiss: {})
         panel.animationsEnabled = false
+        panel.quickLook.presentsPanel = false
         panel.pointerLocation = { .zero }
         if let screen = NSScreen.main { panel.show(on: screen, position: .top) }
         panel.contentView?.layoutSubtreeIfNeeded()

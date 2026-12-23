@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Quartz
 import QuartzCore
 
 @MainActor
@@ -121,7 +122,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
     private var feedback: Task<Void, Never>?
     private var copiedIDs: Set<UUID> = []
-    private var preview: ScreenshotShelfPreview?
+    let quickLook = ScreenshotShelfQuickLook()
+    /// The entry the system's Quick Look panel shows; nil while it is closed.
+    private(set) var previewedID: UUID?
+    /// The app in front when the preview opened; another one coming forward means the user left.
+    private var previewFront: NSRunningApplication?
     private var sharing: ScreenshotShelfShareSession?
     /// Where the pointer rested when an arrow key last moved the focus; until it moves, the keyboard's card is meant.
     private var pointerAtLastArrow: CGPoint?
@@ -315,14 +320,22 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     func windowDidResignKey(_ notification: Notification) {
         commitNaming()
+        // Ordering the Quick Look panel in drops the keyboard while another app stays in front; the shelf takes it back. A click
+        // anywhere else is caught as one outside the shelf, and switching apps brings another one forward.
+        if previewedID != nil, isPresented, NSWorkspace.shared.frontmostApplication == previewFront {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, previewedID != nil, isPresented, !isKeyWindow else { return }
+                makeKey()
+            }
+            return
+        }
         if !blocksPointerDismissal, !isOnPreview { dismiss(restoreFocus: false, animated: true) }
     }
 
-    /// The system's player in the preview takes a click in a window of its own and the keyboard with it, so neither
-    /// means the user has left the shelf.
+    /// A click in the Quick Look panel stays with the preview, so it does not mean the user has left the shelf.
     private var isOnPreview: Bool {
-        guard let preview, preview.isVisible else { return false }
-        return preview.frame.contains(pointerLocation())
+        guard previewedID != nil, let panel = ScreenshotShelfQuickLook.openPanel else { return false }
+        return panel.frame.contains(pointerLocation())
     }
 
     func refreshLanguage() {
@@ -414,7 +427,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         guard modifiers.isEmpty else { return false }
         switch event.keyCode {
         case 53:
-            if preview != nil { closePreview() } else if selection.isEmpty { dismiss(animated: true) } else { clearSelection() }
+            if previewedID != nil { closePreview() } else if selection.isEmpty { dismiss(animated: true) } else { clearSelection() }
         case 49 where !(firstResponder is NSButton): if !event.isARepeat { togglePreview() }
         case 36, 76: if !event.isARepeat { copyFromKeyboard() }
         case 51, 117: if !event.isARepeat { deleteFromKeyboard() }
@@ -658,7 +671,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         hoverTimer = timer
         let buttons: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         localClick = NSEvent.addLocalMonitorForEvents(matching: buttons) { [weak self] event in
-            if let self, event.window !== self, self.preview == nil || event.window !== self.preview { self.handleOutsideClick() }
+            if let self, event.window !== self, !(event.window is QLPreviewPanel) { self.handleOutsideClick() }
             return event
         }
         globalClick = NSEvent.addGlobalMonitorForEvents(matching: buttons) { [weak self] _ in self?.handleOutsideClick() }
@@ -709,7 +722,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             armed = true
             awaitsPointer = false
         }
-        guard armed || awaitsPointer, !blocksPointerDismissal, preview == nil, feedback == nil, !isInside, !safeFrame.contains(pointer) else { leftAt = nil; return }
+        guard armed || awaitsPointer, !blocksPointerDismissal, previewedID == nil, feedback == nil, !isInside, !safeFrame.contains(pointer) else { leftAt = nil; return }
         let since = leftAt ?? now
         leftAt = since
         if since.duration(to: now) >= (awaitsPointer ? Design.ScreenshotShelf.arrivalDelay : Design.ScreenshotShelf.leaveDelay) { dismiss(animated: true) }
@@ -1113,7 +1126,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         showKeyboardFocus(true)
         focus(max(0, min(entries.count - 1, (focusedIndex ?? 0) + offset)), scrollIntoView: true)
         pointerAtLastArrow = pointerLocation()
-        if preview != nil, let focusedID { showPreview(focusedID) }
+        if previewedID != nil, let focusedID { showPreview(focusedID) }
     }
 
     private func showKeyboardFocus(_ visible: Bool) {
@@ -1340,11 +1353,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     // MARK: Preview
 
-    var previewedID: UUID? { preview?.entryID }
-
     /// Shows the card the user means: the one under the pointer, unless an arrow key has moved the focus since the pointer did.
     private func togglePreview() {
-        guard preview == nil else { closePreview(); return }
+        guard previewedID == nil else { closePreview(); return }
         guard isPresented, feedback == nil, activeDrags.isEmpty else { return }
         let pointer = pointerLocation()
         let pointed = pointer == pointerAtLastArrow || !targetFrame.contains(pointer) ? nil
@@ -1353,30 +1364,62 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         showPreview(id)
     }
 
+    /// Opens the system's Quick Look panel on the entry, with every card listed so its own arrow keys go on to the next.
     private func showPreview(_ id: UUID) {
-        guard let index = entries.firstIndex(where: { $0.id == id }), let screen = anchorScreen else { return }
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         // Arrow keys go on from the card shown.
         focus(index, scrollIntoView: false)
-        let shown = preview ?? ScreenshotShelfPreview(level: level, behavior: collectionBehavior)
-        preview = shown
-        shown.onClick = { [weak self] in self?.closePreview() }
-        let entry = entries[index]
-        let label = ScreenshotShelfCard.caption(for: entry, pixels: store.pixelDimensions(for: id)).spoken
-        let margin = Design.ScreenshotShelf.Preview.margin
-        let area = ScreenshotShelfGeometry.previewArea(beside: targetFrame, edge: edge, visible: screen.visibleFrame)
-        shown.show(entry, text: store.text(for: id), thumbnail: thumbnail(for: id), label: label, in: area.insetBy(dx: margin, dy: margin),
-                   scale: screen.backingScaleFactor)
+        if previewedID == nil { previewFront = NSWorkspace.shared.frontmostApplication }
+        previewedID = id
+        quickLook.onKey = { [weak self] in self?.routeKey($0) ?? false }
+        quickLook.onMove = { [weak self] id in
+            guard let self, previewedID != nil, previewedID != id, let index = entries.firstIndex(where: { $0.id == id }) else { return }
+            previewedID = id
+            focus(index, scrollIntoView: true)
+        }
+        quickLook.sourceFrame = { [weak self] id in
+            guard let view = self?.cardView(for: id), let window = view.window else { return .zero }
+            return window.convertToScreen(view.convert(view.bounds, to: nil))
+        }
+        quickLook.transitionImage = { [weak self] in self?.thumbnail(for: $0) }
+        quickLook.show(entries.map(previewItem), at: id, level: level)
+        // Seven stays in the background, where the system's panel cannot take the keyboard; the shelf keeps it and passes
+        // Space, Esc and the arrows on.
+        if isPresented { makeKey() }
+    }
+
+    /// The entry's own file under the name its card shows: a copied file where it was, or its card's picture once it is gone.
+    private func previewItem(_ entry: ScreenshotShelfStore.Entry) -> ScreenshotShelfQuickLook.Item {
+        guard entry.fileLook != nil else {
+            let caption = ScreenshotShelfCard.caption(for: entry, pixels: store.pixelDimensions(for: entry.id))
+            return .init(id: entry.id, url: entry.file, title: [caption.age, caption.detail].compactMap { $0 }.joined(separator: " · "))
+        }
+        let url = store.existingFiles(for: entry.id).first ?? store.thumbnailURL(for: entry)
+        return .init(id: entry.id, url: url, title: ScreenshotShelfCard.fileName(for: entry))
     }
 
     private func closePreview() {
-        preview?.hide()
-        preview = nil
+        guard previewedID != nil else { return }
+        previewedID = nil
+        quickLook.close()
+        // The panel had the keyboard; the shelf takes it back.
+        if isPresented { makeKey() }
     }
 
     /// Follows the focus when the card shown was deleted.
     private func refreshPreview() {
-        guard let id = preview?.entryID, !entries.contains(where: { $0.id == id }) else { return }
+        guard let id = previewedID, !entries.contains(where: { $0.id == id }) else { return }
         if isPresented, let focusedID { showPreview(focusedID) } else { closePreview() }
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { previewedID != nil }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook.attach(to: panel) }
+
+    /// The panel closed by itself, with Esc, Space or its own button.
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        quickLook.detach(from: panel)
+        closePreview()
     }
 
     // MARK: Hover while scrolling

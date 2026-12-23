@@ -378,18 +378,6 @@ enum Design {
         static let arrivalDelay: Duration = .seconds(2)
 
         /// The large view of one entry.
-        enum Preview {
-            /// A file other than a picture or video shows its thumbnail this large when the system gives none.
-            static let fileSize = CGSize(width: 256, height: 256)
-            /// A copied document or folder shown by the system, reduced to fit.
-            static let documentSize = CGSize(width: 720, height: 900)
-            static let radius = Space.m
-            static let inset = Space.xs
-            /// Room left between the preview, the shelf and the screen's edges.
-            static let margin = Space.xl
-            static let minimumSide: CGFloat = 2
-        }
-
         /// The app icon at the end of a text card's caption.
         static let sourceIconSize: CGFloat = 14
         /// Copied files that are gone from where they were.
