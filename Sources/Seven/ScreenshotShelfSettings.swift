@@ -7,11 +7,14 @@ struct ScreenshotShelfSettings: View {
     @State private var confirming = false
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
-    @State private var pendingCount: Int?
-    @State private var pendingClipboardCount: Int?
-    @State private var pendingRecordingBytes: Int64?
     @State private var clipboardIsBlocked = false
-    @State private var pendingRetention: Int?
+    @State private var trim: Trim?
+
+    /// A limit or lifetime that would remove entries, waiting for the user to agree.
+    private struct Trim {
+        let title: String
+        let apply: () -> Void
+    }
 
     var body: some View {
         SettingsGroup() {
@@ -84,33 +87,11 @@ struct ScreenshotShelfSettings: View {
         } message: {
             Text(Self.clearSummary(store.entries))
         }
-        .alert(L10n.format("screenshotShelf.confirmClipboardLimit", Int64(pendingClipboardCount.map(store.entriesBeyond(clipboardLimit:)) ?? 0)),
-               isPresented: confirmingClipboardCount) {
-            Button(L10n.text("cancel"), role: .cancel) { pendingClipboardCount = nil }
+        .alert(trim?.title ?? "", isPresented: Binding(get: { trim != nil }, set: { if !$0 { trim = nil } })) {
+            Button(L10n.text("cancel"), role: .cancel) { trim = nil }
             Button(L10n.text("delete"), role: .destructive) {
-                if let pendingClipboardCount { preferences.clipboardCount = pendingClipboardCount }
-                pendingClipboardCount = nil
-            }
-        }
-        .alert(L10n.format("screenshotShelf.confirmRecordingLimit", Int64(pendingRecordingRemovals)), isPresented: confirmingRecordingBytes) {
-            Button(L10n.text("cancel"), role: .cancel) { pendingRecordingBytes = nil }
-            Button(L10n.text("delete"), role: .destructive) {
-                if let pendingRecordingBytes { preferences.recordingByteLimit = pendingRecordingBytes }
-                pendingRecordingBytes = nil
-            }
-        }
-        .alert(L10n.format("screenshotShelf.confirmRetention", Int64(pendingRetention.map(expired(after:)) ?? 0)), isPresented: confirmingRetention) {
-            Button(L10n.text("cancel"), role: .cancel) { pendingRetention = nil }
-            Button(L10n.text("delete"), role: .destructive) {
-                if let pendingRetention { preferences.retentionDays = pendingRetention }
-                pendingRetention = nil
-            }
-        }
-        .alert(L10n.format("screenshotShelf.confirmLimit", Int64(pendingRemovals)), isPresented: confirmingCount) {
-            Button(L10n.text("cancel"), role: .cancel) { pendingCount = nil }
-            Button(L10n.text("delete"), role: .destructive) {
-                if let pendingCount { preferences.retainedCount = pendingCount }
-                pendingCount = nil
+                trim?.apply()
+                trim = nil
             }
         }
     }
@@ -124,51 +105,41 @@ struct ScreenshotShelfSettings: View {
         Binding(get: { preferences.activePosition }, set: { preferences.setActivePosition($0) })
     }
 
-    /// Raising the limit applies at once; a limit that would remove screenshots asks first.
-    private var countSelection: Binding<Int> {
-        Binding(get: { preferences.retainedCount }, set: { count in
-            if store.entriesBeyond(countLimit: count) > 0 { pendingCount = count } else { preferences.retainedCount = count }
+    /// Raising a limit or lifetime applies at once; one that would remove entries asks first, saying how many.
+    private func trimming<Value>(_ value: @escaping () -> Value, removes: @escaping (Value) -> Int, ask key: String,
+                                 apply: @escaping (Value) -> Void) -> Binding<Value> {
+        Binding(get: value, set: { new in
+            let count = removes(new)
+            if count > 0 { trim = Trim(title: L10n.format(key, Int64(count)), apply: { apply(new) }) } else { apply(new) }
         })
+    }
+
+    private var countSelection: Binding<Int> {
+        trimming({ preferences.retainedCount }, removes: store.entriesBeyond(countLimit:), ask: "screenshotShelf.confirmLimit") {
+            preferences.retainedCount = $0
+        }
     }
 
     private var clipboardSelection: Binding<Int> {
-        Binding(get: { preferences.clipboardCount }, set: { count in
-            if store.entriesBeyond(clipboardLimit: count) > 0 { pendingClipboardCount = count } else { preferences.clipboardCount = count }
-        })
+        trimming({ preferences.clipboardCount }, removes: store.entriesBeyond(clipboardLimit:), ask: "screenshotShelf.confirmClipboardLimit") {
+            preferences.clipboardCount = $0
+        }
     }
 
-    private var confirmingClipboardCount: Binding<Bool> {
-        Binding(get: { pendingClipboardCount != nil }, set: { if !$0 { pendingClipboardCount = nil } })
-    }
-
-    /// A lifetime that would remove entries right away asks first.
     private var retentionSelection: Binding<Int> {
-        Binding(get: { preferences.retentionDays }, set: { days in
-            if expired(after: days) > 0 { pendingRetention = days } else { preferences.retentionDays = days }
-        })
+        trimming({ preferences.retentionDays }, removes: expired(after:), ask: "screenshotShelf.confirmRetention") {
+            preferences.retentionDays = $0
+        }
     }
 
     private func expired(after days: Int) -> Int {
         ScreenshotShelfPreferences.lifetime(days: days).map { store.entriesBeyond(lifetime: $0) } ?? 0
     }
 
-    private var confirmingRetention: Binding<Bool> {
-        Binding(get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } })
-    }
-
-    private var pendingRemovals: Int { pendingCount.map { store.entriesBeyond(countLimit: $0) } ?? 0 }
-
-    /// Raising the size applies at once; a size that would remove recordings asks first.
     private var recordingSelection: Binding<Int64> {
-        Binding(get: { preferences.recordingByteLimit }, set: { bytes in
-            if store.recordingsBeyond(byteLimit: bytes) > 0 { pendingRecordingBytes = bytes } else { preferences.recordingByteLimit = bytes }
-        })
-    }
-
-    private var pendingRecordingRemovals: Int { pendingRecordingBytes.map { store.recordingsBeyond(byteLimit: $0) } ?? 0 }
-
-    private var confirmingRecordingBytes: Binding<Bool> {
-        Binding(get: { pendingRecordingBytes != nil }, set: { if !$0 { pendingRecordingBytes = nil } })
+        trimming({ preferences.recordingByteLimit }, removes: store.recordingsBeyond(byteLimit:), ask: "screenshotShelf.confirmRecordingLimit") {
+            preferences.recordingByteLimit = $0
+        }
     }
 
     /// Sizes in binary units, so the 1, 2, 5 and 10 GB choices read as whole numbers.
@@ -193,10 +164,6 @@ struct ScreenshotShelfSettings: View {
         let summary = L10n.format("screenshotShelf.clearSummary", counts.formatted(.list(type: .and).locale(L10n.locale)))
         guard entries.contains(where: { filter.includes($0) && !filter.clears($0) }) else { return summary }
         return summary + "\n" + L10n.text("screenshotShelf.clearKeepsGroups")
-    }
-
-    private var confirmingCount: Binding<Bool> {
-        Binding(get: { pendingCount != nil }, set: { if !$0 { pendingCount = nil } })
     }
 
     private func refreshConflict() {
