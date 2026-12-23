@@ -642,8 +642,13 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         panel.animationsEnabled = false
         panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
         defer { panel.dismiss() }
-        XCTAssertEqual(panel.contextMenu(for: store.entries[1].id).items.map(\.title),
-                       ["copy", "screenshotShelf.group.move", "screenshotShelf.share"].map { L10n.text($0) })
+        panel.frontApplication = { nil }
+        let titles = panel.contextMenu(for: store.entries[1].id).items.filter { !$0.isSeparatorItem && $0.isEnabled }.map(\.title)
+        XCTAssertEqual(titles, ["copy", "translate", "screenshotShelf.pin", "screenshotShelf.group.move", "screenshotShelf.preview",
+                                "screenshotShelf.share", "delete"].map { L10n.text($0) }, "A text can be translated and pinned, but not opened or revealed.")
+        XCTAssertEqual(panel.contextMenu(for: store.entries[0].id).items.filter { !$0.isSeparatorItem && $0.isEnabled }.map(\.title),
+                       ["copy", "screenshotShelf.openLink", "screenshotShelf.group.move", "screenshotShelf.preview", "screenshotShelf.share",
+                        "delete"].map { L10n.text($0) })
         perform(L10n.text("screenshotShelf.openLink"), in: panel.contextMenu(for: store.entries[0].id))
         XCTAssertEqual(opened.map(\.absoluteString), ["https://example.com"])
     }

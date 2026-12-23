@@ -819,6 +819,11 @@
 "screenshotShelf.excludedApps.empty" = "Click ＋ to add an app to the exclusion list.";
 "screenshotShelf.link" = "Link";
 "screenshotShelf.openLink" = "Open Link";
+"screenshotShelf.paste" = "Paste";
+"screenshotShelf.pasteInto" = "Paste into %@";
+"screenshotShelf.open" = "Open";
+"screenshotShelf.openWith" = "Open with %@";
+"screenshotShelf.preview" = "Quick Look";
 "screenshotShelf.textCopyHint" = "Click to copy. ⌘-click to select several. Drag into another app.";
 "screenshotShelf.groups" = "Groups";
 "screenshotShelf.group.unnamed" = "Untitled Group";

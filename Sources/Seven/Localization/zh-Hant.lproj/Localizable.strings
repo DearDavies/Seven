@@ -819,6 +819,11 @@
 "screenshotShelf.excludedApps.empty" = "按一下左下角的 ＋ 加入不收錄的 App";
 "screenshotShelf.link" = "連結";
 "screenshotShelf.openLink" = "打開連結";
+"screenshotShelf.paste" = "貼上";
+"screenshotShelf.pasteInto" = "貼上到「%@」";
+"screenshotShelf.open" = "打開";
+"screenshotShelf.openWith" = "用「%@」打開";
+"screenshotShelf.preview" = "預覽";
 "screenshotShelf.textCopyHint" = "按一下複製，⌘ 按一下多選，拖曳到其他 App 中放入。";
 "screenshotShelf.groups" = "群組";
 "screenshotShelf.group.unnamed" = "未命名群組";

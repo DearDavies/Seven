@@ -819,6 +819,11 @@
 "screenshotShelf.excludedApps.empty" = "왼쪽 아래의 ＋를 클릭하여 수집하지 않을 앱을 추가하세요.";
 "screenshotShelf.link" = "링크";
 "screenshotShelf.openLink" = "링크 열기";
+"screenshotShelf.paste" = "붙여넣기";
+"screenshotShelf.pasteInto" = "%@에 붙여넣기";
+"screenshotShelf.open" = "열기";
+"screenshotShelf.openWith" = "%@(으)로 열기";
+"screenshotShelf.preview" = "훑어보기";
 "screenshotShelf.textCopyHint" = "클릭하여 복사하고 ⌘-클릭으로 여러 개를 선택하며 드래그하여 다른 앱에 넣습니다.";
 "screenshotShelf.groups" = "그룹";
 "screenshotShelf.group.unnamed" = "제목 없는 그룹";

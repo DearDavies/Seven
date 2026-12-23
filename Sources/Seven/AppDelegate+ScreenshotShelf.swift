@@ -46,6 +46,7 @@ extension AppDelegate {
                 editImage: { [weak self] image in self?.editScreenshotFromShelf(image) },
                 recognizeImage: { [weak self] image in self?.showScreenshotOCR(image) },
                 translateImage: { [weak self] image in self?.editScreenshotFromShelf(image, translate: true) },
+                translateText: { [weak self] text in self?.translateFromShelf(text) },
                 openSettings: { [weak self] in self?.showShelfSettings() },
                 didDismiss: { [weak self] in self?.screenshotShelfEdgeWatcher.suppressReopen() },
                 didFinishDismiss: { [weak self] in
@@ -60,6 +61,14 @@ extension AppDelegate {
             screenshotShelfPanel?.didMoveClotheslineTag = { [weak self] in self?.screenshotShelfPreferences.clotheslineTagPosition = $0 }
         }
         screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.activePosition, fromEdge: fromEdge)
+    }
+
+    /// Shows a text from the shelf in the translation panel, as text recognized from a screenshot is.
+    func translateFromShelf(_ text: String) {
+        inputReplacement.cancel()
+        model.prepareSelectedText(text)
+        presentPanel(near: NSEvent.mouseLocation)
+        model.translate()
     }
 
     /// `translate` opens the editor straight into image translation, as the capture shortcut does.

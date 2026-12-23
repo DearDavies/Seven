@@ -7,7 +7,8 @@ import QuartzCore
 final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDataSource, NSCollectionViewDelegate, NSDraggingSource,
     NSSearchFieldDelegate {
     enum Action: Int, CaseIterable {
-        case copy, pin, edit, recognize, delete, translate, reveal, share
+        // Menu items carry these as tags, so none is 0, the tag of separators and the details line.
+        case copy = 1, pin, edit, recognize, delete, translate, reveal, share, paste, open, move, preview
         var key: String {
             switch self {
             case .copy: "copy"
@@ -18,23 +19,19 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             case .translate: "imageTranslation.action"
             case .reveal: "screenshotShelf.reveal"
             case .share: "screenshotShelf.share"
+            case .paste: "screenshotShelf.paste"
+            case .open: "screenshotShelf.open"
+            case .move: "screenshotShelf.group.move"
+            case .preview: "screenshotShelf.preview"
             }
         }
 
-        /// Card menu items; edit, pin and delete live only on the card's hover buttons.
-        static let menuActions: [Action] = [.copy, .recognize, .translate, .share, .reveal]
-        /// A recording's or a file's menu leaves out the picture-only actions; text cannot be revealed either.
-        static let recordingMenuActions: [Action] = [.copy, .share, .reveal]
-
-        static func menu(for entry: ScreenshotShelfStore.Entry?) -> [Action] {
-            entry?.isRecording == true ? recordingMenuActions : entry?.isText == true ? [.copy, .share]
-                : entry?.fileLook != nil ? recordingMenuActions : menuActions
-        }
-
-        /// The clothesline has no hover buttons, so its menu holds the card's menu plus edit, pin and delete, in groups.
-        static func clotheslineMenu(for entry: ScreenshotShelfStore.Entry) -> [[Action]] {
-            let actions = menu(for: entry)
-            return actions == menuActions ? [[.copy, .edit, .pin], Array(actions.dropFirst()), [.delete]] : [actions, [.delete]]
+        /// One menu for both styles, in groups split by separators: using the entry, what Seven does with it, sorting it on
+        /// the shelf, handing it to the system, and deleting it. Groups with nothing for the entry are left out.
+        static func menu(for entry: ScreenshotShelfStore.Entry) -> [[Action]] {
+            let seven: [Action] = entry.isImage ? [.edit, .pin, .recognize, .translate] : entry.kind == .text ? [.translate, .pin] : []
+            return [[.paste, .copy] + (entry.kind == .text ? [] : [.open]), seven, [.move],
+                    [.preview, .share] + (entry.isText ? [] : [.reveal]), [.delete]].filter { !$0.isEmpty }
         }
     }
 
@@ -57,6 +54,15 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let recognizeImage: (NSImage) -> Void
     private let translateImage: (NSImage) -> Void
     private let revealFile: ([URL]) -> Void
+    private let translateText: (String) -> Void
+    private let openFiles: ([URL]) -> Void
+    /// The app a paste from the menu goes into, read when the menu opens.
+    var frontApplication: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }
+    /// Pastes what was just copied into `target`; the clipboard's change count says it is still the shelf's.
+    var deliverPaste: (_ target: ScreenshotDeliveryTarget, _ origin: CGRect, _ clipboardLease: Int) -> Void = { target, origin, lease in
+        ScreenshotShelfPanel.pasteDelivery.begin(target, at: origin, owner: nil).copied(clipboardLease: lease, editorWindow: nil)
+    }
+    private static let pasteDelivery = ScreenshotDeliveryCoordinator()
     private let openSettings: () -> Void
     private let openLink: (URL) -> Void
     private let didDismiss: () -> Void
@@ -163,7 +169,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          copyFiles: (([ScreenshotShelfStore.Entry]) -> Bool)? = nil,
          pinImage: @escaping (NSImage) -> Void, editImage: @escaping (NSImage) -> Void = { _ in },
          recognizeImage: @escaping (NSImage) -> Void = { _ in }, translateImage: @escaping (NSImage) -> Void = { _ in },
+         translateText: @escaping (String) -> Void = { _ in },
          revealFile: @escaping ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
+         openFiles: @escaping ([URL]) -> Void = { $0.forEach { NSWorkspace.shared.open($0) } },
          openLink: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          openSettings: @escaping () -> Void = {},
          didDismiss: @escaping () -> Void,
@@ -178,6 +186,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         self.recognizeImage = recognizeImage
         self.translateImage = translateImage
         self.revealFile = revealFile
+        self.translateText = translateText
+        self.openFiles = openFiles
         self.openLink = openLink
         self.openSettings = openSettings
         self.didDismiss = didDismiss
@@ -1160,19 +1170,17 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                                   action: #selector(confirmDeleteSelection), keyEquivalent: "")
             item.target = self
             menu.addItem(item)
-        } else if let id {
-            let entry = entries.first { $0.id == id }
-            guard let entry, clothesline != nil else {
-                addActions(Action.menu(for: entry), for: id, to: menu)
-                return menu
-            }
+        } else if let id, let entry = entries.first(where: { $0.id == id }) {
             let caption = ScreenshotShelfCard.caption(for: entry, pixels: store.pixelDimensions(for: id))
             let details = NSMenuItem(title: [caption.age, caption.detail].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: "")
             details.isEnabled = false
             menu.addItem(details)
-            for group in Action.clotheslineMenu(for: entry) {
+            let target = pasteTarget()
+            for group in Action.menu(for: entry) {
+                let shown = group.filter { $0 != .paste || target != nil }
+                guard !shown.isEmpty else { continue }
                 menu.addItem(.separator())
-                addActions(group, for: id, to: menu)
+                addActions(shown, for: entry, pasteTarget: target, to: menu)
             }
         } else {
             menu.addItem(clearItem())
@@ -1180,18 +1188,40 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         return menu
     }
 
-    private func addActions(_ actions: [Action], for id: UUID, to menu: NSMenu) {
+    private func addActions(_ actions: [Action], for entry: ScreenshotShelfStore.Entry, pasteTarget: ScreenshotDeliveryTarget?,
+                            to menu: NSMenu) {
         for action in actions {
-            if action == .share { menu.addItem(moveItem(for: [id])) }
-            let item = NSMenuItem(title: L10n.text(action.key), action: #selector(runMenuAction(_:)), keyEquivalent: "")
+            if action == .move { menu.addItem(moveItem(for: [entry.id])); continue }
+            if action == .open, entry.kind == .link {
+                menu.addItem(menuItem(L10n.text("screenshotShelf.openLink"), #selector(openLink(_:)), entry.id))
+                continue
+            }
+            let title = switch action {
+            case .paste: pasteTarget.map { L10n.format("screenshotShelf.pasteInto", $0.name) } ?? L10n.text(action.key)
+            case .open: openingApplication(for: entry).map { L10n.format("screenshotShelf.openWith", $0) } ?? L10n.text(action.key)
+            case .translate where !entry.isImage: L10n.text("translate")
+            default: L10n.text(action.key)
+            }
+            let item = NSMenuItem(title: title, action: #selector(runMenuAction(_:)), keyEquivalent: "")
             item.tag = action.rawValue
-            item.representedObject = id
+            item.representedObject = entry.id
             item.target = self
             menu.addItem(item)
-            if action == .copy, entries.first(where: { $0.id == id })?.kind == .link {
-                menu.addItem(menuItem(L10n.text("screenshotShelf.openLink"), #selector(openLink(_:)), id))
-            }
         }
+    }
+
+    /// The app in front, behind the shelf, that a paste goes into; nil when it is Seven or cannot take one.
+    private func pasteTarget() -> ScreenshotDeliveryTarget? {
+        frontApplication().flatMap {
+            ScreenshotDeliveryTarget(application: $0, ownPID: ProcessInfo.processInfo.processIdentifier, ownBundleID: Bundle.main.bundleIdentifier)
+        }
+    }
+
+    /// The name of the app that opens the entry's file by default.
+    private func openingApplication(for entry: ScreenshotShelfStore.Entry) -> String? {
+        let file = entry.fileLook != nil ? store.existingFiles(for: entry.id).first : entry.file
+        guard let file, let application = NSWorkspace.shared.urlForApplication(toOpen: file) else { return nil }
+        return (FileManager.default.displayName(atPath: application.path) as NSString).deletingPathExtension
     }
 
     @objc private func openLink(_ item: NSMenuItem) {
@@ -1228,6 +1258,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             return
         }
         if action == .share { share([id], from: id); return }
+        if action == .preview { showPreview(id); return }
+        if action == .paste { paste(id); return }
+        if action == .open { open(id); return }
         if action == .reveal {
             let files = entries.first(where: { $0.id == id })?.fileLook != nil ? store.existingFiles(for: id)
                 : store.revealableFile(for: id).map { [$0] } ?? []
@@ -1237,8 +1270,20 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             return
         }
         if let entry = entries.first(where: { $0.id == id }), !entry.isImage {
-            guard action == .copy, copyFiles([entry]) else { NSSound.beep(); return }
-            showCopyFeedback(for: [id])
+            switch action {
+            case .copy:
+                guard copyFiles([entry]) else { NSSound.beep(); return }
+                showCopyFeedback(for: [id])
+            case .translate where entry.kind == .text:
+                guard let text = store.text(for: id) else { NSSound.beep(); return }
+                dismiss()
+                translateText(text)
+            case .pin where entry.kind == .text:
+                guard let image = store.text(for: id).flatMap({ try? ScreenshotClipboardPin.textImage($0) }) else { NSSound.beep(); return }
+                if !keepsOpen { dismiss(animated: true) }
+                pinImage(image)
+            default: NSSound.beep()
+            }
             return
         }
         guard let image = store.image(for: id) else { NSSound.beep(); return }
@@ -1252,8 +1297,35 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         case .edit: dismiss(); editImage(image)
         case .recognize: dismiss(); recognizeImage(image)
         case .translate: dismiss(); translateImage(image)
-        case .delete, .reveal, .share: break
+        case .delete, .reveal, .share, .paste, .open, .move, .preview: break
         }
+    }
+
+    /// Copies the entry as a click would, then pastes it into the app in front, the way the capture toolbar delivers.
+    private func paste(_ id: UUID) {
+        guard let entry = entries.first(where: { $0.id == id }), let target = pasteTarget() else { NSSound.beep(); return }
+        let copied = entry.isImage ? store.image(for: id).map(copyImage) == true : copyFiles([entry])
+        guard copied else { NSSound.beep(); return }
+        let origin = cardView(for: id).flatMap { view in view.window.map { $0.convertToScreen(view.convert(view.bounds, to: nil)) } }
+        if !keepsOpen { dismiss(restoreFocus: false, animated: true) }
+        deliverPaste(target, origin ?? CGRect(origin: pointerLocation(), size: .zero), NSPasteboard.general.changeCount)
+    }
+
+    /// Opens a copied file where it is; a screenshot or recording opens as a copy, so editing it leaves the shelf's alone.
+    private func open(_ id: UUID) {
+        guard let entry = entries.first(where: { $0.id == id }) else { return }
+        let files: [URL]
+        if entry.fileLook != nil {
+            files = store.existingFiles(for: id)
+        } else if let export = try? store.makeDragExport(for: id) {
+            export.retainForReceiver()
+            files = export.files
+        } else {
+            files = []
+        }
+        guard !files.isEmpty else { NSSound.beep(); return }
+        if !keepsOpen { dismiss(restoreFocus: false, animated: true) }
+        openFiles(files)
     }
 
     /// The selection as files, in the order the cards were picked; otherwise the card in focus.

@@ -819,6 +819,11 @@
 "screenshotShelf.excludedApps.empty" = "Pulsa ＋ para excluir una app.";
 "screenshotShelf.link" = "Enlace";
 "screenshotShelf.openLink" = "Abrir enlace";
+"screenshotShelf.paste" = "Pegar";
+"screenshotShelf.pasteInto" = "Pegar en %@";
+"screenshotShelf.open" = "Abrir";
+"screenshotShelf.openWith" = "Abrir con %@";
+"screenshotShelf.preview" = "Vista rápida";
 "screenshotShelf.textCopyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varios y arrastra a otra app.";
 "screenshotShelf.groups" = "Grupos";
 "screenshotShelf.group.unnamed" = "Grupo sin nombre";

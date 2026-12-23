@@ -400,8 +400,9 @@ final class ScreenshotShelfTests: XCTestCase {
         let surface = try XCTUnwrap(panel.contentView.flatMap { screenshotDescendants(of: $0) }?
             .compactMap { $0 as? ScreenshotShelfSurface }.first)
         XCTAssertEqual(surface.countLabel.stringValue, L10n.format("screenshotShelf.entryCount", Int64(2)))
-        XCTAssertEqual(panel.contextMenu(for: clip.id).items.filter { $0.submenu == nil }.map(\.tag),
-                       ScreenshotShelfPanel.Action.recordingMenuActions.map(\.rawValue))
+        panel.frontApplication = { nil }
+        XCTAssertEqual(actionGroups(in: panel.contextMenu(for: clip.id)), [[.copy, .open], [.move], [.preview, .share, .reveal], [.delete]],
+                       "A recording has nothing for Seven to do with it, and with no app in front nothing to paste into.")
         XCTAssertEqual(ScreenshotShelfCard.mediaTag(for: clip.kind), "GIF")
         XCTAssertEqual(ScreenshotShelfCard.duration(for: clip.kind), "00:12")
 
@@ -1007,6 +1008,53 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertNil(reopened.existingSavedFile(for: savedEntry.id), "A moved or deleted save is not offered.")
     }
 
+    func testTheMenuPastesIntoTheAppInFrontOpensACopyAndHandsTextToSeven() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        XCTAssertTrue(store.add(ScreenshotShelfClip(text: "bonjour")))
+        let (text, picture) = (store.entries[0], store.entries[1])
+        var copied = 0, pinned = 0, translated: [String] = [], opened: [URL] = []
+        var pasted: [(name: String, lease: Int)] = []
+        let panel = ScreenshotShelfPanel(store: store, copyImage: { _ in copied += 1; return true },
+                                         copyFiles: { _ in copied += 1; return true }, pinImage: { _ in pinned += 1 },
+                                         translateText: { translated.append($0) }, openFiles: { opened += $0 }, didDismiss: {})
+        panel.animationsEnabled = false
+        panel.quickLook.presentsPanel = false
+        defer { panel.dismiss() }
+        let finder = try XCTUnwrap(NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" })
+        panel.frontApplication = { finder }
+        panel.deliverPaste = { target, _, lease in pasted.append((target.name, lease)) }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .top)
+
+        let menu = panel.contextMenu(for: picture.id)
+        let paste = try XCTUnwrap(menu.items.first { $0.tag == ScreenshotShelfPanel.Action.paste.rawValue })
+        XCTAssertEqual(paste.title, L10n.format("screenshotShelf.pasteInto", finder.localizedName ?? ""))
+        XCTAssertEqual(actionGroups(in: menu).first, [.paste, .copy, .open], "Pasting comes first.")
+        activate(.paste, from: menu)
+        XCTAssertEqual(copied, 1, "It copies first, as a click would.")
+        XCTAssertEqual(pasted.map(\.name), [finder.localizedName ?? ""])
+        XCTAssertEqual(pasted.first?.lease, NSPasteboard.general.changeCount)
+        XCTAssertFalse(panel.isPresented)
+
+        panel.show(on: screen, position: .top)
+        activate(.open, from: panel.contextMenu(for: picture.id))
+        let copy = try XCTUnwrap(opened.first)
+        XCTAssertNotEqual(copy, picture.file, "Editing what opens must leave the shelf's own file alone.")
+        XCTAssertEqual(try Data(contentsOf: copy), try Data(contentsOf: picture.file))
+
+        panel.show(on: screen, position: .top)
+        activate(.translate, from: panel.contextMenu(for: text.id))
+        XCTAssertEqual(translated, ["bonjour"])
+        panel.show(on: screen, position: .top)
+        activate(.pin, from: panel.contextMenu(for: text.id))
+        XCTAssertEqual(pinned, 1, "A text pins as a picture of itself.")
+        panel.show(on: screen, position: .top)
+        activate(.preview, from: panel.contextMenu(for: text.id))
+        XCTAssertEqual(panel.previewedID, text.id)
+    }
+
     func testCardMenuShowsTheSavedCopyInFinderOrElseTheArchivedImage() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         let saved = try directory().appending(path: "Saved Screenshot.png")
@@ -1024,7 +1072,9 @@ final class ScreenshotShelfTests: XCTestCase {
         defer { panel.dismiss() }
         let screen = try XCTUnwrap(NSScreen.main)
         panel.show(on: screen, position: .top)
-        XCTAssertEqual(panel.contextMenu(for: id).items.filter { $0.submenu == nil }.map(\.tag), ScreenshotShelfPanel.Action.menuActions.map(\.rawValue))
+        panel.frontApplication = { nil }
+        XCTAssertEqual(actionGroups(in: panel.contextMenu(for: id)),
+                       [[.copy, .open], [.edit, .pin, .recognize, .translate], [.move], [.preview, .share, .reveal], [.delete]])
         XCTAssertEqual(panel.contextMenu(for: id).items.first { $0.tag == ScreenshotShelfPanel.Action.recognize.rawValue }?.title, "OCR")
 
         activate(.reveal, from: panel.contextMenu(for: savedID))
@@ -1545,9 +1595,10 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(pictures.contains { $0 == nil })
         XCTAssertEqual(panel.contextMenu(for: ids[3]).items.filter { $0.action != nil && $0.submenu == nil }.map(\.title),
                        [L10n.format("screenshotShelf.shareSelected", 3), L10n.format("screenshotShelf.deleteSelected", 3)])
-        XCTAssertEqual(panel.contextMenu(for: ids[1]).items.filter { $0.submenu == nil }.map(\.tag),
-                       ScreenshotShelfPanel.Action.menuActions.map(\.rawValue),
-                       "The card menu leaves edit, pin and delete to the hover buttons.")
+        panel.frontApplication = { nil }
+        XCTAssertEqual(actionGroups(in: panel.contextMenu(for: ids[1])),
+                       [[.copy, .open], [.edit, .pin, .recognize, .translate], [.move], [.preview, .share, .reveal], [.delete]],
+                       "The cards offer the clothesline's menu too, hover buttons or not.")
 
         try XCTUnwrap(tile(for: 1, in: panel)).onToggleSelection()
         XCTAssertEqual(panel.selection, [ids[2], ids[0], ids[3], ids[1]], "The selection circle picks a card like a Command-click.")
@@ -1709,6 +1760,16 @@ final class ScreenshotShelfTests: XCTestCase {
             .compactMap { $0 as? NSCollectionView }.first)
         collection.layoutSubtreeIfNeeded()
         return (collection.item(at: IndexPath(item: item, section: 0)) as? ScreenshotShelfCard)?.tile
+    }
+
+    /// The menu's actions between its separators; the move submenu counts as `.move`.
+    private func actionGroups(in menu: NSMenu) -> [[ScreenshotShelfPanel.Action]] {
+        var groups: [[ScreenshotShelfPanel.Action]] = [[]]
+        for item in menu.items {
+            if item.isSeparatorItem { groups.append([]); continue }
+            if let action = item.submenu == nil ? ScreenshotShelfPanel.Action(rawValue: item.tag) : .move { groups[groups.count - 1].append(action) }
+        }
+        return groups.filter { !$0.isEmpty }
     }
 
     private func activate(_ action: ScreenshotShelfPanel.Action, from menu: NSMenu) {
