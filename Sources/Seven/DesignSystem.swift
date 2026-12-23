@@ -448,8 +448,6 @@ enum Design {
             static let ruleDash: [CGFloat] = [3, 2]
             static let fileNameFont = NSFont.systemFont(ofSize: 10.5)
             static let fileNameHeight: CGFloat = 22
-            /// A video file's name on its film.
-            static let filmInk = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.9)
             /// A gone file's card is drawn at this opacity, without colour.
             static let goneOpacity: CGFloat = 0.55
         }

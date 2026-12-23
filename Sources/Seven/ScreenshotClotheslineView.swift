@@ -24,6 +24,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     /// The entry's cached thumbnail, or nil when it has to be drawn again.
     var thumbnail: (ScreenshotShelfStore.Entry) -> NSImage? = { _ in nil }
     var restoreThumbnail: (ScreenshotShelfStore.Entry) async -> NSImage? = { _ in nil }
+    /// The pixel size of a video or GIF file's first frame, once drawn.
+    var coverSize: (ScreenshotShelfStore.Entry) -> CGSize? = { _ in nil }
     var pixelDimensions: (UUID) -> CGSize? = { _ in nil }
 
     private(set) var motion = ScreenshotClotheslineMotion()
@@ -119,7 +121,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         }
         if let hoveredID, !kept.contains(hoveredID) { setHovered(nil) }
         entries = newEntries
-        motion.hang(newEntries.map { ($0.id, ScreenshotClotheslineMotion.cardSize(for: $0)) },
+        motion.hang(newEntries.map { ($0.id, ScreenshotClotheslineMotion.cardSize(for: $0, cover: $0.isFilm ? coverSize($0) : nil)) },
                     arriving: !opening)
         if opening { motion.swingOnOpening() }
         let isEmpty = newEntries.isEmpty && showsEmptyMessage

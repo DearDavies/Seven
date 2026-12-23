@@ -564,6 +564,15 @@ final class ScreenshotShelfStore: ObservableObject {
         forgetRemovals()
     }
 
+    /// The pixel size of the entry's cached thumbnail, read from the file's header; nil until one is drawn.
+    func thumbnailSize(for entry: Entry) -> CGSize? {
+        guard let source = CGImageSourceCreateWithURL(thumbnailFile(entry.id) as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
     func thumbnailURL(for entry: Entry) -> URL {
         thumbnailFile(entry.id)
     }
@@ -574,6 +583,7 @@ final class ScreenshotShelfStore: ObservableObject {
         if entry.isText { return ScreenshotShelfPaper.image(for: entry, layout: paper) }
         let cached = NSImage(contentsOf: thumbnailFile(entry.id))
         guard paper == .hanging, entry.fileLook != nil, let cached else { return cached }
+        if entry.isFilm { return ScreenshotShelfPaper.filmCover(cached, isGone: filesAreGone(entry)) }
         return ScreenshotShelfPaper.fileCard(for: entry, icon: cached, isGone: filesAreGone(entry))
     }
 

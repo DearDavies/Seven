@@ -471,6 +471,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         drawer.addSubview(clothesline)
         contentView = drawer
         clothesline.thumbnail = { [store] in store.thumbnail(for: $0, paper: .hanging) }
+        clothesline.coverSize = { [store] in store.thumbnailSize(for: $0) }
         clothesline.restoreThumbnail = { [store] entry in
             guard await store.restoreThumbnail(for: entry) != nil else { return nil }
             return store.thumbnail(for: entry, paper: .hanging)

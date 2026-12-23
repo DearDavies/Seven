@@ -101,18 +101,13 @@ enum ScreenshotShelfPaper {
         return NSAttributedString(string: ScreenshotShelfCard.age(of: entry.date), attributes: attributes)
     }
 
-    /// Files on the line: a white card with their icon over their name; a video's is in film, with the name in white. A gone file's card is faded and without colour.
+    /// Files on the line: a white card with their icon over their name. A gone file's card is faded and without colour.
     static func fileCard(for entry: ScreenshotShelfStore.Entry, icon: NSImage, isGone: Bool) -> NSImage {
         let name = ScreenshotShelfCard.fileName(for: entry)
-        return NSImage(size: Token.hangingSize, flipped: true) { bounds in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.setAlpha(isGone ? Note.goneOpacity : 1)
-            context.beginTransparencyLayer(auxiliaryInfo: nil)
+        return faded(isGone, size: Token.hangingSize) { bounds in
             // The card's own white, so taking the colour out leaves it white rather than grey.
-            if !entry.isFilm {
-                Token.color.setFill()
-                bounds.fill()
-            }
+            Token.color.setFill()
+            bounds.fill()
             let room = CGRect(x: bounds.minX + Token.inset.width, y: bounds.minY + Token.inset.height,
                               width: bounds.width - 2 * Token.inset.width,
                               height: bounds.height - Token.inset.height - Note.fileNameHeight)
@@ -126,11 +121,26 @@ enum ScreenshotShelfPaper {
             let style = NSMutableParagraphStyle()
             style.alignment = .center
             style.lineBreakMode = .byTruncatingMiddle
-            let text = NSAttributedString(string: name, attributes: [.font: Note.fileNameFont, .foregroundColor: entry.isFilm ? Note.filmInk : Token.ink,
-                                                                           .paragraphStyle: style])
+            let text = NSAttributedString(string: name, attributes: [.font: Note.fileNameFont, .foregroundColor: Token.ink, .paragraphStyle: style])
             let line = ceil(text.size().height)
             text.draw(with: CGRect(x: room.minX, y: bounds.maxY - (Note.fileNameHeight + line) / 2, width: room.width, height: line),
                       options: [.usesLineFragmentOrigin])
+        }
+    }
+
+    /// A video or GIF file on the line shows its first frame alone, in film like a recording; faded and without colour once
+    /// the file is gone.
+    static func filmCover(_ cover: NSImage, isGone: Bool) -> NSImage {
+        guard isGone else { return cover }
+        return faded(true, size: cover.size) { cover.draw(in: $0) }
+    }
+
+    private static func faded(_ isGone: Bool, size: CGSize, draw: @escaping (CGRect) -> Void) -> NSImage {
+        NSImage(size: size, flipped: true) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.setAlpha(isGone ? Note.goneOpacity : 1)
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            draw(bounds)
             context.endTransparencyLayer()
             if isGone {
                 // Takes the colour out of what was drawn.

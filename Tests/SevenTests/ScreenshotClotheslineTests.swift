@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import Seven
 
@@ -81,6 +82,29 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(sliver, CGSize(width: Token.minimumPicture, height: Token.tallPictureHeight))
         XCTAssertEqual(ScreenshotClotheslineMotion.cardSize(for: CGSize(width: 1500, height: 60), isRecording: false),
                        CGSize(width: 150 + 2 * Token.glassInset, height: 6 + 2 * Token.glassInset), "The glass hugs a thin strip.")
+    }
+
+    func testACopiedGIFHangsInFilmShapedLikeItsFirstFrame() async throws {
+        let folder = try directory()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "tall.gif")
+        let image = try XCTUnwrap(picture(width: 120).cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let store = ScreenshotShelfStore(directory: try directory())
+        XCTAssertTrue(store.add(ScreenshotShelfClip(file: url)))
+        await store.waitForWrites()
+        let entry = try XCTUnwrap(store.entries.first)
+        XCTAssertTrue(entry.isFilm)
+        _ = await store.restoreThumbnail(for: entry)
+
+        let cover = try XCTUnwrap(store.thumbnailSize(for: entry))
+        XCTAssertEqual(cover.width / cover.height, 120.0 / 200.0, accuracy: 0.02)
+        let hanging = try XCTUnwrap(store.thumbnail(for: entry, paper: .hanging))
+        XCTAssertEqual(hanging.size.width / hanging.size.height, 120.0 / 200.0, accuracy: 0.02, "The frame alone, with no name below it.")
+        XCTAssertEqual(ScreenshotClotheslineMotion.cardSize(for: entry, cover: cover),
+                       ScreenshotClotheslineMotion.cardSize(for: cover, isRecording: true), "It hangs like a recording of that shape.")
     }
 
     func testAThinStripTakesThePointerALittleOutsideItsCard() async throws {

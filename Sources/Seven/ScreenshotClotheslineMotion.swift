@@ -459,10 +459,11 @@ struct ScreenshotClotheslineMotion {
                       height: max(minimum.height, (size.height * scale).rounded()))
     }
 
-    static func cardSize(for entry: ScreenshotShelfStore.Entry) -> CGSize {
+    /// `cover` is a video or GIF file's first frame, whose shape its film follows like a recording's; a wide frame stands
+    /// in until it is drawn.
+    static func cardSize(for entry: ScreenshotShelfStore.Entry, cover: CGSize? = nil) -> CGSize {
         let paper = Design.ScreenshotShelf.Paper.hangingSize
-        // A video or GIF file shows its cover and name in film, as large as a note.
-        if entry.fileLook != nil, entry.isFilm { return cardSize(for: paper, isRecording: true) }
+        if entry.fileLook != nil, entry.isFilm { return cardSize(for: cover ?? CGSize(width: 16, height: 9), isRecording: true) }
         guard entry.isText || entry.fileLook != nil else { return cardSize(for: entry.size, isRecording: entry.isFilm) }
         return CGSize(width: paper.width + 2 * Token.glassInset, height: paper.height + 2 * Token.glassInset)
     }
