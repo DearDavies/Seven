@@ -546,6 +546,31 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertTrue(panel.quickLook.items.isEmpty)
     }
 
+    func testTheLineAsksInAWindowOfTheAlertsOwnSize() async throws {
+        let store = try await makeStore(count: 2)
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        panel.contextMenu(for: nil).performActionForItem(at: 0)
+        XCTAssertNil(panel.attachedSheet, "A sheet on the line's window would dim everything it spans.")
+        let host = try XCTUnwrap(NSApp.windows.first { $0.attachedSheet != nil && $0 !== panel && $0.isVisible })
+        let sheet = try XCTUnwrap(host.attachedSheet)
+        XCTAssertLessThan(host.frame.width, panel.frame.width / 2)
+        XCTAssertTrue(panel.frame.contains(host.frame), "It stays on the line's screen, below the cards.")
+        panel.updatePointerDismissal(at: .now)
+        XCTAssertTrue(panel.isPresented, "The line stays while it asks.")
+        host.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        XCTAssertFalse(host.isVisible)
+        XCTAssertTrue(store.entries.isEmpty)
+
+        let again = try await makeStore(count: 1)
+        let other = makePanel(store: again)
+        other.contextMenu(for: nil).performActionForItem(at: 0)
+        let pending = try XCTUnwrap(NSApp.windows.first { $0.attachedSheet != nil && $0 !== other && $0.isVisible })
+        other.dismiss()
+        XCTAssertNil(pending.attachedSheet, "Closing the line ends its question.")
+        XCTAssertEqual(again.entries.count, 1)
+    }
+
     func testACardSweptIntoAGapSwingsAfterThePointer() async throws {
         let store = try await makeStore(count: 2)
         let panel = makePanel(store: store)
