@@ -377,7 +377,7 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(surface.countLabel.stringValue, L10n.format("screenshotShelf.entryCount", Int64(3)))
         store.setCountLimit(2)
         XCTAssertEqual(surface.countLabel.stringValue, L10n.format("screenshotShelf.entryCount", Int64(2)))
-        panel.show(.text)
+        panel.show(.group(try XCTUnwrap(store.addGroup(named: "Texts", rule: ScreenshotShelfRule(match: .all, conditions: [.kind(.text)]))).id))
         XCTAssertTrue(surface.countLabel.isHidden)
     }
 

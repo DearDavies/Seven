@@ -810,7 +810,8 @@
 "screenshotShelf.filter.all" = "All";
 "screenshotShelf.filter.text" = "Text";
 "screenshotShelf.filter.links" = "Links";
-"screenshotShelf.filter.media" = "Media";
+"screenshotShelf.filter.images" = "Images";
+"screenshotShelf.filter.videos" = "Videos";
 "screenshotShelf.filter.files" = "Files";
 "screenshotShelf.search" = "Search";
 "screenshotShelf.search.empty" = "No results for “%@”";
@@ -828,6 +829,7 @@
 "screenshotShelf.groups" = "Lists";
 "screenshotShelf.group.unnamed" = "Untitled List";
 "screenshotShelf.group.new" = "New List…";
+"screenshotShelf.group.restore" = "Restore Default Lists";
 "screenshotShelf.group.name" = "List name";
 "screenshotShelf.group.rename" = "Rename…";
 "screenshotShelf.group.delete" = "Delete List…";
@@ -856,11 +858,10 @@
 "screenshotShelf.smart.field.app" = "Source App";
 "screenshotShelf.smart.field.text" = "Contains Text";
 "screenshotShelf.smart.field.period" = "Added";
+"screenshotShelf.smart.field.extension" = "File Extension";
 "screenshotShelf.smart.kind.text" = "Text";
 "screenshotShelf.smart.kind.link" = "Link";
-"screenshotShelf.smart.kind.picture" = "Picture";
-"screenshotShelf.smart.kind.screenshot" = "Screenshot";
-"screenshotShelf.smart.kind.recording" = "Recording";
+"screenshotShelf.smart.kind.image" = "Image";
 "screenshotShelf.smart.kind.video" = "Video";
 "screenshotShelf.smart.kind.file" = "File";
 "screenshotShelf.smart.period.today" = "Today";
@@ -869,6 +870,7 @@
 "screenshotShelf.smart.period.thisMonth" = "This Month";
 "screenshotShelf.smart.period.thisYear" = "This Year";
 "screenshotShelf.smart.textPlaceholder" = "Text to find";
+"screenshotShelf.smart.extensionPlaceholder" = "e.g. pdf";
 "screenshotShelf.smart.create" = "Create";
 "screenshotShelf.smart.done" = "Done";
 "screenshotShelf.smart.nameTaken" = "A list with this name already exists";

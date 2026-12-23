@@ -810,7 +810,8 @@
 "screenshotShelf.filter.all" = "전체";
 "screenshotShelf.filter.text" = "텍스트";
 "screenshotShelf.filter.links" = "링크";
-"screenshotShelf.filter.media" = "미디어";
+"screenshotShelf.filter.images" = "이미지";
+"screenshotShelf.filter.videos" = "비디오";
 "screenshotShelf.filter.files" = "파일";
 "screenshotShelf.search" = "검색";
 "screenshotShelf.search.empty" = "“%@”에 대한 결과가 없습니다";
@@ -828,6 +829,7 @@
 "screenshotShelf.groups" = "목록";
 "screenshotShelf.group.unnamed" = "제목 없는 목록";
 "screenshotShelf.group.new" = "새 목록…";
+"screenshotShelf.group.restore" = "기본 목록 복원";
 "screenshotShelf.group.name" = "목록 이름";
 "screenshotShelf.group.rename" = "이름 변경…";
 "screenshotShelf.group.delete" = "목록 삭제…";
@@ -856,11 +858,10 @@
 "screenshotShelf.smart.field.app" = "출처 앱";
 "screenshotShelf.smart.field.text" = "포함된 텍스트";
 "screenshotShelf.smart.field.period" = "추가된 날짜";
+"screenshotShelf.smart.field.extension" = "파일 확장자";
 "screenshotShelf.smart.kind.text" = "텍스트";
 "screenshotShelf.smart.kind.link" = "링크";
-"screenshotShelf.smart.kind.picture" = "이미지";
-"screenshotShelf.smart.kind.screenshot" = "스크린샷";
-"screenshotShelf.smart.kind.recording" = "화면 녹화";
+"screenshotShelf.smart.kind.image" = "이미지";
 "screenshotShelf.smart.kind.video" = "비디오";
 "screenshotShelf.smart.kind.file" = "파일";
 "screenshotShelf.smart.period.today" = "오늘";
@@ -869,6 +870,7 @@
 "screenshotShelf.smart.period.thisMonth" = "이번 달";
 "screenshotShelf.smart.period.thisYear" = "올해";
 "screenshotShelf.smart.textPlaceholder" = "찾을 텍스트";
+"screenshotShelf.smart.extensionPlaceholder" = "예: pdf";
 "screenshotShelf.smart.create" = "생성";
 "screenshotShelf.smart.done" = "완료";
 "screenshotShelf.smart.nameTaken" = "같은 이름의 목록이 이미 있습니다";

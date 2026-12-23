@@ -810,7 +810,8 @@
 "screenshotShelf.filter.all" = "すべて";
 "screenshotShelf.filter.text" = "テキスト";
 "screenshotShelf.filter.links" = "リンク";
-"screenshotShelf.filter.media" = "メディア";
+"screenshotShelf.filter.images" = "画像";
+"screenshotShelf.filter.videos" = "ビデオ";
 "screenshotShelf.filter.files" = "ファイル";
 "screenshotShelf.search" = "検索";
 "screenshotShelf.search.empty" = "「%@」は見つかりません";
@@ -828,6 +829,7 @@
 "screenshotShelf.groups" = "リスト";
 "screenshotShelf.group.unnamed" = "名称未設定リスト";
 "screenshotShelf.group.new" = "新規リスト…";
+"screenshotShelf.group.restore" = "デフォルトのリストを復元";
 "screenshotShelf.group.name" = "リスト名";
 "screenshotShelf.group.rename" = "名称変更…";
 "screenshotShelf.group.delete" = "リストを削除…";
@@ -856,11 +858,10 @@
 "screenshotShelf.smart.field.app" = "コピー元のアプリ";
 "screenshotShelf.smart.field.text" = "含むテキスト";
 "screenshotShelf.smart.field.period" = "追加日";
+"screenshotShelf.smart.field.extension" = "ファイル拡張子";
 "screenshotShelf.smart.kind.text" = "テキスト";
 "screenshotShelf.smart.kind.link" = "リンク";
-"screenshotShelf.smart.kind.picture" = "画像";
-"screenshotShelf.smart.kind.screenshot" = "スクリーンショット";
-"screenshotShelf.smart.kind.recording" = "画面収録";
+"screenshotShelf.smart.kind.image" = "画像";
 "screenshotShelf.smart.kind.video" = "ビデオ";
 "screenshotShelf.smart.kind.file" = "ファイル";
 "screenshotShelf.smart.period.today" = "今日";
@@ -869,6 +870,7 @@
 "screenshotShelf.smart.period.thisMonth" = "今月";
 "screenshotShelf.smart.period.thisYear" = "今年";
 "screenshotShelf.smart.textPlaceholder" = "検索するテキスト";
+"screenshotShelf.smart.extensionPlaceholder" = "例：pdf";
 "screenshotShelf.smart.create" = "作成";
 "screenshotShelf.smart.done" = "完了";
 "screenshotShelf.smart.nameTaken" = "同じ名前のリストがあります";

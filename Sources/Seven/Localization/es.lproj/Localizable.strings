@@ -810,7 +810,8 @@
 "screenshotShelf.filter.all" = "Todo";
 "screenshotShelf.filter.text" = "Texto";
 "screenshotShelf.filter.links" = "Enlaces";
-"screenshotShelf.filter.media" = "Multimedia";
+"screenshotShelf.filter.images" = "Imágenes";
+"screenshotShelf.filter.videos" = "Vídeos";
 "screenshotShelf.filter.files" = "Archivos";
 "screenshotShelf.search" = "Buscar";
 "screenshotShelf.search.empty" = "No hay resultados para «%@»";
@@ -828,6 +829,7 @@
 "screenshotShelf.groups" = "Listas";
 "screenshotShelf.group.unnamed" = "Lista sin nombre";
 "screenshotShelf.group.new" = "Nueva lista…";
+"screenshotShelf.group.restore" = "Restaurar listas predeterminadas";
 "screenshotShelf.group.name" = "Nombre de la lista";
 "screenshotShelf.group.rename" = "Renombrar…";
 "screenshotShelf.group.delete" = "Eliminar lista…";
@@ -856,11 +858,10 @@
 "screenshotShelf.smart.field.app" = "App de origen";
 "screenshotShelf.smart.field.text" = "Contiene el texto";
 "screenshotShelf.smart.field.period" = "Añadido";
+"screenshotShelf.smart.field.extension" = "Extensión de archivo";
 "screenshotShelf.smart.kind.text" = "Texto";
 "screenshotShelf.smart.kind.link" = "Enlace";
-"screenshotShelf.smart.kind.picture" = "Imagen";
-"screenshotShelf.smart.kind.screenshot" = "Captura";
-"screenshotShelf.smart.kind.recording" = "Grabación";
+"screenshotShelf.smart.kind.image" = "Imagen";
 "screenshotShelf.smart.kind.video" = "Vídeo";
 "screenshotShelf.smart.kind.file" = "Archivo";
 "screenshotShelf.smart.period.today" = "Hoy";
@@ -869,6 +870,7 @@
 "screenshotShelf.smart.period.thisMonth" = "Este mes";
 "screenshotShelf.smart.period.thisYear" = "Este año";
 "screenshotShelf.smart.textPlaceholder" = "Texto que buscar";
+"screenshotShelf.smart.extensionPlaceholder" = "p. ej., pdf";
 "screenshotShelf.smart.create" = "Crear";
 "screenshotShelf.smart.done" = "Listo";
 "screenshotShelf.smart.nameTaken" = "Ya hay una lista con ese nombre";

@@ -57,6 +57,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let translateText: (String) -> Void
     private let openFiles: ([URL]) -> Void
     private let openSettings: () -> Void
+    private let editSmartList: (UUID?) -> Void
     private let openLink: (URL) -> Void
     private let didDismiss: () -> Void
     private let didFinishDismiss: () -> Void
@@ -170,6 +171,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          openFiles: @escaping ([URL]) -> Void = { $0.forEach { NSWorkspace.shared.open($0) } },
          openLink: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          openSettings: @escaping () -> Void = {},
+         editSmartList: @escaping (UUID?) -> Void = { _ in },
          didDismiss: @escaping () -> Void,
          didFinishDismiss: @escaping () -> Void = {}) {
         self.store = store
@@ -187,6 +189,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         self.openFiles = openFiles
         self.openLink = openLink
         self.openSettings = openSettings
+        self.editSmartList = editSmartList
         self.didDismiss = didDismiss
         self.didFinishDismiss = didFinishDismiss
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -1032,6 +1035,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func addNewListItems(to menu: NSMenu) {
         menu.addItem(menuItem(L10n.text("screenshotShelf.group.new"), #selector(newGroup(_:)), [UUID]()))
         menu.addItem(menuItem(L10n.text("screenshotShelf.smart.new"), #selector(newSmartGroup(_:)), [UUID]()))
+        guard !store.missingPresets.isEmpty else { return }
+        menu.addItem(.separator())
+        menu.addItem(menuItem(L10n.text("screenshotShelf.group.restore"), #selector(restorePresets(_:)), [UUID]()))
+    }
+
+    @objc private func restorePresets(_ item: NSMenuItem) {
+        if !store.restorePresets() { NSSound.beep() }
     }
 
     func groupMenu(for id: UUID) -> NSMenu {
@@ -1089,29 +1099,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if let id = item.representedObject as? UUID { beginSmartEditing(id) }
     }
 
-    /// Opens the rule of a smart list, or of a new one when `id` is nil, in a sheet on the shelf, which stays open meanwhile.
+    /// Opens the rule of a smart list, or of a new one when `id` is nil, in a window of its own; the shelf closes meanwhile.
     func beginSmartEditing(_ id: UUID?) {
-        guard isPresented, naming == nil, attachedSheet == nil, !showingConfirmation else { return }
-        let group = id.flatMap { id in groups.first { $0.id == id && $0.isSmart } }
-        guard id == nil || group != nil else { return }
-        let builtIn = Set(ScreenshotShelfFilter.builtIn.map { $0.title(in: []) })
-        let taken = Set(groups.filter { $0.id != id }.map(\.name)).union(builtIn)
-        let editor = ScreenshotShelfSmartListEditor(name: group?.name ?? "", rule: group?.rule, isNew: group == nil,
-                                                    apps: ScreenshotShelfSmartListEditor.apps(in: store.entries), taken: taken)
-        editor.onFinish = { [weak self, weak editor] result in
-            guard let self, let editor else { return }
-            endSheet(editor)
-            guard let result else { return }
-            if let id {
-                if !store.updateSmartGroup(id, name: result.name, rule: result.rule) { NSSound.beep() }
-            } else if let made = store.addGroup(named: result.name, rule: result.rule) {
-                show(.group(made.id))
-            } else {
-                NSSound.beep()
-            }
-        }
-        leftAt = nil
-        beginSheet(editor) { _ in }
+        guard isPresented, naming == nil, !showingConfirmation else { return }
+        guard id == nil || groups.contains(where: { $0.id == id && $0.isSmart }) else { return }
+        editSmartList(id)
     }
 
     @objc private func renameGroup(_ item: NSMenuItem) {
@@ -1179,17 +1171,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             guard let clip = clips.last, clips.map({ self.store.add($0) }).contains(true) else { NSSound.beep(); return }
             // It would seem lost in a view that does not show it, a search included.
             if !query.isEmpty { endSearch() }
-            let shown: ScreenshotShelfFilter = switch clip.content {
-            case .text: .text
-            case .link: .links
-            case .image: .media
-            case .file(_, let look): look.isMedia ? .media : .files
-            }
-            switch filter {
-            case .all: break
-            case .text, .links, .media, .files: if filter != shown { show(.all) }
-            case .group: if !entries.contains(where: { $0.digest == clip.digest }) { show(.all) }
-            }
+            if filter != .all, !entries.contains(where: { $0.digest == clip.digest }) { show(.all) }
         }
     }
 

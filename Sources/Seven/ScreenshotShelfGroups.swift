@@ -36,18 +36,16 @@ struct ScreenshotShelfGroup: Codable, Identifiable, Equatable, Sendable {
 struct ScreenshotShelfRule: Codable, Equatable, Sendable {
     enum Match: String, Codable, CaseIterable, Sendable { case all, any }
 
-    /// What an entry is, finer than the shelf's own views: what Seven captured apart from what was copied.
+    /// What an entry is, whoever made it: a screenshot is an image and a recording a video, as copied ones are.
     enum Kind: String, Codable, CaseIterable, Sendable {
-        case text, link, picture, screenshot, recording, video, file
+        case text, link, image, video, file
 
         init(_ kind: ScreenshotShelfStore.Kind) {
             switch kind {
             case .text: self = .text
             case .link: self = .link
-            case .picture, .file(.image): self = .picture
-            case .screenshot: self = .screenshot
-            case .recording: self = .recording
-            case .file(.video): self = .video
+            case .picture, .screenshot, .file(.image): self = .image
+            case .recording, .file(.video): self = .video
             case .file(.document), .file(.folder): self = .file
             }
         }
@@ -75,18 +73,32 @@ struct ScreenshotShelfRule: Codable, Equatable, Sendable {
         /// Found the way a search finds it.
         case text(String)
         case period(Period)
+        /// One or more extensions, any of which a file on the entry has.
+        case fileExtension(String)
 
-        /// Whether the user can save it: a text to look for has a word in it.
+        /// Whether the user can save it: a text to look for, or an extension, has a word in it.
         var isComplete: Bool {
-            if case .text(let text) = self { ScreenshotShelfSearch.terms(text) != nil } else { true }
+            switch self {
+            case .text(let text): ScreenshotShelfSearch.terms(text) != nil
+            case .fileExtension(let text): !Self.extensions(text).isEmpty
+            case .kind, .app, .period: true
+            }
+        }
+
+        /// "pdf", ".PDF" and "pdf, docx" all name extensions without the dot, in lowercase.
+        static func extensions(_ text: String) -> Set<String> {
+            let words = text.split { $0.isWhitespace || $0 == "," || $0 == "，" }
+            return Set(words.map { $0.drop { $0 == "." }.lowercased() }.filter { !$0.isEmpty })
         }
 
         func matches(_ entry: ScreenshotShelfStore.Entry, now: Date, calendar: Calendar) -> Bool {
             switch self {
             case .kind(let kind): Kind(entry.kind) == kind
-            case .app(let bundle, let name): entry.sourceBundle.map { $0 == bundle } ?? (entry.source == name)
+            case .app(let bundle, let name): entry.appBundle.map { $0 == bundle } ?? (entry.appName == name)
             case .text(let text): ScreenshotShelfSearch.terms(text).map { ScreenshotShelfSearch.matches(entry, terms: $0) } ?? false
             case .period(let period): period.contains(entry.date, now: now, calendar: calendar)
+            case .fileExtension(let text):
+                entry.files.contains { Self.extensions(text).contains($0.pathExtension.lowercased()) }
             }
         }
     }
@@ -107,14 +119,73 @@ struct ScreenshotShelfRule: Codable, Equatable, Sendable {
     }
 }
 
-/// What the shelf shows: everything, one kind of content, or a list.
+extension ScreenshotShelfStore.Entry {
+    /// Screenshots and recordings were made by Seven, so they come from it as anything copied comes from its app.
+    var appBundle: String? { sourceBundle ?? (isCapture ? ScreenshotShelfRule.seven.bundle : nil) }
+    var appName: String? { source ?? (isCapture ? ScreenshotShelfRule.seven.name : nil) }
+
+    private var isCapture: Bool {
+        switch kind {
+        case .screenshot, .recording: true
+        default: false
+        }
+    }
+}
+
+extension ScreenshotShelfRule {
+    static let seven = (bundle: Bundle.main.bundleIdentifier ?? "com.crissun.seven", name: "Seven")
+}
+
+/// The lists a shelf starts with, one per kind of content. They are smart lists like any other, which the user may change
+/// or delete and later bring back; each keeps its identifier, so a list brought back is known for the one it was.
+struct ScreenshotShelfPreset: Sendable {
+    let id: UUID
+    let nameKey: String
+    let kind: ScreenshotShelfRule.Kind
+
+    var rule: ScreenshotShelfRule { ScreenshotShelfRule(match: .all, conditions: [.kind(kind)]) }
+
+    static let all: [ScreenshotShelfPreset] = [
+        .init(id: UUID(uuid: (0x5E, 0x7E, 0x45, 0x00, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1)), nameKey: "screenshotShelf.filter.text", kind: .text),
+        .init(id: UUID(uuid: (0x5E, 0x7E, 0x45, 0x00, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 2)), nameKey: "screenshotShelf.filter.links", kind: .link),
+        .init(id: UUID(uuid: (0x5E, 0x7E, 0x45, 0x00, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 3)), nameKey: "screenshotShelf.filter.images", kind: .image),
+        .init(id: UUID(uuid: (0x5E, 0x7E, 0x45, 0x00, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 4)), nameKey: "screenshotShelf.filter.videos", kind: .video),
+        .init(id: UUID(uuid: (0x5E, 0x7E, 0x45, 0x00, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 5)), nameKey: "screenshotShelf.filter.files", kind: .file),
+    ]
+
+    /// `groups` with the presets missing from it put back, each after the presets before it that are still there, under a
+    /// free name. A user's list with the preset's name keeps it.
+    @MainActor
+    static func restoring(_ missing: [ScreenshotShelfPreset], in groups: [ScreenshotShelfGroup]) -> [ScreenshotShelfGroup] {
+        var groups = groups
+        var cursor = 0
+        for preset in all {
+            if let index = groups.firstIndex(where: { $0.id == preset.id }) {
+                cursor = index + 1
+            } else if missing.contains(where: { $0.id == preset.id }) {
+                let base = L10n.text(preset.nameKey)
+                var name = base
+                var number = 2
+                while groups.contains(where: { $0.name == name }) || name == L10n.text("screenshotShelf.filter.all") {
+                    name = "\(base) \(number)"
+                    number += 1
+                }
+                groups.insert(ScreenshotShelfGroup(id: preset.id, name: name, rule: preset.rule), at: cursor)
+                cursor += 1
+            }
+        }
+        return groups
+    }
+}
+
+/// What the shelf shows: everything, or a list.
 enum ScreenshotShelfFilter: Hashable, Sendable {
-    case all, text, links, media, files
+    case all
     case group(UUID)
 
     var isGroup: Bool { if case .group = self { true } else { false } }
 
-    static let builtIn: [ScreenshotShelfFilter] = [.all, .text, .links, .media, .files]
+    static let builtIn: [ScreenshotShelfFilter] = [.all]
 
     /// The smart list this is, if it is one.
     func smartRule(in groups: [ScreenshotShelfGroup]) -> ScreenshotShelfRule? {
@@ -125,10 +196,6 @@ enum ScreenshotShelfFilter: Hashable, Sendable {
     func includes(_ entry: ScreenshotShelfStore.Entry, in groups: [ScreenshotShelfGroup], now: Date = Date()) -> Bool {
         switch self {
         case .all: true
-        case .text: entry.kind == .text
-        case .links: entry.kind == .link
-        case .media: entry.isMedia
-        case .files: entry.isFile
         case .group(let id): smartRule(in: groups).map { $0.matches(entry, now: now) } ?? (entry.group == id)
         }
     }
@@ -143,10 +210,6 @@ enum ScreenshotShelfFilter: Hashable, Sendable {
     func title(in groups: [ScreenshotShelfGroup]) -> String {
         switch self {
         case .all: L10n.text("screenshotShelf.filter.all")
-        case .text: L10n.text("screenshotShelf.filter.text")
-        case .links: L10n.text("screenshotShelf.filter.links")
-        case .media: L10n.text("screenshotShelf.filter.media")
-        case .files: L10n.text("screenshotShelf.filter.files")
         case .group(let id): groups.first { $0.id == id }?.name ?? ""
         }
     }

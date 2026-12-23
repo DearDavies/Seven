@@ -810,7 +810,8 @@
 "screenshotShelf.filter.all" = "全部";
 "screenshotShelf.filter.text" = "文字";
 "screenshotShelf.filter.links" = "連結";
-"screenshotShelf.filter.media" = "媒體";
+"screenshotShelf.filter.images" = "影像";
+"screenshotShelf.filter.videos" = "影片";
 "screenshotShelf.filter.files" = "檔案";
 "screenshotShelf.search" = "搜尋";
 "screenshotShelf.search.empty" = "找不到「%@」";
@@ -828,6 +829,7 @@
 "screenshotShelf.groups" = "列表";
 "screenshotShelf.group.unnamed" = "未命名列表";
 "screenshotShelf.group.new" = "新增列表…";
+"screenshotShelf.group.restore" = "回復預設列表";
 "screenshotShelf.group.name" = "列表名稱";
 "screenshotShelf.group.rename" = "重新命名…";
 "screenshotShelf.group.delete" = "刪除列表…";
@@ -856,11 +858,10 @@
 "screenshotShelf.smart.field.app" = "來源 App";
 "screenshotShelf.smart.field.text" = "包含文字";
 "screenshotShelf.smart.field.period" = "收錄時間";
+"screenshotShelf.smart.field.extension" = "副檔名";
 "screenshotShelf.smart.kind.text" = "文字";
 "screenshotShelf.smart.kind.link" = "連結";
-"screenshotShelf.smart.kind.picture" = "圖片";
-"screenshotShelf.smart.kind.screenshot" = "截圖";
-"screenshotShelf.smart.kind.recording" = "錄影";
+"screenshotShelf.smart.kind.image" = "影像";
 "screenshotShelf.smart.kind.video" = "影片";
 "screenshotShelf.smart.kind.file" = "檔案";
 "screenshotShelf.smart.period.today" = "今天";
@@ -869,6 +870,7 @@
 "screenshotShelf.smart.period.thisMonth" = "本月";
 "screenshotShelf.smart.period.thisYear" = "今年";
 "screenshotShelf.smart.textPlaceholder" = "要尋找的文字";
+"screenshotShelf.smart.extensionPlaceholder" = "例如 pdf";
 "screenshotShelf.smart.create" = "建立";
 "screenshotShelf.smart.done" = "完成";
 "screenshotShelf.smart.nameTaken" = "已有同名列表";
