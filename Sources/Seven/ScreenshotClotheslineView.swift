@@ -137,9 +137,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     /// A copied picture's or video's card hangs in a wide stand-in until its cover is drawn, then takes the cover's shape.
     private func fitCover(of entry: ScreenshotShelfStore.Entry, peg: ScreenshotClotheslinePeg) {
-        // Not while the card is held or dragged out, which would lose its view under the pointer; the next showing fits it.
-        guard entry.fileLook?.isMedia == true, pegs[entry.id] === peg, slide == nil, motion.carried == nil,
-              unclippingID != entry.id, motion.pull?.id != entry.id, !heldIDs.contains(entry.id), !peg.isPressed,
+        // Not while a card is in hand, which would lose its view under the pointer; the next showing fits it.
+        guard entry.fileLook?.isMedia == true, pegs[entry.id] === peg, !isHandlingCard,
               let model = motion.pegs.first(where: { $0.id == entry.id }), cardSize(for: entry) != model.size else { return }
         // A card's size is fixed when it is made, so the next placing makes it again at the new size.
         pegs.removeValue(forKey: entry.id)?.removeFromSuperview()
@@ -471,6 +470,13 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         CACurrentMediaTime() - lastScroll < Token.scrollHold || isTagPressed || pegs.values.contains { $0.isPressed }
     }
 
+    /// A card is in the user's hand: pressed, slid along the line, tugged, or dragged out of the shelf. Whatever must not
+    /// move a card's view from under the pointer asks this, so a new way of handling cards is added here once. Taking a
+    /// card off its peg happens within one call and needs no entry.
+    private var isHandlingCard: Bool {
+        !heldIDs.isEmpty || slide != nil || motion.carried != nil || motion.pull != nil || pegs.values.contains(where: \.isPressed)
+    }
+
     /// The tag follows the pointer sideways even when the pointer strays from the line.
     var isTagPressed: Bool { tagView.isPressed }
 
@@ -485,7 +491,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     /// Follows the pointer; nil means it left the shelf.
     func trackPointer(_ point: CGPoint?) {
-        guard heldIDs.isEmpty, !motion.isScrolling, !isTagPressed, !pegs.values.contains(where: \.isPressed) else { return }
+        guard !isHandlingCard, !motion.isScrolling, !isTagPressed else { return }
         let swept = hoveredID
         if let point {
             if let lastPointerX, point.x != lastPointerX { pointerDirection = point.x - lastPointerX }
