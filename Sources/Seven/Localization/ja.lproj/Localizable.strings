@@ -781,6 +781,9 @@
 "screenshotShelf.style" = "スタイル";
 "screenshotShelf.style.cards" = "標準カード";
 "screenshotShelf.style.clothesline" = "物干しロープ";
+"screenshotShelf.bar" = "操作バー";
+"screenshotShelf.bar.full" = "フル";
+"screenshotShelf.bar.compact" = "シンプル";
 "screenshotShelf.position" = "呼び出し方法";
 "screenshotShelf.position.top" = "上端";
 "screenshotShelf.position.left" = "左端";

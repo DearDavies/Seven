@@ -466,6 +466,45 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
     }
 
+    func testTheCompactBarShowsEverythingWithoutSearchOrGroups() throws {
+        let store = try store()
+        store.add(Clip(text: "a"))
+        store.add(Clip(text: "b"))
+        let group = try XCTUnwrap(store.addGroup(named: "Kept"))
+        XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
+        let panel = try panel(store, bar: .compact)
+        defer { panel.dismiss() }
+        XCTAssertEqual(Set(ids(panel)), Set(store.entries.map(\.id)), "Everything shows, what is in a group too.")
+        try press(0, on: panel, characters: "a")
+        try press(3, on: panel, characters: "f", modifiers: .command)
+        panel.beginSearch()
+        XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
+        XCTAssertEqual(panel.query, "")
+        XCTAssertTrue(try surface(panel).tray.isHidden)
+        for id in [store.entries[0].id, store.entries[1].id] {
+            XCTAssertFalse(panel.contextMenu(for: id).items.contains { $0.submenu != nil }, "Nothing to move into.")
+        }
+        XCTAssertEqual(store.entries.first { $0.id == store.entries[0].id }?.group, group.id, "Groups stay as they were.")
+    }
+
+    func testTheCompactBarDropsAColumnsTopLine() throws {
+        let store = try store()
+        store.add(Clip(text: "a"))
+        let full = try panel(store, position: .left), compact = try panel(store, bar: .compact, position: .left)
+        defer { full.dismiss(); compact.dismiss() }
+        XCTAssertLessThan(compact.frame.height, full.frame.height)
+        XCTAssertEqual(full.frame.width, compact.frame.width)
+    }
+
+    func testTheBarChoiceIsKept() throws {
+        let defaults = try defaults()
+        let store = try store()
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        XCTAssertEqual(preferences.bar, .full)
+        preferences.bar = .compact
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).bar, .compact)
+    }
+
     // MARK: Panel
 
     func testTheClotheslineAlwaysShowsEverything() async throws {
@@ -726,12 +765,12 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertTrue(condition(), line: line)
     }
 
-    private func panel(_ store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards,
+    private func panel(_ store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, bar: ScreenshotShelfBar = .full,
                        position: ScreenshotShelfPosition = .top) throws -> ScreenshotShelfPanel {
         _ = NSApplication.shared
         // Copies land on a clipboard of the test's own.
         let board = pasteboard()
-        let panel = ScreenshotShelfPanel(store: store, style: style,
+        let panel = ScreenshotShelfPanel(store: store, style: style, bar: bar,
                                          copyFiles: { ScreenshotShelfPanel.copyToPasteboard($0, from: store, pasteboard: board) },
                                          pinImage: { _ in }, didDismiss: {})
         panel.animationsEnabled = false

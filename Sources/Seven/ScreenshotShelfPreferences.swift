@@ -21,11 +21,20 @@ enum ScreenshotShelfStyle: String, CaseIterable, Identifiable {
     var title: String { L10n.text("screenshotShelf.style.\(rawValue)") }
 }
 
+/// What the cards' bar holds: everything, or only the count and the three buttons, with no search or groups.
+enum ScreenshotShelfBar: String, CaseIterable, Identifiable {
+    case full, compact
+
+    var id: Self { self }
+    var title: String { L10n.text("screenshotShelf.bar.\(rawValue)") }
+}
+
 @MainActor
 final class ScreenshotShelfPreferences: ObservableObject {
     private static let enabledKey = "screenshotShelf.enabled.v1"
     private static let positionKey = "screenshotShelf.position.v1"
     private static let styleKey = "screenshotShelf.style.v1"
+    private static let barKey = "screenshotShelf.bar.v1"
     private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
     private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
     private static let orderKey = "screenshotShelf.order.v1"
@@ -90,6 +99,9 @@ final class ScreenshotShelfPreferences: ObservableObject {
             refreshActivePosition()
         }
     }
+
+    /// Only the cards have this bar; the clothesline keeps its tag either way.
+    @Published var bar: ScreenshotShelfBar { didSet { defaults.set(bar.rawValue, forKey: Self.barKey) } }
 
     /// Where the clothesline's tag was left, as a part of the line's width; nil is its usual place at the trailing end.
     var clotheslineTagPosition: CGFloat? {
@@ -167,6 +179,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
         style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
+        bar = defaults.string(forKey: Self.barKey).flatMap(ScreenshotShelfBar.init) ?? .full
         collectsClipboard = defaults.bool(forKey: Self.collectsClipboardKey)
         excludedApps = Set(defaults.stringArray(forKey: Self.excludedAppsKey) ?? [])
         allowedSensitiveApps = Set(defaults.stringArray(forKey: Self.allowedSensitiveAppsKey) ?? [])

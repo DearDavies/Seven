@@ -35,13 +35,15 @@ extension AppDelegate {
         guard screenshotShelfPreferences.isEnabled, canOpenScreenshotShelf else { return }
         // The hourly check pauses while the Mac sleeps.
         screenshotShelfPreferences.store.removeExpired()
-        if let panel = screenshotShelfPanel, panel.style != screenshotShelfPreferences.style {
+        if let panel = screenshotShelfPanel,
+           panel.style != screenshotShelfPreferences.style || panel.bar != screenshotShelfPreferences.bar {
             panel.dismiss()
             screenshotShelfPanel = nil
         }
         if screenshotShelfPanel == nil {
             screenshotShelfPanel = ScreenshotShelfPanel(
                 store: screenshotShelfPreferences.store, style: screenshotShelfPreferences.style,
+                bar: screenshotShelfPreferences.bar,
                 pinImage: { [weak self] image in self?.showScreenshotPin(image) },
                 editImage: { [weak self] image in self?.editScreenshotFromShelf(image) },
                 recognizeImage: { [weak self] image in self?.showScreenshotOCR(image) },

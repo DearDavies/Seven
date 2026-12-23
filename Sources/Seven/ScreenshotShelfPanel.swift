@@ -27,9 +27,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
         /// One menu for both styles, in groups split by separators: using the entry, what Seven does with it, sorting it on
         /// the shelf, handing it to the system, and deleting it. Groups with nothing for the entry are left out.
-        static func menu(for entry: ScreenshotShelfStore.Entry) -> [[Action]] {
+        /// `sorts` is false where the shelf shows no groups to sort into.
+        static func menu(for entry: ScreenshotShelfStore.Entry, sorts: Bool = true) -> [[Action]] {
             let seven: [Action] = entry.isImage ? [.edit, .pin, .recognize, .translate] : entry.kind == .text ? [.translate, .pin] : []
-            return [[.copy] + (entry.kind == .text ? [] : [.open]), seven, [.move],
+            return [[.copy] + (entry.kind == .text ? [] : [.open]), seven, sorts ? [.move] : [],
                     [.preview, .share] + (entry.isText ? [] : [.reveal]), [.delete]].filter { !$0.isEmpty }
         }
     }
@@ -65,6 +66,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let collection = NSCollectionView()
     private let layout = NSCollectionViewFlowLayout()
     let style: ScreenshotShelfStyle
+    let bar: ScreenshotShelfBar
+    /// The compact bar has no groups, so nothing can be sorted into one; the clothesline sorts from its menu.
+    private var sortsIntoGroups: Bool { clothesline != nil || bar == .full }
     /// Takes the place of the bar and its card row when the shelf is shown as a clothesline.
     private let clothesline: ScreenshotClotheslineView?
     private var emptyLabel: NSTextField { clothesline?.emptyLabel ?? surface.emptyLabel }
@@ -157,7 +161,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     var didReorder: ([UUID]) -> Void = { _ in }
     private var slidingID: UUID?
 
-    init(store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, copyImage: ((NSImage) -> Bool)? = nil,
+    init(store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, bar: ScreenshotShelfBar = .full, copyImage: ((NSImage) -> Bool)? = nil,
          copyFiles: (([ScreenshotShelfStore.Entry]) -> Bool)? = nil,
          pinImage: @escaping (NSImage) -> Void, editImage: @escaping (NSImage) -> Void = { _ in },
          recognizeImage: @escaping (NSImage) -> Void = { _ in }, translateImage: @escaping (NSImage) -> Void = { _ in },
@@ -170,6 +174,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          didFinishDismiss: @escaping () -> Void = {}) {
         self.store = store
         self.style = style
+        self.bar = bar
         clothesline = style == .clothesline ? ScreenshotClotheslineView() : nil
         self.copyImage = copyImage ?? { ScreenshotPasteboard.copy($0) }
         self.copyFiles = copyFiles ?? { [store] in Self.copyToPasteboard($0, from: store) }
@@ -381,7 +386,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
                 let point = event.locationInWindow
                 let menu: NSMenu
-                if clothesline == nil, surface.trayRect.contains(surface.convert(point, from: nil)) {
+                if clothesline == nil, bar == .full, surface.trayRect.contains(surface.convert(point, from: nil)) {
                     guard case .group(let id) = surface.tray.tab(atWindowPoint: point)?.filter else { return }
                     menu = groupMenu(for: id)
                 } else {
@@ -404,13 +409,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         // Typing in the search field stays there; the field handles Return and Esc.
         if searchField?.isEditing == true { return false }
-        // The clothesline is the simpler view and has no search.
-        if clothesline == nil, modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
+        // The clothesline and the compact bar have no search field.
+        if searchField != nil, modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
             beginSearch()
             return true
         }
         // Typing anywhere else starts a search, and the key goes on to the field so an input method can take it.
-        if clothesline == nil, modifiers.isEmpty || modifiers == .shift, Self.startsSearch(event) {
+        if searchField != nil, modifiers.isEmpty || modifiers == .shift, Self.startsSearch(event) {
             beginSearch()
             return false
         }
@@ -477,7 +482,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.tray.onAdd = { [weak self] in self?.beginNaming(Naming()) }
         surface.tray.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
         surface.tray.onPicker = { [weak self] in self?.showGroupPicker(below: $0) }
-        if clothesline == nil { makeSearchField() }
+        surface.showsTray = bar == .full
+        if clothesline == nil, bar == .full { makeSearchField() }
         refreshLanguage()
     }
 
@@ -1158,7 +1164,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             share.representedObject = id
             share.target = self
             menu.addItem(share)
-            menu.addItem(moveItem(for: selection))
+            if sortsIntoGroups { menu.addItem(moveItem(for: selection)) }
             menu.addItem(.separator())
             let item = NSMenuItem(title: L10n.format("screenshotShelf.deleteSelected", Int64(selection.count)),
                                   action: #selector(confirmDeleteSelection), keyEquivalent: "")
@@ -1169,7 +1175,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             let details = NSMenuItem(title: [caption.age, caption.detail].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: "")
             details.isEnabled = false
             menu.addItem(details)
-            for group in Action.menu(for: entry) {
+            for group in Action.menu(for: entry, sorts: sortsIntoGroups) {
                 menu.addItem(.separator())
                 addActions(group, for: entry, to: menu)
             }

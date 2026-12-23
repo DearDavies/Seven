@@ -781,6 +781,9 @@
 "screenshotShelf.style" = "스타일";
 "screenshotShelf.style.cards" = "기본 카드";
 "screenshotShelf.style.clothesline" = "빨랫줄";
+"screenshotShelf.bar" = "작업 막대";
+"screenshotShelf.bar.full" = "전체";
+"screenshotShelf.bar.compact" = "간단히";
 "screenshotShelf.position" = "호출 방식";
 "screenshotShelf.position.top" = "위쪽 가장자리";
 "screenshotShelf.position.left" = "왼쪽 가장자리";

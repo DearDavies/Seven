@@ -42,10 +42,22 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
             guard edge != oldValue else { return }
             scroll.isVertical = isVertical
             tray.isVertical = isVertical
-            topDivider.isHidden = !isVertical
+            topDivider.isHidden = !hasTopLine
             needsLayout = true
         }
     }
+    /// False for the compact bar: no groups or search, and a column loses its top line.
+    var showsTray = true {
+        didSet {
+            tray.isHidden = !showsTray
+            topDivider.isHidden = !hasTopLine
+            needsLayout = true
+        }
+    }
+    private var hasTopLine: Bool { isVertical && showsTray }
+    /// Where a column's cards start when it has no top line, as a row's do.
+    private static var plainTop: CGFloat { Design.ScreenshotShelf.barInset }
+    private var topHeight: CGFloat { hasTopLine ? Self.lineHeight : Self.plainTop }
     private var pageButtons: (back: ScreenshotShelfPageButton, forward: ScreenshotShelfPageButton) {
         isVertical ? (upButton, downButton) : (backButton, forwardButton)
     }
@@ -97,7 +109,8 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     var fullLineLength: CGFloat {
         let shelf = Design.ScreenshotShelf.self
         let gutter = shelf.shadowGutter
-        return gutter.left + gutter.right + 2 * shelf.lineInset + tray.fullLength + Design.Space.s + controlsWidth
+        let groups = showsTray ? tray.fullLength + Design.Space.s : 0
+        return gutter.left + gutter.right + 2 * shelf.lineInset + groups + controlsWidth
     }
 
     /// The count and the three buttons at the end of a row's line.
@@ -116,7 +129,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     func cardsFitting(columnLength length: CGFloat) -> Int {
         let shelf = Design.ScreenshotShelf.self
         let gutter = shelf.shadowGutter
-        let fixed = gutter.top + gutter.bottom + 2 * Self.lineHeight
+        let fixed = gutter.top + gutter.bottom + topHeight + Self.lineHeight
         let stride = shelf.cardSize.height + shelf.cardSpacing
         return max(1, Int(floor((length - fixed + shelf.cardSpacing) / stride)))
     }
@@ -132,7 +145,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         if isVertical {
             let cards = count == 0 ? shelf.cardSize.height : visible * shelf.cardSize.height + (visible - 1) * shelf.cardSpacing
             width = 2 * shelf.barInset + shelf.cardSize.width
-            height = Self.lineHeight + cards + Self.lineHeight
+            height = topHeight + cards + Self.lineHeight
         } else {
             let cards = count == 0 ? ceil(emptyLabel.intrinsicContentSize.width)
                 : visible * shelf.cardSize.width + (visible - 1) * shelf.cardSpacing
@@ -176,7 +189,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         countLabel.frame = CGRect(x: settingsButton.frame.minX - Design.Space.xs - countWidth, y: (line.midY - countHeight / 2).rounded(),
                                   width: countWidth, height: countHeight)
         let trayEnd = (countLabel.isHidden ? settingsButton.frame.minX : countLabel.frame.minX) - Design.Space.s
-        tray.frame = CGRect(x: line.minX, y: line.minY, width: max(0, trayEnd - line.minX), height: line.height)
+        tray.frame = showsTray ? CGRect(x: line.minX, y: line.minY, width: max(0, trayEnd - line.minX), height: line.height) : .zero
         let inset = shelf.barInset - shelf.ringRoom
         let row = CGRect(x: bar.minX + inset, y: bar.minY + inset, width: max(0, bar.width - 2 * inset),
                          height: max(0, divider.frame.minY - shelf.lineGap + shelf.ringRoom - bar.minY - inset))
@@ -198,7 +211,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         let bar = barRect, button = Design.ScreenshotEditor.toolbarButtonSize
         let line = bottomLine()
         let top = CGRect(x: line.minX, y: bar.minY + shelf.lineEdgeInset, width: line.width, height: button)
-        tray.frame = top
+        tray.frame = showsTray ? top : .zero
         topDivider.frame = CGRect(x: divider.frame.minX, y: top.maxY + shelf.lineGap, width: divider.frame.width, height: hairline)
         let countHeight = ceil(countLabel.intrinsicContentSize.height)
         countLabel.alignment = .left
@@ -207,7 +220,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         countLabel.frame = CGRect(x: line.minX + lead, y: (line.midY - countHeight / 2).rounded(),
                                   width: max(0, settingsButton.frame.minX - Design.Space.xs - line.minX - lead), height: countHeight)
         let inset = shelf.barInset - shelf.ringRoom
-        let cardsTop = topDivider.frame.maxY + shelf.lineGap - shelf.ringRoom
+        let cardsTop = hasTopLine ? topDivider.frame.maxY + shelf.lineGap - shelf.ringRoom : bar.minY + inset
         let column = CGRect(x: bar.minX + inset, y: cardsTop, width: max(0, bar.width - 2 * inset),
                             height: max(0, divider.frame.minY - shelf.lineGap + shelf.ringRoom - cardsTop))
         scroll.frame = column

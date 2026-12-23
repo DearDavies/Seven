@@ -781,6 +781,9 @@
 "screenshotShelf.style" = "Style";
 "screenshotShelf.style.cards" = "Standard Cards";
 "screenshotShelf.style.clothesline" = "Clothesline";
+"screenshotShelf.bar" = "Action Bar";
+"screenshotShelf.bar.full" = "Full";
+"screenshotShelf.bar.compact" = "Compact";
 "screenshotShelf.position" = "How to Open";
 "screenshotShelf.position.top" = "Top Edge";
 "screenshotShelf.position.left" = "Left Edge";

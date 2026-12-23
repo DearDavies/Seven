@@ -781,6 +781,9 @@
 "screenshotShelf.style" = "Estilo";
 "screenshotShelf.style.cards" = "Tarjetas estándar";
 "screenshotShelf.style.clothesline" = "Cuerda de tender";
+"screenshotShelf.bar" = "Barra de acciones";
+"screenshotShelf.bar.full" = "Completa";
+"screenshotShelf.bar.compact" = "Simple";
 "screenshotShelf.position" = "Cómo abrirla";
 "screenshotShelf.position.top" = "Borde superior";
 "screenshotShelf.position.left" = "Borde izquierdo";

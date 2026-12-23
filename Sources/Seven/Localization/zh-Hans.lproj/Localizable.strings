@@ -781,6 +781,9 @@
 "screenshotShelf.style" = "样式";
 "screenshotShelf.style.cards" = "标准卡片";
 "screenshotShelf.style.clothesline" = "晾衣架";
+"screenshotShelf.bar" = "操作栏";
+"screenshotShelf.bar.full" = "完整";
+"screenshotShelf.bar.compact" = "简洁";
 "screenshotShelf.position" = "唤醒方式";
 "screenshotShelf.position.top" = "顶边";
 "screenshotShelf.position.left" = "左边";
