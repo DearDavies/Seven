@@ -22,24 +22,18 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
         /// Card menu items; edit, pin and delete live only on the card's hover buttons.
         static let menuActions: [Action] = [.copy, .recognize, .translate, .share, .reveal]
-        /// A recording's menu leaves out the picture-only actions.
+        /// A recording's or a file's menu leaves out the picture-only actions; text cannot be revealed either.
         static let recordingMenuActions: [Action] = [.copy, .share, .reveal]
-        static let textMenuActions: [Action] = [.copy, .share]
-        static let fileMenuActions: [Action] = [.copy, .share, .reveal]
-        /// The clothesline has no hover buttons, so its menu holds everything, in groups.
-        static let clotheslineMenuActions: [[Action]] = [[.copy, .edit, .pin], [.recognize, .translate, .share, .reveal], [.delete]]
-        static let clotheslineRecordingMenuActions: [[Action]] = [[.copy, .share, .reveal], [.delete]]
-        static let clotheslineTextMenuActions: [[Action]] = [[.copy, .share], [.delete]]
-        static let clotheslineFileMenuActions: [[Action]] = [[.copy, .share, .reveal], [.delete]]
 
         static func menu(for entry: ScreenshotShelfStore.Entry?) -> [Action] {
-            entry?.isRecording == true ? recordingMenuActions : entry?.isText == true ? textMenuActions
-                : entry?.fileLook != nil ? fileMenuActions : menuActions
+            entry?.isRecording == true ? recordingMenuActions : entry?.isText == true ? [.copy, .share]
+                : entry?.fileLook != nil ? recordingMenuActions : menuActions
         }
 
+        /// The clothesline has no hover buttons, so its menu holds the card's menu plus edit, pin and delete, in groups.
         static func clotheslineMenu(for entry: ScreenshotShelfStore.Entry) -> [[Action]] {
-            entry.isRecording ? clotheslineRecordingMenuActions : entry.isText ? clotheslineTextMenuActions
-                : entry.fileLook != nil ? clotheslineFileMenuActions : clotheslineMenuActions
+            let actions = menu(for: entry)
+            return actions == menuActions ? [[.copy, .edit, .pin], Array(actions.dropFirst()), [.delete]] : [actions, [.delete]]
         }
     }
 
