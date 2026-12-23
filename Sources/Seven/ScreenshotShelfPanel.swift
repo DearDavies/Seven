@@ -1084,7 +1084,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         guard isPresented, feedback == nil, let reading = ScreenshotShelfClipboard.read(clipboard) else { NSSound.beep(); return }
         Task { [weak self] in
             let clips = await reading.clips()
-            guard let self, isPresented, let clip = clips.last, clips.map({ self.store.add($0) }).contains(true) else { NSSound.beep(); return }
+            // Closed while it decoded: nothing to show and nothing to warn about.
+            guard let self, isPresented else { return }
+            guard let clip = clips.last, clips.map({ self.store.add($0) }).contains(true) else { NSSound.beep(); return }
             // It would seem lost in a view that does not show it, a search included.
             if !query.isEmpty { endSearch() }
             let shown: ScreenshotShelfFilter = switch clip.content {
@@ -1313,7 +1315,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// own staged copies, kept for a day so a paste after the cards are gone still works.
     static func copyToPasteboard(_ entries: [ScreenshotShelfStore.Entry], from store: ScreenshotShelfStore,
                                  pasteboard: NSPasteboard = .general) -> Bool {
-        if !entries.isEmpty, entries.allSatisfy(\.isText) {
+        // Nothing to copy must not empty the user's clipboard.
+        guard !entries.isEmpty else { return false }
+        if entries.allSatisfy(\.isText) {
             let texts = entries.compactMap { store.text(for: $0.id) }
             guard texts.count == entries.count else { return false }
             pasteboard.clearForOwnWrite()

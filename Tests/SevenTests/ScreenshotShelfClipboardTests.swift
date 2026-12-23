@@ -598,6 +598,13 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(ids(panel).first, store.entries.first?.id, "What was pasted shows.")
     }
 
+    func testCopyingNothingLeavesTheClipboardAlone() throws {
+        let store = try store(), board = pasteboard()
+        copy("keep", to: board)
+        XCTAssertFalse(ScreenshotShelfPanel.copyToPasteboard([], from: store, pasteboard: board))
+        XCTAssertEqual(board.string(forType: .string), "keep")
+    }
+
     func testCopyingTextPutsTheWholeTextOnTheClipboard() throws {
         let store = try store(), board = pasteboard()
         let long = String(repeating: "word ", count: 2_000)
