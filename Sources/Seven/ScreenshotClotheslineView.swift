@@ -647,8 +647,8 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         string.needsDisplay = true
         let line = countLabel.lineHeight
         countLabel.frame = CGRect(x: Design.Space.xxs, y: Self.countTop, width: width - 2 * Design.Space.xxs, height: line)
-        // A new group's name is typed where the count is.
-        countLabel.isHidden = field != nil
+        // A new group's name is typed where the count is. Fading it leaves its hiding on an empty line to the shelf.
+        countLabel.alphaValue = field == nil ? 1 : 0
         let fieldHeight = Design.ScreenshotShelf.Tray.tabHeight
         field?.frame = CGRect(x: Design.Space.xs, y: (countLabel.frame.midY - fieldHeight / 2).rounded(),
                               width: width - 2 * Design.Space.xs, height: fieldHeight)

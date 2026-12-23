@@ -538,6 +538,18 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         }
     }
 
+    func testTheClotheslineCountStaysUnderTheNameFieldWhileItChanges() throws {
+        let store = try store()
+        store.add(Clip(text: "a"))
+        let panel = try panel(store, style: .clothesline)
+        defer { panel.dismiss() }
+        let label = try XCTUnwrap(views(panel).compactMap { ($0 as? ScreenshotClotheslineView)?.countLabel }.first)
+        let move = try XCTUnwrap(panel.contextMenu(for: store.entries[0].id).items.compactMap(\.submenu).first)
+        perform(L10n.text("screenshotShelf.group.new"), in: move)
+        store.add(Clip(text: "b"))
+        XCTAssertTrue(label.isHidden || label.alphaValue == 0, "The new count does not show through the name field.")
+    }
+
     func testNamingAGroupTakesTheCardsAndKeepsKeysToItself() throws {
         for style in ScreenshotShelfStyle.allCases {
             let store = try store()
