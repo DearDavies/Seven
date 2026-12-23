@@ -120,6 +120,48 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertTrue(monitor.isRunning)
     }
 
+    func testExcludedAppsAndPasswordsStayOutBeforeAnythingIsRead() async throws {
+        let store = try store(), board = pasteboard()
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: try defaults())
+        preferences.collectsClipboard = true
+        preferences.exclude(["com.apple.Notes", "com.example.unlisted-helper"])
+        let monitor = ScreenshotShelfClipboardMonitor(pasteboard: board)
+        monitor.frontmostApplication = { .init(name: "Notes", bundle: "com.apple.Notes") }
+        monitor.isTypingPassword = { false }
+        monitor.accessIsBlocked = { false }
+        monitor.start(preferences: preferences)
+        defer { monitor.stop() }
+
+        let provider = Provider()
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        board.writeObjects([item])
+        await pause()
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertFalse(provider.wasAsked, "What an excluded app copies is not read at all.")
+
+        monitor.frontmostApplication = { .init(name: "Terminal", bundle: "com.apple.Terminal") }
+        copy("declared", to: board)
+        board.setString("com.example.unlisted-helper", forType: .init("org.nspasteboard.source"))
+        await pause()
+        XCTAssertTrue(store.entries.isEmpty, "An excluded app the system cannot find still stays out.")
+
+        var asked = 0
+        monitor.isTypingPassword = { asked += 1; return asked > 1 }
+        copy("password", to: board)
+        await pause()
+        XCTAssertTrue(store.entries.isEmpty, "A password field taking the keyboard while the copy settles keeps it out.")
+    }
+
+    private final class Provider: NSObject, NSPasteboardItemDataProvider {
+        var wasAsked = false
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+            wasAsked = true
+            item.setString("secret", forType: type)
+        }
+    }
+
     func testEveryClipboardWriteInTheAppIsRegistered() throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let sources = root.appending(path: "Sources/Seven")

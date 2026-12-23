@@ -97,12 +97,18 @@ enum ScreenshotShelfClipboard {
 
     static func isFromAnotherDevice(_ pasteboard: NSPasteboard) -> Bool { pasteboard.types?.contains(remoteType) == true }
 
+    /// The app that says it wrote the clipboard, which may differ from the one in front.
+    static func declaredSource(of pasteboard: NSPasteboard) -> String? {
+        pasteboard.string(forType: sourceType).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     /// Nil when there is nothing the shelf takes, such as a password, or files promised rather than given.
     static func read(_ pasteboard: NSPasteboard, source: Source = Source()) -> Reading? {
         guard let types = pasteboard.types, !types.isEmpty, !isPrivate(pasteboard) else { return nil }
         var source = source
-        if let bundle = pasteboard.string(forType: sourceType), let name = appName(bundleIdentifier: bundle) {
-            source = Source(name: name, bundle: bundle)
+        if let bundle = declaredSource(of: pasteboard) {
+            // Kept even when the app cannot be found, so it can still be left out.
+            source = Source(name: appName(bundleIdentifier: bundle), bundle: bundle)
         }
         if SelectionTextDecoder.containsFilePayload(pasteboard) {
             let files = (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
@@ -227,6 +233,9 @@ final class ScreenshotShelfClipboardMonitor {
         guard pasteboard.types?.isEmpty == false else { return }
         handled = count
         guard !ScreenshotShelfClipboard.isFromAnotherDevice(pasteboard) else { return }
+        // Checked before the contents are read, so nothing of an excluded app's copy or a password is touched.
+        guard !isTypingPassword(), preferences?.excludes(source.bundle) != true,
+              preferences?.excludes(ScreenshotShelfClipboard.declaredSource(of: pasteboard)) != true else { return }
         let reading = ScreenshotShelfClipboard.read(pasteboard, source: source)
         // Read across a change, it could belong to either copy.
         guard pasteboard.changeCount == count, let reading, preferences?.excludes(reading.source.bundle) != true,
