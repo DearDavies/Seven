@@ -108,21 +108,23 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 }
 
 enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
-    case translation, screenshot, ocr, general
+    case translation, screenshot, ocr, clipboard, general
     var id: Self { self }
     var title: String {
         switch self {
         case .translation: return L10n.text("translationGroup")
         case .screenshot: return L10n.text("settings.group.captureAndRecording")
         case .ocr: return "OCR"
+        case .clipboard: return L10n.text("settings.group.clipboard")
         case .general: return L10n.text("general")
         }
     }
     var sections: [SettingsSection] {
         switch self {
         case .translation: return [.translation, .service, .speech]
-        case .screenshot: return [.screenshot, .screenRecording, .toolbar, .pin, .delivery, .shelf]
+        case .screenshot: return [.screenshot, .screenRecording, .toolbar, .pin, .delivery]
         case .ocr: return [.ocr, .ocrService]
+        case .clipboard: return [.shelf]
         case .general:
             return [.general, .about]
         }

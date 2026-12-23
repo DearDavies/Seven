@@ -153,7 +153,7 @@ final class AppUpdaterTests: XCTestCase {
             let updater = AppUpdater(defaults: defaults, configuration: configuration()) { backend }
             let target = UpdateMenuTarget(updater: updater)
             try L10n.$languageOverride.withValue(.english) {
-                let menu = AppStatusMenu.build(translation: [], screenshots: [], ocr: [], settings: NSMenuItem(),
+                let menu = AppStatusMenu.build(rows: [], settings: NSMenuItem(),
                                                updater: updater, target: target)
                 let item = try XCTUnwrap(menu.items.first { $0.title == L10n.text("about.updateAvailable") })
                 XCTAssertTrue(item.isHidden)

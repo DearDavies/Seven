@@ -904,6 +904,7 @@
 "screenRecording.error.writerFailed" = "収録ファイルを作成できませんでした。空き容量を確認して再試行してください。";
 "screenRecording.error.exportFailed" = "収録の書き出しに失敗しました。もう一度お試しください。";
 "settings.group.captureAndRecording" = "キャプチャと収録";
+"settings.group.clipboard" = "クリップボード";
 "screenRecording.settingsTitle" = "画面収録設定";
 "screenRecording.recordingGroup" = "収録とフィードバック";
 "screenRecording.exportGroup" = "保存と書き出し";

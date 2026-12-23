@@ -904,6 +904,7 @@
 "screenRecording.error.writerFailed" = "녹화 파일을 만들 수 없습니다. 저장 공간을 확인하고 다시 시도하세요.";
 "screenRecording.error.exportFailed" = "녹화를 내보내지 못했습니다. 다시 시도하세요.";
 "settings.group.captureAndRecording" = "캡처 및 녹화";
+"settings.group.clipboard" = "클립보드";
 "screenRecording.settingsTitle" = "화면 녹화 설정";
 "screenRecording.recordingGroup" = "녹화 및 피드백";
 "screenRecording.exportGroup" = "저장 및 내보내기";

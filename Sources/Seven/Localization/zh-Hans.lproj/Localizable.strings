@@ -904,6 +904,7 @@
 "screenRecording.error.writerFailed" = "无法创建录屏文件，请检查磁盘空间后重试。";
 "screenRecording.error.exportFailed" = "导出录屏失败，请重试。";
 "settings.group.captureAndRecording" = "截图与录制";
+"settings.group.clipboard" = "剪贴板";
 "screenRecording.settingsTitle" = "录制设置";
 "screenRecording.recordingGroup" = "录制与反馈";
 "screenRecording.exportGroup" = "保存与导出";

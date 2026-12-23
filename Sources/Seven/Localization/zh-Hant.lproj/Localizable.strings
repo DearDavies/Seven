@@ -904,6 +904,7 @@
 "screenRecording.error.writerFailed" = "無法建立錄影檔案，請檢查磁碟空間後重試。";
 "screenRecording.error.exportFailed" = "匯出錄影失敗，請重試。";
 "settings.group.captureAndRecording" = "截圖與錄影";
+"settings.group.clipboard" = "剪貼簿";
 "screenRecording.settingsTitle" = "錄影設定";
 "screenRecording.recordingGroup" = "錄影與回饋";
 "screenRecording.exportGroup" = "儲存與匯出";

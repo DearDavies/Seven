@@ -904,6 +904,7 @@
 "screenRecording.error.writerFailed" = "No se pudo crear el archivo de grabación. Comprueba el espacio en disco e inténtalo de nuevo.";
 "screenRecording.error.exportFailed" = "No se pudo exportar la grabación. Inténtalo de nuevo.";
 "settings.group.captureAndRecording" = "Captura y grabación";
+"settings.group.clipboard" = "Portapapeles";
 "screenRecording.settingsTitle" = "Ajustes de grabación";
 "screenRecording.recordingGroup" = "Grabación y avisos";
 "screenRecording.exportGroup" = "Guardar y exportar";
