@@ -11,6 +11,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     var countLabel: NSTextField { tagView.countLabel }
     var keepOpenButton: AnimatedSymbolButton { tagView.keepOpenButton }
     var clearButton: SymbolButton { tagView.clearButton }
+    var settingsButton: SymbolButton { tagView.settingsButton }
 
     var onClick: (UUID, NSEvent.ModifierFlags) -> Void = { _, _ in }
     var onAction: (ScreenshotShelfPanel.Action, UUID) -> Void = { _, _ in }
@@ -596,7 +597,7 @@ private final class ScreenshotClotheslineRail: NSView {
     }
 }
 
-/// The tag tied to the line by a string: a narrow card with the count, and Keep Open and Clear below it. The line always
+/// The tag tied to the line by a string: a narrow card with the count, and Keep Open, Clear and Settings below it. The line always
 /// shows everything, so the tag names no group. Dragging it anywhere, its buttons included, slides it along.
 @MainActor
 private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDelegate {
@@ -604,6 +605,8 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
     let countLabel = ScreenshotClotheslineCountLabel()
     let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"), size: Token.tagIcon)
     let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"), size: Token.tagIcon)
+    /// The same button as the cards' bar has, opening the shelf's settings.
+    let settingsButton = SymbolButton(symbol: "switch.2", label: L10n.text("screenshotShelf.openSettings"), size: Token.tagIcon)
     private(set) var field: ScreenshotShelfNameField?
     private let card = ScreenshotClotheslineTagCard()
     private let string = ScreenshotClotheslineTagString()
@@ -626,7 +629,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
     }
 
     init() {
-        let buttons = 2 * Token.tagButtonSize + Design.Space.xxs
+        let buttons = 3 * Token.tagButtonSize + 2 * Design.Space.xxs
         let height = Self.countTop + countLabel.lineHeight + 2 * Design.Space.xs + buttons + Design.Space.xs
         super.init(frame: CGRect(x: 0, y: 0, width: Token.tagWidth, height: height))
         wantsLayer = true
@@ -638,7 +641,8 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         card.shadow = shadow
         keepOpenButton.translatesAutoresizingMaskIntoConstraints = true
         clearButton.translatesAutoresizingMaskIntoConstraints = true
-        for view in [card, string, countLabel, keepOpenButton, clearButton] { addSubview(view) }
+        settingsButton.translatesAutoresizingMaskIntoConstraints = true
+        for view in [card, string, countLabel, keepOpenButton, clearButton, settingsButton] { addSubview(view) }
         arrange()
     }
 
@@ -658,6 +662,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         let size = Token.tagButtonSize
         keepOpenButton.frame = CGRect(x: ((width - size) / 2).rounded(), y: rule + Design.Space.xs, width: size, height: size)
         clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: size + Design.Space.xxs)
+        settingsButton.frame = clearButton.frame.offsetBy(dx: 0, dy: size + Design.Space.xxs)
         card.rule = CGRect(x: (width - Token.tagRuleWidth) / 2, y: rule - card.frame.minY, width: Token.tagRuleWidth,
                            height: Design.ScreenshotShelf.hairline)
     }
@@ -752,7 +757,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
 
     private func button(at event: NSEvent) -> NSButton? {
         let point = convert(event.locationInWindow, from: nil)
-        return [keepOpenButton, clearButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
+        return [keepOpenButton, clearButton, settingsButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
     }
 
     func swing(by degrees: CGFloat) {

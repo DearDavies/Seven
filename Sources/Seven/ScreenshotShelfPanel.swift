@@ -509,6 +509,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         keepOpenButton.action = #selector(toggleKeepOpen)
         clearButton.target = self
         clearButton.action = #selector(deleteFromBar)
+        clothesline.settingsButton.target = self
+        clothesline.settingsButton.action = #selector(showSettings)
         refreshLanguage()
     }
 
