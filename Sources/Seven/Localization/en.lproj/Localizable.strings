@@ -845,12 +845,13 @@
 "screenshotShelf.smart.newTitle" = "New Smart List";
 "screenshotShelf.smart.editTitle" = "Edit Smart List";
 "screenshotShelf.smart.namePlaceholder" = "Smart list name";
-"screenshotShelf.smart.match" = "Match";
-"screenshotShelf.smart.match.all" = "Match all conditions";
-"screenshotShelf.smart.match.any" = "Match any condition";
+"screenshotShelf.smart.match.prefix" = "Include items matching";
+"screenshotShelf.smart.match.suffix" = "of the following conditions:";
+"screenshotShelf.smart.match.all" = "all";
+"screenshotShelf.smart.match.any" = "any";
 "screenshotShelf.smart.addCondition" = "Add Condition";
 "screenshotShelf.smart.removeCondition" = "Remove Condition";
-"screenshotShelf.smart.condition" = "Condition %lld";
+"screenshotShelf.smart.field" = "Condition";
 "screenshotShelf.smart.field.kind" = "Type";
 "screenshotShelf.smart.field.app" = "Source App";
 "screenshotShelf.smart.field.text" = "Contains Text";

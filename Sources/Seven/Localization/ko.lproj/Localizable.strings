@@ -845,12 +845,13 @@
 "screenshotShelf.smart.newTitle" = "새 스마트 목록";
 "screenshotShelf.smart.editTitle" = "스마트 목록 편집";
 "screenshotShelf.smart.namePlaceholder" = "스마트 목록 이름";
-"screenshotShelf.smart.match" = "일치 방식";
-"screenshotShelf.smart.match.all" = "모든 조건과 일치";
-"screenshotShelf.smart.match.any" = "하나 이상의 조건과 일치";
+"screenshotShelf.smart.match.prefix" = "다음";
+"screenshotShelf.smart.match.suffix" = "조건과 일치하는 항목 포함:";
+"screenshotShelf.smart.match.all" = "모든";
+"screenshotShelf.smart.match.any" = "하나 이상의";
 "screenshotShelf.smart.addCondition" = "조건 추가";
 "screenshotShelf.smart.removeCondition" = "조건 제거";
-"screenshotShelf.smart.condition" = "조건 %lld";
+"screenshotShelf.smart.field" = "조건";
 "screenshotShelf.smart.field.kind" = "유형";
 "screenshotShelf.smart.field.app" = "출처 앱";
 "screenshotShelf.smart.field.text" = "포함된 텍스트";

@@ -845,12 +845,13 @@
 "screenshotShelf.smart.newTitle" = "新建智能列表";
 "screenshotShelf.smart.editTitle" = "编辑智能列表";
 "screenshotShelf.smart.namePlaceholder" = "智能列表名称";
-"screenshotShelf.smart.match" = "匹配方式";
-"screenshotShelf.smart.match.all" = "符合所有条件";
-"screenshotShelf.smart.match.any" = "符合任一条件";
+"screenshotShelf.smart.match.prefix" = "包含符合以下";
+"screenshotShelf.smart.match.suffix" = "条件的内容：";
+"screenshotShelf.smart.match.all" = "所有";
+"screenshotShelf.smart.match.any" = "任一";
 "screenshotShelf.smart.addCondition" = "添加条件";
 "screenshotShelf.smart.removeCondition" = "移除条件";
-"screenshotShelf.smart.condition" = "条件 %lld";
+"screenshotShelf.smart.field" = "条件";
 "screenshotShelf.smart.field.kind" = "类型";
 "screenshotShelf.smart.field.app" = "来源 App";
 "screenshotShelf.smart.field.text" = "包含文字";

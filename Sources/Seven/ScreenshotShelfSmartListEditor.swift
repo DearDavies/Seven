@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// A sheet on the shelf that names a smart list and sets the conditions its entries meet, laid out as a grouped form like
-/// the settings window's. Like the shelf, it takes the keyboard without making Seven the active app.
+/// A sheet on the shelf that names a smart list and sets the conditions its entries meet: the name on top, then one card
+/// that reads as a sentence ("matching all of the following") with a row per condition. Like the shelf, it takes the keyboard without making Seven the active app.
 @MainActor
 final class ScreenshotShelfSmartListEditor: NSPanel {
     typealias Token = Design.ScreenshotShelf.SmartList
@@ -38,6 +39,7 @@ final class ScreenshotShelfSmartListEditor: NSPanel {
         super.init(contentRect: NSRect(origin: .zero, size: Token.size), styleMask: [.titled, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
+        title = L10n.text(isNew ? "screenshotShelf.smart.newTitle" : "screenshotShelf.smart.editTitle")
         let form = ScreenshotShelfSmartListForm(draft: draft, isNew: isNew,
                                                 cancel: { [weak self] in self?.onFinish(nil) },
                                                 finish: { [weak self] in self?.finish() })
@@ -138,7 +140,11 @@ final class ScreenshotShelfSmartListDraft: ObservableObject {
         }
     }
 
-    func add() { rows.append(Row(condition: .kind(.text))) }
+    /// A new condition goes right below the one whose plus was clicked, or at the end.
+    func add(after id: Row.ID? = nil) {
+        let index = id.flatMap { id in rows.firstIndex { $0.id == id } }.map { $0 + 1 } ?? rows.endIndex
+        rows.insert(Row(condition: .kind(.text)), at: index)
+    }
 
     func remove(_ id: Row.ID) {
         guard rows.count > 1 else { return }
@@ -155,10 +161,10 @@ final class ScreenshotShelfSmartListDraft: ObservableObject {
     }
 }
 
-/// The sheet's form: the name and how conditions combine, one group per condition, and the buttons at the bottom.
+/// The sheet's layout: the name, a card of conditions headed by how they combine, and the buttons at the bottom.
 private struct ScreenshotShelfSmartListForm: View {
     typealias Rule = ScreenshotShelfRule
-    typealias Field = ScreenshotShelfSmartListDraft.Field
+    typealias Token = ScreenshotShelfSmartListEditor.Token
 
     @ObservedObject var draft: ScreenshotShelfSmartListDraft
     let isNew: Bool
@@ -170,23 +176,12 @@ private struct ScreenshotShelfSmartListForm: View {
             Form {
                 Section {
                     TextField(L10n.text("name"), text: $draft.name, prompt: Text(L10n.text("screenshotShelf.smart.namePlaceholder")))
-                    Picker(L10n.text("screenshotShelf.smart.match"), selection: $draft.match) {
-                        ForEach(Rule.Match.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.match.\($0.rawValue)")).tag($0) }
-                    }
-                } header: {
-                    Text(L10n.text(isNew ? "screenshotShelf.smart.newTitle" : "screenshotShelf.smart.editTitle"))
-                        .font(Design.Settings.groupFont)
                 } footer: {
                     if draft.isNameTaken { SettingsStatus(text: L10n.text("screenshotShelf.smart.nameTaken"), isError: true) }
                 }
-                ForEach(Array(draft.rows.enumerated()), id: \.element.id) { index, row in
-                    Section { conditionRows(row, number: index + 1) }
-                }
                 Section {
-                    Button(action: draft.add) {
-                        Label(L10n.text("screenshotShelf.smart.addCondition"), systemImage: "plus")
-                    }
-                    .buttonStyle(.borderless)
+                    matchRow
+                    ForEach(draft.rows) { conditionRow($0) }
                 }
             }
             .settingsForm()
@@ -200,49 +195,85 @@ private struct ScreenshotShelfSmartListForm: View {
             }
             .padding(Design.Layout.pageInset)
         }
-        .frame(width: ScreenshotShelfSmartListEditor.Token.size.width, height: ScreenshotShelfSmartListEditor.Token.size.height)
+        .frame(width: Token.size.width, height: Token.size.height)
     }
 
-    @ViewBuilder private func conditionRows(_ row: ScreenshotShelfSmartListDraft.Row, number: Int) -> some View {
-        let title = L10n.format("screenshotShelf.smart.condition", Int64(number))
-        LabeledContent {
-            HStack(spacing: Design.Space.s) {
-                Picker(title, selection: draft.field(of: row.id)) {
-                    ForEach(draft.fields, id: \.self) { Text(L10n.text($0.key)).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-                Button { draft.remove(row.id) } label: { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless)
-                    .disabled(draft.rows.count < 2)
-                    .help(L10n.text("screenshotShelf.smart.removeCondition"))
-                    .accessibilityLabel(L10n.text("screenshotShelf.smart.removeCondition"))
+    /// "Include items matching [all] of the following conditions", the picker standing in the sentence.
+    private var matchRow: some View {
+        HStack(spacing: Design.Space.s) {
+            Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.tint)
+            Text(L10n.text("screenshotShelf.smart.match.prefix"))
+            Picker(L10n.text("screenshotShelf.smart.match.prefix"), selection: $draft.match) {
+                ForEach(Rule.Match.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.match.\($0.rawValue)")).tag($0) }
             }
-        } label: {
-            Text(title).font(Design.Settings.rowFont)
+            .labelsHidden()
+            .fixedSize()
+            Text(L10n.text("screenshotShelf.smart.match.suffix"))
+            Spacer(minLength: 0)
         }
-        valueRow(draft.condition(of: row.id))
+        .font(Design.Settings.rowFont)
     }
 
-    @ViewBuilder private func valueRow(_ condition: Binding<Rule.Condition>) -> some View {
+    private func conditionRow(_ row: ScreenshotShelfSmartListDraft.Row) -> some View {
+        HStack(spacing: Design.Space.s) {
+            Picker(L10n.text("screenshotShelf.smart.field"), selection: draft.field(of: row.id)) {
+                ForEach(draft.fields, id: \.self) { Text(L10n.text($0.key)).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            value(draft.condition(of: row.id))
+            Spacer(minLength: 0)
+            Button { draft.remove(row.id) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
+                .disabled(draft.rows.count < 2)
+                .help(L10n.text("screenshotShelf.smart.removeCondition"))
+                .accessibilityLabel(L10n.text("screenshotShelf.smart.removeCondition"))
+            Button { draft.add(after: row.id) } label: { Image(systemName: "plus.circle.fill").foregroundStyle(.tint) }
+                .help(L10n.text("screenshotShelf.smart.addCondition"))
+                .accessibilityLabel(L10n.text("screenshotShelf.smart.addCondition"))
+        }
+        .buttonStyle(.borderless)
+        .imageScale(.large)
+    }
+
+    @ViewBuilder private func value(_ condition: Binding<Rule.Condition>) -> some View {
         switch condition.wrappedValue {
         case .kind(let kind):
             Picker(L10n.text("screenshotShelf.smart.field.kind"), selection: Binding { kind } set: { condition.wrappedValue = .kind($0) }) {
                 ForEach(Rule.Kind.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.kind.\($0.rawValue)")).tag($0) }
             }
+            .labelsHidden()
+            .fixedSize()
         case .app(let bundle, _):
             Picker(L10n.text("screenshotShelf.smart.field.app"), selection: Binding { bundle } set: { chosen in
                 if let app = draft.apps.first(where: { $0.bundle == chosen }) { condition.wrappedValue = .app(bundle: app.bundle, name: app.name) }
             }) {
-                ForEach(draft.apps, id: \.bundle) { Text($0.name).tag($0.bundle) }
+                ForEach(draft.apps, id: \.bundle) { app in
+                    Label { Text(app.name) } icon: { Image(nsImage: Self.icon(of: app.bundle)) }.tag(app.bundle)
+                }
             }
+            .labelsHidden()
+            .fixedSize()
         case .text(let text):
             TextField(L10n.text("screenshotShelf.smart.field.text"), text: Binding { text } set: { condition.wrappedValue = .text($0) },
                       prompt: Text(L10n.text("screenshotShelf.smart.textPlaceholder")))
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: Token.textFieldWidth)
         case .period(let period):
             Picker(L10n.text("screenshotShelf.smart.field.period"), selection: Binding { period } set: { condition.wrappedValue = .period($0) }) {
                 ForEach(Rule.Period.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.period.\($0.rawValue)")).tag($0) }
             }
+            .labelsHidden()
+            .fixedSize()
         }
+    }
+
+    /// The app's own icon at menu size, or a generic app icon once the app is gone from this Mac.
+    private static func icon(of bundle: String) -> NSImage {
+        let workspace = NSWorkspace.shared
+        let image = workspace.urlForApplication(withBundleIdentifier: bundle).map { workspace.icon(forFile: $0.fileSystemPath) }
+            ?? workspace.icon(for: .application)
+        image.size = Token.appIconSize
+        return image
     }
 }

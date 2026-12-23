@@ -845,12 +845,13 @@
 "screenshotShelf.smart.newTitle" = "新規スマートリスト";
 "screenshotShelf.smart.editTitle" = "スマートリストを編集";
 "screenshotShelf.smart.namePlaceholder" = "スマートリスト名";
-"screenshotShelf.smart.match" = "一致の条件";
-"screenshotShelf.smart.match.all" = "すべての条件に一致";
-"screenshotShelf.smart.match.any" = "いずれかの条件に一致";
+"screenshotShelf.smart.match.prefix" = "次の";
+"screenshotShelf.smart.match.suffix" = "の条件に一致する項目を含める：";
+"screenshotShelf.smart.match.all" = "すべて";
+"screenshotShelf.smart.match.any" = "いずれか";
 "screenshotShelf.smart.addCondition" = "条件を追加";
 "screenshotShelf.smart.removeCondition" = "条件を削除";
-"screenshotShelf.smart.condition" = "条件 %lld";
+"screenshotShelf.smart.field" = "条件";
 "screenshotShelf.smart.field.kind" = "種類";
 "screenshotShelf.smart.field.app" = "コピー元のアプリ";
 "screenshotShelf.smart.field.text" = "含むテキスト";

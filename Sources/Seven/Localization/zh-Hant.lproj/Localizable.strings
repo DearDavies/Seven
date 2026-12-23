@@ -845,12 +845,13 @@
 "screenshotShelf.smart.newTitle" = "新增智慧型列表";
 "screenshotShelf.smart.editTitle" = "編輯智慧型列表";
 "screenshotShelf.smart.namePlaceholder" = "智慧型列表名稱";
-"screenshotShelf.smart.match" = "比對方式";
-"screenshotShelf.smart.match.all" = "符合所有條件";
-"screenshotShelf.smart.match.any" = "符合任一條件";
+"screenshotShelf.smart.match.prefix" = "包含符合以下";
+"screenshotShelf.smart.match.suffix" = "條件的內容：";
+"screenshotShelf.smart.match.all" = "所有";
+"screenshotShelf.smart.match.any" = "任一";
 "screenshotShelf.smart.addCondition" = "加入條件";
 "screenshotShelf.smart.removeCondition" = "移除條件";
-"screenshotShelf.smart.condition" = "條件 %lld";
+"screenshotShelf.smart.field" = "條件";
 "screenshotShelf.smart.field.kind" = "類型";
 "screenshotShelf.smart.field.app" = "來源 App";
 "screenshotShelf.smart.field.text" = "包含文字";

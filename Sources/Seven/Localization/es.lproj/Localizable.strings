@@ -845,12 +845,13 @@
 "screenshotShelf.smart.newTitle" = "Nueva lista inteligente";
 "screenshotShelf.smart.editTitle" = "Editar lista inteligente";
 "screenshotShelf.smart.namePlaceholder" = "Nombre de la lista inteligente";
-"screenshotShelf.smart.match" = "Coincidencia";
-"screenshotShelf.smart.match.all" = "Cumplir todas las condiciones";
-"screenshotShelf.smart.match.any" = "Cumplir cualquier condición";
+"screenshotShelf.smart.match.prefix" = "Incluir elementos que cumplan";
+"screenshotShelf.smart.match.suffix" = "las siguientes condiciones:";
+"screenshotShelf.smart.match.all" = "todas";
+"screenshotShelf.smart.match.any" = "alguna de";
 "screenshotShelf.smart.addCondition" = "Añadir condición";
 "screenshotShelf.smart.removeCondition" = "Quitar condición";
-"screenshotShelf.smart.condition" = "Condición %lld";
+"screenshotShelf.smart.field" = "Condición";
 "screenshotShelf.smart.field.kind" = "Tipo";
 "screenshotShelf.smart.field.app" = "App de origen";
 "screenshotShelf.smart.field.text" = "Contiene el texto";
