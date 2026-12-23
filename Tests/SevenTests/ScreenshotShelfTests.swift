@@ -682,6 +682,24 @@ final class ScreenshotShelfTests: XCTestCase {
     }
 
     /// A small animated GIF, or arbitrary bytes standing in for an MP4.
+    func testACopiedRecordingOffersTheAppThatOpensItsVideo() async throws {
+        _ = NSApplication.shared
+        let video = try recordingFile(.mp4, in: try directory())
+        let app = try XCTUnwrap(NSWorkspace.shared.urlForApplication(toOpen: video), "This Mac opens MP4 files with some app.")
+        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 20), freeBytes: plentyOfSpace)
+        store.enqueue(recording(video, .mp4))
+        await store.waitForWrites()
+        let clip = try XCTUnwrap(store.entries.first)
+        XCTAssertTrue(clip.isCopiedRecording, "Kept by where its file is.")
+        let panel = ScreenshotShelfPanel(store: store, pinImage: { _ in }, didDismiss: {})
+        panel.animationsEnabled = false
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        let open = try XCTUnwrap(panel.contextMenu(for: clip.id).items.first { $0.tag == ScreenshotShelfPanel.Action.open.rawValue })
+        let name = (FileManager.default.displayName(atPath: app.path) as NSString).deletingPathExtension
+        XCTAssertEqual(open.title, L10n.format("screenshotShelf.openWith", name), "Named for the video's app, not the shelf's note of it.")
+    }
+
     private func recordingFile(_ format: ScreenRecordingExportFormat, bytes: Int = 4_096, in folder: URL) throws -> URL {
         let url = folder.appending(path: "\(UUID().uuidString).\(format.fileExtension)")
         if format == .gif {

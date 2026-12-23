@@ -1210,7 +1210,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     /// The name of the app that opens the entry's file by default.
     private func openingApplication(for entry: ScreenshotShelfStore.Entry) -> String? {
-        let file = entry.fileLook != nil ? store.existingFiles(for: entry.id).first : entry.file
+        // The file that opens: a copied file where it is, or the picture or video itself, not a recording's note of it.
+        let file = entry.fileLook != nil ? store.existingFiles(for: entry.id).first : entry.media
         guard let file, let application = NSWorkspace.shared.urlForApplication(toOpen: file) else { return nil }
         return (FileManager.default.displayName(atPath: application.path) as NSString).deletingPathExtension
     }
