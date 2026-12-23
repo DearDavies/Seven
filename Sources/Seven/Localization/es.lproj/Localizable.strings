@@ -793,11 +793,9 @@
 "screenshotShelf.reveal" = "Mostrar en el Finder";
 "screenshotShelf.clearContext" = "Vaciar la bandeja temporal…";
 "screenshotShelf.capacity" = "Capacidad";
-"screenshotShelf.limit" = "Límite de capturas";
+"screenshotShelf.keptCount" = "Elementos que conservar";
 "screenshotShelf.keepOpen" = "Mantener abierto";
 "screenshotShelf.openSettings" = "Ajustes de la bandeja temporal";
-"screenshotShelf.recordingLimit" = "Límite de grabaciones";
-"screenshotShelf.recordingUsage" = "En uso: %@";
 "screenshotShelf.share" = "Compartir…";
 "screenshotShelf.retention" = "Eliminar automáticamente";
 "screenshotShelf.retention.never" = "Nunca";
@@ -841,8 +839,6 @@
 "screenshotShelf.clipboard" = "Guardar el portapapeles automáticamente";
 "screenshotShelf.clipboard.hint" = "El texto, los enlaces, las imágenes y los archivos que copies se añaden solos a la bandeja.";
 "screenshotShelf.clipboard.blocked" = "En pausa: macOS no permite que Seven lea el portapapeles por su cuenta. Permítelo en Ajustes del Sistema → Privacidad y seguridad.";
-"screenshotShelf.clipboardLimit" = "Límite del portapapeles";
-"screenshotShelf.clipboardLimit.hint" = "No cuentan los elementos de tus propios grupos.";
 
 "capture.deliver.group" = "Pegado rápido";
 "capture.deliver.enabled" = "Activar el pegado rápido";
@@ -904,7 +900,8 @@
 "screenRecording.error.writerFailed" = "No se pudo crear el archivo de grabación. Comprueba el espacio en disco e inténtalo de nuevo.";
 "screenRecording.error.exportFailed" = "No se pudo exportar la grabación. Inténtalo de nuevo.";
 "settings.group.captureAndRecording" = "Captura y grabación";
-"settings.group.clipboard" = "Portapapeles";
+"settings.sidebar.clipboard" = "Portapapeles";
+"screenshotShelf.openShelf" = "Abrir bandeja temporal";
 "screenRecording.settingsTitle" = "Ajustes de grabación";
 "screenRecording.recordingGroup" = "Grabación y avisos";
 "screenRecording.exportGroup" = "Guardar y exportar";

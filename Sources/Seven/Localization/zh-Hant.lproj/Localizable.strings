@@ -793,11 +793,9 @@
 "screenshotShelf.reveal" = "在 Finder 中顯示";
 "screenshotShelf.clearContext" = "清空暫存架…";
 "screenshotShelf.capacity" = "容量";
-"screenshotShelf.limit" = "截圖上限";
+"screenshotShelf.keptCount" = "保留則數";
 "screenshotShelf.keepOpen" = "保持展開";
 "screenshotShelf.openSettings" = "暫存架設定";
-"screenshotShelf.recordingLimit" = "錄影上限";
-"screenshotShelf.recordingUsage" = "已用 %@";
 "screenshotShelf.share" = "共享…";
 "screenshotShelf.retention" = "自動清理";
 "screenshotShelf.retention.never" = "永不";
@@ -841,8 +839,6 @@
 "screenshotShelf.clipboard" = "自動收錄剪貼簿";
 "screenshotShelf.clipboard.hint" = "複製的文字、連結、圖片和檔案會自動放入暫存架。";
 "screenshotShelf.clipboard.blocked" = "系統未允許 Seven 直接讀取剪貼簿，自動收錄已暫停。請在「系統設定 → 隱私權與安全性」中允許。";
-"screenshotShelf.clipboardLimit" = "剪貼簿上限";
-"screenshotShelf.clipboardLimit.hint" = "自訂群組裡的內容不計入。";
 
 "capture.deliver.group" = "快捷貼上";
 "capture.deliver.enabled" = "啟用快捷貼上";
@@ -904,7 +900,8 @@
 "screenRecording.error.writerFailed" = "無法建立錄影檔案，請檢查磁碟空間後重試。";
 "screenRecording.error.exportFailed" = "匯出錄影失敗，請重試。";
 "settings.group.captureAndRecording" = "截圖與錄影";
-"settings.group.clipboard" = "剪貼簿";
+"settings.sidebar.clipboard" = "剪貼簿";
+"screenshotShelf.openShelf" = "開啟暫存架";
 "screenRecording.settingsTitle" = "錄影設定";
 "screenRecording.recordingGroup" = "錄影與回饋";
 "screenRecording.exportGroup" = "儲存與匯出";

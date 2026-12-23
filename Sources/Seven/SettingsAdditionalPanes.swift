@@ -56,6 +56,12 @@ extension SettingsView {
         }
     }
 
+    var clipboardPane: some View {
+        SettingsForm {
+            if let screenshotShelfPreferences { ScreenshotShelfClipboardSettings(preferences: screenshotShelfPreferences) }
+        }
+    }
+
     var screenRecordingPane: some View {
         let microphones = ScreenRecordingMicrophoneDevice.availableDevices()
         let effectiveMicID = microphones.contains(where: { $0.id == screenRecordingMicrophoneDeviceID })

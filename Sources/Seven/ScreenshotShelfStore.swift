@@ -5,9 +5,9 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Owns the committed catalog and orders all publication, removal, and eviction on the main actor.
-/// Screenshots, recordings and clipboard contents share one folder and one timeline but are retained separately:
-/// screenshots and clipboard contents each by count, recordings by their total size. Limits and expiry leave out what
-/// the user put in a group.
+/// Screenshots, recordings and clipboard contents share one folder, one timeline and one count. Recordings and copied
+/// files are kept by where they are, so nothing large is held twice. The count and expiry leave out what the user put in
+/// a group.
 @MainActor
 final class ScreenshotShelfStore: ObservableObject {
     enum Kind: Equatable, Sendable {
@@ -50,10 +50,15 @@ final class ScreenshotShelfStore: ObservableObject {
         var sourceBundle: String?
         var digest: String?
         var group: UUID?
-        /// Where copied files are; the shelf holds no copy of them.
+        /// Where copied files are, or a recording kept by reference; the shelf holds no copy of them.
         var files: [URL] = []
 
         var isRecording: Bool { if case .recording = kind { true } else { false } }
+        /// The file holding the picture, text or video: a recording's own file, or the shelf's for one collected before
+        /// recordings were kept by reference.
+        var media: URL { isRecording ? files.first ?? file : file }
+        /// A recording that was only copied, kept by its delivery file, which outlives the copy by a day.
+        var isCopiedRecording: Bool { isRecording && !files.isEmpty && savedFile == nil }
         var isText: Bool { kind == .text || kind == .link }
         /// Can be edited, pinned and recognized.
         var isImage: Bool { kind == .screenshot || kind == .picture }
@@ -82,21 +87,16 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     struct Limits: Sendable {
-        /// Counts offered in settings; the default keeps 50. Settings show every rule that removes entries.
-        static let countOptions = [10, 20, 30, 40, 50]
-        static let defaultCount = 50
+        /// Counts offered in settings; the default keeps 100. Settings show every rule that removes entries.
+        static let countOptions = [50, 100, 200, 500]
+        static let defaultCount = 100
         var count = defaultCount
-        var clipboardCount = defaultCount
         var entryBytes = 256 * 1_024 * 1_024
         /// Matches the long screenshot cap, so every long screenshot fits.
         var pixels = ScreenshotScrollPolicy.maximumPixels
         var pending = 2
         /// Below this much free space on the volume new screenshots are skipped; existing ones are kept.
         var minimumFreeBytes: Int64 = 5 * 1_024 * 1_024 * 1_024
-        /// Total sizes offered for recordings; the oldest recordings go first once the total passes the choice.
-        static let recordingByteOptions: [Int64] = [1, 2, 5, 10].map { $0 * 1_024 * 1_024 * 1_024 }
-        static let defaultRecordingBytes: Int64 = 2 * 1_024 * 1_024 * 1_024
-        var recordingBytes = defaultRecordingBytes
 
         func accepts(width: Int, height: Int) -> Bool {
             width > 0 && height > 0 && width <= pixels / height
@@ -117,7 +117,7 @@ final class ScreenshotShelfStore: ObservableObject {
         /// Present only for recordings.
         var format: String?
         var seconds: Double?
-        /// Present only for clipboard contents: "text", "link", "image" or "files".
+        /// "text", "link", "image" or "files" for clipboard contents; "recording" for a recording kept by reference.
         var content: String?
         var title: String?
         var source: String?
@@ -197,7 +197,6 @@ final class ScreenshotShelfStore: ObservableObject {
     private let thumbnails: URL
     private let legacyDirectory: URL?
     private let prepare: @Sendable (Image, URL, Int) async throws -> Int
-    private let prepareRecording: @Sendable (Recording, URL) async throws -> Int
     private let freeBytes: (URL) -> Int64?
     private var pending: [Write] = []
     private var writer: Task<Void, Never>?
@@ -217,7 +216,6 @@ final class ScreenshotShelfStore: ObservableObject {
         legacyDirectory: URL? = nil,
         limits: Limits = Limits(),
         prepare: (@Sendable (Image, URL, Int) async throws -> Int)? = nil,
-        prepareRecording: (@Sendable (Recording, URL) async throws -> Int)? = nil,
         freeBytes: @escaping (URL) -> Int64? = ScreenshotShelfStore.freeBytes(near:)
     ) {
         self.directory = directory
@@ -225,52 +223,23 @@ final class ScreenshotShelfStore: ObservableObject {
         self.legacyDirectory = legacyDirectory
         self.limits = limits
         self.prepare = prepare ?? { try await Self.prepare($0, stage: $1, limit: $2) }
-        self.prepareRecording = prepareRecording ?? { try await Self.prepare($0, stage: $1) }
         self.freeBytes = freeBytes
         removeLegacyDirectory()
         load()
+        startExpiryTimer()
     }
 
-    private static func isLimitedScreenshot(_ entry: Entry) -> Bool { entry.kind == .screenshot && entry.group == nil }
-    private static func isLimitedRecording(_ entry: Entry) -> Bool { entry.isRecording && entry.group == nil }
-    private static func isLimitedClip(_ entry: Entry) -> Bool { entry.isFromClipboard && entry.group == nil }
+    private static func isLimited(_ entry: Entry) -> Bool { entry.group == nil }
 
-    /// These count what the limits apply to, so entries in a group are left out.
-    var screenshotCount: Int { entries.lazy.filter(Self.isLimitedScreenshot).count }
-    var clipboardCount: Int { entries.lazy.filter(Self.isLimitedClip).count }
-    var recordingBytes: Int64 { entries.lazy.filter(Self.isLimitedRecording).reduce(0) { $0 + $1.bytes } }
+    /// What the count applies to, so entries in a group are left out.
+    var keptCount: Int { entries.count(where: Self.isLimited) }
 
-    /// Screenshots a count limit would remove, oldest first.
-    func entriesBeyond(countLimit count: Int) -> Int { max(0, screenshotCount - count) }
+    /// Entries a count limit would remove, oldest first.
+    func entriesBeyond(countLimit count: Int) -> Int { max(0, keptCount - count) }
 
-    func entriesBeyond(clipboardLimit count: Int) -> Int { max(0, clipboardCount - count) }
-
-    /// Recordings a total size limit would remove, oldest first.
-    func recordingsBeyond(byteLimit: Int64) -> Int {
-        var total = recordingBytes
-        var removed = 0
-        for entry in entries.reversed() where Self.isLimitedRecording(entry) && total > byteLimit {
-            total -= entry.bytes
-            removed += 1
-        }
-        return removed
-    }
-
-    /// Applies a new retention count, removing the oldest screenshots beyond it.
+    /// Applies a new retention count, removing the oldest entries beyond it.
     func setCountLimit(_ count: Int) {
         limits.count = count
-        trim()
-    }
-
-    /// Applies a new retention count for clipboard contents, removing the oldest beyond it.
-    func setClipboardLimit(_ count: Int) {
-        limits.clipboardCount = count
-        trim()
-    }
-
-    /// Applies a new total size for recordings, removing the oldest recordings beyond it.
-    func setRecordingByteLimit(_ bytes: Int64) {
-        limits.recordingBytes = bytes
         trim()
     }
 
@@ -282,9 +251,11 @@ final class ScreenshotShelfStore: ObservableObject {
     /// How long entries stay after they were added; nil keeps them. Checked at once and then every hour.
     func setLifetime(_ lifetime: TimeInterval?) {
         self.lifetime = lifetime
-        expiryTimer?.invalidate()
-        expiryTimer = nil
-        guard lifetime != nil else { return }
+        removeExpired()
+    }
+
+    /// Runs for the store's life: copied recordings leave with their delivery file whether or not a lifetime is set.
+    private func startExpiryTimer() {
         removeExpired()
         let timer = Timer(timeInterval: Self.expiryInterval, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
@@ -297,12 +268,22 @@ final class ScreenshotShelfStore: ObservableObject {
         expiryTimer = timer
     }
 
-    /// Deletes entries past their lifetime for good, deleted ones that could still be undone included.
+    /// Deletes entries past their lifetime for good, deleted ones that could still be undone included, and copied
+    /// recordings whose delivery file is due to go or gone, which nothing else could bring back.
     func removeExpired(at now: Date = Date()) {
-        guard let lifetime else { return }
-        let isExpired: (Entry) -> Bool = { $0.group == nil && now.timeIntervalSince($0.date) >= lifetime }
+        let lifetime = lifetime
+        let isExpired: (Entry) -> Bool = { entry in
+            if entry.isCopiedRecording, Self.copyHasLapsed(entry, at: now) { return true }
+            guard let lifetime else { return false }
+            return entry.group == nil && now.timeIntervalSince(entry.date) >= lifetime
+        }
         for entry in entries where isExpired(entry) { delete(entry.id) }
         forgetRemovals(where: isExpired)
+    }
+
+    private static func copyHasLapsed(_ entry: Entry, at now: Date) -> Bool {
+        now.timeIntervalSince(entry.date) >= ScreenRecordingTemporaryStore.deliveryRetentionSeconds
+            || entry.files.allSatisfy { !FileManager.default.fileExists(atPath: $0.fileSystemPath) }
     }
 
     /// Free space for important use on the volume holding `url`, measured at its nearest existing folder.
@@ -404,8 +385,8 @@ final class ScreenshotShelfStore: ObservableObject {
         return entry.files.filter { FileManager.default.fileExists(atPath: $0.fileSystemPath) }
     }
 
-    /// Whether copied files are all gone from where they were.
-    func filesAreGone(_ entry: Entry) -> Bool { entry.fileLook != nil && existingFiles(for: entry.id).isEmpty }
+    /// Whether copied files, or a recording kept by reference, are all gone from where they were.
+    func filesAreGone(_ entry: Entry) -> Bool { !entry.files.isEmpty && existingFiles(for: entry.id).isEmpty }
 
     /// What a copied file is, told from its path alone, without reading it.
     nonisolated static func look(of url: URL) -> FileLook {
@@ -582,8 +563,8 @@ final class ScreenshotShelfStore: ObservableObject {
     func thumbnail(for entry: Entry, paper: ScreenshotShelfPaper.Layout = .card) -> NSImage? {
         if entry.isText { return ScreenshotShelfPaper.image(for: entry, layout: paper) }
         let cached = NSImage(contentsOf: thumbnailFile(entry.id))
-        guard paper == .hanging, entry.fileLook != nil, let cached else { return cached }
-        if entry.fileLook?.isMedia == true { return ScreenshotShelfPaper.mediaCover(cached, isGone: filesAreGone(entry)) }
+        guard paper == .hanging, entry.fileLook != nil || entry.isRecording, let cached else { return cached }
+        if entry.fileLook?.isMedia != false { return ScreenshotShelfPaper.mediaCover(cached, isGone: filesAreGone(entry)) }
         return ScreenshotShelfPaper.fileCard(for: entry, icon: cached, isGone: filesAreGone(entry))
     }
 
@@ -592,7 +573,7 @@ final class ScreenshotShelfStore: ObservableObject {
         guard !entry.isText else { return nil }
         let destination = thumbnailFile(entry.id)
         if FileManager.default.fileExists(atPath: destination.fileSystemPath) { return destination }
-        let source = entry.file, folder = thumbnails, files = entry.files, look = entry.fileLook
+        let source = entry.media, folder = thumbnails, files = entry.files, look = entry.fileLook
         let stage = folder.appending(path: ".pending-\(UUID().uuidString).png")
         let drawn = await Task.detached(priority: .utility) { () -> Bool in
             let cover = if let look { await Self.makeFileCover(for: files, look: look) } else { await Self.makeCover(for: source) }
@@ -618,7 +599,7 @@ final class ScreenshotShelfStore: ObservableObject {
     func makeDragExport(for id: UUID, temporaryDirectory: URL = FileManager.default.temporaryDirectory) throws -> ScreenshotShelfDragExport {
         guard let entry = entries.first(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
         if entry.fileLook != nil { return try ScreenshotShelfDragExport(references: existingFiles(for: id)) }
-        return try ScreenshotShelfDragExport(source: entry.file, filename: Self.deliveredFilename(for: entry),
+        return try ScreenshotShelfDragExport(source: entry.media, filename: Self.deliveredFilename(for: entry),
                                             text: text(for: id), isLink: entry.kind == .link, temporaryDirectory: temporaryDirectory)
     }
 
@@ -638,7 +619,7 @@ final class ScreenshotShelfStore: ObservableObject {
                 let name = Self.deliveredFilename(for: entry) as NSString
                 let number = String(format: "%0\(String(ids.count).count)d", index + 1)
                 exports.append(try ScreenshotShelfDragExport(
-                    source: entry.file, filename: "\(name.deletingPathExtension)_\(number).\(name.pathExtension)",
+                    source: entry.media, filename: "\(name.deletingPathExtension)_\(number).\(name.pathExtension)",
                     text: text(for: id), isLink: entry.kind == .link, temporaryDirectory: temporaryDirectory))
             }
         } catch {
@@ -856,23 +837,26 @@ final class ScreenshotShelfStore: ObservableObject {
         }
     }
 
-    /// A recording is skipped when the copy would leave less than the minimum free space, or when the space is unknown,
-    /// because a recording is far larger than a screenshot.
+    /// A recording is kept by where it is: the delivery file for a copy, the user's file for a save. Only its path and
+    /// cover are written, so the shelf holds no second copy of a large file.
     private func writeRecording(_ write: Write, _ recording: Recording, stage: URL, revision: UUID) async {
         let files = FileManager.default
         guard !Task.isCancelled, let size = try? Self.fileSize(recording.file), size > 0,
-              Int64(size) <= limits.recordingBytes else { return }
-        if let free = freeBytes(directory), free - Int64(size) < limits.minimumFreeBytes { forgetRemovals() }
-        guard let free = freeBytes(directory), free - Int64(size) >= limits.minimumFreeBytes else { return }
+              let path = Self.savedPath(recording.file), let list = try? JSONEncoder().encode([path]),
+              list.count <= Self.fileListBytes else { return }
+        if let free = freeBytes(directory), free < limits.minimumFreeBytes { forgetRemovals() }
+        guard freeBytes(directory).map({ $0 >= limits.minimumFreeBytes }) ?? true else { return }
         do {
             try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            let prepareRecording = prepareRecording
-            let bytes = try await Self.runDetachedPrepare { try await prepareRecording(recording, stage) }
-            // The limit may have shrunk while copying; a recording that no longer fits must not push older ones out.
-            guard !Task.isCancelled, revision == self.revision, acceptingWrites, bytes > 0,
-                  Int64(bytes) <= limits.recordingBytes else { return }
-            try publish(write, size: recording.pixelSize, imageBytes: bytes, stage: stage,
+            let staged = stage.appending(path: Self.stagedName("files"))
+            try list.write(to: staged)
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.fileSystemPath)
+            let source = recording.file
+            let cover = await Task.detached(priority: .utility) { await Self.makeCover(for: source) }.value
+            if let cover { try? Self.writePNG(cover, to: stage.appending(path: "Thumbnail.png")) }
+            guard !Task.isCancelled, revision == self.revision, acceptingWrites else { return }
+            try publish(write, size: recording.pixelSize, imageBytes: list.count, stage: stage,
                         kind: .recording(recording.format, seconds: recording.seconds))
         } catch {
             // Archiving does not change the outcome of the user's copy or save.
@@ -902,7 +886,8 @@ final class ScreenshotShelfStore: ObservableObject {
             case .image, .file, nil: break
             }
         case .recording(let format, let seconds):
-            pathExtension = format.fileExtension
+            pathExtension = "files"
+            record.content = "recording"
             record.format = format.rawValue
             record.seconds = seconds
         case .file(let look):
@@ -930,6 +915,7 @@ final class ScreenshotShelfStore: ObservableObject {
         let bytes = Int64((try? Self.fileSize(destination)) ?? imageBytes)
         var files: [URL] = []
         if case .file(let url, _) = write.clip?.content { files = [url.standardizedFileURL] }
+        if case .recording(let recording) = write.source { files = [recording.file.standardizedFileURL] }
         let entry = Entry(id: write.id, date: write.date, size: size, savedFile: savedPath.map { URL(filePath: $0) }, file: destination,
                           kind: kind, bytes: bytes, excerpt: excerpt, title: record.title, source: record.source,
                           sourceBundle: record.sourceBundle, digest: record.digest, group: record.group, files: files)
@@ -940,10 +926,8 @@ final class ScreenshotShelfStore: ObservableObject {
         }
         entries = [entry] + kept
         trim()
-        // Eviction that could not remove older entries removes the new one, so the limits still hold.
-        let isOverLimit = entry.isRecording ? recordingBytes > limits.recordingBytes
-            : entry.isFromClipboard ? clipboardCount > limits.clipboardCount : screenshotCount > limits.count
-        if entry.group == nil, isOverLimit { _ = delete(write.id) }
+        // Eviction that could not remove older entries removes the new one, so the limit still holds.
+        if entry.group == nil, keptCount > limits.count { _ = delete(write.id) }
     }
 
     /// Text cut at a byte count may end inside a character, which is left out.
@@ -964,9 +948,7 @@ final class ScreenshotShelfStore: ObservableObject {
     }
 
     private func trim() {
-        evict(while: { screenshotCount > limits.count }, Self.isLimitedScreenshot)
-        evict(while: { clipboardCount > limits.clipboardCount }, Self.isLimitedClip)
-        evict(while: { recordingBytes > limits.recordingBytes }, Self.isLimitedRecording)
+        evict(while: { keptCount > limits.count }, Self.isLimited)
     }
 
     /// Removes the oldest matching entries until the limit holds, or one refuses to go.
@@ -1155,11 +1137,19 @@ final class ScreenshotShelfStore: ObservableObject {
             case ("link", "txt"): .link
             case ("image", "png"): .picture
             case ("files", "files"): look(named: record.look).map { .file($0) }
+            case ("recording", "files"): recording(record)
             default: nil
             }
         }
-        guard let raw = record.format else { return pathExtension == "png" ? .screenshot : nil }
-        guard let format = ScreenRecordingExportFormat(rawValue: raw), format.fileExtension == pathExtension,
+        guard record.format != nil else { return pathExtension == "png" ? .screenshot : nil }
+        // Collected before recordings were kept by reference: the shelf's own copy, named for its format.
+        return recording(record).flatMap { kind in
+            if case .recording(let format, _) = kind, format.fileExtension == pathExtension { kind } else { nil }
+        }
+    }
+
+    nonisolated private static func recording(_ record: Record) -> Kind? {
+        guard let raw = record.format, let format = ScreenRecordingExportFormat(rawValue: raw),
               let seconds = record.seconds, seconds.isFinite, seconds >= 0 else { return nil }
         return .recording(format, seconds: seconds)
     }
@@ -1297,19 +1287,6 @@ final class ScreenshotShelfStore: ObservableObject {
         let noCache: [CFString: Any] = [kCGImageSourceShouldCache: false]
         let source = CGImageSourceCreateWithURL(url as CFURL, noCache as CFDictionary)
         return try writeThumbnail(from: source, stage: stage, imageBytes: bytes)
-    }
-
-    /// Copies the recording into the stage (a clone on APFS, so a saved recording costs no extra space) and draws its cover.
-    nonisolated static func prepare(_ recording: Recording, stage: URL) async throws -> Int {
-        try Task.checkCancellation()
-        let url = stage.appending(path: stagedName(recording.format.fileExtension))
-        try FileManager.default.copyItem(at: recording.file, to: url)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.fileSystemPath)
-        try Task.checkCancellation()
-        if let cover = await makeCover(for: url) {
-            try? writePNG(cover, to: stage.appending(path: "Thumbnail.png"))
-        }
-        return try fileSize(url)
     }
 
     /// The card picture: a scaled screenshot or picture, or the first frame of a video.

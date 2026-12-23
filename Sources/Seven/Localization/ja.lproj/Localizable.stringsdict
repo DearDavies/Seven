@@ -195,7 +195,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>古い順に %lld 枚のスクリーンショットを削除しますか？</string>
+			<string>古い順に %lld 件を削除しますか？</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.storedCount</key>
@@ -209,21 +209,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%lld 枚を保存中</string>
-		</dict>
-	</dict>
-	<key>screenshotShelf.confirmRecordingLimit</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>lld</string>
-			<key>other</key>
-			<string>古い順に %lld 件の画面収録を削除しますか？</string>
+			<string>%lld 件を保存中。自分で作ったグループの項目は数えません。</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -294,20 +280,6 @@
 			<string>lld</string>
 			<key>other</key>
 			<string>クリップボードの項目 %lld 件</string>
-		</dict>
-	</dict>
-	<key>screenshotShelf.confirmClipboardLimit</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>lld</string>
-			<key>other</key>
-			<string>クリップボードの古い項目 %lld 件を削除しますか？</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.groupContents</key>

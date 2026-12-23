@@ -293,7 +293,7 @@ final class ScreenshotShelfTests: XCTestCase {
         let ids = store.entries.map(\.id)
         let defaults = try XCTUnwrap(isolatedDefaults())
         let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
-        XCTAssertEqual(preferences.retainedCount, 50)
+        XCTAssertEqual(preferences.retainedCount, 100)
         XCTAssertEqual(store.entriesBeyond(countLimit: 2), 2)
         XCTAssertEqual(store.entriesBeyond(countLimit: 10), 0)
 
@@ -301,17 +301,17 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(store.entries.map(\.id), Array(ids[0...1]), "The newest screenshots stay.")
         XCTAssertEqual(Set(try stored(root)), Set(ids[0...1].map(\.uuidString)))
 
-        preferences.retainedCount = 10
-        XCTAssertEqual(store.limits.count, 10)
+        preferences.retainedCount = 200
+        XCTAssertEqual(store.limits.count, 200)
         let reloaded = ScreenshotShelfStore(directory: root, limits: .init(count: 1))
         let restored = ScreenshotShelfPreferences(store: reloaded, defaults: defaults)
-        XCTAssertEqual(restored.retainedCount, 10)
-        XCTAssertEqual(reloaded.limits.count, 10, "A saved choice replaces the store's starting limit.")
+        XCTAssertEqual(restored.retainedCount, 200)
+        XCTAssertEqual(reloaded.limits.count, 200, "A saved choice replaces the store's starting limit.")
 
-        XCTAssertEqual(ScreenshotShelfStore.Limits.countOptions, [10, 20, 30, 40, 50])
-        defaults.set(100, forKey: "screenshotShelf.retainedCount.v1")
+        XCTAssertEqual(ScreenshotShelfStore.Limits.countOptions, [50, 100, 200, 500])
+        defaults.set(300, forKey: "screenshotShelf.keptCount.v2")
         let fallback = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 3))
-        XCTAssertEqual(ScreenshotShelfPreferences(store: fallback, defaults: defaults).retainedCount, 50,
+        XCTAssertEqual(ScreenshotShelfPreferences(store: fallback, defaults: defaults).retainedCount, 100,
                        "A count no longer offered falls back to the default.")
         XCTAssertEqual(fallback.limits.count, 3, "An unknown saved value leaves the store's limits alone.")
     }
@@ -421,10 +421,10 @@ final class ScreenshotShelfTests: XCTestCase {
         let urls = try XCTUnwrap(pasteboard.readObjects(forClasses: [NSURL.self]) as? [URL])
         let pasted = try XCTUnwrap(urls.first)
         defer { try? FileManager.default.removeItem(at: pasted.deletingLastPathComponent()) }
-        XCTAssertNotEqual(pasted.standardizedFileURL, clip.file.standardizedFileURL, "The pasted file is a copy the shelf can delete freely.")
+        XCTAssertNotEqual(pasted.standardizedFileURL, clip.media.standardizedFileURL, "The pasted file is a copy the shelf can delete freely.")
         XCTAssertEqual(pasted.pathExtension, "mp4")
         XCTAssertTrue(pasted.lastPathComponent.hasPrefix("Seven-Recording-"))
-        XCTAssertEqual(try Data(contentsOf: pasted), try Data(contentsOf: clip.file))
+        XCTAssertEqual(try Data(contentsOf: pasted), try Data(contentsOf: clip.media))
         XCTAssertTrue(store.delete(clip.id))
         XCTAssertTrue(FileManager.default.fileExists(atPath: pasted.fileSystemPath))
     }
@@ -700,11 +700,11 @@ final class ScreenshotShelfTests: XCTestCase {
 
     private var plentyOfSpace: (URL) -> Int64? { { _ in 100 * 1_024 * 1_024 * 1_024 } }
 
-    func testDeliveredRecordingsJoinTheShelfAsTheirOwnIndependentFile() async throws {
+    func testDeliveredRecordingsAreKeptByWhereTheyAreWithoutASecondCopy() async throws {
         let root = try directory(), sources = try directory()
         let store = ScreenshotShelfStore(directory: root, freeBytes: plentyOfSpace)
         let gif = try recordingFile(.gif, in: sources)
-        let mp4 = try recordingFile(.mp4, in: sources)
+        let mp4 = try recordingFile(.mp4, bytes: 400_000, in: sources)
         store.enqueue(recording(gif, .gif, seconds: 1.5))
         await store.waitForWrites()
         store.enqueue(recording(mp4, .mp4), savedFile: mp4)
@@ -714,76 +714,101 @@ final class ScreenshotShelfTests: XCTestCase {
 
         XCTAssertEqual(store.entries.map(\.kind), [.screenshot, .recording(.mp4, seconds: 3), .recording(.gif, seconds: 1.5)])
         let (movie, animation) = (store.entries[1], store.entries[2])
-        XCTAssertEqual(movie.file.pathExtension, "mp4")
-        XCTAssertEqual(animation.file.pathExtension, "gif")
+        XCTAssertEqual(movie.media.standardizedFileURL, mp4.standardizedFileURL)
+        XCTAssertEqual(animation.media.standardizedFileURL, gif.standardizedFileURL)
+        XCTAssertLessThan(movie.bytes, 4_096, "The shelf writes only the path, not the video.")
         XCTAssertEqual(movie.savedFile?.standardizedFileURL, mp4.standardizedFileURL)
-        XCTAssertEqual(movie.size, CGSize(width: 640, height: 360))
+        XCTAssertFalse(movie.isCopiedRecording)
+        XCTAssertTrue(animation.isCopiedRecording)
         XCTAssertEqual(store.pixelDimensions(for: movie.id), CGSize(width: 640, height: 360))
         XCTAssertNil(store.image(for: movie.id), "A recording is never opened as a picture.")
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.thumbnailURL(for: animation).fileSystemPath),
                       "A GIF gets a cover from its first frame.")
-        XCTAssertEqual(store.screenshotCount, 1)
-        XCTAssertEqual(store.recordingBytes, movie.bytes + animation.bytes)
         XCTAssertTrue(ScreenshotShelfStore.deliveredFilename(for: movie).hasSuffix(".mp4"))
-
-        // The shelf keeps its own copy: changing or removing the delivered file does not touch it.
-        try Data(repeating: 1, count: 10).write(to: mp4)
-        try FileManager.default.removeItem(at: gif)
-        XCTAssertEqual(try Data(contentsOf: movie.file), Data(repeating: 7, count: 4_096))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: animation.file.fileSystemPath))
+        XCTAssertFalse(store.filesAreGone(movie))
+        let export = try store.makeDragExport(for: movie.id, temporaryDirectory: directory())
+        defer { export.cancel() }
+        XCTAssertEqual(try Data(contentsOf: export.stagedFile), try Data(contentsOf: mp4))
 
         let reopened = ScreenshotShelfStore(directory: root)
         XCTAssertEqual(reopened.entries, store.entries)
+
+        // A saved recording whose file the user removed stays, shown as gone; deleting the entry leaves their files alone.
+        try FileManager.default.removeItem(at: mp4)
+        reopened.removeExpired()
+        XCTAssertTrue(reopened.filesAreGone(try XCTUnwrap(reopened.entries.first { $0.id == movie.id })))
+        XCTAssertTrue(reopened.delete(animation.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: gif.fileSystemPath))
     }
 
-    func testRecordingsAreLimitedByTotalSizeAndScreenshotsByCountWithoutCrowdingEachOther() async throws {
+    func testCopiedRecordingLeavesWithItsDeliveryFile() async throws {
         let sources = try directory()
-        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 1, recordingBytes: 10_000),
-                                         freeBytes: plentyOfSpace)
-        for _ in 0..<3 {
-            store.enqueue(recording(try recordingFile(.mp4, bytes: 4_000, in: sources), .mp4))
-            await store.waitForWrites()
-        }
-        let recordings = store.entries.map(\.id)
-        XCTAssertEqual(recordings.count, 2, "Three 4,000-byte recordings exceed 10,000 bytes, so the oldest goes.")
-        for width in [20, 30] { store.enqueue(try image(width: width)); await store.waitForWrites() }
-        XCTAssertEqual(store.screenshotCount, 1)
-        XCTAssertEqual(store.entries.filter(\.isRecording).map(\.id), recordings, "Screenshots never push out recordings.")
-
-        XCTAssertEqual(store.recordingsBeyond(byteLimit: 5_000), 1)
-        XCTAssertEqual(store.entriesBeyond(countLimit: 0), 1, "Recordings are not counted against the screenshot limit.")
-        store.setRecordingByteLimit(5_000)
-        XCTAssertEqual(store.entries.filter(\.isRecording).map(\.id), [recordings[0]], "The newest recording stays.")
-        XCTAssertEqual(store.screenshotCount, 1)
-
-        store.enqueue(recording(try recordingFile(.mp4, bytes: 6_000, in: sources), .mp4))
+        let store = ScreenshotShelfStore(directory: try directory(), freeBytes: plentyOfSpace)
+        let early = try recordingFile(.mp4, in: sources), late = try recordingFile(.mp4, in: sources)
+        let saved = try recordingFile(.mp4, in: sources)
+        for file in [early, late] { store.enqueue(recording(file, .mp4)); await store.waitForWrites() }
+        store.enqueue(recording(saved, .mp4), savedFile: saved)
         await store.waitForWrites()
-        XCTAssertEqual(store.entries.filter(\.isRecording).map(\.id), [recordings[0]],
-                       "A recording larger than the whole limit is skipped without evicting older ones.")
+        let group = try XCTUnwrap(store.addGroup(named: "Kept"))
+        XCTAssertTrue(store.move(store.entries.map(\.id), to: group.id))
+        let (keptSave, lateCopy) = (store.entries[0], store.entries[1])
+
+        try FileManager.default.removeItem(at: early)
+        store.removeExpired()
+        XCTAssertEqual(store.entries.map(\.id), [keptSave.id, lateCopy.id],
+                       "Its delivery file gone, a copy goes too, from a group as well: nothing could bring it back.")
+        XCTAssertEqual(store.undoRemoval(), [], "There is nothing to undo.")
+
+        store.removeExpired(at: lateCopy.date.addingTimeInterval(ScreenRecordingTemporaryStore.deliveryRetentionSeconds))
+        XCTAssertEqual(store.entries.map(\.id), [keptSave.id], "A day on, a copy goes with the delivery file it points to.")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: late.fileSystemPath), "The shelf never removes the file itself.")
+        store.removeExpired(at: keptSave.date.addingTimeInterval(30 * 24 * 60 * 60))
+        XCTAssertEqual(store.entries.map(\.id), [keptSave.id], "A saved recording stays.")
     }
 
-    func testRecordingNeedsKnownRoomForItselfAboveTheFreeSpaceFloor() async throws {
+    func testRecordingsCountWithEverythingElse() async throws {
         let sources = try directory()
-        var free: Int64? = nil
-        let floor: Int64 = 5 * 1_024 * 1_024 * 1_024
+        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 2), freeBytes: plentyOfSpace)
+        store.enqueue(recording(try recordingFile(.mp4, in: sources), .mp4))
+        await store.waitForWrites()
+        let recording = try XCTUnwrap(store.entries.first)
+        for width in [20, 30] { store.enqueue(try image(width: width)); await store.waitForWrites() }
+        XCTAssertEqual(store.entries.count, 2)
+        XCTAssertFalse(store.entries.contains { $0.id == recording.id }, "The oldest goes, whatever it is.")
+    }
+
+    func testRecordingIsSkippedOnlyWhenFreeSpaceIsKnownToBeLow() async throws {
+        let sources = try directory()
+        var free: Int64? = 1_024
         let store = ScreenshotShelfStore(directory: try directory(), freeBytes: { _ in free })
         let file = try recordingFile(.mp4, bytes: 4_000, in: sources)
         store.enqueue(recording(file, .mp4))
         await store.waitForWrites()
-        XCTAssertTrue(store.entries.isEmpty, "Unknown free space skips a recording.")
-        free = floor + 3_999
+        XCTAssertTrue(store.entries.isEmpty, "A nearly full disk pauses collecting.")
+        free = nil
         store.enqueue(recording(file, .mp4))
         await store.waitForWrites()
-        XCTAssertTrue(store.entries.isEmpty, "The copy itself must fit above the floor.")
-        free = floor + 4_000
-        store.enqueue(recording(file, .mp4))
-        await store.waitForWrites()
-        XCTAssertEqual(store.entries.count, 1)
+        XCTAssertEqual(store.entries.count, 1, "Writing a path needs no room for the video.")
 
         store.setAcceptingWrites(false)
         store.enqueue(recording(file, .mp4))
         await store.waitForWrites()
         XCTAssertEqual(store.entries.count, 1, "A turned-off shelf collects no recordings.")
+    }
+
+    func testRecordingCollectedAsItsOwnCopyStillLoads() throws {
+        let root = try directory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let date = Date(timeIntervalSinceReferenceDate: 800_000_000), id = UUID()
+        let file = root.appending(path: ScreenshotShelfStore.fileName(date: date, id: id, extension: "mp4"))
+        try Data(repeating: 7, count: 4_096).write(to: file)
+        let record = #"{"date":800000000,"size":[640,360],"format":"mp4","seconds":3}"#
+        XCTAssertEqual(record.withCString { setxattr(file.fileSystemPath, "com.crissun.seven.shelf", $0, strlen($0), 0, 0) }, 0)
+
+        let entry = try XCTUnwrap(ScreenshotShelfStore(directory: root).entries.first)
+        XCTAssertEqual(entry.kind, .recording(.mp4, seconds: 3))
+        XCTAssertEqual(entry.media, entry.file, "Collected before recordings were kept by reference, it plays from its own copy.")
+        XCTAssertFalse(entry.isCopiedRecording)
     }
 
     func testRecordingFileWhoseRecordDisagreesWithItsExtensionIsDropped() async throws {
@@ -796,78 +821,6 @@ final class ScreenshotShelfTests: XCTestCase {
         try FileManager.default.moveItem(at: entry.file, to: renamed)
         XCTAssertTrue(ScreenshotShelfStore(directory: root).entries.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: renamed.fileSystemPath))
-    }
-
-    func testRecordingSizeChoicePersistsAndFallsBackToTwoGigabytes() throws {
-        let defaults = try XCTUnwrap(isolatedDefaults())
-        let store = ScreenshotShelfStore(directory: try directory())
-        let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
-        let gigabyte: Int64 = 1_024 * 1_024 * 1_024
-        XCTAssertEqual(ScreenshotShelfStore.Limits.recordingByteOptions, [1, 2, 5, 10].map { $0 * gigabyte })
-        XCTAssertEqual(preferences.recordingByteLimit, 2 * gigabyte)
-        preferences.recordingByteLimit = 5 * gigabyte
-        XCTAssertEqual(store.limits.recordingBytes, 5 * gigabyte)
-        let reloaded = ScreenshotShelfStore(directory: try directory())
-        XCTAssertEqual(ScreenshotShelfPreferences(store: reloaded, defaults: defaults).recordingByteLimit, 5 * gigabyte)
-        XCTAssertEqual(reloaded.limits.recordingBytes, 5 * gigabyte)
-        defaults.set(3 * gigabyte, forKey: "screenshotShelf.recordingBytes.v1")
-        XCTAssertEqual(ScreenshotShelfPreferences(store: reloaded, defaults: defaults).recordingByteLimit, 2 * gigabyte)
-    }
-
-    /// A file of `bytes` logical size that takes no real space, so gigabyte limits can be exercised quickly.
-    private func sparseRecording(gigabytes: Double, in folder: URL) throws -> URL {
-        let url = folder.appending(path: "\(UUID().uuidString).mp4")
-        XCTAssertTrue(FileManager.default.createFile(atPath: url.fileSystemPath, contents: nil))
-        let handle = try FileHandle(forWritingTo: url)
-        try handle.truncate(atOffset: UInt64(gigabytes * 1_024 * 1_024 * 1_024))
-        try handle.close()
-        return url
-    }
-
-    func testLaunchKeepsRecordingsWithinTheSavedSizeChoiceAboveTheDefault() async throws {
-        let root = try directory(), sources = try directory()
-        let defaults = try XCTUnwrap(isolatedDefaults())
-        let gigabyte: Int64 = 1_024 * 1_024 * 1_024
-        XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(defaults).recordingBytes, 2 * gigabyte)
-        defaults.set(5 * gigabyte, forKey: "screenshotShelf.recordingBytes.v1")
-        defaults.set(20, forKey: "screenshotShelf.retainedCount.v1")
-        let limits = ScreenshotShelfPreferences.storedLimits(defaults)
-        XCTAssertEqual(limits.recordingBytes, 5 * gigabyte)
-        XCTAssertEqual(limits.count, 20)
-        let store = ScreenshotShelfStore(directory: root, limits: limits, freeBytes: plentyOfSpace)
-        for _ in 0..<2 {
-            store.enqueue(recording(try sparseRecording(gigabytes: 1.5, in: sources), .mp4))
-            await store.waitForWrites()
-        }
-        XCTAssertEqual(store.entries.count, 2)
-
-        let relaunched = ScreenshotShelfStore(directory: root, limits: ScreenshotShelfPreferences.storedLimits(defaults))
-        _ = ScreenshotShelfPreferences(store: relaunched, defaults: defaults)
-        XCTAssertEqual(relaunched.entries, store.entries, "Three gigabytes fit the saved five, so launching removes nothing.")
-    }
-
-    func testRecordingThatNoLongerFitsAShrunkenLimitIsDroppedWithoutEvictingOlderOnes() async throws {
-        let sources = try directory()
-        let gate = ScreenshotShelfWriteGate()
-        let held: Double = 9
-        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(recordingBytes: 10_000),
-                                         prepareRecording: { recording, stage in
-            let bytes = try await ScreenshotShelfStore.prepare(recording, stage: stage)
-            if recording.seconds == held { await gate.holdPreparedWrite() }
-            return bytes
-        }, freeBytes: plentyOfSpace)
-        store.enqueue(recording(try recordingFile(.mp4, bytes: 3_000, in: sources), .mp4))
-        await store.waitForWrites()
-        let older = store.entries.map(\.id)
-        XCTAssertEqual(older.count, 1)
-
-        store.enqueue(recording(try recordingFile(.mp4, bytes: 6_000, in: sources), .mp4, seconds: held))
-        await gate.waitUntilPrepared()
-        XCTAssertEqual(store.recordingsBeyond(byteLimit: 5_000), 0, "Lowering the limit asks first only when it removes something.")
-        store.setRecordingByteLimit(5_000)
-        await gate.release()
-        await store.waitForWrites()
-        XCTAssertEqual(store.entries.map(\.id), older, "The new recording no longer fits, so it goes instead of the older one.")
     }
 
     func testCopiesHandedToOtherAppsCarryNoShelfRecord() async throws {
@@ -886,7 +839,7 @@ final class ScreenshotShelfTests: XCTestCase {
             defer { export.cancel() }
             XCTAssertEqual(getxattr(export.stagedFile.fileSystemPath, "com.crissun.seven.shelf", nil, 0, 0, 0), -1,
                            "The record names the saved copy's path, so it stays on the shelf's own file.")
-            XCTAssertEqual(try Data(contentsOf: export.stagedFile), try Data(contentsOf: entry.file))
+            XCTAssertEqual(try Data(contentsOf: export.stagedFile), try Data(contentsOf: entry.media))
         }
     }
 

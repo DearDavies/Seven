@@ -1433,7 +1433,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func previewItem(_ entry: ScreenshotShelfStore.Entry) -> ScreenshotShelfQuickLook.Item {
         guard entry.fileLook != nil else {
             let caption = ScreenshotShelfCard.caption(for: entry, pixels: store.pixelDimensions(for: entry.id))
-            return .init(id: entry.id, url: entry.file, title: [caption.age, caption.detail].compactMap { $0 }.joined(separator: " · "))
+            return .init(id: entry.id, url: store.filesAreGone(entry) ? store.thumbnailURL(for: entry) : entry.media, title: [caption.age, caption.detail].compactMap { $0 }.joined(separator: " · "))
         }
         let url = store.existingFiles(for: entry.id).first ?? store.thumbnailURL(for: entry)
         return .init(id: entry.id, url: url, title: ScreenshotShelfCard.fileName(for: entry))

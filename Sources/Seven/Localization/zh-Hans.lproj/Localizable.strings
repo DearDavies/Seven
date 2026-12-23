@@ -793,11 +793,9 @@
 "screenshotShelf.reveal" = "在访达中显示";
 "screenshotShelf.clearContext" = "清空暂存架…";
 "screenshotShelf.capacity" = "容量";
-"screenshotShelf.limit" = "截图上限";
+"screenshotShelf.keptCount" = "保留条数";
 "screenshotShelf.keepOpen" = "保持展开";
 "screenshotShelf.openSettings" = "暂存架设置";
-"screenshotShelf.recordingLimit" = "录屏上限";
-"screenshotShelf.recordingUsage" = "已用 %@";
 "screenshotShelf.share" = "共享…";
 "screenshotShelf.retention" = "自动清理";
 "screenshotShelf.retention.never" = "永不";
@@ -841,8 +839,6 @@
 "screenshotShelf.clipboard" = "自动收录剪贴板";
 "screenshotShelf.clipboard.hint" = "复制的文字、链接、图片和文件会自动放入暂存架。";
 "screenshotShelf.clipboard.blocked" = "系统未允许 Seven 直接读取剪贴板，自动收录已暂停。请在「系统设置 → 隐私与安全性」中允许。";
-"screenshotShelf.clipboardLimit" = "剪贴板上限";
-"screenshotShelf.clipboardLimit.hint" = "自定义分组里的内容不计入。";
 
 "capture.deliver.group" = "快捷粘贴";
 "capture.deliver.enabled" = "启用快捷粘贴";
@@ -904,7 +900,8 @@
 "screenRecording.error.writerFailed" = "无法创建录屏文件，请检查磁盘空间后重试。";
 "screenRecording.error.exportFailed" = "导出录屏失败，请重试。";
 "settings.group.captureAndRecording" = "截图与录制";
-"settings.group.clipboard" = "剪贴板";
+"settings.sidebar.clipboard" = "剪贴板";
+"screenshotShelf.openShelf" = "打开暂存架";
 "screenRecording.settingsTitle" = "录制设置";
 "screenRecording.recordingGroup" = "录制与反馈";
 "screenRecording.exportGroup" = "保存与导出";

@@ -793,11 +793,9 @@
 "screenshotShelf.reveal" = "Show in Finder";
 "screenshotShelf.clearContext" = "Clear Shelf…";
 "screenshotShelf.capacity" = "Capacity";
-"screenshotShelf.limit" = "Screenshot Limit";
+"screenshotShelf.keptCount" = "Items to Keep";
 "screenshotShelf.keepOpen" = "Keep Open";
 "screenshotShelf.openSettings" = "Shelf Settings";
-"screenshotShelf.recordingLimit" = "Recording Limit";
-"screenshotShelf.recordingUsage" = "Using %@";
 "screenshotShelf.share" = "Share…";
 "screenshotShelf.retention" = "Delete Automatically";
 "screenshotShelf.retention.never" = "Never";
@@ -841,8 +839,6 @@
 "screenshotShelf.clipboard" = "Collect Clipboard Automatically";
 "screenshotShelf.clipboard.hint" = "Text, links, images and files you copy are put on the shelf automatically.";
 "screenshotShelf.clipboard.blocked" = "Paused: macOS does not let Seven read the clipboard on its own. Allow it in System Settings → Privacy & Security.";
-"screenshotShelf.clipboardLimit" = "Clipboard Limit";
-"screenshotShelf.clipboardLimit.hint" = "Items in your own groups don’t count.";
 
 "capture.deliver.group" = "Quick Paste";
 "capture.deliver.enabled" = "Enable Quick Paste";
@@ -904,7 +900,8 @@
 "screenRecording.error.writerFailed" = "Could not create the recording file. Check available disk space and try again.";
 "screenRecording.error.exportFailed" = "Could not export the recording. Please try again.";
 "settings.group.captureAndRecording" = "Capture & Recording";
-"settings.group.clipboard" = "Clipboard";
+"settings.sidebar.clipboard" = "Clipboard";
+"screenshotShelf.openShelf" = "Open Shelf";
 "screenRecording.settingsTitle" = "Screen Recording Settings";
 "screenRecording.recordingGroup" = "Recording and Feedback";
 "screenRecording.exportGroup" = "Save and Export";

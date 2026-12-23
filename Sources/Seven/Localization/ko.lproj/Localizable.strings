@@ -793,11 +793,9 @@
 "screenshotShelf.reveal" = "Finder에서 보기";
 "screenshotShelf.clearContext" = "임시 보관함 비우기…";
 "screenshotShelf.capacity" = "용량";
-"screenshotShelf.limit" = "스크린샷 한도";
+"screenshotShelf.keptCount" = "보관 개수";
 "screenshotShelf.keepOpen" = "열어 두기";
 "screenshotShelf.openSettings" = "임시 보관함 설정";
-"screenshotShelf.recordingLimit" = "화면 녹화 한도";
-"screenshotShelf.recordingUsage" = "사용 중: %@";
 "screenshotShelf.share" = "공유…";
 "screenshotShelf.retention" = "자동 삭제";
 "screenshotShelf.retention.never" = "안 함";
@@ -841,8 +839,6 @@
 "screenshotShelf.clipboard" = "클립보드 자동 수집";
 "screenshotShelf.clipboard.hint" = "복사한 텍스트, 링크, 이미지, 파일이 임시 보관함에 자동으로 들어갑니다.";
 "screenshotShelf.clipboard.blocked" = "macOS에서 Seven의 클립보드 읽기를 허용하지 않아 일시 중지되었습니다. “시스템 설정 → 개인정보 보호 및 보안”에서 허용하세요.";
-"screenshotShelf.clipboardLimit" = "클립보드 한도";
-"screenshotShelf.clipboardLimit.hint" = "직접 만든 그룹의 항목은 포함되지 않습니다.";
 
 "capture.deliver.group" = "빠른 붙여넣기";
 "capture.deliver.enabled" = "빠른 붙여넣기 켜기";
@@ -904,7 +900,8 @@
 "screenRecording.error.writerFailed" = "녹화 파일을 만들 수 없습니다. 저장 공간을 확인하고 다시 시도하세요.";
 "screenRecording.error.exportFailed" = "녹화를 내보내지 못했습니다. 다시 시도하세요.";
 "settings.group.captureAndRecording" = "캡처 및 녹화";
-"settings.group.clipboard" = "클립보드";
+"settings.sidebar.clipboard" = "클립보드";
+"screenshotShelf.openShelf" = "임시 보관함 열기";
 "screenRecording.settingsTitle" = "화면 녹화 설정";
 "screenRecording.recordingGroup" = "녹화 및 피드백";
 "screenRecording.exportGroup" = "저장 및 내보내기";

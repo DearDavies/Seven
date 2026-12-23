@@ -7,7 +7,6 @@ struct ScreenshotShelfSettings: View {
     @State private var confirming = false
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
-    @State private var clipboardIsBlocked = false
     @State private var trim: Trim?
 
     /// A limit or lifetime that would remove entries, waiting for the user to agree.
@@ -27,44 +26,14 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
             }
             .disabled(!preferences.isEnabled)
-            SettingsToggleRow(L10n.text("screenshotShelf.clipboard"), isOn: $preferences.collectsClipboard,
-                              explanation: L10n.text(preferences.collectsClipboard && clipboardIsBlocked
-                                                        ? "screenshotShelf.clipboard.blocked" : "screenshotShelf.clipboard.hint"))
-                .disabled(!preferences.isEnabled)
-            SettingsExcludedAppsRow(bundleIDs: preferences.excludedApps, title: L10n.text("screenshotShelf.excludedApps")) {
-                SettingsExcludedAppsPicker(
-                    bundleIDs: preferences.excludedApps,
-                    title: L10n.text("screenshotShelf.excludedApps"),
-                    explanation: L10n.text("screenshotShelf.excludedApps.hint"),
-                    emptyMessage: L10n.text("screenshotShelf.excludedApps.empty"),
-                    add: { preferences.exclude($0) },
-                    remove: { preferences.include($0) }
-                )
-            }
-            .disabled(!preferences.isEnabled || !preferences.collectsClipboard)
         }
         .onChange(of: preferences.activePosition, initial: true) { refreshConflict() }
-        .onChange(of: preferences.collectsClipboard) { refreshConflict() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
         SettingsGroup(L10n.text("screenshotShelf.capacity")) {
-            Group {
-                SettingsPickerRow(L10n.text("screenshotShelf.limit"), selection: countSelection,
-                                  explanation: L10n.format("screenshotShelf.storedCount", Int64(store.screenshotCount))) {
-                    ForEach(ScreenshotShelfStore.Limits.countOptions, id: \.self) { count in
-                        Text(L10n.format("screenshotShelf.count", Int64(count))).tag(count)
-                    }
-                }
-                SettingsPickerRow(L10n.text("screenshotShelf.clipboardLimit"), selection: clipboardSelection,
-                                  explanation: L10n.text("screenshotShelf.clipboardLimit.hint")) {
-                    ForEach(ScreenshotShelfStore.Limits.countOptions, id: \.self) { count in
-                        Text(L10n.format("screenshotShelf.clipboardCount", Int64(count))).tag(count)
-                    }
-                }
-                SettingsPickerRow(L10n.text("screenshotShelf.recordingLimit"), selection: recordingSelection,
-                                  explanation: L10n.format("screenshotShelf.recordingUsage", Self.byteText(store.recordingBytes))) {
-                    ForEach(ScreenshotShelfStore.Limits.recordingByteOptions, id: \.self) { bytes in
-                        Text(Self.byteText(bytes)).tag(bytes)
-                    }
+            SettingsPickerRow(L10n.text("screenshotShelf.keptCount"), selection: countSelection,
+                              explanation: L10n.format("screenshotShelf.storedCount", Int64(store.keptCount))) {
+                ForEach(ScreenshotShelfStore.Limits.countOptions, id: \.self) { count in
+                    Text(L10n.format("screenshotShelf.clipboardCount", Int64(count))).tag(count)
                 }
             }
             .disabled(!preferences.isEnabled)
@@ -120,12 +89,6 @@ struct ScreenshotShelfSettings: View {
         }
     }
 
-    private var clipboardSelection: Binding<Int> {
-        trimming({ preferences.clipboardCount }, removes: store.entriesBeyond(clipboardLimit:), ask: "screenshotShelf.confirmClipboardLimit") {
-            preferences.clipboardCount = $0
-        }
-    }
-
     private var retentionSelection: Binding<Int> {
         trimming({ preferences.retentionDays }, removes: expired(after:), ask: "screenshotShelf.confirmRetention") {
             preferences.retentionDays = $0
@@ -134,20 +97,6 @@ struct ScreenshotShelfSettings: View {
 
     private func expired(after days: Int) -> Int {
         ScreenshotShelfPreferences.lifetime(days: days).map { store.entriesBeyond(lifetime: $0) } ?? 0
-    }
-
-    private var recordingSelection: Binding<Int64> {
-        trimming({ preferences.recordingByteLimit }, removes: store.recordingsBeyond(byteLimit:), ask: "screenshotShelf.confirmRecordingLimit") {
-            preferences.recordingByteLimit = $0
-        }
-    }
-
-    /// Sizes in binary units, so the 1, 2, 5 and 10 GB choices read as whole numbers.
-    static func byteText(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .memory
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
-        return formatter.string(fromByteCount: max(0, bytes))
     }
 
     /// What clearing a view of the shelf removes, by kind, and whether the user's groups keep something.
@@ -168,11 +117,40 @@ struct ScreenshotShelfSettings: View {
 
     private func refreshConflict() {
         edgeConflict = ScreenshotShelfPreferences.edgeConflict(for: preferences.activePosition)
-        clipboardIsBlocked = ScreenshotShelfClipboardMonitor.accessIsBlocked()
     }
 
     private func clear() {
         deleteFailed = !store.clear()
         if !deleteFailed { ScreenshotDeletionSound.play() }
     }
+}
+
+/// Collecting what is copied in other apps, laid out like Quick Paste: a switch, then the apps it leaves alone.
+struct ScreenshotShelfClipboardSettings: View {
+    @ObservedObject var preferences: ScreenshotShelfPreferences
+    @State private var isBlocked = false
+
+    var body: some View {
+        SettingsGroup {
+            SettingsToggleRow(L10n.text("screenshotShelf.clipboard"), isOn: $preferences.collectsClipboard,
+                              explanation: L10n.text(preferences.collectsClipboard && isBlocked
+                                                        ? "screenshotShelf.clipboard.blocked" : "screenshotShelf.clipboard.hint"))
+                .disabled(!preferences.isEnabled)
+        }
+        .onChange(of: preferences.collectsClipboard, initial: true) { refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        SettingsGroup(L10n.text("screenshotShelf.excludedApps")) {
+            SettingsApplicationList(
+                bundleIDs: preferences.excludedApps,
+                title: L10n.text("screenshotShelf.excludedApps"),
+                explanation: L10n.text("screenshotShelf.excludedApps.hint"),
+                emptyMessage: L10n.text("screenshotShelf.excludedApps.empty"),
+                add: { preferences.exclude($0) },
+                remove: { preferences.include($0) }
+            )
+            .disabled(!preferences.isEnabled || !preferences.collectsClipboard)
+        }
+    }
+
+    private func refresh() { isBlocked = ScreenshotShelfClipboardMonitor.accessIsBlocked() }
 }

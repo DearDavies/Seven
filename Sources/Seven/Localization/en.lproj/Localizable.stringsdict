@@ -221,9 +221,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>Delete the %lld oldest screenshot?</string>
+			<string>Delete the %lld oldest item?</string>
 			<key>other</key>
-			<string>Delete the %lld oldest screenshots?</string>
+			<string>Delete the %lld oldest items?</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.storedCount</key>
@@ -237,25 +237,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld screenshot kept</string>
+			<string>%lld item kept. Items in your own groups don’t count.</string>
 			<key>other</key>
-			<string>%lld screenshots kept</string>
-		</dict>
-	</dict>
-	<key>screenshotShelf.confirmRecordingLimit</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>lld</string>
-			<key>one</key>
-			<string>Delete the %lld oldest recording?</string>
-			<key>other</key>
-			<string>Delete the %lld oldest recordings?</string>
+			<string>%lld items kept. Items in your own groups don’t count.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -336,22 +320,6 @@
 			<string>%lld clipboard item</string>
 			<key>other</key>
 			<string>%lld clipboard items</string>
-		</dict>
-	</dict>
-	<key>screenshotShelf.confirmClipboardLimit</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>lld</string>
-			<key>one</key>
-			<string>Delete the %lld oldest clipboard item?</string>
-			<key>other</key>
-			<string>Delete the %lld oldest clipboard items?</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.groupContents</key>

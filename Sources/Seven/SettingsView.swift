@@ -34,7 +34,7 @@ final class SettingsPageFeedback {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case translation, service, speech, screenshot, screenRecording, pin, toolbar, delivery, shelf, ocr, ocrService, general, about
+    case translation, service, speech, screenshot, screenRecording, pin, toolbar, delivery, shelf, clipboard, ocr, ocrService, general, about
 
     var id: Self { self }
     var title: String {
@@ -43,6 +43,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .service: return L10n.text("translationServices")
         case .speech: return L10n.text("textToSpeech")
         case .shelf: return L10n.text("screenshotShelf.title")
+        case .clipboard: return L10n.text("settings.sidebar.clipboard")
         case .delivery: return L10n.text("capture.deliver.group")
         case .screenshot: return L10n.text("screenshotSettings")
         case .screenRecording: return L10n.text("screenRecording.settingsTitle")
@@ -83,6 +84,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ocr:
             return SettingsSidebarIcon("text.viewfinder", tint: Color(red: 0.80, green: 0.41, blue: 0.12))
         case .shelf: return SettingsSidebarIcon("tray.full.fill", tint: .teal)
+        case .clipboard: return SettingsSidebarIcon("list.clipboard.fill", tint: .teal)
         case .delivery: return SettingsSidebarIcon("arrow.right.doc.on.clipboard", tint: .blue)
         case .general: return SettingsSidebarIcon("gearshape.fill")
         case .about: return SettingsSidebarIcon("info.circle.fill")
@@ -102,20 +104,21 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .ocrService: return L10n.text("service")
         case .general: return L10n.text("settings.sidebar.basics")
         case .about: return L10n.text("settings.sidebar.about")
+        case .shelf: return L10n.text("screenshotShelf.openSettings")
         default: return title
         }
     }
 }
 
 enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
-    case translation, screenshot, ocr, clipboard, general
+    case translation, screenshot, ocr, shelf, general
     var id: Self { self }
     var title: String {
         switch self {
         case .translation: return L10n.text("translationGroup")
         case .screenshot: return L10n.text("settings.group.captureAndRecording")
         case .ocr: return "OCR"
-        case .clipboard: return L10n.text("settings.group.clipboard")
+        case .shelf: return L10n.text("screenshotShelf.title")
         case .general: return L10n.text("general")
         }
     }
@@ -124,7 +127,7 @@ enum SettingsNavigationGroup: String, CaseIterable, Identifiable {
         case .translation: return [.translation, .service, .speech]
         case .screenshot: return [.screenshot, .screenRecording, .toolbar, .pin, .delivery]
         case .ocr: return [.ocr, .ocrService]
-        case .clipboard: return [.shelf]
+        case .shelf: return [.shelf, .clipboard]
         case .general:
             return [.general, .about]
         }
@@ -406,6 +409,7 @@ struct SettingsView: View {
         case .general: generalPane
         case .delivery: deliveryPane
         case .shelf: shelfPane
+        case .clipboard: clipboardPane
         case .translation: translationPane
         case .screenshot: screenshotPane
         case .screenRecording: screenRecordingPane

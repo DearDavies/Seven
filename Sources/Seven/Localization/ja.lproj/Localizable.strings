@@ -793,11 +793,9 @@
 "screenshotShelf.reveal" = "Finderに表示";
 "screenshotShelf.clearContext" = "一時保管棚を消去…";
 "screenshotShelf.capacity" = "容量";
-"screenshotShelf.limit" = "スクリーンショットの上限";
+"screenshotShelf.keptCount" = "保存件数";
 "screenshotShelf.keepOpen" = "開いたままにする";
 "screenshotShelf.openSettings" = "一時保管棚の設定";
-"screenshotShelf.recordingLimit" = "画面収録の上限";
-"screenshotShelf.recordingUsage" = "使用中：%@";
 "screenshotShelf.share" = "共有…";
 "screenshotShelf.retention" = "自動削除";
 "screenshotShelf.retention.never" = "しない";
@@ -841,8 +839,6 @@
 "screenshotShelf.clipboard" = "クリップボードを自動で保存";
 "screenshotShelf.clipboard.hint" = "コピーしたテキスト、リンク、画像、ファイルが自動的に一時保管棚に入ります。";
 "screenshotShelf.clipboard.blocked" = "macOS が Seven によるクリップボードの読み取りを許可していないため、一時停止中です。「システム設定 → プライバシーとセキュリティ」で許可してください。";
-"screenshotShelf.clipboardLimit" = "クリップボードの上限";
-"screenshotShelf.clipboardLimit.hint" = "自分で作ったグループの項目は数えません。";
 
 "capture.deliver.group" = "クイック貼り付け";
 "capture.deliver.enabled" = "クイック貼り付けを有効にする";
@@ -904,7 +900,8 @@
 "screenRecording.error.writerFailed" = "収録ファイルを作成できませんでした。空き容量を確認して再試行してください。";
 "screenRecording.error.exportFailed" = "収録の書き出しに失敗しました。もう一度お試しください。";
 "settings.group.captureAndRecording" = "キャプチャと収録";
-"settings.group.clipboard" = "クリップボード";
+"settings.sidebar.clipboard" = "クリップボード";
+"screenshotShelf.openShelf" = "一時保管棚を開く";
 "screenRecording.settingsTitle" = "画面収録設定";
 "screenRecording.recordingGroup" = "収録とフィードバック";
 "screenRecording.exportGroup" = "保存と書き出し";

@@ -125,9 +125,10 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
             let kind = L10n.text(entry.kind == .link ? "screenshotShelf.link" : "screenshotShelf.filter.text")
             return ([kind, entry.title, excerpt, entry.source, time].compactMap { $0 }.joined(separator: ", "), age, entry.source)
         }
-        let duration = duration(for: entry.kind)
-        let spoken = [mediaTag(for: entry.kind), duration, entry.source, time, pixels].compactMap { $0 }.joined(separator: ", ")
-        return (spoken, age, duration ?? pixels)
+        // A saved recording is kept by its file, which the user may since have moved or deleted.
+        let detail = isGone ? L10n.text("screenshotShelf.fileGone") : duration(for: entry.kind) ?? pixels
+        let spoken = [mediaTag(for: entry.kind), detail, entry.source, time, isGone ? nil : pixels].compactMap { $0 }.joined(separator: ", ")
+        return (spoken, age, detail)
     }
 
 

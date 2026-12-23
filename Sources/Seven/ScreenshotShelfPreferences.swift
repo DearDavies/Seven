@@ -30,10 +30,12 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
     private static let orderKey = "screenshotShelf.order.v1"
     private static let retentionKey = "screenshotShelf.retentionDays.v1"
-    private static let countKey = "screenshotShelf.retainedCount.v1"
-    private static let collectsClipboardKey = "screenshotShelf.collectsClipboard.v1"
+    private static let countKey = "screenshotShelf.keptCount.v2"
+    /// Before one count covered everything: screenshots and clipboard contents counted apart, recordings by size.
+    private static let screenshotCountKey = "screenshotShelf.retainedCount.v1"
     private static let clipboardCountKey = "screenshotShelf.clipboardCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
+    private static let collectsClipboardKey = "screenshotShelf.collectsClipboard.v1"
     private static let excludedAppsKey = "screenshotShelf.excludedApps.v1"
     private let defaults: UserDefaults
     let store: ScreenshotShelfStore
@@ -134,27 +136,11 @@ final class ScreenshotShelfPreferences: ObservableObject {
         if next != activePosition { activePosition = next }
     }
 
-    /// How many screenshots the shelf keeps; lowering it removes the oldest at once.
+    /// How many entries the shelf keeps outside the user's groups; lowering it removes the oldest at once.
     @Published var retainedCount: Int {
         didSet {
             defaults.set(retainedCount, forKey: Self.countKey)
             store.setCountLimit(retainedCount)
-        }
-    }
-
-    /// How many clipboard contents the shelf keeps outside the user's groups; lowering it removes the oldest at once.
-    @Published var clipboardCount: Int {
-        didSet {
-            defaults.set(clipboardCount, forKey: Self.clipboardCountKey)
-            store.setClipboardLimit(clipboardCount)
-        }
-    }
-
-    /// The total size recordings may take; lowering it removes the oldest recordings at once.
-    @Published var recordingByteLimit: Int64 {
-        didSet {
-            defaults.set(recordingByteLimit, forKey: Self.recordingBytesKey)
-            store.setRecordingByteLimit(recordingByteLimit)
         }
     }
 
@@ -166,38 +152,36 @@ final class ScreenshotShelfPreferences: ObservableObject {
         style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
         collectsClipboard = defaults.bool(forKey: Self.collectsClipboardKey)
         excludedApps = Set(defaults.stringArray(forKey: Self.excludedAppsKey) ?? [])
-        let count = Self.storedCount(defaults, key: Self.countKey)
-        let clips = Self.storedCount(defaults, key: Self.clipboardCountKey)
-        clipboardCount = clips ?? ScreenshotShelfStore.Limits.defaultCount
+        let count = Self.storedCount(defaults)
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
-        let bytes = Self.storedRecordingBytes(defaults)
-        recordingByteLimit = bytes ?? ScreenshotShelfStore.Limits.defaultRecordingBytes
         retentionDays = (defaults.object(forKey: Self.retentionKey) as? Int).flatMap { Self.retentionOptions.contains($0) ? $0 : nil } ?? 0
         refreshActivePosition()
         store.setAcceptingWrites(isEnabled)
-        // Only a saved choice overrides the store's own limits, so a store built with custom limits keeps them.
-        if let count { store.setCountLimit(count) }
-        if let clips { store.setClipboardLimit(clips) }
-        if let bytes { store.setRecordingByteLimit(bytes) }
+        if let count {
+            defaults.set(count, forKey: Self.countKey)
+            // Only a saved choice overrides the store's own limit, so a store built with a custom limit keeps it.
+            store.setCountLimit(count)
+        }
+        for key in [Self.screenshotCountKey, Self.clipboardCountKey, Self.recordingBytesKey] { defaults.removeObject(forKey: key) }
         applyRetention()
     }
 
     /// The saved limits, for building the store: it trims while loading, before these preferences exist.
     static func storedLimits(_ defaults: UserDefaults = .standard) -> ScreenshotShelfStore.Limits {
         var limits = ScreenshotShelfStore.Limits()
-        if let count = storedCount(defaults, key: countKey) { limits.count = count }
-        if let count = storedCount(defaults, key: clipboardCountKey) { limits.clipboardCount = count }
-        if let bytes = storedRecordingBytes(defaults) { limits.recordingBytes = bytes }
+        if let count = storedCount(defaults) { limits.count = count }
         return limits
     }
 
-    private static func storedCount(_ defaults: UserDefaults, key: String) -> Int? {
-        (defaults.object(forKey: key) as? Int).flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
-    }
-
-    private static func storedRecordingBytes(_ defaults: UserDefaults) -> Int64? {
-        let bytes = (defaults.object(forKey: recordingBytesKey) as? NSNumber)?.int64Value
-        return bytes.flatMap { ScreenshotShelfStore.Limits.recordingByteOptions.contains($0) ? $0 : nil }
+    /// The saved count, or one carried over from the two counts before it: their sum, rounded up to a choice, so updating
+    /// removes nothing those kept.
+    private static func storedCount(_ defaults: UserDefaults) -> Int? {
+        let options = ScreenshotShelfStore.Limits.countOptions
+        if let count = defaults.object(forKey: countKey) as? Int { return options.contains(count) ? count : nil }
+        let earlier = [screenshotCountKey, clipboardCountKey].map { defaults.object(forKey: $0) as? Int }
+        guard earlier.contains(where: { $0 != nil }) else { return nil }
+        let sum = earlier.reduce(0) { $0 + ($1.flatMap { [10, 20, 30, 40, 50].contains($0) ? $0 : nil } ?? 50) }
+        return options.first { $0 >= sum } ?? options.last
     }
 
     /// The side the Dock sits on, read from its preferences; the Dock defaults to the bottom.

@@ -210,38 +210,55 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(try self.store(root).entries.count, 3)
     }
 
-    func testClipboardContentsHaveALimitOfTheirOwnThatGroupsAreNotPartOf() async throws {
+    func testOneCountCoversEveryKindAndLeavesGroupsOut() async throws {
         let root = try directory()
-        let store = ScreenshotShelfStore(directory: root, limits: .init(count: 1, clipboardCount: 2))
+        let store = ScreenshotShelfStore(directory: root, limits: .init(count: 3))
         store.enqueue(NSImage(cgImage: try raster(), size: CGSize(width: 8, height: 8)))
         await store.waitForWrites()
         let group = try XCTUnwrap(store.addGroup(named: "Kept"))
         store.add(Clip(text: "kept"))
         XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
         for index in 0..<4 { store.add(Clip(text: "\(index)")) }
-        XCTAssertEqual(texts(store), ["3", "2", "kept"])
-        XCTAssertEqual(store.screenshotCount, 1, "Text does not push out screenshots.")
-        XCTAssertEqual(store.entriesBeyond(clipboardLimit: 1), 1)
+        XCTAssertEqual(texts(store), ["3", "2", "1", "kept"])
+        XCTAssertFalse(store.entries.contains { $0.kind == .screenshot }, "Text pushes out an older screenshot.")
+        XCTAssertEqual(store.keptCount, 3)
+        XCTAssertEqual(store.entriesBeyond(countLimit: 1), 2)
 
         // Out of the group it counts again, from the next new entry on.
         let kept = try XCTUnwrap(store.entries.first { $0.group != nil })
         XCTAssertTrue(store.move([kept.id], to: nil))
-        XCTAssertEqual(texts(store), ["3", "2", "kept"])
+        XCTAssertEqual(texts(store), ["3", "2", "1", "kept"])
         store.add(Clip(text: "4"))
-        XCTAssertEqual(texts(store), ["4", "3"])
+        XCTAssertEqual(texts(store), ["4", "3", "2"])
     }
 
-    func testClipboardLimitIsRemembered() throws {
+    func testCountIsRememberedAndCarriesOverTheTwoCountsBeforeIt() throws {
         let defaults = try defaults(), root = try directory()
         let preferences = ScreenshotShelfPreferences(store: try store(root), defaults: defaults)
-        XCTAssertEqual(preferences.clipboardCount, 50)
-        preferences.clipboardCount = 10
+        XCTAssertEqual(ScreenshotShelfStore.Limits.countOptions, [50, 100, 200, 500])
+        XCTAssertEqual(preferences.retainedCount, 100)
+        preferences.retainedCount = 200
         preferences.collectsClipboard = true
-        XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(defaults).clipboardCount, 10)
+        XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(defaults).count, 200)
         let again = ScreenshotShelfPreferences(store: try store(root), defaults: defaults)
-        XCTAssertEqual(again.clipboardCount, 10)
+        XCTAssertEqual(again.retainedCount, 200)
         XCTAssertTrue(again.collectsClipboard)
-        XCTAssertEqual(again.store.limits.clipboardCount, 10)
+        XCTAssertEqual(again.store.limits.count, 200)
+
+        // Screenshots and clipboard contents were counted apart; the sum, rounded up, keeps what both kept.
+        for (screenshots, clips, expected) in [(50, 50, 100), (10, nil, 100), (20, 20, 50), (40, 3, 100)] as [(Int, Int?, Int)] {
+            let earlier = try self.defaults()
+            earlier.set(screenshots, forKey: "screenshotShelf.retainedCount.v1")
+            if let clips { earlier.set(clips, forKey: "screenshotShelf.clipboardCount.v1") }
+            earlier.set(5 * 1_024 * 1_024 * 1_024, forKey: "screenshotShelf.recordingBytes.v1")
+            XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(earlier).count, expected)
+            let carried = ScreenshotShelfPreferences(store: try store(), defaults: earlier)
+            XCTAssertEqual(carried.retainedCount, expected)
+            XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(earlier).count, expected, "The carried count is saved.")
+            for key in ["screenshotShelf.retainedCount.v1", "screenshotShelf.clipboardCount.v1", "screenshotShelf.recordingBytes.v1"] {
+                XCTAssertNil(earlier.object(forKey: key))
+            }
+        }
     }
 
     // MARK: Groups
@@ -340,8 +357,8 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(store.entries.map(\.source), ["Finder", "Finder", "Finder"])
     }
 
-    func testFilesCountTowardTheClipboardLimit() async throws {
-        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 5, clipboardCount: 2))
+    func testFilesCountTowardTheLimit() async throws {
+        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 2))
         store.add(Clip(text: "a"))
         store.add(Clip(file: URL(filePath: "/tmp/x.txt")))
         store.add(Clip(text: "b"))

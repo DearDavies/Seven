@@ -10,7 +10,7 @@ enum StatusCommand: String, CaseIterable {
         ("translationGroup", [.selection, .translateScreenshot, .translateImage, .input, .replace, .history]),
         ("settings.group.captureAndRecording", [.capture, .fullScreen, .previousArea, .scroll, .record, .file, .clipboard]),
         ("menu.ocr", [.ocr, .silentOCR, .clipboardOCR, .fileOCR, .ocrWindow]),
-        ("settings.group.clipboard", [.shelf])
+        ("screenshotShelf.title", [.shelf])
     ]
 
     var title: String {
@@ -28,7 +28,7 @@ enum StatusCommand: String, CaseIterable {
         case .record: "screenRecording.region"
         case .file: "openLocalImage"
         case .clipboard: "openClipboardImage"
-        case .shelf: "screenshotShelf.title"
+        case .shelf: "screenshotShelf.openShelf"
         case .ocr: "menu.screenOCR"
         case .silentOCR: "silentOCR"
         case .clipboardOCR: "clipboardOCR"
