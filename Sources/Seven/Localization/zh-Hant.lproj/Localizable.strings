@@ -845,6 +845,7 @@
 "screenshotShelf.smart.newTitle" = "新增智慧型列表";
 "screenshotShelf.smart.editTitle" = "編輯智慧型列表";
 "screenshotShelf.smart.namePlaceholder" = "智慧型列表名稱";
+"screenshotShelf.smart.match" = "比對方式";
 "screenshotShelf.smart.match.all" = "符合所有條件";
 "screenshotShelf.smart.match.any" = "符合任一條件";
 "screenshotShelf.smart.addCondition" = "加入條件";

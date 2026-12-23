@@ -845,6 +845,7 @@
 "screenshotShelf.smart.newTitle" = "새 스마트 목록";
 "screenshotShelf.smart.editTitle" = "스마트 목록 편집";
 "screenshotShelf.smart.namePlaceholder" = "스마트 목록 이름";
+"screenshotShelf.smart.match" = "일치 방식";
 "screenshotShelf.smart.match.all" = "모든 조건과 일치";
 "screenshotShelf.smart.match.any" = "하나 이상의 조건과 일치";
 "screenshotShelf.smart.addCondition" = "조건 추가";

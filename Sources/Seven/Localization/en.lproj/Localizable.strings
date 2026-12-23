@@ -845,6 +845,7 @@
 "screenshotShelf.smart.newTitle" = "New Smart List";
 "screenshotShelf.smart.editTitle" = "Edit Smart List";
 "screenshotShelf.smart.namePlaceholder" = "Smart list name";
+"screenshotShelf.smart.match" = "Match";
 "screenshotShelf.smart.match.all" = "Match all conditions";
 "screenshotShelf.smart.match.any" = "Match any condition";
 "screenshotShelf.smart.addCondition" = "Add Condition";

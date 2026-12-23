@@ -845,6 +845,7 @@
 "screenshotShelf.smart.newTitle" = "新規スマートリスト";
 "screenshotShelf.smart.editTitle" = "スマートリストを編集";
 "screenshotShelf.smart.namePlaceholder" = "スマートリスト名";
+"screenshotShelf.smart.match" = "一致の条件";
 "screenshotShelf.smart.match.all" = "すべての条件に一致";
 "screenshotShelf.smart.match.any" = "いずれかの条件に一致";
 "screenshotShelf.smart.addCondition" = "条件を追加";

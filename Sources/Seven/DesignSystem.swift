@@ -393,9 +393,8 @@ enum Design {
 
         /// The sheet that sets a smart list's name and rule.
         enum SmartList {
-            static let width: CGFloat = 440
-            /// The column naming what a condition looks at.
-            static let fieldWidth: CGFloat = 120
+            /// Fixed like a settings sheet; the form scrolls once conditions outgrow it.
+            static let size = CGSize(width: 480, height: 460)
         }
 
         /// The groups on the bar's own line.

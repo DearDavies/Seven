@@ -845,6 +845,7 @@
 "screenshotShelf.smart.newTitle" = "新建智能列表";
 "screenshotShelf.smart.editTitle" = "编辑智能列表";
 "screenshotShelf.smart.namePlaceholder" = "智能列表名称";
+"screenshotShelf.smart.match" = "匹配方式";
 "screenshotShelf.smart.match.all" = "符合所有条件";
 "screenshotShelf.smart.match.any" = "符合任一条件";
 "screenshotShelf.smart.addCondition" = "添加条件";

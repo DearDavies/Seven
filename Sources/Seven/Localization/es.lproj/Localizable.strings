@@ -845,6 +845,7 @@
 "screenshotShelf.smart.newTitle" = "Nueva lista inteligente";
 "screenshotShelf.smart.editTitle" = "Editar lista inteligente";
 "screenshotShelf.smart.namePlaceholder" = "Nombre de la lista inteligente";
+"screenshotShelf.smart.match" = "Coincidencia";
 "screenshotShelf.smart.match.all" = "Cumplir todas las condiciones";
 "screenshotShelf.smart.match.any" = "Cumplir cualquier condición";
 "screenshotShelf.smart.addCondition" = "Añadir condición";
