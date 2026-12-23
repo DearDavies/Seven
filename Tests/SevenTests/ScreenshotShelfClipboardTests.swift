@@ -487,6 +487,24 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(store.entries.first { $0.id == store.entries[0].id }?.group, group.id, "Groups stay as they were.")
     }
 
+    func testCardsOutOfViewAreNotFoundUnderTheControls() throws {
+        let store = try store()
+        for index in 0..<10 { store.add(Clip(text: "\(index)")) }
+        for (bar, position) in [(ScreenshotShelfBar.compact, ScreenshotShelfPosition.top), (.full, .left)] {
+            let panel = try panel(store, bar: bar, position: position)
+            defer { panel.dismiss() }
+            let surface = try surface(panel)
+            // Scrolled part of a card, so the next one runs on past the visible cards toward the controls.
+            let clip = surface.scroll.contentView
+            clip.scroll(to: position.isVertical ? CGPoint(x: 0, y: 40) : CGPoint(x: 40, y: 0))
+            surface.scroll.reflectScrolledClipView(clip)
+            surface.layoutSubtreeIfNeeded()
+            let button = surface.settingsButton
+            let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+            XCTAssertNil(panel.entryID(atWindowPoint: point), "\(bar) at \(position): a click on the controls finds no card.")
+        }
+    }
+
     func testTheCompactBarDropsAColumnsTopLine() throws {
         let store = try store()
         store.add(Clip(text: "a"))

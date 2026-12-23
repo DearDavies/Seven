@@ -399,8 +399,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         super.sendEvent(event)
     }
 
-    private func entryID(atWindowPoint point: CGPoint) -> UUID? {
+    func entryID(atWindowPoint point: CGPoint) -> UUID? {
         if let clothesline { return clothesline.entryID(at: clothesline.convert(point, from: nil)) }
+        // A card scrolled partly out of view still runs on under the bar's controls; only the visible part counts.
+        guard surface.scroll.frame.contains(surface.convert(point, from: nil)) else { return nil }
         return collection.indexPathForItem(at: collection.convert(point, from: nil)).flatMap { entry(at: $0.item)?.id }
     }
 
