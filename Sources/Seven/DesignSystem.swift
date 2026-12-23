@@ -543,45 +543,24 @@ enum Design {
             static let pegSlotColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
             static let pegEdgeColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7)
 
-            // Tag with the count and buttons; it starts at the trailing end and slides along the line
-            static let tagWidth: CGFloat = 74
+            // Tag with the count and buttons, pegged to the line like a card; it starts at the trailing end and slides along
+            static let tagWidth: CGFloat = 40
             /// While a group is being named in it.
             static let tagNamingWidth: CGFloat = 108
             /// The tag's center from the trailing end of the line.
-            static let tagInset: CGFloat = 45
-            /// Kept free of cards while the tag is inside it, so none rests behind the tag.
-            /// With the fade before the tag, cards are gone by the tag's leading edge: the inset plus half the width.
-            static let tagZone: CGFloat = 134
-            static let tagString: CGFloat = 20
-            /// The recessed slot the string goes through.
-            static let tagSlotSize = CGSize(width: 16, height: 4)
-            static let tagRadius = Space.m
-            /// Inside the tag around its count and button tray.
-            static let tagPadding: CGFloat = 6
-            /// The count's number; its unit stays at the note size.
-            static let tagCountText = Design.Text.sectionTitle
-            static let tagCountHeight: CGFloat = 30
-            static let tagTrayHeight: CGFloat = 29
-            static let tagTrayRadius: CGFloat = 7.5
-            /// Between the tray's edge and its keys, and between the two keys.
-            static let tagTrayInset = Space.xxs
-            static let tagKeyRadius: CGFloat = 5.5
-            static let tagKeyIcon: CGFloat = 13
-            /// The tag's colors under the system look, light then dark; other themes draw it from their own palette.
-            static let tagPlateTop = (NSColor(srgbRed: 0.957, green: 0.961, blue: 0.969, alpha: 1),
-                                      NSColor(srgbRed: 0.169, green: 0.176, blue: 0.200, alpha: 1))
-            static let tagPlateBottom = (NSColor(srgbRed: 0.925, green: 0.933, blue: 0.945, alpha: 1),
-                                         NSColor(srgbRed: 0.137, green: 0.145, blue: 0.165, alpha: 1))
-            static let tagPlateHighlight = (NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.13))
-            static let tagKeyFill = (NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), NSColor(srgbRed: 0.220, green: 0.227, blue: 0.259, alpha: 1))
-            static let tagKeyStroke = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.11), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.09))
-            static let tagKeyShadow = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.10), NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.32))
-            static let tagTrayFill = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.065), NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.32))
-            static let tagSlotFill = (NSColor(srgbRed: 0.43, green: 0.46, blue: 0.51, alpha: 0.42), NSColor(srgbRed: 0.03, green: 0.04, blue: 0.05, alpha: 0.78))
-            /// A held key: the accent at these strengths for its fill and its ring, light then dark.
-            static let tagHeldFill: (CGFloat, CGFloat) = (0.14, 0.27)
-            static let tagHeldRing: (CGFloat, CGFloat) = (0.55, 0.62)
-            static let tagKeyShadowBlur: CGFloat = 1.5
+            static let tagInset: CGFloat = 40
+            /// Kept free of cards while the tag is inside it, so none rests behind the tag. With the fade before the tag,
+            /// cards are gone by the tag's leading edge: the inset plus half the width.
+            static let tagZone: CGFloat = 112
+            static let tagRadius = Space.s
+            static let tagCountText = Design.Text.label
+            static let tagButtonSize: CGFloat = 24
+            static let tagIcon: CGFloat = 14
+            static let tagRuleWidth: CGFloat = 20
+            /// The tag's card under the system look, light then dark; other themes draw it from their own palette.
+            static let tagCardFill = (NSColor(srgbRed: 0.984, green: 0.980, blue: 0.969, alpha: 1),
+                                      NSColor(srgbRed: 0.173, green: 0.184, blue: 0.212, alpha: 1))
+            static let tagCardEdge = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.08), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.10))
             /// Cards fade out over this length before the tag, and over a shorter one at the leading edge.
             static let trailingFade: CGFloat = 48
             static let leadingFade: CGFloat = 22

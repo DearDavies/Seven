@@ -594,17 +594,17 @@ private final class ScreenshotClotheslineRail: NSView {
     }
 }
 
-/// The tag tied to the line: a matte plate with the count set into it, and Keep Open and Clear as two keys in a tray. The
-/// line always shows everything, so the tag names no group. Dragging it anywhere, its buttons included, slides it along.
+/// The tag pegged to the line like a card: a narrow card with the count, and Keep Open and Clear below it. The line always
+/// shows everything, so the tag names no group. Dragging it anywhere, its buttons included, slides it along.
 @MainActor
 private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDelegate {
     typealias Token = Design.ScreenshotShelf.Clothesline
     let countLabel = ScreenshotClotheslineCountLabel()
-    let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"), size: Token.tagKeyIcon)
-    let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"), size: Token.tagKeyIcon)
+    let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"), size: Token.tagIcon)
+    let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"), size: Token.tagIcon)
     private(set) var field: ScreenshotShelfNameField?
-    private let plate = ScreenshotClotheslineTagPlate()
-    private let string = ScreenshotClotheslineTagString()
+    private let card = ScreenshotClotheslineTagCard()
+    private let peg = ScreenshotClotheslineClip()
 
     var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
     var onGrab: () -> Void = {}
@@ -614,49 +614,49 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
     private var pressPoint: CGPoint?
     private var pressedButton: NSButton?
     private var isSliding = false
+    private var hoverArea: NSTrackingArea?
 
     override var isFlipped: Bool { true }
 
+    /// Where the count starts: below the peg, which reaches into the card.
+    private static var countTop: CGFloat {
+        Design.ScreenshotShelf.Clothesline.pegSize.height - Design.ScreenshotShelf.Clothesline.pegRise + Design.Space.xs
+    }
+
     init() {
-        let top = 2 * Token.tagPadding + Token.tagSlotSize.height
-        let height = Token.tagString + top + Token.tagCountHeight + Token.tagTrayHeight + Token.tagPadding
+        let buttons = 2 * Token.tagButtonSize + Design.Space.xxs
+        let height = Self.countTop + countLabel.lineHeight + 2 * Design.Space.xs + buttons + Design.Space.xs
         super.init(frame: CGRect(x: 0, y: 0, width: Token.tagWidth, height: height))
         wantsLayer = true
         let shadow = NSShadow()
         shadow.shadowColor = Token.shadowColor
         shadow.shadowBlurRadius = Design.ScreenshotEditor.toolbarShadowBlur
         shadow.shadowOffset = Design.ScreenshotEditor.toolbarShadowOffset
-        plate.wantsLayer = true
-        plate.shadow = shadow
+        card.wantsLayer = true
+        card.shadow = shadow
         keepOpenButton.translatesAutoresizingMaskIntoConstraints = true
         clearButton.translatesAutoresizingMaskIntoConstraints = true
-        for view in [plate, string, countLabel, keepOpenButton, clearButton] { addSubview(view) }
+        for view in [card, countLabel, keepOpenButton, clearButton, peg] { addSubview(view) }
         arrange()
     }
 
     private func arrange() {
-        let width = bounds.width, inset = Token.tagPadding
-        plate.frame = CGRect(x: 0, y: Token.tagString, width: width, height: bounds.height - Token.tagString)
-        string.frame = bounds
-        string.needsDisplay = true
-        let band = plate.frame.minY + 2 * inset + Token.tagSlotSize.height
-        // The digits, not the line around them, sit midway between the slot and the tray.
-        let line = countLabel.lineHeight, font = ScreenshotClotheslineCountLabel.numberFont
-        let middle = band + Token.tagCountHeight / 2
-        countLabel.frame = CGRect(x: inset, y: (middle - font.ascender + font.capHeight / 2).rounded(), width: width - 2 * inset,
-                                  height: line)
+        let width = bounds.width
+        card.frame = CGRect(x: 0, y: Token.cardOffset, width: width, height: bounds.height - Token.cardOffset)
+        peg.hang(over: bounds.midX, y: Token.cardOffset)
+        let line = countLabel.lineHeight
+        countLabel.frame = CGRect(x: Design.Space.xxs, y: Self.countTop, width: width - 2 * Design.Space.xxs, height: line)
         // A new group's name is typed where the count is.
         countLabel.isHidden = field != nil
         let fieldHeight = Design.ScreenshotShelf.Tray.tabHeight
-        field?.frame = CGRect(x: inset, y: (middle - fieldHeight / 2).rounded(), width: width - 2 * inset, height: fieldHeight)
-        let tray = CGRect(x: inset, y: band + Token.tagCountHeight, width: width - 2 * inset, height: Token.tagTrayHeight)
-        let gap = Token.tagTrayInset
-        let keys = tray.insetBy(dx: gap, dy: gap)
-        let key = (keys.width - gap) / 2
-        keepOpenButton.frame = CGRect(x: keys.minX, y: keys.minY, width: key, height: keys.height)
-        clearButton.frame = CGRect(x: keys.maxX - key, y: keys.minY, width: key, height: keys.height)
-        plate.tray = tray.offsetBy(dx: 0, dy: -plate.frame.minY)
-        plate.keys = [keepOpenButton.frame, clearButton.frame].map { $0.offsetBy(dx: 0, dy: -plate.frame.minY) }
+        field?.frame = CGRect(x: Design.Space.xs, y: (countLabel.frame.midY - fieldHeight / 2).rounded(),
+                              width: width - 2 * Design.Space.xs, height: fieldHeight)
+        let rule = countLabel.frame.maxY + Design.Space.xs
+        let size = Token.tagButtonSize
+        keepOpenButton.frame = CGRect(x: ((width - size) / 2).rounded(), y: rule + Design.Space.xs, width: size, height: size)
+        clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: size + Design.Space.xxs)
+        card.rule = CGRect(x: (width - Token.tagRuleWidth) / 2, y: rule - card.frame.minY, width: Token.tagRuleWidth,
+                           height: Design.ScreenshotShelf.hairline)
     }
 
     // MARK: Naming
@@ -752,6 +752,25 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         return [keepOpenButton, clearButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
     }
 
+    // MARK: Hover
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) { showHover(isSliding ? nil : button(at: event)) }
+    override func mouseExited(with event: NSEvent) { showHover(nil) }
+
+    /// The round backing under the button the pointer is on.
+    private func showHover(_ button: NSButton?) {
+        card.hover = button.map { $0.frame.offsetBy(dx: 0, dy: -card.frame.minY) }
+    }
+
     func swing(by degrees: CGFloat) {
         layer?.sublayerTransform = ScreenshotClotheslinePeg.turn(in: self, by: degrees, around: CGPoint(x: bounds.midX, y: 0), offset: .zero)
     }
@@ -761,7 +780,6 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         if animated, on { keepOpenButton.wiggle() }
         keepOpenButton.setThemeTint(on ? .accent : .inkSecondary)
         keepOpenButton.setAccessibilityValue(L10n.text(on ? "pinned" : "unpinned"))
-        plate.pressedKey = on ? 0 : nil
     }
 
     override func applyTheme(_ palette: ThemePalette) {
@@ -770,106 +788,42 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
     }
 }
 
-/// The tag's matte plate, with the tray its two keys sit in. The keys' faces are drawn here, under the buttons.
+/// The tag's card: paper under the system look, the theme's raised surface otherwise, with a short rule between the count
+/// and the buttons and a round backing under the button the pointer is on.
 @MainActor
-private final class ScreenshotClotheslineTagPlate: ThemedDrawingView {
+private final class ScreenshotClotheslineTagCard: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
-    var tray = CGRect.zero { didSet { needsDisplay = true } }
-    var keys: [CGRect] = [] { didSet { needsDisplay = true } }
-    /// The key shown held down, as Keep Open is while it is on.
-    var pressedKey: Int? { didSet { needsDisplay = true } }
+    var rule = CGRect.zero { didSet { needsDisplay = true } }
+    var hover: CGRect? { didSet { if hover != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let hairline = 1 / (window?.backingScaleFactor ?? 1)
-        let look = ScreenshotClotheslineKeyFace.Look(theme)
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: Token.tagRadius, yRadius: Token.tagRadius)
-        NSGradient(starting: look.plateTop, ending: look.plateBottom)?.draw(in: shape, angle: 90)
-        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: hairline / 2, dy: hairline / 2),
-                                   xRadius: Token.tagRadius - hairline / 2, yRadius: Token.tagRadius - hairline / 2)
-        outline.lineWidth = hairline
-        theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
-        outline.stroke()
-        // A light catching the top edge.
-        look.plateHighlight.setFill()
-        NSGraphicsContext.saveGraphicsState()
-        shape.addClip()
-        NSBezierPath(rect: CGRect(x: 0, y: hairline, width: bounds.width, height: hairline)).fill()
-        NSGraphicsContext.restoreGraphicsState()
-
-        look.tray.setFill()
-        NSBezierPath(roundedRect: tray, xRadius: Token.tagTrayRadius, yRadius: Token.tagTrayRadius).fill()
-        for (index, key) in keys.enumerated() {
-            let pressed = index == pressedKey
-            ScreenshotClotheslineKeyFace.draw(in: key, radius: Token.tagKeyRadius, palette: theme, pressed: pressed)
+        let dark = theme.variant == .dark
+        let hairline = Design.ScreenshotShelf.hairline
+        let inset = bounds.insetBy(dx: hairline / 2, dy: hairline / 2)
+        let shape = NSBezierPath(roundedRect: inset, xRadius: Token.tagRadius, yRadius: Token.tagRadius)
+        (theme.isSystem ? (dark ? Token.tagCardFill.1 : Token.tagCardFill.0) : theme.surfaceRaised).setFill()
+        shape.fill()
+        shape.lineWidth = hairline
+        (theme.isSystem ? (dark ? Token.tagCardEdge.1 : Token.tagCardEdge.0) : theme.separator).setStroke()
+        shape.stroke()
+        theme.separator.setFill()
+        NSBezierPath(rect: rule).fill()
+        if let hover {
+            theme.toolbarHoverFill.setFill()
+            NSBezierPath(ovalIn: hover).fill()
         }
     }
 }
 
-/// A raised key face in the tag's tray; a held key takes the accent.
-@MainActor
-enum ScreenshotClotheslineKeyFace {
-    typealias Token = Design.ScreenshotShelf.Clothesline
-
-    /// The tag's colors: fixed ones under the system look, so the plate and its keys stay apart however the panel
-    /// resolves system colors, and the theme's own otherwise.
-    struct Look {
-        let plateTop, plateBottom, plateHighlight, key, keyStroke, keyShadow, tray, slot, heldFill, heldRing: NSColor
-
-        init(_ palette: ThemePalette) {
-            let dark = palette.variant == .dark
-            func pick(_ pair: (NSColor, NSColor)) -> NSColor { dark ? pair.1 : pair.0 }
-            func strength(_ pair: (CGFloat, CGFloat)) -> CGFloat { dark ? pair.1 : pair.0 }
-            heldFill = palette.accent.withAlphaComponent(strength(Token.tagHeldFill))
-            heldRing = palette.accent.withAlphaComponent(strength(Token.tagHeldRing))
-            keyShadow = pick(Token.tagKeyShadow)
-            tray = pick(Token.tagTrayFill)
-            slot = pick(Token.tagSlotFill)
-            plateHighlight = pick(Token.tagPlateHighlight)
-            if palette.isSystem {
-                plateTop = pick(Token.tagPlateTop)
-                plateBottom = pick(Token.tagPlateBottom)
-                key = pick(Token.tagKeyFill)
-                keyStroke = pick(Token.tagKeyStroke)
-            } else {
-                plateTop = palette.surface
-                plateBottom = palette.surface
-                key = palette.surfaceRaised
-                keyStroke = palette.separator
-            }
-        }
-    }
-
-    static func draw(in rect: CGRect, radius: CGFloat, palette: ThemePalette, pressed: Bool) {
-        let look = Look(palette)
-        let hairline: CGFloat = 1
-        let path = NSBezierPath(roundedRect: rect.insetBy(dx: hairline / 2, dy: hairline / 2), xRadius: radius, yRadius: radius)
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = pressed ? .clear : look.keyShadow
-        shadow.shadowBlurRadius = Token.tagKeyShadowBlur
-        shadow.shadowOffset = CGSize(width: 0, height: -hairline)
-        shadow.set()
-        (pressed ? look.heldFill : look.key).setFill()
-        path.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        if pressed {
-            path.lineWidth = hairline
-            look.heldRing.setStroke()
-        } else {
-            path.lineWidth = hairline / 2
-            look.keyStroke.setStroke()
-        }
-        path.stroke()
-    }
-}
-
-/// The count on the tag: its number large, its unit small beside it, in whatever order the language puts them.
+/// The count on the tag. It shows the number alone, since units in some languages do not fit; the whole count stays its
+/// value, for its tooltip and for VoiceOver.
 @MainActor
 final class ScreenshotClotheslineCountLabel: NSTextField {
     typealias Token = Design.ScreenshotShelf.Clothesline
     var palette = ThemePalette.system { didSet { restyle() } }
+    private var text = ""
 
     init() {
         super.init(frame: .zero)
@@ -883,78 +837,35 @@ final class ScreenshotClotheslineCountLabel: NSTextField {
         cell?.lineBreakMode = .byClipping
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        restyle()
-    }
-
     required init?(coder: NSCoder) { nil }
 
     override var stringValue: String {
         get { text }
         set {
             text = newValue
-            super.attributedStringValue = styled(newValue)
+            restyle()
         }
     }
 
-    /// The whole count as set, which the field may show only the number of.
-    private var text = ""
-
-    private func restyle() { super.attributedStringValue = styled(text) }
-
-    /// The height the field needs for a line holding the number.
+    /// The height the field needs for its line.
     var lineHeight: CGFloat {
         let measure = NSTextFieldCell(textCell: "")
         measure.isBordered = false
-        measure.attributedStringValue = NSAttributedString(string: "0", attributes: [.font: Self.numberFont])
+        measure.attributedStringValue = NSAttributedString(string: "0", attributes: [.font: Self.font])
         return ceil(measure.cellSize.height)
     }
 
-    static var numberFont: NSFont {
+    static var font: NSFont {
         let base = Token.tagCountText.nsFont
         return NSFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: base.pointSize) ?? base
     }
 
-    private func styled(_ text: String) -> NSAttributedString {
+    private func restyle() {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
-        let unit = Design.Text.note.nsFont
-        let styled = NSMutableAttributedString(string: text, attributes: [
-            .font: unit, .foregroundColor: palette.inkSecondary, .paragraphStyle: style
+        let number = text.filter(\.isNumber)
+        super.attributedStringValue = NSAttributedString(string: number.isEmpty ? text : number, attributes: [
+            .font: Self.font, .foregroundColor: palette.ink, .paragraphStyle: style
         ])
-        let number = Self.numberFont
-        let digits = text as NSString
-        var range = digits.rangeOfCharacter(from: .decimalDigits)
-        while range.location != NSNotFound {
-            styled.addAttributes([.font: number, .foregroundColor: palette.ink], range: range)
-            let next = NSMaxRange(range)
-            range = digits.rangeOfCharacter(from: .decimalDigits, range: NSRange(location: next, length: digits.length - next))
-        }
-        // Too long a unit, as in some languages, leaves the number alone rather than wrap or clip it.
-        let room = bounds.width - 2 * Design.Space.xxs
-        if room > 0, styled.size().width > room {
-            let number = text.filter(\.isNumber)
-            if !number.isEmpty, number != text { return self.styled(number) }
-        }
-        return styled
-    }
-}
-
-/// The string into the slot at the top of the tag.
-@MainActor
-private final class ScreenshotClotheslineTagString: ThemedDrawingView {
-    typealias Token = Design.ScreenshotShelf.Clothesline
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let size = Token.tagSlotSize
-        let slot = CGRect(x: bounds.midX - size.width / 2, y: Token.tagString + Token.tagPadding, width: size.width, height: size.height)
-        ScreenshotClotheslineKeyFace.Look(theme).slot.setFill()
-        NSBezierPath(roundedRect: slot, xRadius: size.height / 2, yRadius: size.height / 2).fill()
-        Token.lineColor.setFill()
-        let width = Token.lineWidth
-        NSBezierPath(rect: CGRect(x: bounds.midX - width / 2, y: 0, width: width, height: slot.midY)).fill()
     }
 }

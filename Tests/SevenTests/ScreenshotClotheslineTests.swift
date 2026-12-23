@@ -211,7 +211,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(line.hoveredEntryID, line.motion.pegs[0].id)
         panel.handleOutsideClick()
         XCTAssertTrue(panel.isVisible, "A click on a card is not outside.")
-        moveTo(CGPoint(x: line.bounds.width - Token.tagInset, y: Token.lineTop + Token.tagString + 30))
+        moveTo(CGPoint(x: line.bounds.width - Token.tagInset, y: Token.lineTop + Token.cardOffset + 30))
         XCTAssertFalse(panel.ignoresMouseEvents)
 
         moveTo(CGPoint(x: (first.maxX + second.minX) / 2, y: first.midY))
@@ -601,15 +601,15 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertTrue(panel.isVisible)
     }
 
-    func testACountTooLongForTheTagShowsItsNumberAlone() async throws {
+    func testTheTagShowsTheCountsNumberAlone() async throws {
         let panel = try await makePanel(count: 1)
         defer { panel.dismiss() }
         let label = try clothesline(in: panel).countLabel
         label.stringValue = "10 elementos"
         XCTAssertEqual(label.stringValue, "10 elementos")
-        XCTAssertEqual(label.attributedStringValue.string, "10", "It does not wrap and lose its unit below the field.")
+        XCTAssertEqual(label.attributedStringValue.string, "10", "Units too long for the narrow tag are left off in every language.")
         label.stringValue = "9 条"
-        XCTAssertEqual(label.attributedStringValue.string, "9 条")
+        XCTAssertEqual(label.attributedStringValue.string, "9")
     }
 
     // MARK: Helpers
