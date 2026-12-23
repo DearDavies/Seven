@@ -771,7 +771,7 @@
 "theme.systemDefault" = "System Default";
 
 "screenshotShelf.title" = "Shelf";
-"screenshotShelf.explanation" = "Screenshots and recordings you copy, save or pin are kept here, ready to find again, drag out or use once more.";
+"screenshotShelf.explanation" = "Screenshots, recordings and what you copy are kept here, ready to find again, drag out or use once more.";
 "screenshotShelf.empty" = "Nothing here yet";
 "screenshotShelf.pin" = "Pin";
 "screenshotShelf.clear" = "Clear";

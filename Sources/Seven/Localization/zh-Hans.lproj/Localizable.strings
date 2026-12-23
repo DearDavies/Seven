@@ -771,7 +771,7 @@
 "theme.systemDefault" = "系统默认";
 
 "screenshotShelf.title" = "暂存架";
-"screenshotShelf.explanation" = "截图和录屏在复制、保存或钉图后暂存在这里，随时可以找回、拖出或再次使用。";
+"screenshotShelf.explanation" = "截图、录屏和复制的内容会暂存在这里，随时可以找回、拖出或再次使用。";
 "screenshotShelf.empty" = "暂无内容";
 "screenshotShelf.pin" = "钉图";
 "screenshotShelf.clear" = "清空";

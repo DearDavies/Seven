@@ -771,7 +771,7 @@
 "theme.systemDefault" = "시스템 기본값";
 
 "screenshotShelf.title" = "임시 보관함";
-"screenshotShelf.explanation" = "복사, 저장 또는 화면 고정한 스크린샷과 녹화가 이곳에 보관되어 언제든 다시 찾거나 끌어내거나 다시 사용할 수 있습니다.";
+"screenshotShelf.explanation" = "스크린샷, 녹화, 복사한 내용이 이곳에 보관되어 언제든 다시 찾거나 끌어내거나 다시 사용할 수 있습니다.";
 "screenshotShelf.empty" = "아직 항목이 없습니다";
 "screenshotShelf.pin" = "화면 고정";
 "screenshotShelf.clear" = "비우기";

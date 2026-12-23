@@ -771,7 +771,7 @@
 "theme.systemDefault" = "系統預設";
 
 "screenshotShelf.title" = "暫存架";
-"screenshotShelf.explanation" = "截圖和錄影在複製、儲存或釘圖後暫存在這裡，隨時可以找回、拖出或再次使用。";
+"screenshotShelf.explanation" = "截圖、錄影和複製的內容會暫存在這裡，隨時可以找回、拖出或再次使用。";
 "screenshotShelf.empty" = "暫無內容";
 "screenshotShelf.pin" = "釘圖";
 "screenshotShelf.clear" = "清空";

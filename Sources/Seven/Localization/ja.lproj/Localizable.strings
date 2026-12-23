@@ -771,7 +771,7 @@
 "theme.systemDefault" = "システムデフォルト";
 
 "screenshotShelf.title" = "一時保管棚";
-"screenshotShelf.explanation" = "コピー、保存、ピン留めしたスクリーンショットや収録はここに保管され、いつでも見つけ直したり、ドラッグで取り出したり、もう一度使ったりできます。";
+"screenshotShelf.explanation" = "スクリーンショット、収録、コピーした内容はここに保管され、いつでも見つけ直したり、ドラッグで取り出したり、もう一度使ったりできます。";
 "screenshotShelf.empty" = "まだ何もありません";
 "screenshotShelf.pin" = "ピン留め";
 "screenshotShelf.clear" = "消去";

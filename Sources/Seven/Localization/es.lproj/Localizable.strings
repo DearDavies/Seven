@@ -771,7 +771,7 @@
 "theme.systemDefault" = "Predeterminado del sistema";
 
 "screenshotShelf.title" = "Bandeja temporal";
-"screenshotShelf.explanation" = "Las capturas y grabaciones que copias, guardas o fijas se quedan aquí, listas para recuperarlas, arrastrarlas o volver a usarlas.";
+"screenshotShelf.explanation" = "Las capturas, las grabaciones y lo que copias se guardan aquí, listos para recuperarlos, arrastrarlos o volver a usarlos.";
 "screenshotShelf.empty" = "Aún no hay nada";
 "screenshotShelf.pin" = "Fijar";
 "screenshotShelf.clear" = "Vaciar";
