@@ -137,9 +137,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     /// A copied picture's or video's card hangs in a wide stand-in until its cover is drawn, then takes the cover's shape.
     private func fitCover(of entry: ScreenshotShelfStore.Entry, peg: ScreenshotClotheslinePeg) {
-        // Not while the card is held, which would lose its view under the pointer; the next showing fits it.
+        // Not while the card is held or dragged out, which would lose its view under the pointer; the next showing fits it.
         guard entry.fileLook?.isMedia == true, pegs[entry.id] === peg, slide == nil, motion.carried == nil,
-              unclippingID != entry.id, motion.pull?.id != entry.id,
+              unclippingID != entry.id, motion.pull?.id != entry.id, !heldIDs.contains(entry.id), !peg.isPressed,
               let model = motion.pegs.first(where: { $0.id == entry.id }), cardSize(for: entry) != model.size else { return }
         // A card's size is fixed when it is made, so the next placing makes it again at the new size.
         pegs.removeValue(forKey: entry.id)?.removeFromSuperview()
@@ -390,10 +390,10 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         place()
     }
 
-    private func placeEmptyMessage() {
+    private func placeEmptyMessage(on shape: ScreenshotClotheslineMotion.LineShape) {
         let label = emptyLabel.intrinsicContentSize
         let center = motion.trailingLimit / 2
-        var frame = CGRect(x: (center - label.width / 2).rounded(), y: motion.lineY(at: center) + Token.cardOffset + Design.Space.s,
+        var frame = CGRect(x: (center - label.width / 2).rounded(), y: shape.y(at: center) + Token.cardOffset + Design.Space.s,
                            width: ceil(label.width), height: ceil(label.height)).insetBy(dx: -Design.Space.m, dy: -Design.Space.s)
         // The tag may hang right where the message goes.
         if frame.intersects(tagView.frame) { frame.origin.y = tagView.frame.maxY + Design.Space.s }
@@ -440,7 +440,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         tagView.setFrameOrigin(CGPoint(x: (tagX * scale).rounded() / scale,
                                        y: (shape.y(at: tagCenter) * scale).rounded() / scale))
         tagView.swing(by: motion.tagAngle)
-        placeEmptyMessage()
+        placeEmptyMessage(on: shape)
     }
 
     // MARK: Pointer
