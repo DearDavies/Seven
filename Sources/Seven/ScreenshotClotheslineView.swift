@@ -594,7 +594,7 @@ private final class ScreenshotClotheslineRail: NSView {
     }
 }
 
-/// The tag pegged to the line like a card: a narrow card with the count, and Keep Open and Clear below it. The line always
+/// The tag tied to the line by a string: a narrow card with the count, and Keep Open and Clear below it. The line always
 /// shows everything, so the tag names no group. Dragging it anywhere, its buttons included, slides it along.
 @MainActor
 private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDelegate {
@@ -604,7 +604,7 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
     let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"), size: Token.tagIcon)
     private(set) var field: ScreenshotShelfNameField?
     private let card = ScreenshotClotheslineTagCard()
-    private let peg = ScreenshotClotheslineClip()
+    private let string = ScreenshotClotheslineTagString()
 
     var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
     var onGrab: () -> Void = {}
@@ -614,13 +614,13 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
     private var pressPoint: CGPoint?
     private var pressedButton: NSButton?
     private var isSliding = false
-    private var hoverArea: NSTrackingArea?
 
     override var isFlipped: Bool { true }
 
-    /// Where the count starts: below the peg, which reaches into the card.
+    /// Where the count starts: below the hole the string goes through.
     private static var countTop: CGFloat {
-        Design.ScreenshotShelf.Clothesline.pegSize.height - Design.ScreenshotShelf.Clothesline.pegRise + Design.Space.xs
+        typealias Token = Design.ScreenshotShelf.Clothesline
+        return Token.tagString + Design.Space.xs + Token.tagHoleSize + Design.Space.xs
     }
 
     init() {
@@ -636,14 +636,15 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         card.shadow = shadow
         keepOpenButton.translatesAutoresizingMaskIntoConstraints = true
         clearButton.translatesAutoresizingMaskIntoConstraints = true
-        for view in [card, countLabel, keepOpenButton, clearButton, peg] { addSubview(view) }
+        for view in [card, string, countLabel, keepOpenButton, clearButton] { addSubview(view) }
         arrange()
     }
 
     private func arrange() {
         let width = bounds.width
-        card.frame = CGRect(x: 0, y: Token.cardOffset, width: width, height: bounds.height - Token.cardOffset)
-        peg.hang(over: bounds.midX, y: Token.cardOffset)
+        card.frame = CGRect(x: 0, y: Token.tagString, width: width, height: bounds.height - Token.tagString)
+        string.frame = bounds
+        string.needsDisplay = true
         let line = countLabel.lineHeight
         countLabel.frame = CGRect(x: Design.Space.xxs, y: Self.countTop, width: width - 2 * Design.Space.xxs, height: line)
         // A new group's name is typed where the count is.
@@ -752,25 +753,6 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
         return [keepOpenButton, clearButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
     }
 
-    // MARK: Hover
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-
-    override func mouseMoved(with event: NSEvent) { showHover(isSliding ? nil : button(at: event)) }
-    override func mouseExited(with event: NSEvent) { showHover(nil) }
-
-    /// The round backing under the button the pointer is on.
-    private func showHover(_ button: NSButton?) {
-        card.hover = button.map { $0.frame.offsetBy(dx: 0, dy: -card.frame.minY) }
-    }
-
     func swing(by degrees: CGFloat) {
         layer?.sublayerTransform = ScreenshotClotheslinePeg.turn(in: self, by: degrees, around: CGPoint(x: bounds.midX, y: 0), offset: .zero)
     }
@@ -789,12 +771,11 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDele
 }
 
 /// The tag's card: paper under the system look, the theme's raised surface otherwise, with a short rule between the count
-/// and the buttons and a round backing under the button the pointer is on.
+/// and the buttons.
 @MainActor
 private final class ScreenshotClotheslineTagCard: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
     var rule = CGRect.zero { didSet { needsDisplay = true } }
-    var hover: CGRect? { didSet { if hover != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
 
@@ -810,10 +791,6 @@ private final class ScreenshotClotheslineTagCard: ThemedDrawingView {
         shape.stroke()
         theme.separator.setFill()
         NSBezierPath(rect: rule).fill()
-        if let hover {
-            theme.toolbarHoverFill.setFill()
-            NSBezierPath(ovalIn: hover).fill()
-        }
     }
 }
 
@@ -867,5 +844,22 @@ final class ScreenshotClotheslineCountLabel: NSTextField {
         super.attributedStringValue = NSAttributedString(string: number.isEmpty ? text : number, attributes: [
             .font: Self.font, .foregroundColor: palette.ink, .paragraphStyle: style
         ])
+    }
+}
+
+/// The string through the hole at the top of the tag.
+@MainActor
+private final class ScreenshotClotheslineTagString: NSView {
+    typealias Token = Design.ScreenshotShelf.Clothesline
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Token.lineColor.setFill()
+        let hole = CGRect(x: bounds.midX - Token.tagHoleSize / 2, y: Token.tagString + Design.Space.xs,
+                          width: Token.tagHoleSize, height: Token.tagHoleSize)
+        NSBezierPath(ovalIn: hole).fill()
+        let width = Token.lineWidth
+        NSBezierPath(rect: CGRect(x: bounds.midX - width / 2, y: 0, width: width, height: hole.midY)).fill()
     }
 }

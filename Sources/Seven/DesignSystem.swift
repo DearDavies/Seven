@@ -543,7 +543,7 @@ enum Design {
             static let pegSlotColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
             static let pegEdgeColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7)
 
-            // Tag with the count and buttons, pegged to the line like a card; it starts at the trailing end and slides along
+            // Tag with the count and buttons, tied to the line by a string; it starts at the trailing end and slides along
             static let tagWidth: CGFloat = 40
             /// While a group is being named in it.
             static let tagNamingWidth: CGFloat = 108
@@ -553,6 +553,8 @@ enum Design {
             /// cards are gone by the tag's leading edge: the inset plus half the width.
             static let tagZone: CGFloat = 112
             static let tagRadius = Space.s
+            static let tagString: CGFloat = 20
+            static let tagHoleSize: CGFloat = 5
             static let tagCountText = Design.Text.label
             static let tagButtonSize: CGFloat = 24
             static let tagIcon: CGFloat = 14

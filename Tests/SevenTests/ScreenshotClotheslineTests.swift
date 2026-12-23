@@ -211,7 +211,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(line.hoveredEntryID, line.motion.pegs[0].id)
         panel.handleOutsideClick()
         XCTAssertTrue(panel.isVisible, "A click on a card is not outside.")
-        moveTo(CGPoint(x: line.bounds.width - Token.tagInset, y: Token.lineTop + Token.cardOffset + 30))
+        moveTo(CGPoint(x: line.bounds.width - Token.tagInset, y: Token.lineTop + Token.tagString + 30))
         XCTAssertFalse(panel.ignoresMouseEvents)
 
         moveTo(CGPoint(x: (first.maxX + second.minX) / 2, y: first.midY))
