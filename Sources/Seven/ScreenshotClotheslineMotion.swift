@@ -463,7 +463,8 @@ struct ScreenshotClotheslineMotion {
     /// in until it is drawn.
     static func cardSize(for entry: ScreenshotShelfStore.Entry, cover: CGSize? = nil) -> CGSize {
         let paper = Design.ScreenshotShelf.Paper.hangingSize
-        if entry.fileLook != nil, entry.isFilm { return cardSize(for: cover ?? CGSize(width: 16, height: 9), isRecording: true) }
+        // Pictures are never enlarged, so the stand-in is a full-sized wide frame rather than a bare 16:9.
+        if entry.fileLook != nil, entry.isFilm { return cardSize(for: cover ?? CGSize(width: 1920, height: 1080), isRecording: true) }
         guard entry.isText || entry.fileLook != nil else { return cardSize(for: entry.size, isRecording: entry.isFilm) }
         return CGSize(width: paper.width + 2 * Token.glassInset, height: paper.height + 2 * Token.glassInset)
     }

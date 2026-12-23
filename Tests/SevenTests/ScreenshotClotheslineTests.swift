@@ -105,6 +105,9 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(hanging.size.width / hanging.size.height, 120.0 / 200.0, accuracy: 0.02, "The frame alone, with no name below it.")
         XCTAssertEqual(ScreenshotClotheslineMotion.cardSize(for: entry, cover: cover),
                        ScreenshotClotheslineMotion.cardSize(for: cover, isRecording: true), "It hangs like a recording of that shape.")
+        XCTAssertEqual(ScreenshotClotheslineMotion.cardSize(for: entry),
+                       ScreenshotClotheslineMotion.cardSize(for: CGSize(width: 384, height: 216), isRecording: true),
+                       "Before its frame is drawn, it hangs as large as a wide video, not shrunk to a sliver.")
     }
 
     func testAThinStripTakesThePointerALittleOutsideItsCard() async throws {
