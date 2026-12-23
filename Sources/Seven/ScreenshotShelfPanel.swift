@@ -105,8 +105,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var globalClick: Any?
     private var menuDepth = 0
     private var showingConfirmation = false
-    /// Holds a confirmation on the clothesline, whose window spans the screen: a sheet on it would dim all of that.
-    private var alertHost: NSPanel?
     private var activeDrags: [ScreenshotShelfDragExport] = []
     /// Multi-selection in the order the cards were picked; drags deliver them in this order.
     private(set) var selection: [UUID] = []
@@ -298,7 +296,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         observation = nil
         groupObservation = nil
         if let attachedSheet { endSheet(attachedSheet, returnCode: .cancel) }
-        if let alertHost, let sheet = alertHost.attachedSheet { alertHost.endSheet(sheet, returnCode: .cancel) }
         ignoresMouseEvents = true
         let finish: () -> Void = { [weak self, weak windowToRestore] in
             guard let self, self.presentationID == id else { return }
@@ -1071,7 +1068,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         alert.addButton(withTitle: L10n.text("screenshotShelf.group.deleteOnly"))
         alert.addButton(withTitle: L10n.text("screenshotShelf.group.deleteContents")).hasDestructiveAction = true
         alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
-        present(alert) { [weak self] response in
+        alert.beginSheetModal(for: self) { [weak self] response in
             guard let self else { return }
             showingConfirmation = false
             guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
@@ -1514,32 +1511,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         else if let id = selection.first ?? focusedID { perform(.delete, for: id) }
     }
 
-    /// Asks on the shelf. The bar takes the sheet itself; the line hands it to a window of the alert's own size below the
-    /// cards, so only the alert covers anything.
-    private func present(_ alert: NSAlert, completion: @escaping (NSApplication.ModalResponse) -> Void) {
-        guard clothesline != nil else { alert.beginSheetModal(for: self, completionHandler: completion); return }
-        alert.layout()
-        let size = alert.window.frame.size
-        let top = frame.maxY - ScreenshotClotheslineView.bandHeight(width: frame.width)
-        let host = NSPanel(contentRect: CGRect(x: frame.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height),
-                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        host.isReleasedWhenClosed = false
-        host.hidesOnDeactivate = false
-        host.isOpaque = false
-        host.backgroundColor = .clear
-        host.level = level
-        host.collectionBehavior = collectionBehavior
-        alertHost = host
-        host.orderFront(nil)
-        host.makeKey()
-        alert.beginSheetModal(for: host) { [weak self, weak host] response in
-            host?.orderOut(nil)
-            if let self, alertHost === host { alertHost = nil }
-            if let self, isPresented { makeKey() }
-            completion(response)
-        }
-    }
-
     @objc private func confirmDeleteSelection() {
         let ids = selection
         guard ids.count > 1, !showingConfirmation else { return }
@@ -1548,7 +1519,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         alert.messageText = L10n.format("screenshotShelf.confirmDeleteSelected", Int64(ids.count))
         alert.addButton(withTitle: L10n.text("delete")).hasDestructiveAction = true
         alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
-        present(alert) { [weak self] response in
+        alert.beginSheetModal(for: self) { [weak self] response in
             guard let self else { return }
             self.showingConfirmation = false
             guard response == .alertFirstButtonReturn else { return }
@@ -1588,7 +1559,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         alert.informativeText = ScreenshotShelfSettings.clearSummary(store.entries, filter: filter)
         alert.addButton(withTitle: L10n.text("screenshotShelf.clear")).hasDestructiveAction = true
         alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
-        present(alert) { [weak self] response in
+        alert.beginSheetModal(for: self) { [weak self] response in
             guard let self else { return }
             self.showingConfirmation = false
             guard response == .alertFirstButtonReturn else { return }
@@ -1632,7 +1603,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let alert = NSAlert()
         alert.messageText = L10n.text("screenshotShelf.deleteFailed")
         alert.addButton(withTitle: L10n.text("ok"))
-        present(alert) { [weak self] _ in self?.showingConfirmation = false }
+        alert.beginSheetModal(for: self) { [weak self] _ in self?.showingConfirmation = false }
     }
 
     /// Cards a drag starting on `id` carries: the whole selection in picked order when `id` is part of it.
