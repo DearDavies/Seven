@@ -332,10 +332,12 @@ enum Design {
         static let checkLineWidth: CGFloat = 2
         /// Selection circle hit area grows by this much on each side so it is easy to click.
         static let badgeHitSlop = Space.xs
-        /// Format and length on a recording's cover, in the badge's type over the selection circle's dark scrim.
-        static let mediaTagHeight: CGFloat = 18
-        static let mediaTagPadding: CGFloat = 5
-        static let mediaTagScrimOpacity: CGFloat = 0.55
+        /// The format in the corner of a cover, small type over a light dark scrim.
+        static let mediaTagFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
+        static let mediaTagHeight: CGFloat = 14
+        static let mediaTagPadding: CGFloat = 4
+        static let mediaTagRadius: CGFloat = 4
+        static let mediaTagScrimOpacity: CGFloat = 0.45
         /// Hover buttons sized to the card rather than to the editor toolbar.
         static let miniButtonSize: CGFloat = 22
         static let miniSymbolSize: CGFloat = 12
@@ -348,6 +350,12 @@ enum Design {
         /// Points moved per line of a classic mouse wheel, which reports lines rather than pixels.
         static let wheelLineStep: CGFloat = 12
         static let dragThreshold = Space.xs
+        /// A card sliding along the row comes off when pulled this far away from it.
+        static let slideTearDistance: CGFloat = 48
+        static let slideShadowBlur: CGFloat = 18
+        /// Holding a sliding card this close to an end scrolls the row, by up to this much per frame.
+        static let slideScrollZone: CGFloat = 40
+        static let slideScrollStep: CGFloat = 9
         /// Perceived length of the bounce-free spring that brings the bar in from its edge.
         static let showDuration: TimeInterval = 0.3
         /// How far the bar travels in from its edge while it fades in; short enough to read as arriving, not sliding.
@@ -365,6 +373,229 @@ enum Design {
         static let feedbackDelay: Duration = .milliseconds(600)
         /// Quiet time after the row stops moving before hover follows the pointer again.
         static let hoverResumeDelay: Duration = .milliseconds(150)
+
+        /// How long a clothesline opened from a side edge waits for the pointer to reach it at the top.
+        static let arrivalDelay: Duration = .seconds(2)
+
+        /// The large view of one entry.
+        /// The app icon at the end of a text card's caption.
+        static let sourceIconSize: CGFloat = 14
+        /// Copied files that are gone from where they were.
+        static let goneOpacity: CGFloat = 0.4
+        /// How far a copied file's icon stays in from its card's well.
+        static let iconInset: CGFloat = 10
+
+        /// A line of buttons along a bar edge: in from the bar's sides and its edge, and apart from the cards by a divider
+        /// with this gap on each side.
+        static let lineInset = Space.s
+        static let lineEdgeInset = Space.xs
+        static let lineGap: CGFloat = 6
+
+        /// The groups on the bar's own line.
+        enum Tray {
+            static let tabHeight: CGFloat = 24
+            static let tabPadding: CGFloat = 10
+            static let tabRadius: CGFloat = 7
+            static let tabSpacing: CGFloat = 2
+            static let nameWidth: CGFloat = 92
+            static let searchWidth: CGFloat = 140
+            static let nameBorder: CGFloat = 1.5
+            static let selectedFillOpacity: CGFloat = 0.12
+            /// After a column's current group, which opens the list.
+            static let chevronSize: CGFloat = 8
+            static let chevronGap = Space.xxs
+        }
+
+        /// Copied text, shown as a sheet of white paper in every theme.
+        enum Paper {
+            static let color = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+            static let ink = NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1)
+            static let footerInk = NSColor(srgbRed: 0.43, green: 0.43, blue: 0.45, alpha: 1)
+            static let linkInk = NSColor(srgbRed: 0.13, green: 0.36, blue: 0.80, alpha: 1)
+            static let textFont = NSFont.systemFont(ofSize: 11.5)
+            static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            static let footerFont = NSFont.systemFont(ofSize: 10.5)
+            static let inset = CGSize(width: 9, height: 7)
+            static let lineSpacing: CGFloat = 2
+            /// The picture of a text on the clothesline, footer included.
+            static let hangingSize = CGSize(width: 132, height: 110)
+            static let footerHeight: CGFloat = 20
+            static let previewFont = NSFont.systemFont(ofSize: 14)
+            static let previewWidth: CGFloat = 460
+            static let previewMinimumHeight: CGFloat = 60
+            static let previewInset = CGSize(width: 18, height: 16)
+        }
+
+        /// Texts on the clothesline are notes: a coloured strip along the top and a dashed rule under it, the same in
+        /// every theme. Copied files hang as white cards with their icon over their name.
+        enum Note {
+            static let textStrip = NSColor(srgbRed: 0.97, green: 0.84, blue: 0.36, alpha: 1)
+            static let linkStrip = NSColor(srgbRed: 0.56, green: 0.77, blue: 0.96, alpha: 1)
+            static let rule = NSColor(srgbRed: 0.85, green: 0.80, blue: 0.62, alpha: 1)
+            static let stripHeight: CGFloat = 12
+            static let ruleDash: [CGFloat] = [3, 2]
+            static let fileNameFont = NSFont.systemFont(ofSize: 10.5)
+            static let fileNameHeight: CGFloat = 22
+            /// A gone file's card is drawn at this opacity, without colour.
+            static let goneOpacity: CGFloat = 0.55
+        }
+
+        /// The clothesline style: cards pegged to a line across the top of the screen.
+        enum Clothesline {
+            // Line
+            static let lineTop: CGFloat = 13
+            static let lineWidth: CGFloat = 1.5
+            static let lineShadowOffset: CGFloat = 1.6
+            /// How far the line hangs in the middle; wider screens get a little more so the curve still reads.
+            static func sag(width: CGFloat) -> CGFloat { min(62, max(42, width * 0.036)) }
+            /// The empty line's own sag; cards weigh it down further, up to the sag above.
+            static let bareSag: CGFloat = 8
+            /// How far one ordinary card hung in the middle would pull it, times four.
+            static let loadSag: CGFloat = 70
+            static let loadFollow: CGFloat = 9
+            /// How far along the line a tugged card pulls it down.
+            static let dipReach: CGFloat = 58
+            static let lineColor = NSColor(srgbRed: 0.55, green: 0.55, blue: 0.58, alpha: 1)
+            static let shadowColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.2)
+
+            // Cards
+            static let pictureWidth: CGFloat = 150
+            static let pictureHeight: CGFloat = 104
+            static let tallPictureHeight: CGFloat = 142
+            /// The thinnest a screenshot gets; the glass still hugs it.
+            static let minimumPicture: CGFloat = 2
+            /// A recording stays large enough for its tag.
+            static let minimumRecording = CGSize(width: 44, height: 30)
+            /// Thinner cards take the pointer in an area at least this large. Under half the spacing on each side, so
+            /// neighbours never compete for it.
+            static let minimumGrab: CGFloat = 28
+            static let cardInset = ScreenshotShelf.wellInset
+            static let cardRadius = Space.m
+            static let spacing: CGFloat = 20
+            static let leadingInset: CGFloat = 26
+            /// From the line down to the card's top edge.
+            static let cardOffset: CGFloat = 7
+            /// Room around a card for its shadow and peg.
+            static let cardBleed: CGFloat = 28
+            static let cardShadowOpacity: CGFloat = 0.22
+            static let cardShadowBlur: CGFloat = 14
+            static let cardShadowOffset: CGFloat = 5
+            /// The card in focus comes a little closer, with a deeper shadow.
+            static let liftScale: CGFloat = 0.035
+            static let liftShadowOpacity: CGFloat = 0.34
+            static let liftShadowBlur: CGFloat = 18
+            static let liftShadowOffset: CGFloat = 8
+
+            // Frosted glass around a screenshot, with a thin edge lit from above
+            static let glassInset: CGFloat = 5
+            static let glassRadius: CGFloat = 13
+            static let glassEdgeColors = [
+                NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.15)
+            ]
+            static let glassOutlineColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.14)
+
+            /// What stays on the line while a card is being dragged.
+            static let heldOpacity: CGFloat = 0.28
+
+            // Film edges of a recording
+            static let filmInset: CGFloat = 11
+            static let filmHole = CGSize(width: 5, height: 5)
+            static let filmHoleSpacing: CGFloat = 10
+            static let filmColor = NSColor(srgbRed: 0.14, green: 0.14, blue: 0.15, alpha: 1)
+            static let filmHoleColor = NSColor(srgbRed: 0.95, green: 0.95, blue: 0.96, alpha: 0.75)
+
+            // Pegs keep their metal in every theme, as real ones would.
+            static let pegSize = CGSize(width: 9, height: 25)
+            static let pegRadius: CGFloat = 3.5
+            /// Room around the peg for its shadow and its parted jaws.
+            static let pegBleed: CGFloat = 8
+            static let pegOpenAngle: CGFloat = 9
+            /// Easier to hit than the peg is wide, but at most a third of a narrow card.
+            static let pegGrabWidth: CGFloat = 20
+            /// How long an opened peg stays on the line after its card dropped, and then takes to fade.
+            static let pegLinger: TimeInterval = 0.3
+            static let pegFade: TimeInterval = 0.25
+            /// How much of the peg shows above the line.
+            static let pegRise: CGFloat = 9
+            static let pegSlot = CGRect(x: 2, y: 8, width: 5, height: 1.5)
+            static let pegColors = [
+                NSColor(srgbRed: 0.68, green: 0.68, blue: 0.71, alpha: 1), NSColor(srgbRed: 0.94, green: 0.94, blue: 0.95, alpha: 1),
+                NSColor(srgbRed: 0.82, green: 0.82, blue: 0.84, alpha: 1), NSColor(srgbRed: 0.60, green: 0.60, blue: 0.62, alpha: 1)
+            ]
+            static let pegColorStops: [CGFloat] = [0, 0.35, 0.65, 1]
+            static let pegSlotColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
+            static let pegEdgeColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7)
+
+            // Tag with the count and buttons, tied to the line by a string; it starts at the trailing end and slides along
+            static let tagWidth: CGFloat = 40
+            /// While a group is being named in it.
+            static let tagNamingWidth: CGFloat = 108
+            /// The tag's center from the trailing end of the line.
+            static let tagInset: CGFloat = 40
+            /// Kept free of cards while the tag is inside it, so none rests behind the tag. With the fade before the tag,
+            /// cards are gone by the tag's leading edge: the inset plus half the width.
+            static let tagZone: CGFloat = 112
+            static let tagRadius = Space.s
+            static let tagString: CGFloat = 20
+            static let tagHoleSize: CGFloat = 5
+            static let tagCountText = Design.Text.label
+            static let tagButtonSize: CGFloat = 24
+            static let tagIcon: CGFloat = 14
+            static let tagRuleWidth: CGFloat = 20
+            /// The tag's card under the system look, light then dark; other themes draw it from their own palette.
+            static let tagCardFill = (NSColor(srgbRed: 0.984, green: 0.980, blue: 0.969, alpha: 1),
+                                      NSColor(srgbRed: 0.173, green: 0.184, blue: 0.212, alpha: 1))
+            static let tagCardEdge = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.08), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.10))
+            /// Cards fade out over this length before the tag, and over a shorter one at the leading edge.
+            static let trailingFade: CGFloat = 48
+            static let leadingFade: CGFloat = 22
+
+            // Motion
+            static let swing: CGFloat = 10
+            static let maximumSwing: CGFloat = 32
+            /// Resting tilt of the most crooked card.
+            static let tilt: CGFloat = 2
+            /// Time for a swing to die down; one full swing takes about a second, so much less would not read as swinging.
+            static let settleTime: CGFloat = 1.3
+            static let swingStiffness: CGFloat = 43
+            /// Taller cards swing more slowly than this height.
+            static let referenceHeight: CGFloat = 104
+            static let scrollSwing: CGFloat = 0.045
+            static let scrollFollow: CGFloat = 16
+            static let hoverScrollSpeed: CGFloat = 60
+            /// A wheel or trackpad keeps the line for this long after its last movement, so a gap passing under the
+            /// pointer does not hand the rest of the scroll to the app behind.
+            static let scrollHold: TimeInterval = 0.25
+            /// How far a card is pulled before it comes off the line.
+            static let tearDistance: CGFloat = 22
+            /// Sideways, a card starts to slide along the line this early.
+            static let slideDistance: CGFloat = 8
+            static let slideFollow: CGFloat = 45
+            static let slideSwing: CGFloat = 1.2
+            /// Holding a card this close to an end scrolls the line, at this speed in points per second.
+            static let slideScrollZone: CGFloat = 60
+            static let slideScrollSpeed: CGFloat = 520
+            static let arrivalDrop: CGFloat = 60
+            static let arrivalImpulse: CGFloat = 130
+            static let releaseImpulse: CGFloat = 50
+            /// How far the line sags under the tag while it is held, and how much sliding it along swings it.
+            static let tagPull: CGFloat = 7
+            static let tagSwing: CGFloat = 1.6
+            static let nudgeImpulse: CGFloat = 60
+            /// How hard a card swept by the pointer swings, as a share of a nudge's three.
+            static let brushSpin: CGFloat = 1.5
+            static let tearImpulse: CGFloat = 170
+            static let fallDuration: TimeInterval = 0.55
+            static let fallStagger: TimeInterval = 0.055
+            /// Longest wait before the last of many cards starts to fall.
+            static let fallStaggerLimit: TimeInterval = 0.5
+            static let fallDistance: CGFloat = 320
+            static let fallAngle: CGFloat = 38
+            static let showDuration: TimeInterval = 0.42
+            static let hideDuration: TimeInterval = 0.22
+            /// How often the open line checks what is under the pointer, so gaps between cards stay clickable.
+            static let pointerInterval: TimeInterval = 1.0 / 60
+        }
     }
 
     enum ScreenshotPin {

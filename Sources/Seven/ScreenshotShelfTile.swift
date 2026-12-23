@@ -14,6 +14,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     private let mediaTag = ScreenshotShelfMediaTag()
     private let timeLabel = NSTextField(labelWithString: "")
     private let sizeLabel = NSTextField(labelWithString: "")
+    private let sourceIcon = NSImageView()
     private let check = ScreenshotToolbarSurface(cornerRadius: Design.ScreenshotShelf.checkSize / 2)
     private let checkmark = CheckmarkView()
     private var tracking: NSTrackingArea?
@@ -26,6 +27,12 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     var onPin: () -> Void = {}
     var onDelete: () -> Void = {}
     var onDrag: (ScreenshotShelfTile, NSEvent) -> Void = { _, _ in }
+    /// Dragged along the row, which moves the card to another place in it.
+    var onSlide: (ScreenshotShelfTile, NSEvent) -> Void = { _, _ in }
+    /// True in a column, where cards slide up and down.
+    var slidesVertically = false
+    /// Keeps the card's place free while its picture follows the pointer. A mask, since the row's layout sets the opacity.
+    var isPlaceholder = false { didSet { if isPlaceholder != oldValue { layer?.mask = isPlaceholder ? CALayer() : nil } } }
     /// Clicking the selection circle adds or removes the card, like a Command-click.
     var onToggleSelection: () -> Void = {}
     /// True while any card is selected, so every card shows its circle.
@@ -33,11 +40,11 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
     var hasKeyboardFocus = false { didSet { updateRing() } }
     /// Position in the multi-selection, starting at 1; nil when the card is not selected.
     var selectionOrder: Int? { didSet { updateSelection() } }
-    /// A recording's format and length shown on its cover; nil for a screenshot.
-    var mediaTagText: String? {
+    /// A video or GIF mark on the cover; nil where the cover shows what it is.
+    var mediaMark: ScreenshotShelfMediaTag.Mark? {
         didSet {
-            mediaTag.text = mediaTagText ?? ""
-            mediaTag.isHidden = mediaTagText == nil
+            mediaTag.mark = mediaMark
+            mediaTag.isHidden = mediaMark == nil
             needsLayout = true
         }
     }
@@ -49,11 +56,23 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             needsLayout = true
         }
     }
-    /// Caption text: how long ago the screenshot was taken, and its pixel size when known.
-    func setCaption(time: String, size: String?) {
+    /// Caption text: how long ago the screenshot was taken, and its pixel size when known; or, at the trailing end, the
+    /// icon of the app a text came from, named in its tooltip.
+    func setCaption(time: String, size: String?, icon: NSImage? = nil, iconName: String? = nil) {
         timeLabel.stringValue = time
         sizeLabel.stringValue = size ?? ""
+        sourceIcon.image = icon
+        sourceIcon.isHidden = icon == nil
+        sourceIcon.toolTip = iconName
         needsLayout = true
+    }
+
+    /// Copied files no longer where they were: the picture fades.
+    var isGone = false { didSet { picture.alphaValue = isGone ? Design.ScreenshotShelf.goneOpacity : 1 } }
+    /// Copied files show an icon, which stands on its own without a page's frame.
+    var showsIcon: Bool {
+        get { picture.showsIcon }
+        set { picture.showsIcon = newValue }
     }
 
     var isMiniBarVisible: Bool { miniBar.alphaValue > 0 && !miniBar.isHidden }
@@ -72,6 +91,10 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
             label.setAccessibilityElement(false)
             addSubview(label)
         }
+        sourceIcon.imageScaling = .scaleProportionallyUpOrDown
+        sourceIcon.setAccessibilityElement(false)
+        sourceIcon.isHidden = true
+        addSubview(sourceIcon)
 
         let stack = NSStackView(views: [editButton, pinButton, deleteButton])
         stack.spacing = 0
@@ -145,6 +168,13 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         let row = CGRect(x: inset - Self.labelPadding / 2, y: well.maxY + (bounds.maxY - well.maxY - line) / 2,
                          width: max(0, bounds.width - 2 * inset + Self.labelPadding), height: line)
         let time = ceil(timeLabel.attributedStringValue.size().width) + Self.labelPadding
+        let icon = Design.ScreenshotShelf.sourceIconSize
+        sourceIcon.frame = CGRect(x: row.maxX - Self.labelPadding / 2 - icon, y: row.midY - icon / 2, width: icon, height: icon)
+        if !sourceIcon.isHidden {
+            sizeLabel.isHidden = true
+            timeLabel.frame = CGRect(x: row.minX, y: row.minY, width: max(0, sourceIcon.frame.minX - Design.Space.s - row.minX), height: line)
+            return
+        }
         let size = sizeLabel.stringValue.isEmpty ? 0 : ceil(sizeLabel.attributedStringValue.size().width) + Self.labelPadding
         let fits = size > 0 && time + Design.Space.s + size <= row.width
         sizeLabel.isHidden = !fits
@@ -201,7 +231,8 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
         let point = convert(event.locationInWindow, from: nil)
         guard hypot(point.x - start.x, point.y - start.y) >= Design.ScreenshotShelf.dragThreshold else { return }
         mouseDownPoint = nil
-        onDrag(self, event)
+        let isSideways = abs(point.x - start.x) > abs(point.y - start.y)
+        if isSideways != slidesVertically { onSlide(self, event) } else { onDrag(self, event) }
     }
 
     override func accessibilityPerformPress() -> Bool {
@@ -229,6 +260,7 @@ final class ScreenshotShelfTile: NSView, ThemeApplying {
 
     func reset() {
         mouseDownPoint = nil
+        isPlaceholder = false
         hovered = false
         miniBar.alphaValue = 0
         selectionOrder = nil
@@ -311,6 +343,7 @@ private final class ScreenshotShelfPicture: NSView {
     var palette = ThemePalette.system { didSet { needsDisplay = true } }
     /// Border colour for hover, selection or keyboard focus; nil leaves the card borderless.
     var highlight: NSColor? { didSet { if highlight != oldValue { needsDisplay = true } } }
+    var showsIcon = false { didSet { if showsIcon != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -341,7 +374,18 @@ private final class ScreenshotShelfPicture: NSView {
         palette.separator.setStroke()
 
         guard let image, image.size.width > 0, image.size.height > 0 else { return }
-        let well = Self.wellRect(in: bounds)
+        var well = Self.wellRect(in: bounds)
+        if showsIcon {
+            // An icon is drawn whole and unframed, a little in from the well's edges.
+            well = well.insetBy(dx: shelf.iconInset, dy: shelf.iconInset)
+            let scale = min(well.width / image.size.width, well.height / image.size.height)
+            let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+            image.draw(in: CGRect(x: (well.midX - size.width / 2).rounded(), y: (well.midY - size.height / 2).rounded(),
+                                  width: size.width, height: size.height),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true,
+                       hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            return
+        }
         let scale = min(well.width / image.size.width, well.height / image.size.height)
         let size = CGSize(width: max(1, (image.size.width * scale).rounded()), height: max(1, (image.size.height * scale).rounded()))
         let frame = CGRect(x: (well.midX - size.width / 2).rounded(), y: (well.midY - size.height / 2).rounded(),
@@ -359,28 +403,49 @@ private final class ScreenshotShelfPicture: NSView {
     }
 }
 
-/// A recording's format and length in the corner of its cover, legible on bright and dark frames alike.
+/// The format in the corner of a cover, legible on bright and dark frames alike.
 @MainActor
-private final class ScreenshotShelfMediaTag: NSView {
+final class ScreenshotShelfMediaTag: NSView {
+    enum Mark { case video, gif }
+
     var text = "" { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    /// Shows a camera symbol for a video and the letters GIF for a GIF, in place of the text.
+    var mark: Mark? {
+        didSet { text = mark == .gif ? "GIF" : "" }
+    }
+
+    private var symbol: NSImage? {
+        guard mark == .video else { return nil }
+        let shelf = Design.ScreenshotShelf.self
+        let configuration = NSImage.SymbolConfiguration(pointSize: shelf.mediaTagFont.pointSize, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        return NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     private var label: NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: Design.ScreenshotShelf.badgeFont, .foregroundColor: NSColor.white])
+        NSAttributedString(string: text, attributes: [.font: Design.ScreenshotShelf.mediaTagFont, .foregroundColor: NSColor.white])
     }
 
     override var fittingSize: NSSize { intrinsicContentSize }
 
     override var intrinsicContentSize: NSSize {
         let shelf = Design.ScreenshotShelf.self
-        return NSSize(width: ceil(label.size().width) + 2 * shelf.mediaTagPadding, height: shelf.mediaTagHeight)
+        let width = symbol?.size.width ?? label.size().width
+        return NSSize(width: ceil(width) + 2 * shelf.mediaTagPadding, height: shelf.mediaTagHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let radius = bounds.height / 2
+        let radius = Design.ScreenshotShelf.mediaTagRadius
         NSColor.black.withAlphaComponent(Design.ScreenshotShelf.mediaTagScrimOpacity).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        if let symbol {
+            let size = symbol.size
+            symbol.draw(in: CGRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height),
+                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            return
+        }
         let size = label.size()
         label.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
     }
@@ -388,7 +453,7 @@ private final class ScreenshotShelfMediaTag: NSView {
 
 /// The accent disc that numbers a card's place in the multi-selection.
 @MainActor
-private final class ScreenshotShelfBadge: NSView {
+final class ScreenshotShelfBadge: NSView {
     var text = "" { didSet { needsDisplay = true } }
     var palette = ThemePalette.system { didSet { needsDisplay = true } }
 

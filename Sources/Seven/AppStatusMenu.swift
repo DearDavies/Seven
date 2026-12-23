@@ -21,7 +21,7 @@ import AppKit
         row.target = target; row.image = nil; row.keyEquivalentModifierMask = .command
         return row
     }
-    static func build(in menu: NSMenu = NSMenu(), translation: [NSMenuItem], screenshots: [NSMenuItem], ocr: [NSMenuItem], settings: NSMenuItem, updater: AppUpdater, target: NSObject?) -> NSMenu {
+    static func build(in menu: NSMenu = NSMenu(), rows: [[NSMenuItem]], settings: NSMenuItem, updater: AppUpdater, target: NSObject?) -> NSMenu {
         menu.removeAllItems()
         let update = NSMenuItem(title: L10n.text("about.updateAvailable"), action: nil, keyEquivalent: "")
         update.target = target
@@ -31,7 +31,7 @@ import AppKit
         updateSeparator.tag = updateSeparatorTag
         menu.addItem(updateSeparator)
         refreshUpdateShortcut(in: menu, updater: updater)
-        let groups = zip(StatusCommand.groups, [translation, screenshots, ocr])
+        let groups = zip(StatusCommand.groups, rows)
         var hasCommands = false
         for (group, rows) in groups where !rows.isEmpty {
             if hasCommands { menu.addItem(.separator()) }

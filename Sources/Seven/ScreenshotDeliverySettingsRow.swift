@@ -25,26 +25,34 @@ enum ScreenshotDeliverySuggestions {
     }
 }
 
-struct ScreenshotDeliveryIntroduction: View {
+/// A settings page's opening: its sidebar icon, its name and what the feature does, with a link to read more when there is one.
+struct SettingsFeatureIntroduction: View {
+    let section: SettingsSection
+    let text: String
+    var guide: URL?
     @Environment(\.theme) private var theme
-    private static let guide = URL(string: "https://appseven.top/features/#quick-paste")!
+
+    static let quickPasteGuide = URL(string: "https://appseven.top/features/#quick-paste")!
+    static let shelfGuide = URL(string: "https://appseven.top/features/#history")!
 
     private var introduction: AttributedString {
-        var text = AttributedString(L10n.text("capture.deliver.explanation") + " ")
+        var text = AttributedString(text)
+        guard let guide else { return text }
+        text.append(AttributedString(" "))
         var link = AttributedString(L10n.text("capture.deliver.learnMore"))
-        link.link = Self.guide
+        link.link = guide
         text.append(link)
         return text
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: Design.Space.m) {
-            SettingsSection.delivery.sidebarIcon
+            section.sidebarIcon
                 .scaleEffect(Design.Icon.cardActionSize / Design.Settings.sidebarIconSize)
                 .frame(width: Design.Icon.cardActionSize, height: Design.Icon.cardActionSize)
                 .padding(.top, Design.Settings.deliveryIconTopInset)
             VStack(alignment: .leading, spacing: Design.Space.xxs) {
-                Text(L10n.text("capture.deliver.group")).font(Design.Settings.rowFont)
+                Text(section.title).font(Design.Settings.rowFont)
                 Text(introduction)
                     .font(Design.Text.note.font)
                     .foregroundStyle(ThemeStyle.inkSecondary)

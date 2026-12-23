@@ -339,7 +339,7 @@ final class StreamingResultTextView: NSTextView {
             return ResultMarkdownRenderer.plainText(in: textStorage, range: range)
         }
         guard selections.contains(where: { !$0.isEmpty }) else { return false }
-        pasteboard.clearContents()
+        pasteboard.clearForOwnWrite()
         return pasteboard.setString(selections.joined(separator: "\n"), forType: .string)
     }
 

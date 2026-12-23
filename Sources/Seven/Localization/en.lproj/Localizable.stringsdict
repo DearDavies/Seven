@@ -162,6 +162,54 @@
 			<string>%lld screenshots</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.retentionDays</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>After %lld day</string>
+			<key>other</key>
+			<string>After %lld days</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmRetention</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Delete %lld expired item?</string>
+			<key>other</key>
+			<string>Delete %lld expired items?</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.shareSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Share %lld Item…</string>
+			<key>other</key>
+			<string>Share %lld Items…</string>
+		</dict>
+	</dict>
 	<key>screenshotShelf.confirmLimit</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -173,9 +221,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>Delete the %lld oldest screenshot?</string>
+			<string>Delete the %lld oldest item?</string>
 			<key>other</key>
-			<string>Delete the %lld oldest screenshots?</string>
+			<string>Delete the %lld oldest items?</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.storedCount</key>
@@ -189,25 +237,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld screenshot kept</string>
+			<string>%lld item kept. Items in your own groups don’t count.</string>
 			<key>other</key>
-			<string>%lld screenshots kept</string>
-		</dict>
-	</dict>
-	<key>screenshotShelf.confirmRecordingLimit</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>lld</string>
-			<key>one</key>
-			<string>Delete the %lld oldest recording?</string>
-			<key>other</key>
-			<string>Delete the %lld oldest recordings?</string>
+			<string>%lld items kept. Items in your own groups don’t count.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -240,6 +272,86 @@
 			<string>%lld recording</string>
 			<key>other</key>
 			<string>%lld recordings</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.itemCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld item</string>
+			<key>other</key>
+			<string>%lld items</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.clipboardCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld item</string>
+			<key>other</key>
+			<string>%lld items</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.clipboardItems</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld clipboard item</string>
+			<key>other</key>
+			<string>%lld clipboard items</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.groupContents</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>It holds %lld item. If you delete only the group, the item stays under All and the limits and automatic deletion apply to it again.</string>
+			<key>other</key>
+			<string>It holds %lld items. If you delete only the group, they stay under All and the limits and automatic deletion apply to them again.</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.entryCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld item</string>
+			<key>other</key>
+			<string>%lld items</string>
 		</dict>
 	</dict>
 </dict>

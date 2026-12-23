@@ -66,7 +66,7 @@ final class ResultMarkdownCodeHeader: FlippedView {
     @discardableResult
     func copyCode(to pasteboard: NSPasteboard) -> Bool {
         guard !code.isEmpty else { return false }
-        pasteboard.clearContents()
+        pasteboard.clearForOwnWrite()
         return pasteboard.setString(code, forType: .string)
     }
 

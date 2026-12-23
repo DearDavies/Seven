@@ -13,18 +13,46 @@ enum ScreenshotShelfPosition: String, CaseIterable, Identifiable {
     var title: String { L10n.text("screenshotShelf.position.\(rawValue)") }
 }
 
+/// How the shelf shows its entries. Both styles share one set of entries, limits and actions.
+enum ScreenshotShelfStyle: String, CaseIterable, Identifiable {
+    case cards, clothesline
+
+    var id: Self { self }
+    var title: String { L10n.text("screenshotShelf.style.\(rawValue)") }
+}
+
+/// What the cards' bar holds: everything, or only the count and the three buttons, with no search or groups.
+enum ScreenshotShelfBar: String, CaseIterable, Identifiable {
+    case full, compact
+
+    var id: Self { self }
+    var title: String { L10n.text("screenshotShelf.bar.\(rawValue)") }
+}
+
 @MainActor
 final class ScreenshotShelfPreferences: ObservableObject {
     private static let enabledKey = "screenshotShelf.enabled.v1"
     private static let positionKey = "screenshotShelf.position.v1"
-    private static let countKey = "screenshotShelf.retainedCount.v1"
+    private static let styleKey = "screenshotShelf.style.v1"
+    private static let barKey = "screenshotShelf.bar.v1"
+    private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
+    private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
+    private static let orderKey = "screenshotShelf.order.v1"
+    private static let retentionKey = "screenshotShelf.retentionDays.v1"
+    private static let countKey = "screenshotShelf.keptCount.v2"
+    /// Before one count covered everything: screenshots and clipboard contents counted apart, recordings by size.
+    private static let screenshotCountKey = "screenshotShelf.retainedCount.v1"
+    private static let clipboardCountKey = "screenshotShelf.clipboardCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
+    private static let collectsClipboardKey = "screenshotShelf.collectsClipboard.v1"
+    private static let excludedAppsKey = "screenshotShelf.excludedApps.v1"
+    private static let allowedSensitiveAppsKey = "screenshotShelf.allowedSensitiveApps.v1"
     private let defaults: UserDefaults
     let store: ScreenshotShelfStore
     /// Lets the app close the panel and release the shortcut when the feature is turned off.
     var enabledChanged: (Bool) -> Void = { _ in }
 
-    /// Turning Screenshot History off stops collecting and opening it; existing screenshots stay until cleared.
+    /// Turning Screenshot History off stops collecting and opening it; existing entries stay until cleared or expired.
     @Published var isEnabled: Bool {
         didSet {
             defaults.set(isEnabled, forKey: Self.enabledKey)
@@ -33,23 +61,123 @@ final class ScreenshotShelfPreferences: ObservableObject {
         }
     }
 
-    @Published var position: ScreenshotShelfPosition {
-        didSet { defaults.set(position.rawValue, forKey: Self.positionKey) }
+    /// Puts what the user copies in any app on the shelf; see `ScreenshotShelfClipboardMonitor`.
+    @Published var collectsClipboard: Bool { didSet { defaults.set(collectsClipboard, forKey: Self.collectsClipboardKey) } }
+
+    /// Apps whose copies are never collected, by bundle identifier. Putting something on the shelf with ⌘V is not affected.
+    @Published private(set) var excludedApps: Set<String> {
+        didSet { if excludedApps != oldValue { defaults.set(excludedApps.sorted(), forKey: Self.excludedAppsKey) } }
     }
 
-    /// How many screenshots the shelf keeps; lowering it removes the oldest at once.
+    /// Password managers the user took out of the list, lowercased; see `SensitiveApplications`.
+    @Published private(set) var allowedSensitiveApps: Set<String> {
+        didSet { if allowedSensitiveApps != oldValue { defaults.set(allowedSensitiveApps.sorted(), forKey: Self.allowedSensitiveAppsKey) } }
+    }
+
+    /// The apps the list shows, password managers on this Mac included.
+    var listedApps: Set<String> { SensitiveApplications.listed(excludedApps, allowed: allowedSensitiveApps) }
+
+    func exclude(_ bundleIDs: [String]) {
+        let valid = bundleIDs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        excludedApps.formUnion(valid)
+        allowedSensitiveApps.subtract(valid.map(SensitiveApplications.key))
+    }
+
+    func include(_ bundleID: String) {
+        let key = SensitiveApplications.key(bundleID)
+        excludedApps = excludedApps.filter { SensitiveApplications.key($0) != key }
+        if SensitiveApplications.contains(bundleID) { allowedSensitiveApps.insert(key) }
+    }
+
+    func excludes(_ bundleID: String?) -> Bool {
+        SensitiveApplications.excludes(bundleID, chosen: excludedApps, allowed: allowedSensitiveApps)
+    }
+
+    @Published var style: ScreenshotShelfStyle {
+        didSet {
+            defaults.set(style.rawValue, forKey: Self.styleKey)
+            refreshActivePosition()
+            if style != oldValue { lookChanged() }
+        }
+    }
+
+    /// Only the cards have this bar; the clothesline keeps its tag either way.
+    @Published var bar: ScreenshotShelfBar {
+        didSet {
+            defaults.set(bar.rawValue, forKey: Self.barKey)
+            if bar != oldValue { lookChanged() }
+        }
+    }
+    /// Lets the app open the shelf, so the user sees the style or bar they picked.
+    var lookChanged: () -> Void = {}
+
+    /// Where the clothesline's tag was left, as a part of the line's width; nil is its usual place at the trailing end.
+    var clotheslineTagPosition: CGFloat? {
+        get { (defaults.object(forKey: Self.clotheslineTagPositionKey) as? Double).flatMap { (0...1).contains($0) ? CGFloat($0) : nil } }
+        set { defaults.set(newValue.map(Double.init), forKey: Self.clotheslineTagPositionKey) }
+    }
+
+    /// Entries as last arranged by hand, in either style; see `ScreenshotShelfPanel.arrange`.
+    var order: [UUID] {
+        get { (defaults.stringArray(forKey: Self.orderKey) ?? []).compactMap(UUID.init) }
+        set { defaults.set(newValue.map(\.uuidString), forKey: Self.orderKey) }
+    }
+
+    /// Days offered before entries are deleted by themselves; 0 keeps them.
+    static let retentionOptions = [0, 1, 7, 30, 90]
+
+    @Published var retentionDays: Int {
+        didSet {
+            defaults.set(retentionDays, forKey: Self.retentionKey)
+            applyRetention()
+        }
+    }
+
+    static func lifetime(days: Int) -> TimeInterval? { days > 0 ? TimeInterval(days) * 24 * 60 * 60 : nil }
+
+    /// Applies while the shelf is off too: what was meant to go after a while must not outstay it.
+    private func applyRetention() { store.setLifetime(Self.lifetime(days: retentionDays)) }
+
+    /// The edge chosen for the standard cards; it stays as it is while the clothesline is in use.
+    @Published var position: ScreenshotShelfPosition {
+        didSet {
+            defaults.set(position.rawValue, forKey: Self.positionKey)
+            refreshActivePosition()
+        }
+    }
+
+    /// The edge the current style opens from.
+    @Published private(set) var activePosition: ScreenshotShelfPosition = .top
+
+    /// The edge that opens the clothesline, which hangs at the top whichever it is. Until chosen, it is the top, or none
+    /// when the cards open from none.
+    private var clotheslinePosition: ScreenshotShelfPosition {
+        defaults.string(forKey: Self.clotheslinePositionKey).flatMap(ScreenshotShelfPosition.init) ?? (position == .manual ? .manual : .top)
+    }
+
+    /// Changes the edge for the current style only.
+    func setActivePosition(_ newPosition: ScreenshotShelfPosition) {
+        switch style {
+        case .cards: position = newPosition
+        case .clothesline:
+            defaults.set(newPosition.rawValue, forKey: Self.clotheslinePositionKey)
+            refreshActivePosition()
+        }
+    }
+
+    private func refreshActivePosition() {
+        let next: ScreenshotShelfPosition = switch style {
+        case .cards: position
+        case .clothesline: clotheslinePosition
+        }
+        if next != activePosition { activePosition = next }
+    }
+
+    /// How many entries the shelf keeps outside the user's groups; lowering it removes the oldest at once.
     @Published var retainedCount: Int {
         didSet {
             defaults.set(retainedCount, forKey: Self.countKey)
             store.setCountLimit(retainedCount)
-        }
-    }
-
-    /// The total size recordings may take; lowering it removes the oldest recordings at once.
-    @Published var recordingByteLimit: Int64 {
-        didSet {
-            defaults.set(recordingByteLimit, forKey: Self.recordingBytesKey)
-            store.setRecordingByteLimit(recordingByteLimit)
         }
     }
 
@@ -58,31 +186,41 @@ final class ScreenshotShelfPreferences: ObservableObject {
         self.defaults = defaults
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
+        style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
+        bar = defaults.string(forKey: Self.barKey).flatMap(ScreenshotShelfBar.init) ?? .full
+        collectsClipboard = defaults.bool(forKey: Self.collectsClipboardKey)
+        excludedApps = Set(defaults.stringArray(forKey: Self.excludedAppsKey) ?? [])
+        allowedSensitiveApps = Set(defaults.stringArray(forKey: Self.allowedSensitiveAppsKey) ?? [])
         let count = Self.storedCount(defaults)
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
-        let bytes = Self.storedRecordingBytes(defaults)
-        recordingByteLimit = bytes ?? ScreenshotShelfStore.Limits.defaultRecordingBytes
+        retentionDays = (defaults.object(forKey: Self.retentionKey) as? Int).flatMap { Self.retentionOptions.contains($0) ? $0 : nil } ?? 0
+        refreshActivePosition()
         store.setAcceptingWrites(isEnabled)
-        // Only a saved choice overrides the store's own limits, so a store built with custom limits keeps them.
-        if let count { store.setCountLimit(count) }
-        if let bytes { store.setRecordingByteLimit(bytes) }
+        if let count {
+            defaults.set(count, forKey: Self.countKey)
+            // Only a saved choice overrides the store's own limit, so a store built with a custom limit keeps it.
+            store.setCountLimit(count)
+        }
+        for key in [Self.screenshotCountKey, Self.clipboardCountKey, Self.recordingBytesKey] { defaults.removeObject(forKey: key) }
+        applyRetention()
     }
 
     /// The saved limits, for building the store: it trims while loading, before these preferences exist.
     static func storedLimits(_ defaults: UserDefaults = .standard) -> ScreenshotShelfStore.Limits {
         var limits = ScreenshotShelfStore.Limits()
         if let count = storedCount(defaults) { limits.count = count }
-        if let bytes = storedRecordingBytes(defaults) { limits.recordingBytes = bytes }
         return limits
     }
 
+    /// The saved count, or one carried over from the two counts before it: their sum, rounded up to a choice, so updating
+    /// removes nothing those kept.
     private static func storedCount(_ defaults: UserDefaults) -> Int? {
-        (defaults.object(forKey: countKey) as? Int).flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
-    }
-
-    private static func storedRecordingBytes(_ defaults: UserDefaults) -> Int64? {
-        let bytes = (defaults.object(forKey: recordingBytesKey) as? NSNumber)?.int64Value
-        return bytes.flatMap { ScreenshotShelfStore.Limits.recordingByteOptions.contains($0) ? $0 : nil }
+        let options = ScreenshotShelfStore.Limits.countOptions
+        if let count = defaults.object(forKey: countKey) as? Int { return options.contains(count) ? count : nil }
+        let earlier = [screenshotCountKey, clipboardCountKey].map { defaults.object(forKey: $0) as? Int }
+        guard earlier.contains(where: { $0 != nil }) else { return nil }
+        let sum = earlier.reduce(0) { $0 + ($1.flatMap { [10, 20, 30, 40, 50].contains($0) ? $0 : nil } ?? 50) }
+        return options.first { $0 >= sum } ?? options.last
     }
 
     /// The side the Dock sits on, read from its preferences; the Dock defaults to the bottom.

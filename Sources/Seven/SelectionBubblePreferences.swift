@@ -22,6 +22,7 @@ final class SelectionBubblePreferences: ObservableObject {
     static let triggerModeKey = "selectionBubble.triggerMode.v1"
     static let clipboardFallbackKey = "selectionBubble.clipboardFallback.v1"
     static let excludedBundleIDsKey = "selectionBubble.excludedBundleIDs.v1"
+    static let allowedSensitiveAppsKey = "selectionBubble.allowedSensitiveApps.v1"
 
     private let defaults: UserDefaults
 
@@ -53,8 +54,20 @@ final class SelectionBubblePreferences: ObservableObject {
         }
     }
 
+    /// Password managers the user took out of the list, lowercased; see `SensitiveApplications`.
+    @Published private(set) var allowedSensitiveApps: Set<String> {
+        didSet {
+            guard allowedSensitiveApps != oldValue else { return }
+            defaults.set(allowedSensitiveApps.sorted(), forKey: Self.allowedSensitiveAppsKey)
+        }
+    }
+
+    /// The apps the list shows, password managers on this Mac included.
+    var listedBundleIDs: Set<String> { SensitiveApplications.listed(excludedBundleIDs, allowed: allowedSensitiveApps) }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        allowedSensitiveApps = Set(defaults.stringArray(forKey: Self.allowedSensitiveAppsKey) ?? [])
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? false
         triggerMode = defaults.string(forKey: Self.triggerModeKey)
             .flatMap(SelectionBubbleTriggerMode.init(rawValue:)) ?? .click
@@ -66,10 +79,13 @@ final class SelectionBubblePreferences: ObservableObject {
         let normalized = Self.normalizedBundleID(bundleID)
         guard !normalized.isEmpty else { return }
         var updated = excludedBundleIDs
+        let key = SensitiveApplications.key(normalized)
         if excluded {
             updated.insert(normalized)
+            allowedSensitiveApps.remove(key)
         } else {
-            updated.remove(normalized)
+            updated = updated.filter { SensitiveApplications.key($0) != key }
+            if SensitiveApplications.contains(normalized) { allowedSensitiveApps.insert(key) }
         }
         excludedBundleIDs = updated
     }
@@ -78,11 +94,11 @@ final class SelectionBubblePreferences: ObservableObject {
         let valid = bundleIDs.map(Self.normalizedBundleID).filter { !$0.isEmpty }
         guard !valid.isEmpty else { return }
         excludedBundleIDs.formUnion(valid)
+        allowedSensitiveApps.subtract(valid.map(SensitiveApplications.key))
     }
 
     func isExcluded(_ bundleID: String?) -> Bool {
-        guard let bundleID else { return false }
-        return excludedBundleIDs.contains(Self.normalizedBundleID(bundleID))
+        SensitiveApplications.excludes(bundleID.map(Self.normalizedBundleID), chosen: excludedBundleIDs, allowed: allowedSensitiveApps)
     }
 
     private static func normalizedBundleID(_ bundleID: String) -> String {
@@ -106,14 +122,6 @@ enum SelectionBubblePolicy {
 
     private static let textElementRoles: Set<String> = [
         kAXTextAreaRole, kAXTextFieldRole, kAXStaticTextRole
-    ]
-
-    private static let sensitiveBundleIDs: Set<String> = [
-        "com.1password.1password", "com.agilebits.onepassword7", "com.agilebits.onepassword-osx",
-        "com.bitwarden.desktop", "org.keepassxc.keepassxc", "com.lastpass.lastpassmacdesktop",
-        "com.dashlane.dashlanephonefinal", "in.sinew.enpass-desktop", "com.apple.passwords",
-        "com.apple.keychainaccess", "com.siber.roboform.mac", "com.nordpass.macos.nordpass",
-        "me.proton.pass.electron"
     ]
 
     private static let screenMirrorOrOverlayBundleIDs: Set<String> = [
@@ -163,14 +171,10 @@ enum SelectionBubblePolicy {
         return unreliableCaretTextAreaBundleIDs.contains(lower)
     }
 
-    static func isSensitiveBundleID(_ bundleID: String?) -> Bool {
-        guard let lower = normalizedLower(bundleID) else { return false }
-        return sensitiveBundleIDs.contains(lower)
-    }
-
+    /// Hosts where the icon never shows: mirrored screens and overlays. Password managers are left to the user's list.
     static func isBlockedHostBundleID(_ bundleID: String?) -> Bool {
         guard let lower = normalizedLower(bundleID) else { return false }
-        return sensitiveBundleIDs.contains(lower) || screenMirrorOrOverlayBundleIDs.contains(lower)
+        return screenMirrorOrOverlayBundleIDs.contains(lower)
     }
 
     static func isTerminalOrEditorBundleID(_ bundleID: String?) -> Bool {
@@ -223,7 +227,9 @@ enum SelectionBubblePolicy {
 
     static func allowsClipboardFallback(forBundleID bundleID: String?) -> Bool {
         guard let lower = normalizedLower(bundleID) else { return false }
-        guard !isBlockedHostBundleID(lower), !clipboardFallbackExcludedBundleIDs.contains(lower) else { return false }
+        // Never a synthetic copy in a password manager, even one the user took out of the list.
+        guard !isBlockedHostBundleID(lower), !SensitiveApplications.contains(lower),
+              !clipboardFallbackExcludedBundleIDs.contains(lower) else { return false }
         return true
     }
 

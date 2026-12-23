@@ -34,7 +34,7 @@ final class OCRImagePreview: NSView, ImageAnalysisOverlayViewDelegate {
     init(image: NSImage, analyzer: (any OCRImageAnalyzing)? = nil, clipboardWriter: ((String) -> Bool)? = nil) {
         self.image = image; self.imageSize = image.size; self.analyzer = analyzer ?? SystemOCRImageAnalyzer()
         self.clipboardWriter = clipboardWriter ?? { text in
-            NSPasteboard.general.clearContents(); return NSPasteboard.general.setString(text, forType: .string)
+            NSPasteboard.general.clearForOwnWrite(); return NSPasteboard.general.setString(text, forType: .string)
         }
         super.init(frame: .zero)
         wantsLayer = true

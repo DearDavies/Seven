@@ -56,6 +56,12 @@ extension SettingsView {
         }
     }
 
+    var clipboardPane: some View {
+        SettingsForm {
+            if let screenshotShelfPreferences { ScreenshotShelfClipboardSettings(preferences: screenshotShelfPreferences) }
+        }
+    }
+
     var screenRecordingPane: some View {
         let microphones = ScreenRecordingMicrophoneDevice.availableDevices()
         let effectiveMicID = microphones.contains(where: { $0.id == screenRecordingMicrophoneDeviceID })
@@ -108,7 +114,8 @@ extension SettingsView {
         @Bindable var deliveryPreferences = ScreenshotDeliveryPreferences.shared
         return SettingsForm {
             SettingsGroup {
-                ScreenshotDeliveryIntroduction()
+                SettingsFeatureIntroduction(section: .delivery, text: L10n.text("capture.deliver.explanation"),
+                                            guide: SettingsFeatureIntroduction.quickPasteGuide)
             }
             SettingsGroup {
                 SettingsToggleRow(L10n.text("capture.deliver.enabled"), isOn: $deliveryPreferences.isEnabled)

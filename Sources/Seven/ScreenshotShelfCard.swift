@@ -6,8 +6,7 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     static let identifier = NSUserInterfaceItemIdentifier("ScreenshotShelfCard")
     var tile: ScreenshotShelfTile? { view as? ScreenshotShelfTile }
     private var url: URL?
-    private var mediaTag: String?
-    private var duration: String?
+    private var entry: ScreenshotShelfStore.Entry?
 
     /// The format alone, such as "MP4"; the format name reads the same in every language. Screenshots carry no tag.
     static func mediaTag(for kind: ScreenshotShelfStore.Kind) -> String? {
@@ -15,11 +14,45 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
         return format.rawValue.uppercased()
     }
 
+    /// The mark in a cover's corner, only where the cover cannot show it: a video, recorded or copied, or a GIF.
+    static func mediaMark(for entry: ScreenshotShelfStore.Entry) -> ScreenshotShelfMediaTag.Mark? {
+        switch entry.kind {
+        case .recording(let format, _): format == .gif ? .gif : .video
+        case .file(.video): .video
+        case .file(.image): entry.files.first?.pathExtension.lowercased() == "gif" ? .gif : nil
+        default: nil
+        }
+    }
+
     /// The length, which VoiceOver still reads even though the card no longer shows it.
     static func duration(for kind: ScreenshotShelfStore.Kind) -> String? {
-        guard case .recording(_, let seconds) = kind else { return nil }
-        return ScreenRecordingFormatting.previewDurationText(seconds: seconds)
+        switch kind {
+        case .recording(_, let seconds): ScreenRecordingFormatting.previewDurationText(seconds: seconds)
+        default: nil
+        }
     }
+
+    /// What a copied file is called on its card.
+    static func fileName(for entry: ScreenshotShelfStore.Entry) -> String { entry.files.first?.lastPathComponent ?? "" }
+
+    /// The name the card shows: without the extension when the mark in the corner already says what it is.
+    static func shownFileName(for entry: ScreenshotShelfStore.Entry) -> String {
+        guard mediaMark(for: entry) != nil, let file = entry.files.first else { return fileName(for: entry) }
+        return file.deletingPathExtension().lastPathComponent
+    }
+
+    /// The icon of the app an entry was copied in, kept once looked up.
+    static func sourceIcon(for entry: ScreenshotShelfStore.Entry) -> NSImage? {
+        // Seven's own icon on Seven's shelf says nothing.
+        guard let bundle = entry.sourceBundle, bundle != Bundle.main.bundleIdentifier else { return nil }
+        if let icon = icons[bundle] { return icon }
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
+        let icon = NSWorkspace.shared.icon(forFile: app.fileSystemPath)
+        icons[bundle] = icon
+        return icon
+    }
+
+    private static var icons: [String: NSImage] = [:]
 
     override func loadView() {
         let tile = ScreenshotShelfTile()
@@ -37,26 +70,67 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
 
     func configure(url: URL, entry: ScreenshotShelfStore.Entry, copied: Bool, selectionOrder: Int?) {
         self.url = url
-        mediaTag = Self.mediaTag(for: entry.kind)
-        duration = Self.duration(for: entry.kind)
+        self.entry = entry
         tile?.refreshLanguage()
-        tile?.mediaTagText = mediaTag
-        tile?.offersImageActions = !entry.isRecording
-        showDimensions(nil, date: entry.date)
-        tile?.setAccessibilityHelp(L10n.text(entry.isRecording ? "screenshotShelf.recordingCopyHint" : "screenshotShelf.copyHint"))
+        tile?.mediaMark = Self.mediaMark(for: entry)
+        tile?.isGone = false
+        tile?.showsIcon = entry.fileLook.map { !$0.isMedia } ?? false
+        tile?.offersImageActions = entry.isImage
+        showDimensions(nil)
+        tile?.setAccessibilityHelp(Self.hint(for: entry))
         tile?.showCopied(copied)
         tile?.selectionOrder = selectionOrder
         updateFocus()
     }
 
-    func showDimensions(_ size: CGSize?, date: Date) {
-        let time = date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
-        let pixels = size.map { "\(Int($0.width))×\(Int($0.height))" }
-        let spoken = [mediaTag, duration, time, pixels].compactMap { $0 }.joined(separator: ", ")
-        tile?.setAccessibilityLabel(spoken)
-        let age = date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
-        tile?.setCaption(time: age, size: duration ?? pixels)
+    /// `isGone` marks copied files no longer where they were.
+    func showDimensions(_ size: CGSize?, isGone: Bool = false) {
+        guard let entry else { return }
+        let caption = Self.caption(for: entry, pixels: size, isGone: isGone)
+        tile?.isGone = isGone
+        tile?.setAccessibilityLabel(caption.spoken)
+        // What came from another app shows that app by its icon; a text names it when the icon is unknown, and files that
+        // are gone say so instead.
+        let icon = entry.isFromClipboard && !isGone ? Self.sourceIcon(for: entry) : nil
+        let detail = entry.fileLook != nil && !isGone ? nil : caption.detail
+        tile?.setCaption(time: caption.age, size: icon == nil ? detail : nil, icon: icon, iconName: entry.source)
     }
+
+    static func hint(for entry: ScreenshotShelfStore.Entry) -> String {
+        L10n.text(entry.isRecording ? "screenshotShelf.recordingCopyHint" : entry.isText || entry.isFile ? "screenshotShelf.textCopyHint"
+            : "screenshotShelf.copyHint")
+    }
+
+    static func age(of date: Date) -> String {
+        date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(L10n.locale))
+    }
+
+    /// VoiceOver reads this much of a text.
+    private static let spokenLength = 200
+
+    /// What a card says about its entry: everything for VoiceOver, and for the eye its age and its size, its length, or the
+    /// app a text came from. Files show their name, then their size, length or kind, or that they are gone.
+    static func caption(for entry: ScreenshotShelfStore.Entry, pixels: CGSize?, isGone: Bool = false) -> (spoken: String, age: String, detail: String?) {
+        let time = entry.date.formatted(.dateTime.year().month().day().hour().minute().locale(L10n.locale))
+        let pixels = pixels.map { "\(Int($0.width))×\(Int($0.height))" }
+        let age = age(of: entry.date)
+        if let look = entry.fileLook {
+            let name = fileName(for: entry)
+            // Files are known by their paths alone, so there is no size or length to show.
+            let detail: String? = isGone ? L10n.text("screenshotShelf.fileGone") : look == .folder ? L10n.text("screenshotShelf.folder") : nil
+            return ([name, detail, entry.source, time].compactMap { $0 }.joined(separator: ", "), shownFileName(for: entry), detail)
+        }
+        if entry.isText {
+            let excerpt = entry.excerpt.map { String($0.prefix(spokenLength)) }
+            let kind = L10n.text(entry.kind == .link ? "screenshotShelf.link" : "screenshotShelf.filter.text")
+            return ([kind, entry.title, excerpt, entry.source, time].compactMap { $0 }.joined(separator: ", "), age, entry.source)
+        }
+        // A saved recording is kept by its file, which the user may since have moved or deleted.
+        let detail = isGone ? L10n.text("screenshotShelf.fileGone") : duration(for: entry.kind) ?? pixels
+        let spoken = [mediaTag(for: entry.kind), detail, entry.source, time, isGone ? nil : pixels].compactMap { $0 }.joined(separator: ", ")
+        return (spoken, age, detail)
+    }
+
 
     /// False when the cached thumbnail is missing, so the caller can draw it again.
     @discardableResult

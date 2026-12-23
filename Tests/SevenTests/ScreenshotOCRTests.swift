@@ -94,7 +94,7 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         defer { try? FileManager.default.removeItem(at: url) }
         for pinned in [false, true] {
             let delegate = AppDelegate()
-            let ocr = ScreenshotOCRWindowController(defaults: nil)
+            let ocr = ScreenshotOCRWindowController(defaults: nil, copy: { _ in true })
             defer { ocr.close() }
             if pinned { ocr.togglePin() }
             ocr.showWindow(nil)
@@ -136,11 +136,13 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
     func testCloseButtonClearsAppDelegateSessionAndReopensBlankUnpinnedWindow() throws {
         _ = NSApplication.shared
         let defaults = UserDefaults.standard
-        let affectedKeys = [OCRWindowPreferences.frame, OCRWindowPreferences.splitRatio, "serviceInstances.v2"]
+        let affectedKeys = [OCRWindowPreferences.frame, OCRWindowPreferences.splitRatio, "serviceInstances.v2", OCRPreferences.autoCopyResult.rawValue]
         let originalValues = affectedKeys.map { defaults.object(forKey: $0) }
         defer {
             for (key, value) in zip(affectedKeys, originalValues) { defaults.set(value, forKey: key) }
         }
+        // Copying the results would replace what the user has on the clipboard.
+        defaults.set(false, forKey: OCRPreferences.autoCopyResult.rawValue)
         let delegate = AppDelegate()
         delegate.showRecognizedOCR(.init(text: "previous", averageConfidence: 1), image: try fixture())
         defer { delegate.ocrWindowController?.close() }
@@ -180,7 +182,7 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
     func testClosingHiddenOCRCancelsPendingCompression() async throws {
         _ = NSApplication.shared
         let controller = ScreenshotOCRWindowController(
-            image: try fixture(), result: .init(text: "result", averageConfidence: 1), defaults: nil
+            image: try fixture(), result: .init(text: "result", averageConfidence: 1), defaults: nil, copy: { _ in true }
         )
         controller.showWindow(nil)
         controller.dismissForOutsideClick(nil)
@@ -259,7 +261,7 @@ extension ScreenshotOCRTests {
             let image = NSImage(cgImage: raster, size: size)
             original = image
             return ScreenshotOCRWindowController(image: image, result: .init(text: "before", averageConfidence: 1),
-                                                 recognizer: recognizer, defaults: nil, supportedLanguages: ["en"])
+                                                 recognizer: recognizer, defaults: nil, supportedLanguages: ["en"], copy: { _ in true })
         }
         defer { controller.close() }
         controller.showWindow(nil)

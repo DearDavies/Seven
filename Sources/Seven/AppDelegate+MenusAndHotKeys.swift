@@ -38,7 +38,7 @@ extension AppDelegate {
         }
         let settings = NSMenuItem(title: L10n.text("settings"), action: #selector(showSettings), keyEquivalent: "")
         settings.target = self
-        _ = AppStatusMenu.build(in: menu, translation: rows(0), screenshots: rows(1), ocr: rows(2),
+        _ = AppStatusMenu.build(in: menu, rows: StatusCommand.groups.indices.map(rows),
                                 settings: settings, updater: updater, target: self)
     }
 
@@ -234,6 +234,7 @@ extension AppDelegate {
     @objc func showSettings() { presentSettings() }
     func showTranslationSettings() { presentSettings(section: .translation) }
     func showOCRServiceSettings() { presentSettings(section: .ocrService) }
+    func showShelfSettings() { presentSettings(section: .shelf) }
     func showImageTranslationServiceSettings() -> NSWindow? {
         presentSettings(section: .service)
         return settingsWindowController.window

@@ -162,6 +162,54 @@
 			<string>%lld capturas</string>
 		</dict>
 	</dict>
+	<key>screenshotShelf.retentionDays</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Después de %lld día</string>
+			<key>other</key>
+			<string>Después de %lld días</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.confirmRetention</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>¿Eliminar %lld elemento caducado?</string>
+			<key>other</key>
+			<string>¿Eliminar %lld elementos caducados?</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.shareSelected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Compartir %lld elemento…</string>
+			<key>other</key>
+			<string>Compartir %lld elementos…</string>
+		</dict>
+	</dict>
 	<key>screenshotShelf.confirmLimit</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -173,9 +221,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>¿Eliminar %lld captura más antigua?</string>
+			<string>¿Eliminar %lld elemento más antiguo?</string>
 			<key>other</key>
-			<string>¿Eliminar las %lld capturas más antiguas?</string>
+			<string>¿Eliminar los %lld elementos más antiguos?</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.storedCount</key>
@@ -189,25 +237,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld captura guardada</string>
+			<string>%lld elemento guardado. No cuentan los elementos de tus propios grupos.</string>
 			<key>other</key>
-			<string>%lld capturas guardadas</string>
-		</dict>
-	</dict>
-	<key>screenshotShelf.confirmRecordingLimit</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>lld</string>
-			<key>one</key>
-			<string>¿Eliminar %lld grabación más antigua?</string>
-			<key>other</key>
-			<string>¿Eliminar las %lld grabaciones más antiguas?</string>
+			<string>%lld elementos guardados. No cuentan los elementos de tus propios grupos.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -240,6 +272,86 @@
 			<string>%lld grabación</string>
 			<key>other</key>
 			<string>%lld grabaciones</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.itemCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld elemento</string>
+			<key>other</key>
+			<string>%lld elementos</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.clipboardCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld elemento</string>
+			<key>other</key>
+			<string>%lld elementos</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.clipboardItems</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld elemento del portapapeles</string>
+			<key>other</key>
+			<string>%lld elementos del portapapeles</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.groupContents</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Contiene %lld elemento. Si eliminas solo el grupo, seguirá en «Todo» y volverán a aplicarse los límites y la eliminación automática.</string>
+			<key>other</key>
+			<string>Contiene %lld elementos. Si eliminas solo el grupo, seguirán en «Todo» y volverán a aplicarse los límites y la eliminación automática.</string>
+		</dict>
+	</dict>
+	<key>screenshotShelf.entryCount</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld elemento</string>
+			<key>other</key>
+			<string>%lld elementos</string>
 		</dict>
 	</dict>
 </dict>

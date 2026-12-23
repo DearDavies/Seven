@@ -46,18 +46,48 @@ struct SelectionBubbleSettingsSection: View {
 @MainActor
 private struct SelectionBubbleExcludedAppsRow: View {
     @ObservedObject var preferences: SelectionBubblePreferences
+
+    var body: some View {
+        SettingsExcludedAppsRow(bundleIDs: preferences.listedBundleIDs, title: L10n.text("selectionBubble.excludedApps")) {
+            SelectionBubbleExcludedAppsPicker(preferences: preferences)
+        }
+    }
+}
+
+@MainActor
+struct SelectionBubbleExcludedAppsPicker: View {
+    @ObservedObject var preferences: SelectionBubblePreferences
+
+    var body: some View {
+        SettingsExcludedAppsPicker(
+            bundleIDs: preferences.listedBundleIDs,
+            title: L10n.text("selectionBubble.excludedApps"),
+            explanation: L10n.text("selectionBubble.excludedAppsPickerExplanation"),
+            emptyMessage: L10n.text("selectionBubble.excludedAppsEmpty"),
+            add: { preferences.exclude($0) },
+            remove: { preferences.setExcluded(false, bundleID: $0) }
+        )
+    }
+}
+
+/// A settings row that shows the chosen apps' icons and opens a sheet to edit them.
+@MainActor
+struct SettingsExcludedAppsRow<Picker: View>: View {
+    let bundleIDs: Set<String>
+    let title: String
+    @ViewBuilder let picker: () -> Picker
     @State private var choosingApps = false
 
     var body: some View {
-        let selected = SettingsApplicationEntry.selected(preferences.excludedBundleIDs)
-        let title = L10n.text("capture.deliver.chooseApps")
+        let selected = SettingsApplicationEntry.selected(bundleIDs)
+        let chooseTitle = L10n.text("capture.deliver.chooseApps")
         let names = selected.map(\.name).joined(separator: "\n")
         return LabeledContent {
             Button {
                 choosingApps = true
             } label: {
                 if selected.isEmpty {
-                    Text(title)
+                    Text(chooseTitle)
                 } else {
                     HStack(spacing: Design.Space.s) {
                         HStack(spacing: Design.Space.xs) {
@@ -75,36 +105,40 @@ private struct SelectionBubbleExcludedAppsRow: View {
             }
             .buttonStyle(.bordered)
             .settingsSmartTarget("AXButton")
-            .accessibilityLabel(Text(title))
+            .accessibilityLabel(Text(chooseTitle))
             .accessibilityValue(Text(names))
-            .help(names.isEmpty ? title : names)
+            .help(names.isEmpty ? chooseTitle : names)
         } label: {
-            Text(L10n.text("selectionBubble.excludedApps"))
+            Text(title)
                 .font(Design.Settings.rowFont)
         }
-        .sheet(isPresented: $choosingApps) {
-            SelectionBubbleExcludedAppsPicker(preferences: preferences)
-        }
+        .sheet(isPresented: $choosingApps, content: picker)
     }
 }
 
+/// The sheet behind `SettingsExcludedAppsRow`.
 @MainActor
-struct SelectionBubbleExcludedAppsPicker: View {
-    @ObservedObject var preferences: SelectionBubblePreferences
+struct SettingsExcludedAppsPicker: View {
+    let bundleIDs: Set<String>
+    let title: String
+    let explanation: String
+    let emptyMessage: String
+    let add: ([String]) -> Void
+    let remove: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: Design.Space.m) {
-            Text(L10n.text("selectionBubble.excludedApps"))
+            Text(title)
                 .font(.headline)
             SettingsApplicationList(
-                bundleIDs: preferences.excludedBundleIDs,
-                title: L10n.text("selectionBubble.excludedApps"),
-                explanation: L10n.text("selectionBubble.excludedAppsPickerExplanation"),
-                emptyMessage: L10n.text("selectionBubble.excludedAppsEmpty"),
-                add: { preferences.exclude($0) },
-                remove: { preferences.setExcluded(false, bundleID: $0) }
+                bundleIDs: bundleIDs,
+                title: title,
+                explanation: explanation,
+                emptyMessage: emptyMessage,
+                add: add,
+                remove: remove
             )
             .padding(Design.Settings.commonLanguageCardInset)
             .background(ThemeStyle.formCardFill, in: RoundedRectangle(cornerRadius: Design.Radius.block))

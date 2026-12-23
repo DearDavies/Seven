@@ -1,23 +1,43 @@
 import AppKit
 import Darwin
 
-/// A materialized PNG for destinations that read a dropped file by URL.
+/// A materialized copy for destinations that read a dropped file by URL; a text or link also goes over as itself. Files
+/// the user copied in Finder go over as themselves, with nothing staged.
 @MainActor
 final class ScreenshotShelfDragExport {
     nonisolated static let prefix = "Seven-ShelfDrag-"
     nonisolated static let retentionSeconds: TimeInterval = 24 * 60 * 60
-    private let directory: URL
+    /// Nil for the user's own files, which are never copied or removed.
+    private let directory: URL?
     private var retained = false
 
-    let stagedFile: URL
+    /// The first of `files`.
+    var stagedFile: URL { files[0] }
+    let files: [URL]
 
-    init(source: URL, filename: String, temporaryDirectory: URL) throws {
-        directory = temporaryDirectory.appending(path: Self.prefix + UUID().uuidString, directoryHint: .isDirectory)
-        stagedFile = directory.appending(path: filename)
-        let files = FileManager.default
-        try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    let text: String?
+    private let isLink: Bool
+
+    /// Hands over files where they are; throws when there are none.
+    init(references: [URL]) throws {
+        guard !references.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+        files = references
+        directory = nil
+        text = nil
+        isLink = false
+    }
+
+    init(source: URL, filename: String, text: String? = nil, isLink: Bool = false, temporaryDirectory: URL) throws {
+        self.text = text
+        self.isLink = isLink
+        let directory = temporaryDirectory.appending(path: Self.prefix + UUID().uuidString, directoryHint: .isDirectory)
+        self.directory = directory
+        let stagedFile = directory.appending(path: filename)
+        files = [stagedFile]
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
-            try files.copyItem(at: source, to: stagedFile)
+            try manager.copyItem(at: source, to: stagedFile)
             try ScreenshotShelfStore.removeRecord(from: stagedFile)
         } catch {
             cancel()
@@ -26,15 +46,32 @@ final class ScreenshotShelfDragExport {
     }
 
     deinit {
-        if !retained { try? FileManager.default.removeItem(at: directory) }
+        if !retained, let directory { try? FileManager.default.removeItem(at: directory) }
     }
 
     func pasteboardWriter() -> NSURL { stagedFile as NSURL }
 
+    /// One per file.
+    var pasteboardWriters: [NSPasteboardWriting] { files.map { $0 as NSURL } }
+
+    /// What a drag carries, one item per file: a text or link as such, so it drops into documents, and anything else as its file.
+    var dragWriters: [NSPasteboardWriting] {
+        guard let text else { return pasteboardWriters }
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        if isLink { item.setString(text, forType: .URL) }
+        return [item]
+    }
+
+    var shareItems: [Any] {
+        guard let text else { return files }
+        if isLink, let url = URL(string: text) { return [url] }
+        return [text]
+    }
+
     func retainForReceiver() {
-        guard !retained else { return }
+        guard !retained, let directory else { return }
         retained = true
-        let directory = self.directory
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: directory.fileSystemPath)
         Task.detached(priority: .utility) {
             do {
@@ -46,7 +83,7 @@ final class ScreenshotShelfDragExport {
         }
     }
 
-    func cancel() { try? FileManager.default.removeItem(at: directory) }
+    func cancel() { if let directory { try? FileManager.default.removeItem(at: directory) } }
 }
 
 /// Walk the shared temporary directory once. Do not build URLs or fetch metadata

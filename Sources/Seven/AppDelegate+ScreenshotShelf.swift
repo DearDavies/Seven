@@ -12,13 +12,22 @@ extension AppDelegate {
         screenshotShelfEdgeWatcher.screenContextChanged = { [weak self] in self?.hideScreenshotShelf() }
         screenshotShelfEdgeWatcher.isBusy = { [weak self] in self?.canOpenScreenshotShelf == false }
         screenshotShelfEdgeWatcher.start(preferences: screenshotShelfPreferences)
+        screenshotShelfClipboardMonitor.start(preferences: screenshotShelfPreferences)
         screenshotShelfPreferences.enabledChanged = { [weak self] enabled in
             if !enabled { self?.hideScreenshotShelf() }
         }
+        // After the picker's menu has closed, so the shelf opens over a settled window.
+        screenshotShelfPreferences.lookChanged = { DispatchQueue.main.async { [weak self] in self?.previewScreenshotShelf() } }
     }
 
     var canOpenScreenshotShelf: Bool {
         canOpenImageEntry && NSApp.modalWindow == nil
+    }
+
+    /// Opens the shelf on the settings window's screen after its style or bar is changed there; one already open is rebuilt.
+    private func previewScreenshotShelf() {
+        guard let screen = settingsWindowController.window?.screen ?? NSScreen.main else { return }
+        showScreenshotShelf(on: screen)
     }
 
     @objc func toggleScreenshotShelf() {
@@ -32,21 +41,44 @@ extension AppDelegate {
 
     private func showScreenshotShelf(on screen: NSScreen, fromEdge: Bool = false) {
         guard screenshotShelfPreferences.isEnabled, canOpenScreenshotShelf else { return }
+        // The hourly check pauses while the Mac sleeps.
+        screenshotShelfPreferences.store.removeExpired()
+        if let panel = screenshotShelfPanel,
+           panel.style != screenshotShelfPreferences.style || panel.bar != screenshotShelfPreferences.bar {
+            panel.dismiss()
+            screenshotShelfPanel = nil
+        }
         if screenshotShelfPanel == nil {
             screenshotShelfPanel = ScreenshotShelfPanel(
-                store: screenshotShelfPreferences.store,
+                store: screenshotShelfPreferences.store, style: screenshotShelfPreferences.style,
+                bar: screenshotShelfPreferences.bar,
                 pinImage: { [weak self] image in self?.showScreenshotPin(image) },
                 editImage: { [weak self] image in self?.editScreenshotFromShelf(image) },
                 recognizeImage: { [weak self] image in self?.showScreenshotOCR(image) },
                 translateImage: { [weak self] image in self?.editScreenshotFromShelf(image, translate: true) },
+                translateText: { [weak self] text in self?.translateFromShelf(text) },
+                openSettings: { [weak self] in self?.showShelfSettings() },
                 didDismiss: { [weak self] in self?.screenshotShelfEdgeWatcher.suppressReopen() },
                 didFinishDismiss: { [weak self] in
                     guard let self, let panel = self.screenshotShelfPanel, !panel.isPresented, !panel.isVisible else { return }
                     self.screenshotShelfPanel = nil
                 }
             )
+            screenshotShelfPanel?.playDeletionSound = { ScreenshotDeletionSound.play() }
+            screenshotShelfPanel?.clotheslineTagPosition = screenshotShelfPreferences.clotheslineTagPosition
+            screenshotShelfPanel?.order = screenshotShelfPreferences.order
+            screenshotShelfPanel?.didReorder = { [weak self] in self?.screenshotShelfPreferences.order = $0 }
+            screenshotShelfPanel?.didMoveClotheslineTag = { [weak self] in self?.screenshotShelfPreferences.clotheslineTagPosition = $0 }
         }
-        screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.position, fromEdge: fromEdge)
+        screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.activePosition, fromEdge: fromEdge)
+    }
+
+    /// Shows a text from the shelf in the translation panel, as text recognized from a screenshot is.
+    func translateFromShelf(_ text: String) {
+        inputReplacement.cancel()
+        model.prepareSelectedText(text)
+        presentPanel(near: NSEvent.mouseLocation)
+        model.translate()
     }
 
     /// `translate` opens the editor straight into image translation, as the capture shortcut does.
