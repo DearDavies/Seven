@@ -101,7 +101,14 @@ final class ScreenshotShelfPreferences: ObservableObject {
     }
 
     /// Only the cards have this bar; the clothesline keeps its tag either way.
-    @Published var bar: ScreenshotShelfBar { didSet { defaults.set(bar.rawValue, forKey: Self.barKey) } }
+    @Published var bar: ScreenshotShelfBar {
+        didSet {
+            defaults.set(bar.rawValue, forKey: Self.barKey)
+            if bar != oldValue { barChanged() }
+        }
+    }
+    /// Lets the app open the shelf, so the user sees the bar they picked.
+    var barChanged: () -> Void = {}
 
     /// Where the clothesline's tag was left, as a part of the line's width; nil is its usual place at the trailing end.
     var clotheslineTagPosition: CGFloat? {
