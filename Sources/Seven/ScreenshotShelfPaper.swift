@@ -101,7 +101,7 @@ enum ScreenshotShelfPaper {
         return NSAttributedString(string: ScreenshotShelfCard.age(of: entry.date), attributes: attributes)
     }
 
-    /// Files on the line: a white card with their icon over their name. A gone file's card is faded and without colour.
+    /// Files other than pictures and videos on the line: a white card with their icon over their name. A gone file's card is faded and without colour.
     static func fileCard(for entry: ScreenshotShelfStore.Entry, icon: NSImage, isGone: Bool) -> NSImage {
         let name = ScreenshotShelfCard.fileName(for: entry)
         return faded(isGone, size: Token.hangingSize) { bounds in
@@ -128,9 +128,9 @@ enum ScreenshotShelfPaper {
         }
     }
 
-    /// A video or GIF file on the line shows its first frame alone, in film like a recording; faded and without colour once
-    /// the file is gone.
-    static func filmCover(_ cover: NSImage, isGone: Bool) -> NSImage {
+    /// A copied picture or video on the line shows its thumbnail alone, like a screenshot or a recording; faded and without
+    /// colour once the file is gone.
+    static func mediaCover(_ cover: NSImage, isGone: Bool) -> NSImage {
         guard isGone else { return cover }
         return faded(true, size: cover.size) { cover.draw(in: $0) }
     }

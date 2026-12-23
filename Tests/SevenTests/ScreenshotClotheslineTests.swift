@@ -110,6 +110,25 @@ final class ScreenshotClotheslineTests: XCTestCase {
                        "Before its frame is drawn, it hangs as large as a wide video, not shrunk to a sliver.")
     }
 
+    func testACopiedPictureHangsLikeAScreenshotOfItsShape() async throws {
+        let folder = try directory()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "wide.png")
+        let image = try XCTUnwrap(picture(width: 400).cgImage(forProposedRect: nil, context: nil, hints: nil))
+        try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: url)
+        let store = ScreenshotShelfStore(directory: try directory())
+        XCTAssertTrue(store.add(ScreenshotShelfClip(file: url)))
+        await store.waitForWrites()
+        let entry = try XCTUnwrap(store.entries.first)
+        _ = await store.restoreThumbnail(for: entry)
+
+        let cover = try XCTUnwrap(store.thumbnailSize(for: entry))
+        let hanging = try XCTUnwrap(store.thumbnail(for: entry, paper: .hanging))
+        XCTAssertEqual(hanging.size.width / hanging.size.height, 400.0 / 200.0, accuracy: 0.02, "The picture alone, with no name below it.")
+        XCTAssertEqual(ScreenshotClotheslineMotion.cardSize(for: entry, cover: cover),
+                       ScreenshotClotheslineMotion.cardSize(for: cover, isRecording: false), "It hangs like a screenshot of that shape.")
+    }
+
     func testAThinStripTakesThePointerALittleOutsideItsCard() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         store.enqueue(try picture(width: 6_000))

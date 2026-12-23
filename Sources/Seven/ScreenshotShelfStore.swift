@@ -583,7 +583,7 @@ final class ScreenshotShelfStore: ObservableObject {
         if entry.isText { return ScreenshotShelfPaper.image(for: entry, layout: paper) }
         let cached = NSImage(contentsOf: thumbnailFile(entry.id))
         guard paper == .hanging, entry.fileLook != nil, let cached else { return cached }
-        if entry.isFilm { return ScreenshotShelfPaper.filmCover(cached, isGone: filesAreGone(entry)) }
+        if entry.fileLook?.isMedia == true { return ScreenshotShelfPaper.mediaCover(cached, isGone: filesAreGone(entry)) }
         return ScreenshotShelfPaper.fileCard(for: entry, icon: cached, isGone: filesAreGone(entry))
     }
 
