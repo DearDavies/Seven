@@ -819,8 +819,6 @@
 "screenshotShelf.excludedApps.empty" = "按一下左下角的 ＋ 加入不收錄的 App";
 "screenshotShelf.link" = "連結";
 "screenshotShelf.openLink" = "打開連結";
-"screenshotShelf.paste" = "貼上";
-"screenshotShelf.pasteInto" = "貼上到「%@」";
 "screenshotShelf.open" = "打開";
 "screenshotShelf.openWith" = "用「%@」打開";
 "screenshotShelf.preview" = "預覽";

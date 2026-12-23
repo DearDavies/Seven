@@ -819,8 +819,6 @@
 "screenshotShelf.excludedApps.empty" = "Pulsa ＋ para excluir una app.";
 "screenshotShelf.link" = "Enlace";
 "screenshotShelf.openLink" = "Abrir enlace";
-"screenshotShelf.paste" = "Pegar";
-"screenshotShelf.pasteInto" = "Pegar en %@";
 "screenshotShelf.open" = "Abrir";
 "screenshotShelf.openWith" = "Abrir con %@";
 "screenshotShelf.preview" = "Vista rápida";

@@ -819,8 +819,6 @@
 "screenshotShelf.excludedApps.empty" = "왼쪽 아래의 ＋를 클릭하여 수집하지 않을 앱을 추가하세요.";
 "screenshotShelf.link" = "링크";
 "screenshotShelf.openLink" = "링크 열기";
-"screenshotShelf.paste" = "붙여넣기";
-"screenshotShelf.pasteInto" = "%@에 붙여넣기";
 "screenshotShelf.open" = "열기";
 "screenshotShelf.openWith" = "%@(으)로 열기";
 "screenshotShelf.preview" = "훑어보기";

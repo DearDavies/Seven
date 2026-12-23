@@ -819,8 +819,6 @@
 "screenshotShelf.excludedApps.empty" = "左下の ＋ で収集しないアプリを追加します。";
 "screenshotShelf.link" = "リンク";
 "screenshotShelf.openLink" = "リンクを開く";
-"screenshotShelf.paste" = "ペースト";
-"screenshotShelf.pasteInto" = "「%@」にペースト";
 "screenshotShelf.open" = "開く";
 "screenshotShelf.openWith" = "「%@」で開く";
 "screenshotShelf.preview" = "クイックルック";

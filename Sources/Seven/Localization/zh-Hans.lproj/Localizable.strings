@@ -819,8 +819,6 @@
 "screenshotShelf.excludedApps.empty" = "点击左下角的 ＋ 添加不收录的应用";
 "screenshotShelf.link" = "链接";
 "screenshotShelf.openLink" = "打开链接";
-"screenshotShelf.paste" = "粘贴";
-"screenshotShelf.pasteInto" = "粘贴到「%@」";
 "screenshotShelf.open" = "打开";
 "screenshotShelf.openWith" = "用「%@」打开";
 "screenshotShelf.preview" = "预览";

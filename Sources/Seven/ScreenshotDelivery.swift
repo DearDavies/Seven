@@ -339,15 +339,11 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     }
 
     func begin(_ target: ScreenshotDeliveryTarget, from button: NSView) -> ScreenshotDeliveryRequest {
+        cancel()
         let bounds = button.convert(button.bounds, to: nil)
         let origin = button.window?.convertToScreen(bounds) ?? CGRect(origin: NSEvent.mouseLocation, size: .zero)
-        return begin(target, at: origin, owner: button.window)
-    }
-
-    /// `owner` is a window that must close before the paste; without one, the paste goes ahead while Seven's window stays.
-    func begin(_ target: ScreenshotDeliveryTarget, at origin: CGRect, owner: NSWindow?) -> ScreenshotDeliveryRequest {
-        cancel()
-        let request = ScreenshotDeliveryRequest(target: target, origin: origin, owner: owner, coordinator: self)
+        let request = ScreenshotDeliveryRequest(target: target, origin: origin, owner: button.window,
+                                                coordinator: self)
         current = request
         let mask: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         let timestamp = NSApp.currentEvent?.timestamp ?? ProcessInfo.processInfo.systemUptime

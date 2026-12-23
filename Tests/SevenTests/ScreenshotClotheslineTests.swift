@@ -572,8 +572,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         func item(_ action: ScreenshotShelfPanel.Action) throws -> Int {
             try XCTUnwrap(panel.contextMenu(for: id).items.firstIndex { $0.action != nil && $0.tag == action.rawValue })
         }
-        panel.frontApplication = { nil }
-        for action in ScreenshotShelfPanel.Action.allCases where action != .move && action != .paste { _ = try item(action) }
+        for action in ScreenshotShelfPanel.Action.allCases where action != .move { _ = try item(action) }
         let details = try XCTUnwrap(panel.contextMenu(for: id).items.first)
         XCTAssertFalse(details.isEnabled)
         XCTAssertTrue(details.title.hasSuffix("×200"))
