@@ -21,18 +21,11 @@ final class ScreenshotShelfStore: ObservableObject {
         var isFile: Bool { if case .file = self { true } else { false } }
     }
 
-    /// How copied files show: one video or picture as itself, a folder, any other single file, or several files at once.
+    /// How a copied file shows: a video or picture as itself, a folder, or any other file.
     enum FileLook: Equatable, Sendable {
-        case document, folder, image
-        case video(seconds: Double)
-        case several
+        case document, folder, image, video
 
-        var isMedia: Bool {
-            switch self {
-            case .image, .video: true
-            case .document, .folder, .several: false
-            }
-        }
+        var isMedia: Bool { self == .image || self == .video }
     }
 
     struct Entry: Identifiable, Equatable, Sendable {
@@ -361,7 +354,9 @@ final class ScreenshotShelfStore: ObservableObject {
         guard acceptingWrites, !draining else { return false }
         let id = UUID(), date = Date()
         let text: String
-        var kind = Kind.text, pathExtension = "txt", size = CGSize(width: 1, height: 1)
+        var kind = Kind.text, pathExtension = "txt"
+        // A size is part of every record; text and files have none of their own.
+        let size = CGSize(width: 1, height: 1)
         switch clip.content {
         case .image(let image):
             guard canEnqueue, accepts(width: image.raster.width, height: image.raster.height, size: image.size) else { return false }
@@ -370,14 +365,12 @@ final class ScreenshotShelfStore: ObservableObject {
             return true
         case .text(let content): text = content
         case .link(let address, _): text = address; kind = .link
-        case .files(let urls, let look, let fileSize):
-            let paths = urls.compactMap { Self.savedPath($0) }
-            guard paths.count == urls.count, let list = try? JSONEncoder().encode(paths), list.count <= Self.fileListBytes,
-                  fileSize.width > 0, fileSize.height > 0 else { return false }
+        case .file(let url, let look):
+            guard let path = Self.savedPath(url), let list = try? JSONEncoder().encode([path]), list.count <= Self.fileListBytes
+            else { return false }
             text = String(decoding: list, as: UTF8.self)
             kind = .file(look)
             pathExtension = "files"
-            size = fileSize
         }
         if let free = freeBytes(directory), free < limits.minimumFreeBytes { forgetRemovals() }
         guard freeBytes(directory).map({ $0 >= limits.minimumFreeBytes }) ?? true else { return false }
@@ -392,7 +385,6 @@ final class ScreenshotShelfStore: ObservableObject {
             try data.write(to: staged)
             try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.fileSystemPath)
             let write = Write(id: id, date: date, source: .clip, savedFile: nil, clip: clip)
-            // A size is part of every record; text has none of its own.
             try publish(write, size: size, imageBytes: data.count, stage: stage, kind: kind)
             return entries.contains { $0.id == id }
         } catch {
@@ -415,15 +407,13 @@ final class ScreenshotShelfStore: ObservableObject {
     /// Whether copied files are all gone from where they were.
     func filesAreGone(_ entry: Entry) -> Bool { entry.fileLook != nil && existingFiles(for: entry.id).isEmpty }
 
-    /// What copied files are, told from their paths alone, without reading them. One video or picture counts as media.
-    nonisolated static func look(of urls: [URL]) async -> (FileLook, CGSize) {
-        let none = CGSize(width: 1, height: 1)
-        guard urls.count == 1, let url = urls.first else { return (.several, none) }
-        if url.hasDirectoryPath, !isPackage(url) { return (.folder, none) }
+    /// What a copied file is, told from its path alone, without reading it.
+    nonisolated static func look(of url: URL) -> FileLook {
+        if url.hasDirectoryPath, !isPackage(url) { return .folder }
         let type = UTType(filenameExtension: url.pathExtension)
-        if type?.conforms(to: .movie) == true { return (.video(seconds: 0), none) }
-        if type?.conforms(to: .image) == true { return (.image, none) }
-        return (.document, none)
+        if type?.conforms(to: .movie) == true { return .video }
+        if type?.conforms(to: .image) == true { return .image }
+        return .document
     }
 
     // MARK: Groups
@@ -899,7 +889,7 @@ final class ScreenshotShelfStore: ObservableObject {
             case .link(let address, let title):
                 excerpt = address
                 record.title = title.map { Self.excerpt(of: Data($0.utf8.prefix(Self.titleBytes))) }
-            case .image, .files, nil: break
+            case .image, .file, nil: break
             }
         case .recording(let format, let seconds):
             pathExtension = format.fileExtension
@@ -909,7 +899,6 @@ final class ScreenshotShelfStore: ObservableObject {
             pathExtension = "files"
             record.content = "files"
             record.look = Self.name(of: look)
-            if case .video(let seconds) = look { record.seconds = seconds }
         }
         // The same contents copied before leave their place, and pass on their group.
         // Files are fingerprinted by their paths, so the same path copied as text is told apart by its kind.
@@ -930,7 +919,7 @@ final class ScreenshotShelfStore: ObservableObject {
         moveThumbnail(stage.appending(path: "Thumbnail.png"), for: write.id)
         let bytes = Int64((try? Self.fileSize(destination)) ?? imageBytes)
         var files: [URL] = []
-        if case .files(let urls, _, _) = write.clip?.content { files = urls.map(\.standardizedFileURL) }
+        if case .file(let url, _) = write.clip?.content { files = [url.standardizedFileURL] }
         let entry = Entry(id: write.id, date: write.date, size: size, savedFile: savedPath.map { URL(filePath: $0) }, file: destination,
                           kind: kind, bytes: bytes, excerpt: excerpt, title: record.title, source: record.source,
                           sourceBundle: record.sourceBundle, digest: record.digest, group: record.group, files: files)
@@ -1155,7 +1144,7 @@ final class ScreenshotShelfStore: ObservableObject {
             case ("text", "txt"): .text
             case ("link", "txt"): .link
             case ("image", "png"): .picture
-            case ("files", "files"): look(named: record.look, seconds: record.seconds).map { .file($0) }
+            case ("files", "files"): look(named: record.look).map { .file($0) }
             default: nil
             }
         }
@@ -1171,17 +1160,16 @@ final class ScreenshotShelfStore: ObservableObject {
         case .folder: "folder"
         case .image: "image"
         case .video: "video"
-        case .several: "several"
         }
     }
 
-    nonisolated private static func look(named name: String?, seconds: Double?) -> FileLook? {
+    /// Entries kept by earlier trial builds as several files at once show as one document.
+    nonisolated private static func look(named name: String?) -> FileLook? {
         switch name {
-        case "document": .document
+        case "document", "several": .document
         case "folder": .folder
         case "image": .image
-        case "several": .several
-        case "video": seconds.flatMap { $0.isFinite && $0 >= 0 ? .video(seconds: $0) : nil }
+        case "video": .video
         default: nil
         }
     }
@@ -1327,12 +1315,11 @@ final class ScreenshotShelfStore: ObservableObject {
         return makeThumbnail(source)
     }
 
-    /// What copied files look like: a picture or video as itself, read from the file, which in a protected folder makes the
-    /// system ask once for that folder; the icon of their kind when that fails or for other files; a pile for several.
+    /// What a copied file looks like: a picture or video as itself, read from the file, which in a protected folder makes the
+    /// system ask once for that folder; the icon of its kind when that fails or for other files.
     nonisolated static func makeFileCover(for files: [URL], look: FileLook) async -> CGImage? {
         if look.isMedia, let file = files.first, let cover = await makeCover(for: file) { return cover }
-        guard look == .several else { return fileIcon(files.first, look: look, side: thumbnailSide) }
-        return pile(files.prefix(3).compactMap { fileIcon($0, look: nil, side: thumbnailSide / 2) })
+        return fileIcon(files.first, look: look, side: thumbnailSide)
     }
 
     nonisolated private static func fileIcon(_ file: URL?, look: FileLook?, side: Int) -> CGImage? {
@@ -1348,28 +1335,6 @@ final class ScreenshotShelfStore: ObservableObject {
     nonisolated private static func isPackage(_ url: URL) -> Bool {
         guard !url.pathExtension.isEmpty, let type = UTType(filenameExtension: url.pathExtension, conformingTo: .package) else { return false }
         return !type.isDynamic
-    }
-
-    /// Up to three covers, the first on top, turned a little apart.
-    nonisolated private static func pile(_ covers: [CGImage]) -> CGImage? {
-        guard !covers.isEmpty else { return nil }
-        let side = thumbnailSide, cover = CGFloat(side) * 0.62
-        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        let angles: [CGFloat] = covers.count == 1 ? [0] : covers.count == 2 ? [-0.12, 0.1] : [-0.16, 0.02, 0.18]
-        let shifts: [CGFloat] = covers.count == 1 ? [0] : covers.count == 2 ? [-0.1, 0.1] : [-0.16, 0, 0.16]
-        for (index, image) in covers.enumerated().reversed() {
-            let scale = min(cover / CGFloat(image.width), cover / CGFloat(image.height))
-            let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-            context.saveGState()
-            context.translateBy(x: CGFloat(side) * (0.5 + shifts[index]), y: CGFloat(side) / 2)
-            context.rotate(by: -angles[index])
-            context.setShadow(offset: CGSize(width: 0, height: -2), blur: 6, color: Design.ScreenshotShelf.pileShadow)
-            context.draw(image, in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
-            context.restoreGState()
-        }
-        return context.makeImage()
     }
 
     nonisolated private static func makeThumbnail(_ source: CGImageSource) -> CGImage? {

@@ -71,7 +71,7 @@ final class ScreenshotShelfPreview: NSPanel {
         shownArea = area
         shownScale = scale
         // One copied file still where it was shows in the system's view; several, or a moved one, show the card's picture.
-        let file = entry.fileLook == .several ? nil : entry.files.first.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+        let file = entry.files.first.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
         // A recording's size is in pixels; a copied video or picture takes its own size once read.
         let size = entry.isText ? ScreenshotShelfPreviewPage.size(for: text ?? "", in: area)
             : file != nil && entry.fileLook?.isMedia == false ? Token.documentSize

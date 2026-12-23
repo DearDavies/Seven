@@ -309,13 +309,11 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         try Data("report".utf8).write(to: note)
         try png.write(to: photo)
         let root = try directory(), store = try store(root), board = pasteboard()
-        let several = await Clip.files([note, photo], source: "Finder")
-        XCTAssertTrue(store.add(try XCTUnwrap(several)))
-        let single = await Clip.files([photo], source: "Finder")
-        XCTAssertTrue(store.add(try XCTUnwrap(single)))
+        XCTAssertTrue(store.add(Clip(file: note, source: "Finder")))
+        XCTAssertTrue(store.add(Clip(file: photo, source: "Finder")))
         await store.waitForWrites()
-        XCTAssertEqual(store.entries.map(\.fileLook), [.image, .several])
-        XCTAssertEqual(store.entries.map(\.files), [[photo], [note, photo]])
+        XCTAssertEqual(store.entries.map(\.fileLook), [.image, .document])
+        XCTAssertEqual(store.entries.map(\.files), [[photo], [note]])
         XCTAssertTrue(ScreenshotShelfFilter.media.includes(store.entries[0]), "A picture file is media.")
         XCTAssertTrue(ScreenshotShelfFilter.files.includes(store.entries[1]))
         XCTAssertFalse(ScreenshotShelfFilter.files.includes(store.entries[0]))
@@ -323,13 +321,11 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(try self.store(root).entries, store.entries)
 
         XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard([store.entries[1]], from: store, pasteboard: board))
-        XCTAssertEqual(board.readObjects(forClasses: [NSURL.self]) as? [URL], [note, photo], "Pasting gives the files themselves.")
+        XCTAssertEqual(board.readObjects(forClasses: [NSURL.self]) as? [URL], [note], "Pasting gives the file itself.")
         XCTAssertTrue(ClipboardOwnership.wroteCurrentContents(of: board))
         XCTAssertTrue(FileManager.default.fileExists(atPath: note.fileSystemPath), "Nothing is copied or removed.")
 
         try FileManager.default.removeItem(at: note)
-        XCTAssertEqual(store.existingFiles(for: store.entries[1].id), [photo], "What is left still goes.")
-        try FileManager.default.removeItem(at: photo)
         XCTAssertTrue(store.filesAreGone(store.entries[1]))
         XCTAssertFalse(ScreenshotShelfPanel.copyToPasteboard([store.entries[1]], from: store, pasteboard: board))
         XCTAssertTrue(store.remove([store.entries[1].id]) > 0, "A card for gone files can be deleted.")
@@ -347,8 +343,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
     func testFilesCountTowardTheClipboardLimit() async throws {
         let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 5, clipboardCount: 2))
         store.add(Clip(text: "a"))
-        let files = await Clip.files([URL(filePath: "/tmp/x.txt")])
-        store.add(try XCTUnwrap(files))
+        store.add(Clip(file: URL(filePath: "/tmp/x.txt")))
         store.add(Clip(text: "b"))
         XCTAssertEqual(store.entries.count, 2)
         XCTAssertNotNil(store.entries.last?.fileLook)
@@ -357,8 +352,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
     func testAFileAndItsPathAsTextAreNotTheSameCopy() async throws {
         let store = try store()
         let path = "/tmp/report-\(UUID().uuidString).pdf"
-        let file = await Clip.files([URL(filePath: path)])
-        store.add(try XCTUnwrap(file))
+        store.add(Clip(file: URL(filePath: path)))
         store.add(Clip(text: path))
         await until { store.entries.count == 2 }
         XCTAssertEqual(store.entries.filter(\.isText).count, 1)
@@ -370,21 +364,14 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
 
     // MARK: Searching
 
-    func testFilesAreToldApartByTheirPathsAlone() async throws {
-        func look(_ path: String) async -> ScreenshotShelfStore.FileLook {
-            await ScreenshotShelfStore.look(of: [URL(filePath: path)]).0
-        }
+    func testFilesAreToldApartByTheirPathsAlone() {
+        func look(_ path: String) -> ScreenshotShelfStore.FileLook { ScreenshotShelfStore.look(of: URL(filePath: path)) }
         let missing = "/nonexistent-\(UUID().uuidString)"
-        let folder = await look("\(missing)/Designs/"), video = await look("\(missing)/clip.MOV")
-        let picture = await look("\(missing)/a.png"), app = await look("\(missing)/Tool.app/")
-        let note = await look("\(missing)/notes.md")
-        XCTAssertEqual(folder, .folder)
-        XCTAssertEqual(video, .video(seconds: 0))
-        XCTAssertEqual(picture, .image)
-        XCTAssertEqual(app, .document, "An app is one file to the user.")
-        XCTAssertEqual(note, .document)
-        let pair = await ScreenshotShelfStore.look(of: [URL(filePath: "/a"), URL(filePath: "/b")]).0
-        XCTAssertEqual(pair, .several)
+        XCTAssertEqual(look("\(missing)/Designs/"), .folder)
+        XCTAssertEqual(look("\(missing)/clip.MOV"), .video)
+        XCTAssertEqual(look("\(missing)/a.png"), .image)
+        XCTAssertEqual(look("\(missing)/Tool.app/"), .document, "An app is one file to the user.")
+        XCTAssertEqual(look("\(missing)/notes.md"), .document)
     }
 
     func testSearchLooksOnlyInTheCurrentGroupAndEndsWhenItChanges() throws {

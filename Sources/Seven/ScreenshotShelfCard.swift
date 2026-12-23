@@ -28,17 +28,12 @@ final class ScreenshotShelfCard: NSCollectionViewItem {
     static func duration(for kind: ScreenshotShelfStore.Kind) -> String? {
         switch kind {
         case .recording(_, let seconds): ScreenRecordingFormatting.previewDurationText(seconds: seconds)
-        // Copied videos are not opened, so only ones kept before that know their length.
-        case .file(.video(let seconds)) where seconds > 0: ScreenRecordingFormatting.previewDurationText(seconds: seconds)
         default: nil
         }
     }
 
-    /// What copied files are called on their card: the one file's name, or how many there are.
-    static func fileName(for entry: ScreenshotShelfStore.Entry) -> String {
-        guard entry.fileLook != .several else { return L10n.format("screenshotShelf.fileCount", Int64(entry.files.count)) }
-        return entry.files.first?.lastPathComponent ?? ""
-    }
+    /// What a copied file is called on its card.
+    static func fileName(for entry: ScreenshotShelfStore.Entry) -> String { entry.files.first?.lastPathComponent ?? "" }
 
     /// The name the card shows: without the extension when the mark in the corner already says what it is.
     static func shownFileName(for entry: ScreenshotShelfStore.Entry) -> String {

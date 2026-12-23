@@ -438,9 +438,6 @@ enum Design {
             static let previewInset = CGSize(width: 18, height: 16)
         }
 
-        /// The shadow under each icon in a pile of copied files.
-        static let pileShadow = CGColor(gray: 0, alpha: 0.25)
-
         /// Texts on the clothesline are notes: a coloured strip along the top and a dashed rule under it, the same in
         /// every theme. Copied files hang as white cards with their icon over their name.
         enum Note {

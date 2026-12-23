@@ -11,8 +11,8 @@ struct ScreenshotShelfClip: Sendable {
         /// `title` is the page's name when the browser gave one.
         case link(String, title: String?)
         case image(ScreenshotShelfStore.Image)
-        /// Files copied in Finder, by where they are; the shelf keeps no copy of them.
-        case files([URL], ScreenshotShelfStore.FileLook, size: CGSize)
+        /// A file copied in Finder, by where it is; the shelf keeps no copy of it.
+        case file(URL, ScreenshotShelfStore.FileLook)
     }
 
     let content: Content
@@ -31,12 +31,10 @@ struct ScreenshotShelfClip: Sendable {
         self.init(content: .link(link, title: title), data: Data(link.utf8), source: source, sourceBundle: sourceBundle)
     }
 
-    /// Looks at the files off the main actor: one video or picture shows as itself, anything else as files.
-    static func files(_ urls: [URL], source: String? = nil, sourceBundle: String? = nil) async -> ScreenshotShelfClip? {
-        guard !urls.isEmpty else { return nil }
-        let (look, size) = await ScreenshotShelfStore.look(of: urls)
-        let data = Data(urls.map { $0.standardizedFileURL.path(percentEncoded: false) }.joined(separator: "\n").utf8)
-        return ScreenshotShelfClip(content: .files(urls, look, size: size), data: data, source: source, sourceBundle: sourceBundle)
+    /// A copied file, told apart by its path: a video or picture shows as itself, anything else as a file.
+    init(file url: URL, source: String? = nil, sourceBundle: String? = nil) {
+        self.init(content: .file(url, ScreenshotShelfStore.look(of: url)),
+                  data: Data(url.standardizedFileURL.path(percentEncoded: false).utf8), source: source, sourceBundle: sourceBundle)
     }
 
     /// Decodes and fingerprints off the main actor; nil when the data is no image.
@@ -260,11 +258,7 @@ extension ScreenshotShelfClipboard.Reading {
         case .image(let data, let source):
             return await ScreenshotShelfClip.image(data, source: source.name, sourceBundle: source.bundle).map { [$0] } ?? []
         case .files(let urls, let source):
-            var clips: [ScreenshotShelfClip] = []
-            for url in urls.reversed() {
-                if let clip = await ScreenshotShelfClip.files([url], source: source.name, sourceBundle: source.bundle) { clips.append(clip) }
-            }
-            return clips
+            return urls.reversed().map { ScreenshotShelfClip(file: $0, source: source.name, sourceBundle: source.bundle) }
         }
     }
 }

@@ -1090,7 +1090,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             case .text: .text
             case .link: .links
             case .image: .media
-            case .files(_, let look, _): look.isMedia ? .media : .files
+            case .file(_, let look): look.isMedia ? .media : .files
             }
             switch filter {
             case .all: break

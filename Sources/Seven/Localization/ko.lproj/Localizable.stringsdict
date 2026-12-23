@@ -338,19 +338,5 @@
 			<string>%lld개</string>
 		</dict>
 	</dict>
-	<key>screenshotShelf.fileCount</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>lld</string>
-			<key>other</key>
-			<string>파일 %lld개</string>
-		</dict>
-	</dict>
 </dict>
 </plist>
