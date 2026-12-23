@@ -345,6 +345,20 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertNotNil(store.entries.last?.fileLook)
     }
 
+    func testAFileAndItsPathAsTextAreNotTheSameCopy() async throws {
+        let store = try store()
+        let path = "/tmp/report-\(UUID().uuidString).pdf"
+        let file = await Clip.files([URL(filePath: path)])
+        store.add(try XCTUnwrap(file))
+        store.add(Clip(text: path))
+        await until { store.entries.count == 2 }
+        XCTAssertEqual(store.entries.filter(\.isText).count, 1)
+        XCTAssertEqual(store.entries.filter { $0.fileLook != nil }.count, 1, "Copying the path keeps the file.")
+        store.add(Clip(text: path))
+        await pause()
+        XCTAssertEqual(store.entries.count, 2, "The same text again still moves its earlier copy.")
+    }
+
     // MARK: Searching
 
     func testFilesAreToldApartByTheirPathsAlone() async throws {

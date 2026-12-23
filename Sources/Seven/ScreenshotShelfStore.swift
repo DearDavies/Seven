@@ -17,6 +17,8 @@ final class ScreenshotShelfStore: ObservableObject {
         case picture, text, link
         /// Files copied in Finder, kept by where they are.
         case file(FileLook)
+
+        var isFile: Bool { if case .file = self { true } else { false } }
     }
 
     /// How copied files show: one video or picture as itself, a folder, any other single file, or several files at once.
@@ -910,7 +912,10 @@ final class ScreenshotShelfStore: ObservableObject {
             if case .video(let seconds) = look { record.seconds = seconds }
         }
         // The same contents copied before leave their place, and pass on their group.
-        let earlier = write.clip.flatMap { clip in entries.first { $0.isFromClipboard && $0.digest == clip.digest } }
+        // Files are fingerprinted by their paths, so the same path copied as text is told apart by its kind.
+        let earlier = write.clip.flatMap { clip in
+            entries.first { $0.isFromClipboard && $0.digest == clip.digest && $0.kind.isFile == kind.isFile }
+        }
         record.source = write.clip?.source.map { Self.excerpt(of: Data($0.utf8.prefix(Self.sourceBytes))) }
         record.sourceBundle = write.clip?.sourceBundle.flatMap { $0.utf8.count <= Self.bundleBytes ? $0 : nil }
         record.digest = write.clip?.digest
