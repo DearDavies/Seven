@@ -70,7 +70,7 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
 - **Scrolling capture** — Stitch and preview as you scroll, up to 60,000 pixels, then output directly or keep annotating in the editor.
 - **Screen recording** — Record a selected area as MP4 or GIF, annotate or pause while recording, then trim in the preview and copy, save, or send it to another app in one click.
 - **Floating pins** — Keep screenshots, clipboard images, or text on top of every window, with resizing, opacity, and re-annotation.
-- **Shelf** — Screenshots and recordings are kept automatically. Open the shelf from a screen edge, click to copy, drag out to use, or multi-select; screenshots also offer OCR and translation from the right-click menu.
+- **Shelf** — Screenshots and recordings are kept automatically, and copied text, links, images and files can be collected too, sorted into groups and searched. Open the shelf from a screen edge, click to copy, drag out to use, or multi-select; screenshots also offer OCR and translation from the right-click menu.
 - **Send to recent apps** — The toolbar shows the apps you added. Click one to send your screenshot or recording to it and try to paste. [Learn more](https://appseven.top/features/#quick-paste)
 - **Redact sensitive info** — Detect credentials, email addresses, and phone numbers on your Mac and mask them automatically, then adjust each block or press ⌘Z to undo the whole batch.
 
