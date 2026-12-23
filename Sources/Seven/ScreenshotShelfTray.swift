@@ -8,7 +8,8 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
     typealias Token = Design.ScreenshotShelf.Tray
 
     var onPick: (ScreenshotShelfFilter) -> Void = { _ in }
-    var onAdd: () -> Void = {}
+    /// The plus was pressed; the panel offers the kinds of list below it.
+    var onAdd: (NSView) -> Void = { _ in }
     /// A column's current group was pressed; the panel lists the groups below it.
     var onPicker: (NSView) -> Void = { _ in }
     /// The name typed; nil when it was called off. False keeps the field open for another try.
@@ -107,7 +108,7 @@ final class ScreenshotShelfTray: NSView, NSTextFieldDelegate {
 
     @objc private func pick(_ tab: ScreenshotShelfTab) { if let filter = tab.filter { onPick(filter) } }
     @objc private func openPicker() { onPicker(picker) }
-    @objc private func add() { onAdd() }
+    @objc private func add() { onAdd(addButton) }
 
     // MARK: Naming
 

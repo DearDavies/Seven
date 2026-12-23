@@ -237,9 +237,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld elemento guardado. No cuentan los elementos de tus propios grupos.</string>
+			<string>%lld elemento guardado. No cuentan los elementos de las listas normales.</string>
 			<key>other</key>
-			<string>%lld elementos guardados. No cuentan los elementos de tus propios grupos.</string>
+			<string>%lld elementos guardados. No cuentan los elementos de las listas normales.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -333,9 +333,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>Contiene %lld elemento. Si eliminas solo el grupo, seguirá en «Todo» y volverán a aplicarse los límites y la eliminación automática.</string>
+			<string>Contiene %lld elemento. Si eliminas solo la lista, seguirá en «Todo» y volverán a aplicarse los límites y la eliminación automática.</string>
 			<key>other</key>
-			<string>Contiene %lld elementos. Si eliminas solo el grupo, seguirán en «Todo» y volverán a aplicarse los límites y la eliminación automática.</string>
+			<string>Contiene %lld elementos. Si eliminas solo la lista, seguirán en «Todo» y volverán a aplicarse los límites y la eliminación automática.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.entryCount</key>

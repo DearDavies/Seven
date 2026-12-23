@@ -401,10 +401,23 @@ final class ScreenshotShelfStore: ObservableObject {
 
     /// Nil when the name is empty or taken.
     @discardableResult
-    func addGroup(named name: String) -> ScreenshotShelfGroup? {
-        guard let name = ScreenshotShelfGroup.cleaned(name), !groups.contains(where: { $0.name == name }) else { return nil }
-        let group = ScreenshotShelfGroup(id: UUID(), name: name)
+    func addGroup(named name: String, rule: ScreenshotShelfRule? = nil) -> ScreenshotShelfGroup? {
+        guard let name = ScreenshotShelfGroup.cleaned(name), !groups.contains(where: { $0.name == name }),
+              rule?.isComplete != false else { return nil }
+        let group = ScreenshotShelfGroup(id: UUID(), name: name, rule: rule)
         return saveGroups(groups + [group]) ? group : nil
+    }
+
+    /// Gives a smart list a new name and rule together; a regular list has no rule to change.
+    @discardableResult
+    func updateSmartGroup(_ id: UUID, name: String, rule: ScreenshotShelfRule) -> Bool {
+        guard let name = ScreenshotShelfGroup.cleaned(name), rule.isComplete,
+              let index = groups.firstIndex(where: { $0.id == id && $0.isSmart }),
+              !groups.contains(where: { $0.name == name && $0.id != id }) else { return false }
+        var changed = groups
+        changed[index].name = name
+        changed[index].rule = rule
+        return saveGroups(changed)
     }
 
     @discardableResult
@@ -416,11 +429,12 @@ final class ScreenshotShelfStore: ObservableObject {
         return saveGroups(renamed)
     }
 
-    /// Takes entries into a group, or out of the one they are in. Those taken out count against the limits again from the
-    /// next new entry on, so that taking them out never deletes them on the spot. False when any could not be moved.
+    /// Takes entries into a regular list, or out of the one they are in. Those taken out count against the limits again
+    /// from the next new entry on, so that taking them out never deletes them on the spot. False when any could not be moved.
     @discardableResult
     func move(_ ids: [UUID], to group: UUID?) -> Bool {
-        guard group == nil || groups.contains(where: { $0.id == group }) else { return false }
+        // A smart list holds nothing of its own.
+        guard group == nil || groups.contains(where: { $0.id == group && !$0.isSmart }) else { return false }
         var moved = entries
         var succeeded = true
         for index in moved.indices where ids.contains(moved[index].id) && moved[index].group != group {
@@ -757,8 +771,11 @@ final class ScreenshotShelfStore: ObservableObject {
     func clear(_ filter: ScreenshotShelfFilter = .all) -> Bool {
         if filter == .all { invalidatePendingWrites() }
         // Clearing asks first and is final, for what was deleted before it too.
-        forgetRemovals(where: filter.clears)
-        let succeeded = removeAll(where: filter.clears)
+        let groups = groups
+        let now = Date()
+        let clears = { (entry: Entry) in filter.clears(entry, in: groups, now: now) }
+        forgetRemovals(where: clears)
+        let succeeded = removeAll(where: clears)
         return filter == .all ? removeUnreadableEntries() && succeeded : succeeded
     }
 

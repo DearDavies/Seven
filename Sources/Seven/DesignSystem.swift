@@ -391,6 +391,13 @@ enum Design {
         static let lineEdgeInset = Space.xs
         static let lineGap: CGFloat = 6
 
+        /// The sheet that sets a smart list's name and rule.
+        enum SmartList {
+            static let width: CGFloat = 440
+            /// The column naming what a condition looks at.
+            static let fieldWidth: CGFloat = 120
+        }
+
         /// The groups on the bar's own line.
         enum Tray {
             static let tabHeight: CGFloat = 24

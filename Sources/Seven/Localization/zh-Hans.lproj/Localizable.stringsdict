@@ -209,7 +209,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>已存 %lld 条。自定义分组里的内容不计入。</string>
+			<string>已存 %lld 条。普通列表里的内容不计入。</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -293,7 +293,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>里面有 %lld 项内容。只删除分组时，内容仍在「全部」里，并重新按上限和自动清理计算。</string>
+			<string>里面有 %lld 项内容。只删除列表时，内容仍在「全部」里，并重新按上限和自动清理计算。</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.entryCount</key>

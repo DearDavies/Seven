@@ -56,7 +56,7 @@ struct ScreenshotShelfSettings: View {
             // Expiry goes on while the feature is off, and clearing stays available since the shelf itself cannot open then.
             SettingsButtonRow(L10n.text("screenshotShelf.clearRow")) {
                 Button(L10n.text("screenshotShelf.clear")) { confirming = true }
-                    .disabled(!store.entries.contains(where: ScreenshotShelfFilter.all.clears))
+                    .disabled(!store.entries.contains { ScreenshotShelfFilter.all.clears($0, in: []) })
             }
             if deleteFailed { SettingsNote(text: L10n.text("screenshotShelf.deleteFailed"), multiline: true) }
         }
@@ -110,8 +110,10 @@ struct ScreenshotShelfSettings: View {
     }
 
     /// What clearing a view of the shelf removes, by kind, and whether the user's groups keep something.
-    static func clearSummary(_ entries: [ScreenshotShelfStore.Entry], filter: ScreenshotShelfFilter = .all) -> String {
-        let cleared = entries.filter(filter.clears)
+    static func clearSummary(_ entries: [ScreenshotShelfStore.Entry], filter: ScreenshotShelfFilter = .all,
+                             groups: [ScreenshotShelfGroup] = []) -> String {
+        let now = Date()
+        let cleared = entries.filter { filter.clears($0, in: groups, now: now) }
         let kinds: [(String, (ScreenshotShelfStore.Entry) -> Bool)] = [
             ("screenshotShelf.screenshotCount", { $0.kind == .screenshot }), ("screenshotShelf.recordingCount", \.isRecording),
             ("screenshotShelf.clipboardItems", \.isFromClipboard)
@@ -121,7 +123,8 @@ struct ScreenshotShelfSettings: View {
             return count > 0 ? L10n.format(key, Int64(count)) : nil
         }
         let summary = L10n.format("screenshotShelf.clearSummary", counts.formatted(.list(type: .and).locale(L10n.locale)))
-        guard entries.contains(where: { filter.includes($0) && !filter.clears($0) }) else { return summary }
+        guard entries.contains(where: { filter.includes($0, in: groups, now: now) && !filter.clears($0, in: groups, now: now) })
+        else { return summary }
         return summary + "\n" + L10n.text("screenshotShelf.clearKeepsGroups")
     }
 
