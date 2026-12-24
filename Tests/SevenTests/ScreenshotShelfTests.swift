@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import UniformTypeIdentifiers
 import XCTest
 @testable import Seven
@@ -1084,9 +1085,15 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
 
         XCTAssertTrue(app.screenshotShelfEdgeWatcher.isMonitoring)
+        let shortcut = prefs.shortcut
+        defer { shortcut.stop() }
+        XCTAssertTrue(shortcut.update(KeyboardShortcut(keyCode: UInt32(kVK_F19), carbonModifiers: UInt32(controlKey | optionKey | cmdKey),
+                                                       keyLabel: "F19")))
+        XCTAssertTrue(shortcut.isRegistered)
 
         prefs.isEnabled = false
         XCTAssertNil(app.screenshotShelfPanel, "Turning it off closes and releases the shelf panel.")
+        XCTAssertFalse(shortcut.isRegistered, "The shortcut goes back to other apps while the shelf is off.")
         XCTAssertFalse(app.screenshotShelfEdgeWatcher.isMonitoring, "No pointer monitor runs for a feature that is off.")
         app.toggleScreenshotShelf()
         XCTAssertFalse(app.screenshotShelfPanel?.isVisible == true)
@@ -1098,8 +1105,21 @@ final class ScreenshotShelfTests: XCTestCase {
 
         prefs.isEnabled = true
         XCTAssertTrue(app.screenshotShelfEdgeWatcher.isMonitoring)
+        XCTAssertTrue(shortcut.isRegistered)
         app.toggleScreenshotShelf()
         XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
+    }
+
+    func testAShelfShortcutSavedByAnEarlierReleaseComesBack() throws {
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let saved = KeyboardShortcut(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: UInt32(controlKey | optionKey), keyLabel: "S")
+        defaults.set(try JSONEncoder().encode(saved), forKey: "screenshotShelf.hotKey.v1")
+        let prefs = ScreenshotShelfPreferences(store: ScreenshotShelfStore(directory: try directory()), defaults: defaults)
+        XCTAssertTrue(prefs.shortcut.isEnabled)
+        XCTAssertEqual(prefs.shortcut.shortcut, saved)
+        let fresh = ScreenshotShelfPreferences(store: ScreenshotShelfStore(directory: try directory()),
+                                               defaults: try XCTUnwrap(isolatedDefaults()))
+        XCTAssertFalse(fresh.shortcut.isEnabled, "There is no shortcut until one is recorded.")
     }
 
     func testArchiveIsIsolatedByApplicationVariant() async throws {

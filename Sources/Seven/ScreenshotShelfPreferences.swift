@@ -49,6 +49,8 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let allowedSensitiveAppsKey = "screenshotShelf.allowedSensitiveApps.v1"
     private let defaults: UserDefaults
     let store: ScreenshotShelfStore
+    /// Opens and closes the shelf; unset until recorded. Releases from 0.19 to 0.20 saved it under this key, so it comes back.
+    let shortcut: HotKeyManager
     /// Lets the app close the panel and release the shortcut when the feature is turned off.
     var enabledChanged: (Bool) -> Void = { _ in }
 
@@ -184,6 +186,8 @@ final class ScreenshotShelfPreferences: ObservableObject {
     init(store: ScreenshotShelfStore, defaults: UserDefaults = .standard) {
         self.store = store
         self.defaults = defaults
+        shortcut = HotKeyManager(defaults: defaults, storageKey: "screenshotShelf.hotKey.v1", identifierID: 21,
+                                 actionLabel: "暂存架", allowsUnset: true)
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
         style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards

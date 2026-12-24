@@ -784,12 +784,13 @@
 "screenshotShelf.bar" = "Action Bar";
 "screenshotShelf.bar.full" = "Full";
 "screenshotShelf.bar.compact" = "Compact";
-"screenshotShelf.position" = "How to Open";
+"screenshotShelf.position" = "Open with Pointer";
 "screenshotShelf.position.top" = "Top Edge";
 "screenshotShelf.position.left" = "Left Edge";
 "screenshotShelf.position.right" = "Right Edge";
-"screenshotShelf.position.manual" = "Menu Bar Only";
+"screenshotShelf.position.manual" = "Off";
 "screenshotShelf.position.hint" = "Rest the pointer on the chosen edge for a moment to open it.";
+"screenshotShelf.position.manualHint" = "Open it with the shortcut or from the menu bar.";
 "screenshotShelf.clearRow" = "Clear Shelf";
 "screenshotShelf.dockConflict" = "With the Dock on this side, rest the pointer on the screen edge above or below it.";
 "screenshotShelf.stageManagerConflict" = "With Stage Manager on, the left edge also shows its app strip.";

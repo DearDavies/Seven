@@ -784,12 +784,13 @@
 "screenshotShelf.bar" = "操作バー";
 "screenshotShelf.bar.full" = "フル";
 "screenshotShelf.bar.compact" = "シンプル";
-"screenshotShelf.position" = "呼び出し方法";
+"screenshotShelf.position" = "マウスでの呼び出し";
 "screenshotShelf.position.top" = "上端";
 "screenshotShelf.position.left" = "左端";
 "screenshotShelf.position.right" = "右端";
-"screenshotShelf.position.manual" = "メニューバーのみ";
+"screenshotShelf.position.manual" = "使用しない";
 "screenshotShelf.position.hint" = "選んだ画面端にポインタを少し止めると開きます。";
+"screenshotShelf.position.manualHint" = "ショートカットまたはメニューバーから開けます。";
 "screenshotShelf.clearRow" = "一時保管棚を消去";
 "screenshotShelf.dockConflict" = "Dock が同じ側にある場合は、Dock の上または下の画面端でポインタを止めてください。";
 "screenshotShelf.stageManagerConflict" = "ステージマネージャがオンのときは、左端でステージマネージャの App 一覧も表示されます。";

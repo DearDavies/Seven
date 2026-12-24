@@ -94,6 +94,8 @@ import XCTest
         XCTAssertEqual(restored, choices)
         XCTAssertFalse(restored.includes(.shelf, shelfEnabled: false))
         XCTAssertTrue(restored.includes(.shelf, shelfEnabled: true))
+        XCTAssertTrue(StatusMenuPreferences(rawValue: "").includes(.shelf, shelfEnabled: true),
+                      "The shelf's command follows the shelf switch alone, whatever an earlier menu choice saved.")
         for command in StatusCommand.allCases { choices[command] = false }
         XCTAssertEqual(StatusMenuPreferences(rawValue: choices.rawValue), choices)
     }

@@ -4,7 +4,9 @@ import SwiftUI
 struct ScreenshotShelfSettings: View {
     @ObservedObject var preferences: ScreenshotShelfPreferences
     @ObservedObject var store: ScreenshotShelfStore
+    let allShortcuts: [HotKeyManager]
     @State private var confirming = false
+    @State private var recordingShortcut = false
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
     @State private var trim: Trim?
@@ -36,6 +38,9 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
             }
             .disabled(!preferences.isEnabled)
+            SettingsShortcutRow(title: L10n.text("keyboardShortcuts"), manager: preferences.shortcut,
+                                allManagers: allShortcuts, isRecording: $recordingShortcut)
+                .disabled(!preferences.isEnabled)
         }
         .onChange(of: preferences.activePosition, initial: true) { refreshConflict() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
@@ -77,7 +82,7 @@ struct ScreenshotShelfSettings: View {
 
     /// A conflict with the Dock or Stage Manager matters more than how the edge works, so it takes the line.
     private var edgeExplanation: String? {
-        edgeConflict ?? (preferences.activePosition == .manual ? nil : L10n.text("screenshotShelf.position.hint"))
+        edgeConflict ?? L10n.text(preferences.activePosition == .manual ? "screenshotShelf.position.manualHint" : "screenshotShelf.position.hint")
     }
 
     private var positionSelection: Binding<ScreenshotShelfPosition> {

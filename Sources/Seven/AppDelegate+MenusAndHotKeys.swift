@@ -77,7 +77,7 @@ extension AppDelegate {
             return entry
         case .file: return row(#selector(openLocalImage), imageEntryShortcuts.file)
         case .clipboard: return row(#selector(openClipboardImage), imageEntryShortcuts.clipboard)
-        case .shelf: return row(#selector(toggleScreenshotShelf))
+        case .shelf: return row(#selector(toggleScreenshotShelf), screenshotShelfPreferences.shortcut)
         case .ocr: return row(#selector(captureOCR), ocrShortcuts.standard)
         case .silentOCR: return row(#selector(runSilentOCR), ocrShortcuts.silent)
         case .clipboardOCR: return row(#selector(clipboardOCR), ocrShortcuts.clipboard)
@@ -163,7 +163,8 @@ extension AppDelegate {
             (imageEntryShortcuts.scroll, .key("scrollingScreenshot")),
             (imageEntryShortcuts.record, .key("screenRecording.region")),
             (imageEntryShortcuts.file, .key("openLocalImage2")),
-            (imageEntryShortcuts.clipboard, .key("openClipboardImage"))
+            (imageEntryShortcuts.clipboard, .key("openClipboardImage")),
+            (screenshotShelfPreferences.shortcut, .key("screenshotShelf.openShelf"))
         ]
     }
 

@@ -13,8 +13,16 @@ extension AppDelegate {
         screenshotShelfEdgeWatcher.isBusy = { [weak self] in self?.canOpenScreenshotShelf == false }
         screenshotShelfEdgeWatcher.start(preferences: screenshotShelfPreferences)
         screenshotShelfClipboardMonitor.start(preferences: screenshotShelfPreferences)
+        let shortcut = screenshotShelfPreferences.shortcut
+        shortcut.onHotKey = { [weak self] in self?.toggleScreenshotShelf() }
+        if screenshotShelfPreferences.isEnabled { shortcut.start() }
         screenshotShelfPreferences.enabledChanged = { [weak self] enabled in
-            if !enabled { self?.hideScreenshotShelf() }
+            if enabled {
+                shortcut.start()
+            } else {
+                shortcut.stop()
+                self?.hideScreenshotShelf()
+            }
         }
         // After the picker's menu has closed, so the shelf opens over a settled window.
         screenshotShelfPreferences.lookChanged = { DispatchQueue.main.async { [weak self] in self?.previewScreenshotShelf() } }

@@ -60,8 +60,9 @@ struct StatusMenuPreferences: RawRepresentable, Equatable {
         }
     }
 
+    /// The shelf's command has no checkbox: it shows exactly while the shelf is on.
     func includes(_ command: StatusCommand, shelfEnabled: Bool) -> Bool {
-        self[command] && (command != .shelf || shelfEnabled)
+        command == .shelf ? shelfEnabled : self[command]
     }
 
     static func installIfNeeded(in defaults: UserDefaults) {
