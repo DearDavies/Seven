@@ -828,7 +828,7 @@
 "screenshotShelf.textCopyHint" = "Haz clic para copiar, ⌘-clic para seleccionar varios y arrastra a otra app.";
 "screenshotShelf.groups" = "Listas";
 "screenshotShelf.group.unnamed" = "Lista sin nombre";
-"screenshotShelf.group.new" = "Nueva lista…";
+"screenshotShelf.group.new" = "Nueva lista normal…";
 "screenshotShelf.group.restore" = "Restaurar listas predeterminadas";
 "screenshotShelf.group.name" = "Nombre de la lista";
 "screenshotShelf.group.rename" = "Renombrar…";

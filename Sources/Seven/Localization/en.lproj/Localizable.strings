@@ -828,7 +828,7 @@
 "screenshotShelf.textCopyHint" = "Click to copy. ⌘-click to select several. Drag into another app.";
 "screenshotShelf.groups" = "Lists";
 "screenshotShelf.group.unnamed" = "Untitled List";
-"screenshotShelf.group.new" = "New List…";
+"screenshotShelf.group.new" = "New Regular List…";
 "screenshotShelf.group.restore" = "Restore Default Lists";
 "screenshotShelf.group.name" = "List name";
 "screenshotShelf.group.rename" = "Rename…";

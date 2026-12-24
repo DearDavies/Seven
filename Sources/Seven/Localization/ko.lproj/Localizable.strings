@@ -828,7 +828,7 @@
 "screenshotShelf.textCopyHint" = "클릭하여 복사하고 ⌘-클릭으로 여러 개를 선택하며 드래그하여 다른 앱에 넣습니다.";
 "screenshotShelf.groups" = "목록";
 "screenshotShelf.group.unnamed" = "제목 없는 목록";
-"screenshotShelf.group.new" = "새 목록…";
+"screenshotShelf.group.new" = "새 일반 목록…";
 "screenshotShelf.group.restore" = "기본 목록 복원";
 "screenshotShelf.group.name" = "목록 이름";
 "screenshotShelf.group.rename" = "이름 변경…";

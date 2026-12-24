@@ -828,7 +828,7 @@
 "screenshotShelf.textCopyHint" = "クリックでコピー、⌘ クリックで複数選択、ドラッグでほかの App に挿入します。";
 "screenshotShelf.groups" = "リスト";
 "screenshotShelf.group.unnamed" = "名称未設定リスト";
-"screenshotShelf.group.new" = "新規リスト…";
+"screenshotShelf.group.new" = "新規通常リスト…";
 "screenshotShelf.group.restore" = "デフォルトのリストを復元";
 "screenshotShelf.group.name" = "リスト名";
 "screenshotShelf.group.rename" = "名称変更…";

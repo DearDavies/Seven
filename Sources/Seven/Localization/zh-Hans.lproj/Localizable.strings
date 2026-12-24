@@ -828,7 +828,7 @@
 "screenshotShelf.textCopyHint" = "单击复制，⌘ 单击多选，拖动到其他 App 中放入。";
 "screenshotShelf.groups" = "列表";
 "screenshotShelf.group.unnamed" = "未命名列表";
-"screenshotShelf.group.new" = "新建列表…";
+"screenshotShelf.group.new" = "新建普通列表…";
 "screenshotShelf.group.restore" = "恢复默认列表";
 "screenshotShelf.group.name" = "列表名";
 "screenshotShelf.group.rename" = "改名…";
