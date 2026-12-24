@@ -791,6 +791,7 @@
 "screenshotShelf.position.manual" = "사용 안 함";
 "screenshotShelf.position.hint" = "선택한 가장자리에 포인터를 잠시 두면 열립니다.";
 "screenshotShelf.position.manualHint" = "단축키나 메뉴 막대에서 열 수 있습니다.";
+"screenshotShelf.shortcut" = "단축키로 열기";
 "screenshotShelf.clearRow" = "임시 보관함 비우기";
 "screenshotShelf.dockConflict" = "Dock이 같은 쪽에 있으면 Dock 위나 아래의 화면 가장자리에 포인터를 잠시 두세요.";
 "screenshotShelf.stageManagerConflict" = "스테이지 매니저가 켜져 있으면 왼쪽 가장자리에서 스테이지 매니저 앱 목록도 표시됩니다.";

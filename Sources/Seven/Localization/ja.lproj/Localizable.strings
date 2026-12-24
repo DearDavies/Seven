@@ -791,6 +791,7 @@
 "screenshotShelf.position.manual" = "使用しない";
 "screenshotShelf.position.hint" = "選んだ画面端にポインタを少し止めると開きます。";
 "screenshotShelf.position.manualHint" = "ショートカットまたはメニューバーから開けます。";
+"screenshotShelf.shortcut" = "ショートカットで起動";
 "screenshotShelf.clearRow" = "一時保管棚を消去";
 "screenshotShelf.dockConflict" = "Dock が同じ側にある場合は、Dock の上または下の画面端でポインタを止めてください。";
 "screenshotShelf.stageManagerConflict" = "ステージマネージャがオンのときは、左端でステージマネージャの App 一覧も表示されます。";

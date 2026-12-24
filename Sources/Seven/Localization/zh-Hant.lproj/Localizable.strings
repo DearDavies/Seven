@@ -791,6 +791,7 @@
 "screenshotShelf.position.manual" = "不使用";
 "screenshotShelf.position.hint" = "指標移到所選邊緣停留片刻即可打開。";
 "screenshotShelf.position.manualHint" = "可用快速鍵或選單列打開。";
+"screenshotShelf.shortcut" = "快速鍵喚醒";
 "screenshotShelf.clearRow" = "清空暫存架";
 "screenshotShelf.dockConflict" = "Dock 也在這一側時，停在 Dock 上方或下方的螢幕邊緣。";
 "screenshotShelf.stageManagerConflict" = "開啟幕前調度時，指標移到左邊緣也會顯示幕前調度的 App 列表。";

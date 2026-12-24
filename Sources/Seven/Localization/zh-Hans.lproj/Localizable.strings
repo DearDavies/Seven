@@ -791,6 +791,7 @@
 "screenshotShelf.position.manual" = "不使用";
 "screenshotShelf.position.hint" = "指针移到所选边缘停留片刻即可打开。";
 "screenshotShelf.position.manualHint" = "可用快捷键或菜单栏打开。";
+"screenshotShelf.shortcut" = "快捷键唤醒";
 "screenshotShelf.clearRow" = "清空暂存架";
 "screenshotShelf.dockConflict" = "程序坞也在这一侧时，停在程序坞上方或下方的屏幕边缘。";
 "screenshotShelf.stageManagerConflict" = "台前调度开启时，指针移到左边缘也会显示台前调度的 App 列表。";

@@ -791,6 +791,7 @@
 "screenshotShelf.position.manual" = "Off";
 "screenshotShelf.position.hint" = "Rest the pointer on the chosen edge for a moment to open it.";
 "screenshotShelf.position.manualHint" = "Open it with the shortcut or from the menu bar.";
+"screenshotShelf.shortcut" = "Shelf Shortcut";
 "screenshotShelf.clearRow" = "Clear Shelf";
 "screenshotShelf.dockConflict" = "With the Dock on this side, rest the pointer on the screen edge above or below it.";
 "screenshotShelf.stageManagerConflict" = "With Stage Manager on, the left edge also shows its app strip.";

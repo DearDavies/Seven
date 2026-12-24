@@ -38,7 +38,7 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
             }
             .disabled(!preferences.isEnabled)
-            SettingsShortcutRow(title: L10n.text("keyboardShortcuts"), manager: preferences.shortcut,
+            SettingsShortcutRow(title: L10n.text("screenshotShelf.shortcut"), manager: preferences.shortcut,
                                 allManagers: allShortcuts, isRecording: $recordingShortcut)
                 .disabled(!preferences.isEnabled)
         }
