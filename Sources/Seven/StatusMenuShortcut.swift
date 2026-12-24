@@ -4,7 +4,7 @@ import Carbon
 /// Status menu uses the native trailing shortcut column instead of concatenating shortcuts into titles.
 @MainActor enum StatusMenuShortcut {
     static func apply(_ shortcut:KeyboardShortcut?,to item:NSMenuItem) {
-        guard let shortcut else{item.keyEquivalent="";item.keyEquivalentModifierMask=[];return}
+        guard let shortcut, !shortcut.isDoubleTap else{item.keyEquivalent="";item.keyEquivalentModifierMask=[];return}
         let special:[UInt32:UInt16]=[
             UInt32(kVK_Return):13,UInt32(kVK_Space):32,UInt32(kVK_Tab):9,UInt32(kVK_Delete):8,UInt32(kVK_Escape):27,
             UInt32(kVK_ForwardDelete):UInt16(NSDeleteFunctionKey),UInt32(kVK_LeftArrow):UInt16(NSLeftArrowFunctionKey),

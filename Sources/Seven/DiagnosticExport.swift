@@ -27,8 +27,8 @@ enum DiagnosticLogExport {
             "errorType": #/_?[A-Z][A-Za-z0-9_]{0,59}Error/#, "reason": reason,
             "language": language, "primary": language, "secondary": language,
             "screen_sizes_px": #/\d{1,5}x\d{1,5}(?:,\d{1,5}x\d{1,5}){0,15}/#,
-            // A key label is a named key, a function key or the one or two characters the key types.
-            "shortcut": #/[⌃⌥⇧⌘]{1,4}(?:Space|Esc|Home|End|Page|F\d{1,2}|[^\s=]{1,2})/#,
+            // A key label is a modified shortcut, a double-tap modifier, or a bare F1-F12 function key.
+            "shortcut": #/(?:[⌃⌥⇧⌘]{1,4}(?:Space|Esc|Home|End|Page|F\d{1,2}|[^\s=]{1,2})|F(?:[1-9]|1[0-2]))/#,
             "version": version,
             "build": #/development|[0-9A-Za-z]{1,12}(?:\.\d{1,6}){0,3}/#
         ]

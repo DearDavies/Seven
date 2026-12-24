@@ -42,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal private(set) var settingsWindowControllerStorage: SettingsWindowController?
     internal private(set) var historyWindowControllerStorage: HistoryWindowController?
     internal var localKeyMonitor: Any?
+    internal var doubleTapPermissionObserver: NSObjectProtocol?
+    internal var doubleTapPermissionGrantObserver: NSObjectProtocol?
+    internal var lastAccessibilityTrustedForHotKeys: Bool?
+    internal var lastActiveApplicationBundleID: String?
     internal var selectionTask: Task<Void, Never>?
     internal var selectionGate = OperationGate()
     internal var screenshotTask: Task<Void, Never>?
@@ -252,6 +256,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         inputReplacement.terminate()
         if let localKeyMonitor { NSEvent.removeMonitor(localKeyMonitor) }
         localKeyMonitor = nil
+        if let doubleTapPermissionObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(doubleTapPermissionObserver)
+            self.doubleTapPermissionObserver = nil
+        }
+        if let doubleTapPermissionGrantObserver {
+            NotificationCenter.default.removeObserver(doubleTapPermissionGrantObserver)
+            self.doubleTapPermissionGrantObserver = nil
+        }
     }
 
     private func showOnboarding() {

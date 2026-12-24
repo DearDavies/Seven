@@ -36,8 +36,32 @@ struct KeyboardShortcut: Codable, Equatable, Sendable {
         keyCode: UInt32(kVK_ANSI_O), carbonModifiers: UInt32(controlKey | optionKey), keyLabel: "O"
     )
 
-    /// Splits into individual keys in display order for rendering keycaps, e.g. ["⌥", "D"].
+    static func doubleTap(_ modifier: DoubleTapModifier) -> KeyboardShortcut {
+        KeyboardShortcut(
+            keyCode: modifier.canonicalKeyCode,
+            carbonModifiers: 0,
+            keyLabel: modifier.symbol
+        )
+    }
+
+    var doubleTapModifier: DoubleTapModifier? {
+        guard carbonModifiers == 0 else { return nil }
+        return DoubleTapModifier(canonicalKeyCode: keyCode)
+    }
+
+    var isDoubleTap: Bool {
+        doubleTapModifier != nil
+    }
+
+    var isFunctionKey: Bool {
+        Self.functionKeyCodes.contains(keyCode)
+    }
+
+    /// Splits into individual keys in display order for rendering keycaps, e.g. ["⌥", "D"] or ["⌘", "⌘"].
     var keyLabels: [String] {
+        if let modifier = doubleTapModifier {
+            return [modifier.symbol, modifier.symbol]
+        }
         var keys: [String] = []
         if carbonModifiers & UInt32(controlKey) != 0 { keys.append("⌃") }
         if carbonModifiers & UInt32(optionKey) != 0 { keys.append("⌥") }
@@ -47,6 +71,9 @@ struct KeyboardShortcut: Codable, Equatable, Sendable {
     }
 
     var displayName: String {
+        if let modifier = doubleTapModifier {
+            return modifier.symbol + modifier.symbol
+        }
         var value = ""
         if carbonModifiers & UInt32(controlKey) != 0 { value += "⌃" }
         if carbonModifiers & UInt32(optionKey) != 0 { value += "⌥" }
@@ -55,10 +82,20 @@ struct KeyboardShortcut: Codable, Equatable, Sendable {
         return value + keyLabel
     }
 
-    /// Global shortcuts must include ⌘, ⌥, or ⌃: combinations with only ⇧ would misfire while typing uppercase letters.
+    /// Combinations with only ⇧ on regular keys would misfire while typing uppercase letters.
     var hasPrimaryModifier: Bool {
         carbonModifiers & UInt32(cmdKey | optionKey | controlKey) != 0
     }
+
+    /// Valid shortcuts include combos with ⌘/⌥/⌃, F1-F12 (with or without modifiers), or double-tap modifiers.
+    var isRecordable: Bool {
+        hasPrimaryModifier || isFunctionKey || isDoubleTap
+    }
+
+    static let functionKeyCodes: Set<UInt32> = Set([
+        kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6,
+        kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12
+    ].map(UInt32.init))
 
     /// ⌘ + letter combos are standard editing and window commands across apps (⌘C, ⌘V, ⌘Z, ...), and ⌘⇧3/4/5 are system screenshot shortcuts;
     /// registering them as global hotkeys would break those commands in every app.
@@ -93,10 +130,12 @@ struct KeyboardShortcut: Codable, Equatable, Sendable {
         if flags.contains(.option) { modifiers |= UInt32(optionKey) }
         if flags.contains(.shift) { modifiers |= UInt32(shiftKey) }
         if flags.contains(.command) { modifiers |= UInt32(cmdKey) }
-        guard modifiers & UInt32(cmdKey | optionKey | controlKey) != 0 else { return nil }
+        let keyCode = UInt32(event.keyCode)
+        guard (modifiers & UInt32(cmdKey | optionKey | controlKey) != 0)
+                || Self.functionKeyCodes.contains(keyCode) else { return nil }
         let ignored = event.charactersIgnoringModifiers?.uppercased() ?? ""
-        guard let label = Self.label(for: UInt32(event.keyCode), characters: ignored) else { return nil }
-        self.init(keyCode: UInt32(event.keyCode), carbonModifiers: modifiers, keyLabel: label)
+        guard let label = Self.label(for: keyCode, characters: ignored) else { return nil }
+        self.init(keyCode: keyCode, carbonModifiers: modifiers, keyLabel: label)
     }
 
     private static func label(for keyCode: UInt32, characters: String) -> String? {
@@ -142,6 +181,12 @@ private let sevenHotKeyHandler: EventHandlerUPP = { _, event, userData in
 @MainActor
 final class HotKeyManager: ObservableObject {
     static let regionCaptureStorageKey = "regionCaptureHotKey.v1"
+    static let accessibilityPermissionDidChangeNotification = Notification.Name("SevenHotKeyAccessibilityPermissionDidChange")
+
+    private enum Registration {
+        case carbon(EventHotKeyRef)
+        case doubleTap(UUID)
+    }
 
     static func openHistory(defaults: UserDefaults? = .standard, scope: Scope = .global) -> HotKeyManager {
         HotKeyManager(defaults: defaults, storageKey: "history.openHotKey.v1", identifierID: 23,
@@ -163,6 +208,8 @@ final class HotKeyManager: ObservableObject {
     @Published private(set) var isEnabled = true
     var reservesShortcut: Bool { isEnabled && (!usesImplicitDefault || problemMessage == nil) }
     let allowsUnset: Bool
+    var allowsDoubleTap: Bool { scope == .global }
+    var hasAccessibilityPermission: Bool { isAccessibilityTrusted() }
     var onHotKey: (() -> Void)?
     /// Keeps the localized message for the conflicting action; settings rows resolve display names when rendering errors.
     var conflictingAction: ((KeyboardShortcut) -> LocalizedMessage?)?
@@ -175,7 +222,10 @@ final class HotKeyManager: ObservableObject {
     private var usesImplicitDefault = false
     fileprivate let identifierID: UInt32
     private let actionLabel: String
-    private var hotKeyRef: EventHotKeyRef?
+    private let doubleTapMonitor: ModifierDoubleTapMonitor
+    private let isAccessibilityTrusted: () -> Bool
+    private var registration: Registration?
+    private var isStarted = false
     private var isSuspended = false
     private var eventHandlerRef: EventHandlerRef?
 
@@ -186,7 +236,9 @@ final class HotKeyManager: ObservableObject {
         identifierID: UInt32 = 1,
         actionLabel: String = "划词翻译",
         allowsUnset: Bool = false,
-        scope:Scope = .global
+        scope:Scope = .global,
+        doubleTapMonitor: ModifierDoubleTapMonitor? = nil,
+        isAccessibilityTrusted: @escaping () -> Bool = { SelectionReader.isAccessibilityTrusted }
     ) {
         self.scope=scope
         self.defaults = defaults
@@ -196,9 +248,13 @@ final class HotKeyManager: ObservableObject {
         self.identifierID = identifierID
         self.actionLabel = actionLabel
         self.allowsUnset = allowsUnset
+        self.doubleTapMonitor = doubleTapMonitor ?? .shared
+        self.isAccessibilityTrusted = isAccessibilityTrusted
         if let data = defaults?.data(forKey: storageKey),
            let saved = try? JSONDecoder().decode(KeyboardShortcut.self, from: data),
-           !saved.conflictsWithSystemShortcut, saved.hasPrimaryModifier {
+           !saved.conflictsWithSystemShortcut,
+           saved.isRecordable,
+           (scope == .global || !saved.isDoubleTap) {
             shortcut = saved
         } else {
             shortcut = defaultShortcut ?? .selectionDefault
@@ -215,23 +271,24 @@ final class HotKeyManager: ObservableObject {
 
     func start() {
         guard scope == .global else{return}
-        guard eventHandlerRef == nil else { return }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let handlerStatus = InstallEventHandler(
-            GetEventDispatcherTarget(), sevenHotKeyHandler, 1, &spec,
-            Unmanaged.passUnretained(self).toOpaque(), &eventHandlerRef
-        )
-        guard handlerStatus == noErr else {
-            status = .verbatim("无法安装全局快捷键监听（\(handlerStatus)）")
-            return
+        isStarted = true
+        if eventHandlerRef == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            let handlerStatus = InstallEventHandler(
+                GetEventDispatcherTarget(), sevenHotKeyHandler, 1, &spec,
+                Unmanaged.passUnretained(self).toOpaque(), &eventHandlerRef
+            )
+            guard handlerStatus == noErr else {
+                status = .verbatim("无法安装全局快捷键监听（\(handlerStatus)）")
+                return
+            }
         }
-        if isEnabled, !registerCurrentShortcut() { problemMessage = status }
+        if isEnabled, !isSuspended, !registerCurrentShortcut() { problemMessage = status }
     }
 
     func stop() {
-        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
-        hotKeyRef = nil
-        isRegistered = false
+        isStarted = false
+        unregister()
         if let eventHandlerRef { RemoveEventHandler(eventHandlerRef) }
         eventHandlerRef = nil
     }
@@ -239,7 +296,7 @@ final class HotKeyManager: ObservableObject {
     /// Returns whether saving succeeded; see statusMessage for failure details.
     @discardableResult
     func update(_ candidate: KeyboardShortcut) -> Bool {
-        guard candidate.hasPrimaryModifier else {
+        guard candidate.isRecordable, (scope == .global || !candidate.isDoubleTap) else {
             status = .key("includeOrAndTryADifferentShortcut")
             return false
         }
@@ -251,10 +308,12 @@ final class HotKeyManager: ObservableObject {
             status = .key("thisShortcutIsAlreadyUsedForChoose", .message(other))
             return false
         }
+        if candidate.isDoubleTap, scope == .global, !isAccessibilityTrusted() {
+            status = .key("shortcut.doubleTapAccessibilityRequired")
+            return false
+        }
         let wasEnabled = isEnabled
-        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
-        hotKeyRef = nil
-        isRegistered = false
+        unregister()
         if register(candidate) {
             shortcut = candidate; isEnabled = true
             usesImplicitDefault = false
@@ -270,8 +329,8 @@ final class HotKeyManager: ObservableObject {
 
     func clear() {
         guard allowsUnset else { return }
-        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
-        hotKeyRef = nil; isRegistered = false; isEnabled = false
+        unregister()
+        isEnabled = false
         usesImplicitDefault = false
         if defaultShortcutForDisplay != nil {
             defaults?.set(false, forKey: storageKey)
@@ -290,27 +349,52 @@ final class HotKeyManager: ObservableObject {
     func suspend() {
         // Mark suspended even if registration currently failed (e.g. claimed by another app) so newly registered combos during recording cannot fire.
         isSuspended = true
-        guard let hotKeyRef else { return }
-        UnregisterEventHotKey(hotKeyRef)
-        self.hotKeyRef = nil
-        isRegistered = false
+        unregister()
     }
 
     func resume() {
         guard isSuspended else { return }
         isSuspended = false
-        if isEnabled, hotKeyRef == nil, !registerCurrentShortcut() { problemMessage = status }
+        if isStarted, isEnabled, registration == nil, !registerCurrentShortcut() { problemMessage = status }
+        doubleTapMonitor.resetState()
+    }
+
+    /// Re-evaluates Accessibility-backed double-tap registration after permission changes without losing the saved binding.
+    func refreshAccessibilityRegistration() {
+        guard scope == .global, isStarted, isEnabled, !isSuspended, shortcut.isDoubleTap else { return }
+        if isAccessibilityTrusted() {
+            if !registerCurrentShortcut() { problemMessage = status }
+        } else {
+            unregister()
+            problemMessage = .key("shortcut.doubleTapAccessibilityRequired")
+        }
     }
 
     /// Suppresses all action triggers during shortcut recording, including combos newly registered mid-recording.
     func fire() {
         guard isEnabled, !isSuspended else { return }
+        if !shortcut.isDoubleTap {
+            doubleTapMonitor.resetState()
+        }
         onHotKey?()
     }
 
     func matches(_ event:NSEvent)->Bool {
-        guard isEnabled,!isSuspended,let value=KeyboardShortcut(event:event) else{return false}
+        guard isEnabled,!isSuspended,!shortcut.isDoubleTap,let value=KeyboardShortcut(event:event) else{return false}
         return value.keyCode == shortcut.keyCode && value.carbonModifiers == shortcut.carbonModifiers
+    }
+
+    private func unregister() {
+        switch registration {
+        case .carbon(let hotKeyRef):
+            UnregisterEventHotKey(hotKeyRef)
+        case .doubleTap(let token):
+            doubleTapMonitor.unregister(token)
+        case nil:
+            break
+        }
+        registration = nil
+        isRegistered = false
     }
 
     private func registerCurrentShortcut() -> Bool {
@@ -325,6 +409,19 @@ final class HotKeyManager: ObservableObject {
     @discardableResult
     private func register(_ value: KeyboardShortcut) -> Bool {
         guard scope == .global else {problemMessage=nil;return true}
+        unregister()
+        if let modifier = value.doubleTapModifier {
+            guard isAccessibilityTrusted(),
+                  let token = doubleTapMonitor.register(modifier, handler: { [weak self] in self?.fire() }) else {
+                status = .key("shortcut.doubleTapAccessibilityRequired")
+                return false
+            }
+            registration = .doubleTap(token)
+            isRegistered = true
+            problemMessage = nil
+            status = .verbatim("\(actionLabel)：\(value.displayName)")
+            return true
+        }
         var reference: EventHotKeyRef?
         let identifier = EventHotKeyID(signature: OSType(0x5356484B), id: identifierID) // SVHK
         let result = RegisterEventHotKey(
@@ -337,7 +434,7 @@ final class HotKeyManager: ObservableObject {
                 : .key("couldNotRegisterTheShortcut", .text(String(result)))
             return false
         }
-        hotKeyRef = reference
+        registration = .carbon(reference)
         isRegistered = true
         problemMessage = nil
         status = .verbatim("\(actionLabel)：\(value.displayName)")

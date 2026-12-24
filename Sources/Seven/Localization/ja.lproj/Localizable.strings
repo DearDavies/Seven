@@ -32,7 +32,7 @@
 "annotationTools" = "注釈ツール";
 "anotherActionUsesTheDefaultKeyChange" = "既定のキーが別の操作に使われています。そのショートカットを先に変更してください。";
 "anotherAppAlreadyUsesThisShortcutChoose" = "別のアプリがこのショートカットを使用しています。別の組み合わせを選んでください。";
-"anotherAppInterceptedThatShortcutTryA" = "別のアプリがショートカットを受け取りました。別の組み合わせを試してください。";
+"anotherAppInterceptedThatShortcutTryA" = "システムまたは別のアプリがショートカットを受け取りました。別の組み合わせを試してください。";
 "apiFormat" = "API 形式";
 "app.quit" = "終了";
 "appearance" = "外観";
@@ -290,7 +290,7 @@
 "holding" = "%1$@ を押しています";
 "ifOnDeviceSpeechIsUnavailableSeven" = "本体で読み上げられない場合、Seven は別のオンラインサービスを試します。";
 "ifTheSelectedServiceCannotReadThe" = "選んだサービスで読み上げられない場合、Seven は別の利用可能なサービスを試します。オンラインサービスには読み上げるテキストが送信されます。";
-"includeOrAndTryADifferentShortcut" = "⌘、⌥、⌃ のいずれかを含む別の組み合わせを選んでください。";
+"includeOrAndTryADifferentShortcut" = "⌘、⌥、⌃ を含む組み合わせ、または F1–F12 を選んでください。";
 "indonesian" = "インドネシア語";
 "inputLocationOrTextChanged" = "入力位置またはテキストが変わりました";
 "intensity" = "強さ";
@@ -426,7 +426,7 @@
 "portuguese" = "ポルトガル語";
 "preferredSpeechService" = "優先する読み上げサービス";
 "press09OrAZOr" = "0–9 または A–Z を押してください。Esc でキャンセルします。";
-"pressAShortcutContainingOr" = "⌘、⌥、⌃ のいずれかを含む組み合わせを押してください。";
+"pressAShortcutContainingOr" = "⌘、⌥、⌃ を含む組み合わせ、または F1–F12（ノートでは fn と併用）を押してください。";
 "pronunciation" = "発音";
 "pronunciationAndAudio" = "発音と読み上げ";
 "qwen" = "Qwen";
@@ -1008,3 +1008,8 @@
 "menu.confirm" = "確認待ち…";
 "menu.function" = "機能";
 "menu.showCommand" = "メニューバーに「%@」を表示";
+"shortcut.example.prefix" = "例";
+"shortcut.example.combination" = "組み合わせキー";
+"shortcut.example.functionKey" = "F1–F12（ノートでは fn と併用）";
+"shortcut.example.doubleTap" = "修飾キーを 2 回押し";
+"shortcut.doubleTapAccessibilityRequired" = "修飾キーの 2 回押しを使うにはアクセシビリティの許可が必要です。";

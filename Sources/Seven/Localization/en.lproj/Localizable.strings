@@ -32,7 +32,7 @@
 "annotationTools" = "Annotation Tools";
 "anotherActionUsesTheDefaultKeyChange" = "Another action uses the default key. Change that shortcut first.";
 "anotherAppAlreadyUsesThisShortcutChoose" = "Another app already uses this shortcut. Choose a different one.";
-"anotherAppInterceptedThatShortcutTryA" = "Another app intercepted that shortcut. Try a different one.";
+"anotherAppInterceptedThatShortcutTryA" = "macOS or another app intercepted that shortcut. Try a different one.";
 "apiFormat" = "API Format";
 "app.quit" = "Quit";
 "appearance" = "Appearance";
@@ -290,7 +290,7 @@
 "holding" = "Holding %1$@";
 "ifOnDeviceSpeechIsUnavailableSeven" = "If on-device speech is unavailable, Seven tries other online services";
 "ifTheSelectedServiceCannotReadThe" = "If the selected service cannot read the text, Seven tries another available service. Online services receive the text to read.";
-"includeOrAndTryADifferentShortcut" = "Include ⌘, ⌥, or ⌃ and try a different shortcut";
+"includeOrAndTryADifferentShortcut" = "Use a shortcut with ⌘, ⌥, or ⌃, or press F1–F12";
 "indonesian" = "Indonesian";
 "inputLocationOrTextChanged" = "Input Location or Text Changed";
 "intensity" = "Intensity";
@@ -426,7 +426,7 @@
 "portuguese" = "Portuguese";
 "preferredSpeechService" = "Preferred Speech Service";
 "press09OrAZOr" = "Press 0–9 or A–Z, or Esc to cancel";
-"pressAShortcutContainingOr" = "Press a shortcut containing ⌘, ⌥, or ⌃";
+"pressAShortcutContainingOr" = "Press a shortcut with ⌘, ⌥, or ⌃, or F1–F12 (use fn on laptops)";
 "pronunciation" = "Pronunciation";
 "pronunciationAndAudio" = "Pronunciation and Audio";
 "qwen" = "Qwen";
@@ -1008,3 +1008,8 @@
 "menu.confirm" = "Waiting for Confirmation…";
 "menu.function" = "Action";
 "menu.showCommand" = "Show %@ in the menu bar";
+"shortcut.example.prefix" = "e.g.";
+"shortcut.example.combination" = "Combination";
+"shortcut.example.functionKey" = "F1–F12 (use fn on laptops)";
+"shortcut.example.doubleTap" = "Double Tap";
+"shortcut.doubleTapAccessibilityRequired" = "Accessibility permission is required to use double-tap modifier shortcuts.";
