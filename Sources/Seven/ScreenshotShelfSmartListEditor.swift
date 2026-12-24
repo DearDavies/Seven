@@ -239,6 +239,7 @@ private struct ScreenshotShelfSmartListForm: View {
     typealias App = ScreenshotShelfSmartListEditor.App
 
     @ObservedObject var draft: ScreenshotShelfSmartListDraft
+    @Environment(\.theme) private var theme
     let isNew: Bool
     let cancel: () -> Void
     let finish: () -> Void
@@ -247,118 +248,90 @@ private struct ScreenshotShelfSmartListForm: View {
     private static let otherApp = "\u{0}other"
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: Design.Space.l) {
-                nameRow
-                conditions
-            }
-            .padding(Design.Layout.pageInset)
-            ThemedDivider()
-            HStack(spacing: Design.Space.m) {
+        // Laid out like the settings' sheet for adding languages: its insets, spacing and buttons.
+        VStack(alignment: .leading, spacing: Design.Settings.languageAdditionHeaderSpacing) {
+            nameRow
+            SettingsPanel { conditions }
+            HStack {
                 Spacer()
-                Button(action: cancel) { Text(L10n.text("cancel")).frame(minWidth: Token.buttonWidth) }
-                    .keyboardShortcut(.cancelAction)
-                Button(action: finish) {
-                    Text(L10n.text(isNew ? "screenshotShelf.smart.create" : "save")).frame(minWidth: Token.buttonWidth)
+                Button(action: cancel) {
+                    Text(L10n.text("cancel")).frame(minWidth: Design.Settings.languageAdditionButtonLabelWidth)
                 }
+                .buttonStyle(.bordered)
+                .keyboardShortcut(.cancelAction)
+                Button(action: finish) {
+                    let label = Text(L10n.text(isNew ? "screenshotShelf.smart.create" : "save"))
+                        .frame(minWidth: Design.Settings.languageAdditionButtonLabelWidth)
+                    if theme.usesNativeAccent || draft.result == nil { label } else { label.foregroundStyle(theme.swiftUI.onAccent) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
                 .keyboardShortcut(.defaultAction)
                 .disabled(draft.result == nil)
             }
-            .controlSize(.large)
-            .padding(.horizontal, Design.Layout.pageInset)
-            .padding(.vertical, Design.Space.l)
-            .background(ThemeStyle.blockFill)
+            .padding(.top, Design.Settings.languageAdditionActionsSpacing - Design.Settings.languageAdditionHeaderSpacing)
         }
+        .font(Design.Settings.rowFont)
+        .padding(.horizontal, Design.Settings.languageAdditionInset)
+        .padding(.top, Design.Settings.languageAdditionInset)
+        .padding(.bottom, Design.Settings.languageAdditionActionsSpacing)
         .frame(width: Token.size.width, height: Token.size.height)
-        .themeDetailSurface()
     }
 
     private var nameRow: some View {
         VStack(alignment: .leading, spacing: Design.Space.xs) {
-            HStack(spacing: Design.Space.m) {
-                Text(L10n.text("screenshotShelf.smart.namePlaceholder")).foregroundStyle(ThemeStyle.nativeSecondary)
+            HStack(spacing: Design.Space.s) {
+                Text(L10n.text("screenshotShelf.smart.namePlaceholder"))
                 // The label beside it says what goes in, so the field shows no placeholder of its own.
                 TextField(L10n.text("screenshotShelf.smart.namePlaceholder"), text: $draft.name, prompt: Text(verbatim: ""))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
-                    .controlSize(.large)
             }
+            .frame(height: Design.Settings.controlHeight)
             if draft.isNameTaken { SettingsStatus(text: L10n.text("screenshotShelf.smart.nameTaken"), isError: true) }
         }
-        .font(Design.Settings.rowFont)
+        .padding(.bottom, Design.Settings.languageAdditionHeaderSpacing)
     }
 
+    /// How the conditions combine, then one row per condition, scrolling once they outgrow the card.
     private var conditions: some View {
-        let shape = RoundedRectangle(cornerRadius: Design.Radius.block, style: .continuous)
-        return VStack(spacing: 0) {
-            matchRow
-                .padding(.horizontal, Design.Space.l)
-                .padding(.vertical, Design.Space.m)
-                .background(ThemeStyle.blockFill)
-            ThemedDivider()
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(draft.rows.enumerated()), id: \.element.id) { index, row in
-                        if index > 0 { ThemedDivider() }
-                        conditionRow(row)
-                            .padding(.horizontal, Design.Space.l)
-                            .padding(.vertical, Design.Space.m)
-                    }
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                matchRow.frame(minHeight: Design.Settings.secondaryRowHeight)
+                ForEach(draft.rows) { conditionRow($0).frame(minHeight: Design.Settings.secondaryRowHeight) }
             }
-            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, Design.Layout.cardInset)
+            .padding(.vertical, Design.Space.xs)
         }
-        .background(ThemeStyle.permissionCardFill, in: shape)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(ThemeStyle.permissionCardStroke) }
-        .font(Design.Settings.rowFont)
     }
 
     /// "Include items matching [all] of the following conditions", the picker standing in the sentence.
     private var matchRow: some View {
-        HStack(spacing: Design.Space.s) {
-            Image(systemName: "line.3.horizontal.decrease.circle.fill")
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.tint)
-                .imageScale(.large)
-            Text(L10n.text("screenshotShelf.smart.match.prefix")).foregroundStyle(ThemeStyle.nativeSecondary)
+        HStack(spacing: Design.Space.xs) {
+            Text(L10n.text("screenshotShelf.smart.match.prefix"))
             Picker(L10n.text("screenshotShelf.smart.match.prefix"), selection: $draft.match) {
                 ForEach(Rule.Match.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.match.\($0.rawValue)")).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
-            Text(L10n.text("screenshotShelf.smart.match.suffix")).foregroundStyle(ThemeStyle.nativeSecondary)
+            Text(L10n.text("screenshotShelf.smart.match.suffix"))
             Spacer(minLength: 0)
         }
-        .controlSize(.large)
     }
 
     private func conditionRow(_ row: ScreenshotShelfSmartListDraft.Row) -> some View {
-        HStack(spacing: Design.Space.m) {
+        HStack(spacing: Design.Space.s) {
             Picker(L10n.text("screenshotShelf.smart.field"), selection: draft.field(of: row.id)) {
                 ForEach(ScreenshotShelfSmartListDraft.Field.allCases, id: \.self) { Text(L10n.text($0.key)).tag($0) }
             }
             .labelsHidden()
             .frame(width: Token.fieldWidth)
             value(draft.condition(of: row.id))
-            Spacer(minLength: Design.Space.l)
-            HStack(spacing: Design.Space.s) {
-                Button { draft.remove(row.id) } label: {
-                    Image(systemName: "minus.circle.fill").symbolRenderingMode(.hierarchical).foregroundStyle(ThemeStyle.nativeSecondary)
-                }
+            Spacer(minLength: Design.Space.s)
+            SettingsCompactAction(symbol: "minus", title: L10n.text("screenshotShelf.smart.removeCondition")) { draft.remove(row.id) }.fixedSize()
                 .disabled(draft.rows.count < 2)
-                .help(L10n.text("screenshotShelf.smart.removeCondition"))
-                .accessibilityLabel(L10n.text("screenshotShelf.smart.removeCondition"))
-                Button { draft.add(after: row.id) } label: {
-                    Image(systemName: "plus.circle.fill").symbolRenderingMode(.hierarchical).foregroundStyle(.tint)
-                }
-                .help(L10n.text("screenshotShelf.smart.addCondition"))
-                .accessibilityLabel(L10n.text("screenshotShelf.smart.addCondition"))
-            }
-            .buttonStyle(.borderless)
-            .imageScale(.large)
+            SettingsCompactAction(symbol: "plus", title: L10n.text("screenshotShelf.smart.addCondition")) { draft.add(after: row.id) }.fixedSize()
         }
-        .controlSize(.large)
     }
 
     @ViewBuilder private func value(_ condition: Binding<Rule.Condition>) -> some View {

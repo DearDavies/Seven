@@ -536,7 +536,7 @@ final class SettingsCompactActionButton: NSButton {
     }
 }
 
-private struct SettingsCompactAction: NSViewRepresentable {
+struct SettingsCompactAction: NSViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
     let symbol: String
     let title: String
