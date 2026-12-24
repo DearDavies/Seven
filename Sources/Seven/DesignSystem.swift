@@ -9,17 +9,21 @@ import SwiftUI
 /// 3. Motion only answers "did it register?" and "did the state change?".
 enum Design {
     enum Onboarding {
-        static let contentSize = NSSize(width: 480, height: 440)
+        static let contentSize = NSSize(width: 480, height: 476)
         static let welcomeFont = Font.system(size: 22, weight: .semibold)
-        static let appIconSize: CGFloat = 96
-        static let featureIconSize: CGFloat = 32
-        static let featureRowHeight: CGFloat = 60
-        static let permissionRowHeight: CGFloat = 66
+        static let cardTitleFont = Font.system(size: 14, weight: .semibold)
+        // The two illustrations share a slot so the heading stays still between pages.
+        static let illustrationHeight: CGFloat = 66
+        static let appIconSize: CGFloat = 76
+        static let iconSize: CGFloat = 26
+        static let cardHeight: CGFloat = 78
+        static let cardSpacing: CGFloat = 10
+        static let cardInset: CGFloat = 14
+        static let pointerScale: CGFloat = 0.73
         static let pageDot: CGFloat = 7
         // The illustrated macOS pointer keeps its black center and white rim in both appearances.
         static let pointerFill = Color.black
         static let pointerOutline = Color.white
-        static let rowIconWidth: CGFloat = 22
         static let primaryLabelWidth: CGFloat = 84
     }
 

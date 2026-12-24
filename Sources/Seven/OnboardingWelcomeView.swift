@@ -7,15 +7,18 @@ struct OnboardingWelcomeView: View {
     let page: OnboardingFlow.Page
 
     var body: some View {
-        VStack(spacing: Design.Space.xs) {
-            if page == .permissions {
-                Image(nsImage: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage)
-                    .resizable()
-                    .frame(width: Design.Onboarding.appIconSize, height: Design.Onboarding.appIconSize)
-                    .accessibilityHidden(true)
-            } else {
-                menuIllustration
+        VStack(spacing: Design.Space.xs + Design.Space.xxs) {
+            ZStack {
+                if page == .permissions {
+                    Image(nsImage: NSImage(named: "AppIcon") ?? NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: Design.Onboarding.appIconSize, height: Design.Onboarding.appIconSize)
+                } else {
+                    menuIllustration
+                }
             }
+            .frame(height: Design.Onboarding.illustrationHeight)
+            .accessibilityHidden(true)
             Text(L10n.text(page == .permissions ? "onboarding.welcome" : "onboarding.quickStart"))
                 .font(Design.Onboarding.welcomeFont)
                 .accessibilityAddTraits(.isHeader)
@@ -36,23 +39,23 @@ struct OnboardingWelcomeView: View {
 
     private var menuIllustration: some View {
         let outline = RoundedRectangle(cornerRadius: Design.Space.l)
-        return HStack(spacing: Design.Space.l) {
+        return HStack(spacing: Design.Space.m) {
             Image(systemName: "battery.75percent")
-            icon.resizable().scaledToFit()
-                .frame(width: Design.Space.xl, height: Design.Space.xl)
+            icon
                 .foregroundStyle(theme.swiftUI.onAccent)
-                .padding(.horizontal, Design.Space.m)
-                .padding(.vertical, Design.Space.s)
+                .padding(.horizontal, Design.Space.s)
+                .padding(.vertical, Design.Space.xs)
                 .background(theme.swiftUI.accentFill, in: RoundedRectangle(cornerRadius: Design.Radius.block))
                 .overlay(alignment: .bottomTrailing) {
-                    pointer.offset(x: Design.Layout.cardInset, y: Design.Space.m)
+                    pointer.scaleEffect(Design.Onboarding.pointerScale)
+                        .offset(x: Design.Space.m, y: Design.Space.m)
                 }
             Image(systemName: "wifi")
             Image(systemName: "magnifyingglass")
             Image(systemName: "switch.2")
         }
-        .font(Design.Text.sectionTitle.font)
-        .padding(.horizontal, Design.Layout.pageInset)
+        .font(Design.Onboarding.cardTitleFont)
+        .padding(.horizontal, Design.Onboarding.cardInset)
         .padding(.vertical, Design.Space.xs)
         .background {
             outline.fill(.regularMaterial)
@@ -60,8 +63,6 @@ struct OnboardingWelcomeView: View {
                         radius: Design.Space.xs, y: Design.Space.xxs)
         }
         .overlay { outline.strokeBorder(ThemeStyle.permissionCardStroke) }
-        .padding(.bottom, Design.Space.s)
-        .accessibilityHidden(true)
     }
 
     private var pointer: some View {

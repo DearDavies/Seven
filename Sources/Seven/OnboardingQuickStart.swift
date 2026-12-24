@@ -11,25 +11,42 @@ struct OnboardingQuickStart: View {
     let shortcuts: OnboardingShortcuts
 
     var body: some View {
-        VStack(spacing: 0) {
-            Feature(section: .translation, title: "translationGroup", detail: "onboarding.translation",
-                    command: .selection, manager: shortcuts.translation)
-            divider
-            Feature(section: .screenshot, title: "screenshot", detail: "onboarding.screenshot",
-                    command: .capture, manager: shortcuts.screenshot)
-            divider
-            Feature(section: .screenRecording, title: "screenRecording.title", detail: "onboarding.recording",
-                    command: .record, manager: shortcuts.recording)
-            divider
-            Feature(section: .ocr, title: "recognizeText", detail: "onboarding.ocr",
-                    command: .ocr, manager: shortcuts.ocr)
+        VStack(spacing: Design.Onboarding.cardSpacing) {
+            HStack(spacing: Design.Onboarding.cardSpacing) {
+                Feature(section: .translation, title: "translationGroup", detail: "onboarding.translation",
+                        command: .selection, manager: shortcuts.translation)
+                Feature(section: .screenshot, title: "screenshot", detail: "onboarding.screenshot",
+                        command: .capture, manager: shortcuts.screenshot)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Design.Onboarding.cardSpacing) {
+                Feature(section: .screenRecording, title: "screenRecording.title", detail: "onboarding.recording",
+                        command: .record, manager: shortcuts.recording)
+                Feature(section: .ocr, title: "recognizeText", detail: "onboarding.ocr",
+                        command: .ocr, manager: shortcuts.ocr)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: Design.Space.s) {
+                Self.heading(.shelf, title: "screenshotShelf.title")
+                Self.detail("onboarding.shelf")
+            }
+            .onboardingCard()
+            .accessibilityElement(children: .combine)
         }
     }
 
-    private var divider: some View {
-        ThemedDivider()
-            .padding(.leading, Design.Space.l + Design.Onboarding.featureIconSize + Design.Space.m)
-            .padding(.trailing, Design.Space.l)
+    private static func heading(_ section: SettingsSection, title: String) -> some View {
+        HStack(spacing: Design.Space.s) {
+            section.sidebarIcon.sized(Design.Onboarding.iconSize)
+            Text(L10n.text(title)).font(Design.Onboarding.cardTitleFont)
+        }
+    }
+
+    private static func detail(_ key: String) -> some View {
+        Text(L10n.text(key))
+            .font(Design.Text.body.font)
+            .foregroundStyle(ThemeStyle.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private struct Feature: View {
@@ -40,30 +57,33 @@ struct OnboardingQuickStart: View {
         @ObservedObject var manager: HotKeyManager
 
         var body: some View {
-            HStack(spacing: Design.Space.m) {
-                section.sidebarIcon
-                    .scaleEffect(Design.Onboarding.featureIconSize / Design.Settings.sidebarIconSize)
-                    .frame(width: Design.Onboarding.featureIconSize, height: Design.Onboarding.featureIconSize)
-                VStack(alignment: .leading, spacing: Design.Space.xs) {
-                    Text(L10n.text(title)).font(Design.Text.label.font)
-                    Text(L10n.text(detail))
-                        .font(Design.Text.body.font)
-                        .foregroundStyle(ThemeStyle.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: Design.Space.s) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Design.Space.xs) {
+                        heading(section, title: title)
+                        Spacer(minLength: 0)
+                        shortcut
+                    }
+                    VStack(alignment: .leading, spacing: Design.Space.xs) {
+                        heading(section, title: title)
+                        shortcut
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if manager.isRegistered {
-                    KeycapRow(keys: manager.shortcut.keyLabels, text: .body)
-                        .fixedSize()
-                        .help(command.title)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(command.title + " " + manager.shortcut.displayName)
-                }
+                OnboardingQuickStart.detail(detail)
             }
-            .padding(.horizontal, Design.Space.l)
-            .padding(.vertical, Design.Space.s)
-            .frame(minHeight: Design.Onboarding.featureRowHeight)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            .onboardingCard()
             .accessibilityElement(children: .combine)
+        }
+
+        @ViewBuilder private var shortcut: some View {
+            if manager.isRegistered {
+                KeycapRow(keys: manager.shortcut.keyLabels, text: .note)
+                    .fixedSize()
+                    .help(command.title)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(command.title + " " + manager.shortcut.displayName)
+            }
         }
     }
 }
