@@ -305,7 +305,8 @@ private struct ScreenshotShelfSmartListForm: View {
                 .padding(.horizontal, Design.Layout.cardInset)
                 .frame(minHeight: Design.Settings.secondaryRowHeight + Design.Space.s)
                 // Translucent, so the band stays a shade off the card in both appearances.
-                .background(ThemeStyle.formCardFill)
+                // A plain rectangle: left to itself the band would round its lower corners like the card's.
+                .background(ThemeStyle.formCardFill, in: Rectangle())
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(draft.rows) { conditionRow($0).frame(minHeight: Design.Settings.secondaryRowHeight) }
