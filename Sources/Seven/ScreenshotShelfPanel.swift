@@ -57,6 +57,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let translateText: (String) -> Void
     private let openFiles: ([URL]) -> Void
     private let openSettings: () -> Void
+    private let editSmartList: (UUID?) -> Void
     private let openLink: (URL) -> Void
     private let didDismiss: () -> Void
     private let didFinishDismiss: () -> Void
@@ -170,6 +171,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
          openFiles: @escaping ([URL]) -> Void = { $0.forEach { NSWorkspace.shared.open($0) } },
          openLink: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          openSettings: @escaping () -> Void = {},
+         editSmartList: @escaping (UUID?) -> Void = { _ in },
          didDismiss: @escaping () -> Void,
          didFinishDismiss: @escaping () -> Void = {}) {
         self.store = store
@@ -187,6 +189,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         self.openFiles = openFiles
         self.openLink = openLink
         self.openSettings = openSettings
+        self.editSmartList = editSmartList
         self.didDismiss = didDismiss
         self.didFinishDismiss = didFinishDismiss
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -481,7 +484,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.settingsButton.target = self
         surface.settingsButton.action = #selector(showSettings)
         surface.tray.onPick = { [weak self] in self?.show($0) }
-        surface.tray.onAdd = { [weak self] in self?.beginNaming(Naming()) }
+        surface.tray.onAdd = { [weak self] in self?.showNewListMenu(below: $0) }
         surface.tray.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
         surface.tray.onPicker = { [weak self] in self?.showGroupPicker(below: $0) }
         surface.showsTray = bar == .full
@@ -829,7 +832,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     /// A search shows part of the view, so clearing, which takes all of it, waits until the search ends.
-    private var canClear: Bool { query.isEmpty && entries.contains(where: filter.clears) }
+    private var canClear: Bool {
+        let now = Date()
+        return query.isEmpty && entries.contains { filter.clears($0, in: groups, now: now) }
+    }
 
     // MARK: Groups
 
@@ -837,8 +843,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func visible(_ entries: [ScreenshotShelfStore.Entry]) -> [ScreenshotShelfStore.Entry] {
         let terms = ScreenshotShelfSearch.terms(query)
+        let now = Date()
         return arranged(entries).filter { entry in
-            filter.includes(entry) && terms.map { ScreenshotShelfSearch.matches(entry, terms: $0) } ?? true
+            filter.includes(entry, in: groups, now: now) && terms.map { ScreenshotShelfSearch.matches(entry, terms: $0) } ?? true
         }
     }
 
@@ -901,8 +908,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     private func refreshEmptyMessage() {
-        emptyLabel.stringValue = query.isEmpty ? L10n.text(filter.isGroup ? "screenshotShelf.group.empty" : "screenshotShelf.empty")
-            : L10n.format("screenshotShelf.search.empty", query)
+        let empty = filter.smartRule(in: groups) != nil ? "screenshotShelf.smart.empty"
+            : filter.isGroup ? "screenshotShelf.group.empty" : "screenshotShelf.empty"
+        emptyLabel.stringValue = query.isEmpty ? L10n.text(empty) : L10n.format("screenshotShelf.search.empty", query)
     }
 
     /// Shows one group, starting from its first card.
@@ -922,8 +930,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     private func groupsChanged(_ groups: [ScreenshotShelfGroup]) {
+        let rule = filter.smartRule(in: self.groups)
         self.groups = groups
         if case .group(let id) = filter, !groups.contains(where: { $0.id == id }) { show(.all) }
+        // The smart list on show was given another rule.
+        if isPresented, filter.smartRule(in: groups) != rule { reload(store.entries, switching: true) }
         refreshGroups()
         updateCount()
         guard isPresented, clothesline == nil else { return }
@@ -1008,9 +1019,29 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if !groups.isEmpty { menu.addItem(.separator()) }
         groups.forEach { add(.group($0.id)) }
         menu.addItem(.separator())
-        menu.addItem(menuItem(L10n.text("screenshotShelf.group.new"), #selector(newGroup(_:)), [UUID]()))
+        addNewListItems(to: menu)
         if case .group(let id) = filter { addGroupActions(for: id, to: menu) }
         return menu
+    }
+
+    /// The plus offers both kinds of list.
+    private func showNewListMenu(below button: NSView) {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        addNewListItems(to: menu)
+        trackContextMenu { menu.popUp(positioning: nil, at: CGPoint(x: 0, y: button.isFlipped ? button.bounds.maxY : 0), in: button) }
+    }
+
+    private func addNewListItems(to menu: NSMenu) {
+        menu.addItem(menuItem(L10n.text("screenshotShelf.group.new"), #selector(newGroup(_:)), [UUID]()))
+        menu.addItem(menuItem(L10n.text("screenshotShelf.smart.new"), #selector(newSmartGroup(_:)), [UUID]()))
+        guard !store.missingPresets.isEmpty else { return }
+        menu.addItem(.separator())
+        menu.addItem(menuItem(L10n.text("screenshotShelf.group.restore"), #selector(restorePresets(_:)), [UUID]()))
+    }
+
+    @objc private func restorePresets(_ item: NSMenuItem) {
+        if !store.restorePresets() { NSSound.beep() }
     }
 
     func groupMenu(for id: UUID) -> NSMenu {
@@ -1021,6 +1052,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     private func addGroupActions(for id: UUID, to menu: NSMenu) {
+        if groups.contains(where: { $0.id == id && $0.isSmart }) {
+            menu.addItem(menuItem(L10n.text("screenshotShelf.smart.edit"), #selector(editSmartGroup(_:)), id))
+        }
         menu.addItem(menuItem(L10n.text("screenshotShelf.group.rename"), #selector(renameGroup(_:)), id))
         menu.addItem(menuItem(L10n.text("screenshotShelf.group.delete"), #selector(confirmDeleteGroup(_:)), id))
     }
@@ -1037,6 +1071,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let current = entries.filter { ids.contains($0.id) }.map(\.group)
         let menu = NSMenu()
         menu.autoenablesItems = false
+        let groups = groups.filter { !$0.isSmart }
         for group in groups {
             let item = menuItem(group.name, #selector(moveToGroup(_:)), GroupMove(entries: ids, group: group.id))
             item.state = !current.isEmpty && current.allSatisfy { $0 == group.id } ? .on : .off
@@ -1058,6 +1093,19 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     @objc private func newGroup(_ item: NSMenuItem) { beginNaming(Naming(entries: item.representedObject as? [UUID] ?? [])) }
 
+    @objc private func newSmartGroup(_ item: NSMenuItem) { beginSmartEditing(nil) }
+
+    @objc private func editSmartGroup(_ item: NSMenuItem) {
+        if let id = item.representedObject as? UUID { beginSmartEditing(id) }
+    }
+
+    /// Opens the rule of a smart list, or of a new one when `id` is nil, in a window of its own; the shelf closes meanwhile.
+    func beginSmartEditing(_ id: UUID?) {
+        guard isPresented, naming == nil, !showingConfirmation else { return }
+        guard id == nil || groups.contains(where: { $0.id == id && $0.isSmart }) else { return }
+        editSmartList(id)
+    }
+
     @objc private func renameGroup(_ item: NSMenuItem) {
         if let id = item.representedObject as? UUID { beginNaming(Naming(group: id)) }
     }
@@ -1071,6 +1119,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// An empty group goes at once; otherwise the user says whether its contents go too.
     @objc private func confirmDeleteGroup(_ item: NSMenuItem) {
         guard let id = item.representedObject as? UUID, !showingConfirmation else { return }
+        if groups.contains(where: { $0.id == id && $0.isSmart }) { confirmDeleteSmartGroup(id); return }
         let count = store.entries.count { $0.group == id }
         guard count > 0 else { deleteGroup(id, includingEntries: false); return }
         showingConfirmation = true
@@ -1085,6 +1134,21 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             showingConfirmation = false
             guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn else { return }
             deleteGroup(id, includingEntries: response == .alertSecondButtonReturn)
+        }
+    }
+
+    /// A smart list holds nothing, so deleting it takes only its rule.
+    private func confirmDeleteSmartGroup(_ id: UUID) {
+        showingConfirmation = true
+        let alert = NSAlert()
+        alert.messageText = L10n.format("screenshotShelf.group.confirmDelete", ScreenshotShelfFilter.group(id).title(in: groups))
+        alert.informativeText = L10n.text("screenshotShelf.smart.deleteKeepsContents")
+        alert.addButton(withTitle: L10n.text("delete")).hasDestructiveAction = true
+        alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: self) { [weak self] response in
+            guard let self else { return }
+            showingConfirmation = false
+            if response == .alertFirstButtonReturn { deleteGroup(id, includingEntries: false) }
         }
     }
 
@@ -1107,17 +1171,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             guard let clip = clips.last, clips.map({ self.store.add($0) }).contains(true) else { NSSound.beep(); return }
             // It would seem lost in a view that does not show it, a search included.
             if !query.isEmpty { endSearch() }
-            let shown: ScreenshotShelfFilter = switch clip.content {
-            case .text: .text
-            case .link: .links
-            case .image: .media
-            case .file(_, let look): look.isMedia ? .media : .files
-            }
-            switch filter {
-            case .all: break
-            case .text, .links, .media, .files: if filter != shown { show(.all) }
-            case .group: if !entries.contains(where: { $0.digest == clip.digest }) { show(.all) }
-            }
+            if filter != .all, !entries.contains(where: { $0.digest == clip.digest }) { show(.all) }
         }
     }
 
@@ -1609,7 +1663,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let filter = filter
         alert.messageText = filter == .all ? L10n.text("screenshotShelf.confirmClear")
             : L10n.format("screenshotShelf.confirmClearGroup", filter.title(in: groups))
-        alert.informativeText = ScreenshotShelfSettings.clearSummary(store.entries, filter: filter)
+        alert.informativeText = ScreenshotShelfSettings.clearSummary(store.entries, filter: filter, groups: groups)
         alert.addButton(withTitle: L10n.text("screenshotShelf.clear")).hasDestructiveAction = true
         alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: self) { [weak self] response in

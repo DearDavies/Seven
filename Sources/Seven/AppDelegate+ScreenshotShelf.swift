@@ -13,15 +13,34 @@ extension AppDelegate {
         screenshotShelfEdgeWatcher.isBusy = { [weak self] in self?.canOpenScreenshotShelf == false }
         screenshotShelfEdgeWatcher.start(preferences: screenshotShelfPreferences)
         screenshotShelfClipboardMonitor.start(preferences: screenshotShelfPreferences)
+        let shortcut = screenshotShelfPreferences.shortcut
+        shortcut.onHotKey = { [weak self] in self?.toggleScreenshotShelf() }
+        if screenshotShelfPreferences.isEnabled { shortcut.start() }
         screenshotShelfPreferences.enabledChanged = { [weak self] enabled in
-            if !enabled { self?.hideScreenshotShelf() }
+            if enabled {
+                shortcut.start()
+            } else {
+                shortcut.stop()
+                self?.hideScreenshotShelf()
+            }
         }
         // After the picker's menu has closed, so the shelf opens over a settled window.
         screenshotShelfPreferences.lookChanged = { DispatchQueue.main.async { [weak self] in self?.previewScreenshotShelf() } }
     }
 
     var canOpenScreenshotShelf: Bool {
-        canOpenImageEntry && NSApp.modalWindow == nil
+        canOpenImageEntry && NSApp.modalWindow == nil && !ScreenshotShelfSmartListEditor.isOpen
+    }
+
+    /// The shelf closes while a smart list is edited in its own window, and opens again on the list saved.
+    private func editShelfSmartList(_ id: UUID?) {
+        let screen = screenshotShelfPanel?.screen
+        hideScreenshotShelf()
+        ScreenshotShelfSmartListEditor.present(id, store: screenshotShelfPreferences.store, on: screen) { [weak self] saved in
+            guard let self, let saved, let screen = screen ?? NSScreen.main else { return }
+            showScreenshotShelf(on: screen)
+            screenshotShelfPanel?.show(.group(saved))
+        }
     }
 
     /// Opens the shelf on the settings window's screen after its style or bar is changed there; one already open is rebuilt.
@@ -58,6 +77,7 @@ extension AppDelegate {
                 translateImage: { [weak self] image in self?.editScreenshotFromShelf(image, translate: true) },
                 translateText: { [weak self] text in self?.translateFromShelf(text) },
                 openSettings: { [weak self] in self?.showShelfSettings() },
+                editSmartList: { [weak self] id in self?.editShelfSmartList(id) },
                 didDismiss: { [weak self] in self?.screenshotShelfEdgeWatcher.suppressReopen() },
                 didFinishDismiss: { [weak self] in
                     guard let self, let panel = self.screenshotShelfPanel, !panel.isPresented, !panel.isVisible else { return }

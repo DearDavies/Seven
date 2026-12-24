@@ -46,7 +46,7 @@ final class ScreenshotShelfStore: ObservableObject {
         var title: String?
         /// The app a clipboard entry was copied in.
         var source: String?
-        /// The same app's bundle identifier, for its icon; absent in entries made before icons were shown.
+        /// The same app's bundle identifier, for its icon.
         var sourceBundle: String?
         var digest: String?
         var group: UUID?
@@ -64,8 +64,6 @@ final class ScreenshotShelfStore: ObservableObject {
         var isImage: Bool { kind == .screenshot || kind == .picture }
         var isFromClipboard: Bool { isText || kind == .picture || fileLook != nil }
         var fileLook: FileLook? { if case .file(let look) = kind { look } else { nil } }
-        /// Pictures and moving pictures, whatever brought them.
-        var isMedia: Bool { !isText && fileLook?.isMedia != false }
         /// Files that are neither a picture nor a video.
         var isFile: Bool { fileLook.map { !$0.isMedia } ?? false }
         /// Shown on film: recordings, and a copied video or GIF.
@@ -125,7 +123,7 @@ final class ScreenshotShelfStore: ObservableObject {
         var digest: String?
         /// The group the user put the entry in.
         var group: UUID?
-        /// Present only for files: "document", "folder", "image", "video" or "several"; a video's length is in `seconds`.
+        /// Present only for files: "document", "folder", "image" or "video"; a video's length is in `seconds`.
         var look: String?
     }
 
@@ -139,6 +137,12 @@ final class ScreenshotShelfStore: ObservableObject {
     /// Read back for a card; a web address is kept whole up to here too.
     nonisolated private static let excerptBytes = 4_096
     private static let groupsFile = "Groups.json"
+    /// Written once the preset lists were added, so that those the user deletes stay deleted. Holds the version of the
+    /// presets added; a later version may add more.
+    private static let presetsFile = "Presets"
+    private static let presetsVersion = "1"
+    /// `Groups.json` is there but could not be read: left as it is until the user changes the lists themselves.
+    private var groupsAreUnreadable = false
 
     /// Room for the date, size and one saved path of up to `PATH_MAX` bytes.
     nonisolated private static let recordByteLimit = 2_048
@@ -187,7 +191,7 @@ final class ScreenshotShelfStore: ObservableObject {
     static func production(limits: Limits, bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> ScreenshotShelfStore {
         let variant = AppDataPaths.variant(bundleIdentifier: bundleIdentifier)
         return ScreenshotShelfStore(directory: directory(variant: variant), thumbnails: thumbnailDirectory(variant: variant),
-                                    legacyDirectory: legacyDirectory(variant: variant), limits: limits)
+                                    legacyDirectory: legacyDirectory(variant: variant), limits: limits, addsPresets: true)
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -216,7 +220,8 @@ final class ScreenshotShelfStore: ObservableObject {
         legacyDirectory: URL? = nil,
         limits: Limits = Limits(),
         prepare: (@Sendable (Image, URL, Int) async throws -> Int)? = nil,
-        freeBytes: @escaping (URL) -> Int64? = ScreenshotShelfStore.freeBytes(near:)
+        freeBytes: @escaping (URL) -> Int64? = ScreenshotShelfStore.freeBytes(near:),
+        addsPresets: Bool = false
     ) {
         self.directory = directory
         self.thumbnails = thumbnails ?? directory.appending(path: ".thumbnails", directoryHint: .isDirectory)
@@ -226,6 +231,7 @@ final class ScreenshotShelfStore: ObservableObject {
         self.freeBytes = freeBytes
         removeLegacyDirectory()
         load()
+        if addsPresets { addPresetsOnce() }
         startExpiryTimer()
     }
 
@@ -401,10 +407,23 @@ final class ScreenshotShelfStore: ObservableObject {
 
     /// Nil when the name is empty or taken.
     @discardableResult
-    func addGroup(named name: String) -> ScreenshotShelfGroup? {
-        guard let name = ScreenshotShelfGroup.cleaned(name), !groups.contains(where: { $0.name == name }) else { return nil }
-        let group = ScreenshotShelfGroup(id: UUID(), name: name)
+    func addGroup(named name: String, rule: ScreenshotShelfRule? = nil) -> ScreenshotShelfGroup? {
+        guard let name = ScreenshotShelfGroup.cleaned(name), !groups.contains(where: { $0.name == name }),
+              rule?.isComplete != false else { return nil }
+        let group = ScreenshotShelfGroup(id: UUID(), name: name, rule: rule)
         return saveGroups(groups + [group]) ? group : nil
+    }
+
+    /// Gives a smart list a new name and rule together; a regular list has no rule to change.
+    @discardableResult
+    func updateSmartGroup(_ id: UUID, name: String, rule: ScreenshotShelfRule) -> Bool {
+        guard let name = ScreenshotShelfGroup.cleaned(name), rule.isComplete,
+              let index = groups.firstIndex(where: { $0.id == id && $0.isSmart }),
+              !groups.contains(where: { $0.name == name && $0.id != id }) else { return false }
+        var changed = groups
+        changed[index].name = name
+        changed[index].rule = rule
+        return saveGroups(changed)
     }
 
     @discardableResult
@@ -416,11 +435,12 @@ final class ScreenshotShelfStore: ObservableObject {
         return saveGroups(renamed)
     }
 
-    /// Takes entries into a group, or out of the one they are in. Those taken out count against the limits again from the
-    /// next new entry on, so that taking them out never deletes them on the spot. False when any could not be moved.
+    /// Takes entries into a regular list, or out of the one they are in. Those taken out count against the limits again
+    /// from the next new entry on, so that taking them out never deletes them on the spot. False when any could not be moved.
     @discardableResult
     func move(_ ids: [UUID], to group: UUID?) -> Bool {
-        guard group == nil || groups.contains(where: { $0.id == group }) else { return false }
+        // A smart list holds nothing of its own.
+        guard group == nil || groups.contains(where: { $0.id == group && !$0.isSmart }) else { return false }
         var moved = entries
         var succeeded = true
         for index in moved.indices where ids.contains(moved[index].id) && moved[index].group != group {
@@ -437,6 +457,28 @@ final class ScreenshotShelfStore: ObservableObject {
         let succeeded = includingEntries ? remove(members) == members.count : move(members, to: nil)
         // An entry still marked with the group would bring it back on the next launch.
         return succeeded && saveGroups(groups.filter { $0.id != id })
+    }
+
+    /// The preset lists the user deleted.
+    var missingPresets: [ScreenshotShelfPreset] {
+        ScreenshotShelfPreset.all.filter { preset in !groups.contains { $0.id == preset.id } }
+    }
+
+    /// Brings back the preset lists the user deleted.
+    @discardableResult
+    func restorePresets() -> Bool {
+        let missing = missingPresets
+        return missing.isEmpty || saveGroups(ScreenshotShelfPreset.restoring(missing, in: groups))
+    }
+
+    /// A new shelf starts with the presets; after that they are the user's to delete.
+    private func addPresetsOnce() {
+        let marker = directory.appending(path: Self.presetsFile)
+        // A folder or a list of lists that could not be read may still hold the user's names, which saving would replace.
+        if case .failed = Self.list(directory) { return }
+        guard !groupsAreUnreadable else { return }
+        guard !FileManager.default.fileExists(atPath: marker.fileSystemPath), restorePresets() else { return }
+        try? Data(Self.presetsVersion.utf8).write(to: marker, options: .atomic)
     }
 
     private func saveGroups(_ changed: [ScreenshotShelfGroup]) -> Bool {
@@ -462,8 +504,10 @@ final class ScreenshotShelfStore: ObservableObject {
 
     /// Entries know their group, so a lost or damaged list of groups costs only the names.
     private func loadGroups() {
-        let data = try? Data(contentsOf: directory.appending(path: Self.groupsFile))
-        groups = data.flatMap { try? JSONDecoder().decode([ScreenshotShelfGroup].self, from: $0) } ?? []
+        let url = directory.appending(path: Self.groupsFile)
+        let decoded = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([ScreenshotShelfGroup].self, from: $0) }
+        groupsAreUnreadable = decoded == nil && FileManager.default.fileExists(atPath: url.fileSystemPath)
+        groups = decoded ?? []
         for entry in entries {
             guard let id = entry.group, !groups.contains(where: { $0.id == id }) else { continue }
             groups.append(ScreenshotShelfGroup(id: id, name: L10n.text("screenshotShelf.group.unnamed")))
@@ -757,8 +801,11 @@ final class ScreenshotShelfStore: ObservableObject {
     func clear(_ filter: ScreenshotShelfFilter = .all) -> Bool {
         if filter == .all { invalidatePendingWrites() }
         // Clearing asks first and is final, for what was deleted before it too.
-        forgetRemovals(where: filter.clears)
-        let succeeded = removeAll(where: filter.clears)
+        let groups = groups
+        let now = Date()
+        let clears = { (entry: Entry) in filter.clears(entry, in: groups, now: now) }
+        forgetRemovals(where: clears)
+        let succeeded = removeAll(where: clears)
         return filter == .all ? removeUnreadableEntries() && succeeded : succeeded
     }
 
@@ -1184,10 +1231,9 @@ final class ScreenshotShelfStore: ObservableObject {
         }
     }
 
-    /// Entries kept by earlier trial builds as several files at once show as one document.
     nonisolated private static func look(named name: String?) -> FileLook? {
         switch name {
-        case "document", "several": .document
+        case "document": .document
         case "folder": .folder
         case "image": .image
         case "video": .video

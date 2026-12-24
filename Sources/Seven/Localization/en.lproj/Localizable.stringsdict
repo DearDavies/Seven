@@ -237,9 +237,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld item kept. Items in your own groups don’t count.</string>
+			<string>%lld item kept. Items in regular lists don’t count.</string>
 			<key>other</key>
-			<string>%lld items kept. Items in your own groups don’t count.</string>
+			<string>%lld items kept. Items in regular lists don’t count.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -333,9 +333,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>It holds %lld item. If you delete only the group, the item stays under All and the limits and automatic deletion apply to it again.</string>
+			<string>It holds %lld item. If you delete only the list, the item stays under All and the limits and automatic deletion apply to it again.</string>
 			<key>other</key>
-			<string>It holds %lld items. If you delete only the group, they stay under All and the limits and automatic deletion apply to them again.</string>
+			<string>It holds %lld items. If you delete only the list, they stay under All and the limits and automatic deletion apply to them again.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.entryCount</key>

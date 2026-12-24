@@ -536,10 +536,13 @@ final class SettingsCompactActionButton: NSButton {
     }
 }
 
-private struct SettingsCompactAction: NSViewRepresentable {
+struct SettingsCompactAction: NSViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.theme) private var theme
     let symbol: String
     let title: String
+    /// Draws the symbol in this colour instead of the system's, for the action a row leads with.
+    var tint: ThemeToken? = nil
     let action: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(action) }
@@ -555,6 +558,7 @@ private struct SettingsCompactAction: NSViewRepresentable {
         context.coordinator.action = action
         button.setAccessibilityLabel(title)
         button.isEnabled = isEnabled
+        button.contentTintColor = tint.map { theme[$0] }
     }
 
     @MainActor final class Coordinator: NSObject {

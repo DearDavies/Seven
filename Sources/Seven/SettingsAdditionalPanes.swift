@@ -51,7 +51,8 @@ extension SettingsView {
     var shelfPane: some View {
         SettingsForm {
             if let screenshotShelfPreferences {
-                ScreenshotShelfSettings(preferences: screenshotShelfPreferences, store: screenshotShelfPreferences.store)
+                ScreenshotShelfSettings(preferences: screenshotShelfPreferences, store: screenshotShelfPreferences.store,
+                                        allShortcuts: allHotKeyManagers)
             }
         }
     }

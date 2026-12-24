@@ -209,7 +209,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>%lld개 보관 중. 직접 만든 그룹의 항목은 포함되지 않습니다.</string>
+			<string>%lld개 보관 중. 일반 목록의 항목은 포함되지 않습니다.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -293,7 +293,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>항목이 %lld개 있습니다. 그룹만 삭제하면 항목은 “전체”에 남고 한도와 자동 삭제가 다시 적용됩니다.</string>
+			<string>항목이 %lld개 있습니다. 목록만 삭제하면 항목은 “전체”에 남고 한도와 자동 삭제가 다시 적용됩니다.</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.entryCount</key>

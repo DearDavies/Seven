@@ -283,20 +283,13 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertTrue(again.collectsClipboard)
         XCTAssertEqual(again.store.limits.count, 200)
 
-        // Screenshots and clipboard contents were counted apart; the sum, rounded up, keeps what both kept.
-        for (screenshots, clips, expected) in [(50, 50, 100), (10, nil, 100), (20, 20, 50), (40, 3, 100)] as [(Int, Int?, Int)] {
-            let earlier = try self.defaults()
-            earlier.set(screenshots, forKey: "screenshotShelf.retainedCount.v1")
-            if let clips { earlier.set(clips, forKey: "screenshotShelf.clipboardCount.v1") }
-            earlier.set(5 * 1_024 * 1_024 * 1_024, forKey: "screenshotShelf.recordingBytes.v1")
-            XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(earlier).count, expected)
-            let carried = ScreenshotShelfPreferences(store: try store(), defaults: earlier)
-            XCTAssertEqual(carried.retainedCount, expected)
-            XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(earlier).count, expected, "The carried count is saved.")
-            for key in ["screenshotShelf.retainedCount.v1", "screenshotShelf.clipboardCount.v1", "screenshotShelf.recordingBytes.v1"] {
-                XCTAssertNil(earlier.object(forKey: key))
-            }
-        }
+        // Version 0.21's limits give way to the default, which keeps more than any of them did.
+        let earlier = try self.defaults()
+        earlier.set(50, forKey: "screenshotShelf.retainedCount.v1")
+        earlier.set(5 * 1_024 * 1_024 * 1_024, forKey: "screenshotShelf.recordingBytes.v1")
+        XCTAssertEqual(ScreenshotShelfPreferences(store: try store(), defaults: earlier).retainedCount, ScreenshotShelfStore.Limits.defaultCount)
+        XCTAssertGreaterThan(ScreenshotShelfStore.Limits.defaultCount, 50)
+        for key in ["screenshotShelf.retainedCount.v1", "screenshotShelf.recordingBytes.v1"] { XCTAssertNil(earlier.object(forKey: key)) }
     }
 
     // MARK: Groups
@@ -355,6 +348,203 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(texts(relaunched), ["kept"])
     }
 
+    // MARK: Smart lists
+
+    func testASmartListShowsWhatMeetsItsRuleAndHoldsNothing() async throws {
+        let root = try directory(), store = try store(root)
+        store.add(Clip(text: "build log", source: "Xcode", sourceBundle: "com.apple.dt.Xcode"))
+        store.add(Clip(link: "https://example.com", title: "Docs", source: "Safari", sourceBundle: "com.apple.Safari"))
+        store.add(Clip(text: "old note", source: "Notes"))
+        store.enqueue(NSImage(cgImage: try raster(), size: CGSize(width: 8, height: 8)))
+        await store.waitForWrites()
+        let entries = store.entries
+        let screenshot = try XCTUnwrap(entries.first { $0.kind == .screenshot })
+        let note = try XCTUnwrap(entries.first { $0.source == "Notes" })
+        let log = try XCTUnwrap(entries.first { $0.source == "Xcode" })
+        let link = try XCTUnwrap(entries.first { $0.kind == .link })
+
+        let all = ScreenshotShelfRule(match: .all, conditions: [.kind(.text), .app(bundle: "com.apple.dt.Xcode", name: "Xcode")])
+        XCTAssertEqual(entries.filter { all.matches($0) }.map(\.id), [log.id], "Every condition must hold.")
+        let any = ScreenshotShelfRule(match: .any, conditions: [.kind(.image), .text("DOCS")])
+        XCTAssertEqual(Set(entries.filter { any.matches($0) }.map(\.id)), [screenshot.id, link.id],
+                       "One condition is enough; a screenshot is an image; text is found the way a search finds it, page titles included.")
+        let seven = ScreenshotShelfRule(match: .all, conditions: [.app(bundle: ScreenshotShelfRule.seven.bundle, name: "Seven")])
+        XCTAssertEqual(entries.filter { seven.matches($0) }.map(\.id), [screenshot.id], "Seven made the screenshot.")
+        XCTAssertEqual(ScreenshotShelfSmartListEditor.apps(in: entries).map(\.name), ["Safari", "Seven", "Xcode"],
+                       "Apps are offered by identifier, Seven among them.")
+        XCTAssertFalse(ScreenshotShelfRule(match: .all, conditions: [.text("  ")]).isComplete, "A text to find needs a word.")
+        XCTAssertFalse(ScreenshotShelfRule(match: .all, conditions: []).matches(log), "A rule without conditions shows nothing.")
+
+        let smart = try XCTUnwrap(store.addGroup(named: "Xcode", rule: all))
+        XCTAssertNil(store.addGroup(named: "Empty", rule: ScreenshotShelfRule(match: .all, conditions: [])))
+        XCTAssertFalse(store.move([note.id], to: smart.id), "Nothing is put in a smart list.")
+        XCTAssertEqual(entries.filter { ScreenshotShelfFilter.group(smart.id).includes($0, in: store.groups) }.map(\.id), [log.id])
+
+        // Edited and kept across a relaunch, next to a regular list.
+        let regular = try XCTUnwrap(store.addGroup(named: "Kept"))
+        XCTAssertTrue(store.move([log.id], to: regular.id))
+        XCTAssertFalse(store.updateSmartGroup(smart.id, name: "Kept", rule: any), "Names stay unique across both kinds.")
+        XCTAssertFalse(store.updateSmartGroup(regular.id, name: "Other", rule: any), "A regular list has no rule.")
+        XCTAssertTrue(store.updateSmartGroup(smart.id, name: "Mixed", rule: any))
+        let relaunched = try self.store(root)
+        XCTAssertEqual(relaunched.groups, [ScreenshotShelfGroup(id: smart.id, name: "Mixed", rule: any), regular])
+
+        // Clearing a smart list leaves what a regular list keeps; deleting it leaves every entry.
+        let shown = ScreenshotShelfFilter.group(smart.id)
+        XCTAssertTrue(relaunched.addGroup(named: "Logs", rule: all) != nil)
+        let logs = try XCTUnwrap(relaunched.groups.last)
+        XCTAssertTrue(relaunched.clear(.group(logs.id)))
+        XCTAssertEqual(relaunched.entries.count, 4, "The only match is in a regular list, so it stays.")
+        XCTAssertTrue(relaunched.clear(shown))
+        XCTAssertEqual(Set(relaunched.entries.map(\.id)), [log.id, note.id])
+        XCTAssertTrue(relaunched.deleteGroup(smart.id, includingEntries: false))
+        XCTAssertEqual(Set(relaunched.entries.map(\.id)), [log.id, note.id])
+    }
+
+    func testASmartListsEntriesLeaveWithTheShelfsLimits() async throws {
+        let store = ScreenshotShelfStore(directory: try directory(), limits: .init(count: 2))
+        let rule = ScreenshotShelfRule(match: .all, conditions: [.kind(.text)])
+        let smart = try XCTUnwrap(store.addGroup(named: "Texts", rule: rule))
+        for text in ["a", "b", "c"] { store.add(Clip(text: text)) }
+        await store.waitForWrites()
+        XCTAssertEqual(texts(store), ["c", "b"], "Matching a smart list keeps nothing past the limit.")
+        store.setLifetime(60)
+        store.removeExpired(at: Date(timeIntervalSinceNow: 120))
+        XCTAssertTrue(store.entries.isEmpty, "Nor past the automatic deletion.")
+        XCTAssertEqual(store.groups.map(\.id), [smart.id])
+    }
+
+    func testPeriodsFollowTheCalendar() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        calendar.firstWeekday = 2
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 9)))
+        func day(_ offset: Int, hour: Int = 12) throws -> Date {
+            try XCTUnwrap(calendar.date(byAdding: DateComponents(day: offset, hour: hour - 9), to: now))
+        }
+        typealias Period = ScreenshotShelfRule.Period
+        XCTAssertTrue(Period.today.contains(try day(0, hour: 23), now: now, calendar: calendar))
+        XCTAssertFalse(Period.today.contains(try day(-1, hour: 23), now: now, calendar: calendar))
+        XCTAssertTrue(Period.yesterday.contains(try day(-1, hour: 0), now: now, calendar: calendar))
+        XCTAssertFalse(Period.yesterday.contains(try day(-2, hour: 23), now: now, calendar: calendar))
+        // 2026-12-23 is a Wednesday; the week began on Monday the 21st.
+        XCTAssertTrue(Period.thisWeek.contains(try day(-2, hour: 0), now: now, calendar: calendar))
+        XCTAssertFalse(Period.thisWeek.contains(try day(-3, hour: 23), now: now, calendar: calendar))
+        XCTAssertTrue(Period.thisMonth.contains(try day(-22), now: now, calendar: calendar))
+        XCTAssertFalse(Period.thisMonth.contains(try day(-23), now: now, calendar: calendar))
+        XCTAssertTrue(Period.thisYear.contains(try day(-356), now: now, calendar: calendar))
+        XCTAssertFalse(Period.thisYear.contains(try day(-357), now: now, calendar: calendar))
+    }
+
+    func testListsFromBeforeSmartListsAndUnreadableRulesKeepTheirNames() throws {
+        let root = try directory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let regular = UUID(), later = UUID()
+        let json = """
+        [{"id":"\(regular.uuidString)","name":"Replies"},
+         {"id":"\(later.uuidString)","name":"Future","rule":{"match":"some","conditions":[]}}]
+        """
+        try Data(json.utf8).write(to: root.appending(path: "Groups.json"))
+        let store = try store(root)
+        XCTAssertEqual(store.groups.map(\.name), ["Replies", "Future"])
+        XCTAssertFalse(store.groups[0].isSmart)
+        XCTAssertTrue(store.groups[1].isSmart, "A rule this version cannot read still makes a smart list, which shows nothing.")
+        store.add(Clip(text: "a"))
+        XCTAssertFalse(ScreenshotShelfFilter.group(later).includes(store.entries[0], in: store.groups))
+    }
+
+    func testThePlusAndTheSmartListsMenuOfferWhatTheyShould() throws {
+        let store = try store()
+        store.add(Clip(text: "a", source: "Xcode", sourceBundle: "com.apple.dt.Xcode"))
+        let regular = try XCTUnwrap(store.addGroup(named: "Kept"))
+        let smart = try XCTUnwrap(store.addGroup(named: "Xcode", rule: ScreenshotShelfRule(match: .all, conditions: [.kind(.text)])))
+        let panel = try panel(store, position: .left)
+        defer { panel.dismiss() }
+        let picker = panel.groupPicker().items.map(\.title)
+        XCTAssertTrue(picker.contains(L10n.text("screenshotShelf.group.new")))
+        XCTAssertTrue(picker.contains(L10n.text("screenshotShelf.smart.new")))
+        XCTAssertTrue(panel.groupMenu(for: smart.id).items.map(\.title).contains(L10n.text("screenshotShelf.smart.edit")))
+        XCTAssertFalse(panel.groupMenu(for: regular.id).items.map(\.title).contains(L10n.text("screenshotShelf.smart.edit")))
+        let move = try XCTUnwrap(panel.contextMenu(for: store.entries[0].id).items.compactMap(\.submenu).first)
+        XCTAssertEqual(move.items.filter { $0.action != nil && !$0.isSeparatorItem }.map(\.title).first, "Kept")
+        XCTAssertFalse(move.items.map(\.title).contains("Xcode"), "Smart lists are not offered to move into.")
+
+        panel.show(.group(smart.id))
+        XCTAssertEqual(ids(panel), store.entries.map(\.id))
+        XCTAssertTrue(store.updateSmartGroup(smart.id, name: "Xcode", rule: ScreenshotShelfRule(match: .all, conditions: [.kind(.link)])))
+        XCTAssertEqual(ids(panel), [], "A new rule shows at once.")
+    }
+
+    func testAShelfStartsWithPresetListsThatStayDeletedUntilBroughtBack() throws {
+        let root = try directory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let mine = UUID()
+        try Data(#"[{"id":"\#(mine.uuidString)","name":"\#(L10n.text("screenshotShelf.filter.images"))"}]"#.utf8)
+            .write(to: root.appending(path: "Groups.json"))
+        let store = ScreenshotShelfStore(directory: root, addsPresets: true)
+        let presets = ScreenshotShelfPreset.all
+        XCTAssertEqual(store.groups.map(\.id), presets.map(\.id) + [mine], "Presets come ahead of the lists a shelf had.")
+        XCTAssertTrue(store.groups.prefix(presets.count).allSatisfy(\.isSmart))
+        XCTAssertEqual(store.groups[2].name, L10n.text("screenshotShelf.filter.images") + " 2", "A user's list keeps its name.")
+        XCTAssertTrue(store.missingPresets.isEmpty)
+
+        XCTAssertTrue(store.deleteGroup(presets[1].id, includingEntries: false))
+        XCTAssertTrue(store.deleteGroup(presets[3].id, includingEntries: false))
+        XCTAssertEqual(ScreenshotShelfStore(directory: root, addsPresets: true).missingPresets.map(\.id), [presets[1].id, presets[3].id],
+                       "Deleted presets stay deleted across a relaunch.")
+        XCTAssertTrue(store.restorePresets())
+        XCTAssertEqual(store.groups.map(\.id), presets.map(\.id) + [mine], "Each comes back in its place.")
+        XCTAssertTrue(ScreenshotShelfStore(directory: try directory(), addsPresets: true).groups.count == presets.count,
+                      "A shelf that never had a folder starts with them too.")
+    }
+
+    func testADamagedListOfListsIsLeftAloneRatherThanReplacedByThePresets() throws {
+        let root = try directory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appending(path: "Groups.json")
+        let damaged = Data(#"[{"id":"not a uuid","name":"Replies"}"#.utf8)
+        try damaged.write(to: file)
+        let store = ScreenshotShelfStore(directory: root, addsPresets: true)
+        XCTAssertEqual(try Data(contentsOf: file), damaged, "The user's names may still be read from it later.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "Presets").fileSystemPath))
+        XCTAssertTrue(store.groups.isEmpty)
+    }
+
+    func testSevenCanBeChosenAsASourceBeforeAnyOfItsCapturesAreOnTheShelf() {
+        XCTAssertTrue(ScreenshotShelfSmartListEditor.running().contains { $0.bundle == ScreenshotShelfRule.seven.bundle })
+    }
+
+    func testAListThatCannotBeSavedKeepsTheEditorOpen() throws {
+        _ = NSApplication.shared
+        let root = try directory()
+        let store = try self.store(root)
+        let smart = try XCTUnwrap(store.addGroup(named: "Texts", rule: ScreenshotShelfRule(match: .all, conditions: [.kind(.text)])))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.fileSystemPath)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.fileSystemPath) }
+        var finished = 0
+        ScreenshotShelfSmartListEditor.present(smart.id, store: store, on: nil) { _ in finished += 1 }
+        let editor = try XCTUnwrap(ScreenshotShelfSmartListEditor.current)
+        defer { editor.cancelOperation(nil) }
+        editor.save()
+        XCTAssertTrue(ScreenshotShelfSmartListEditor.isOpen, "What the user set is still there to try again.")
+        XCTAssertTrue(editor.isVisible)
+        XCTAssertEqual(finished, 0)
+    }
+
+    func testTheEditorSavesOnlyACompleteRuleUnderAFreeName() throws {
+        let apps = [ScreenshotShelfSmartListEditor.App(bundle: "com.apple.dt.Xcode", name: "Xcode")]
+        let editor = ScreenshotShelfSmartListEditor(name: "Kept", rule: nil, isNew: true, apps: apps, taken: ["Kept", "全部"])
+        XCTAssertNil(editor.result, "The name is taken.")
+        let edited = ScreenshotShelfSmartListEditor(
+            name: "Mine", rule: ScreenshotShelfRule(match: .any, conditions: [.app(bundle: "org.gone", name: "Gone"), .text("todo")]),
+            isNew: false, apps: apps, taken: ["Kept"])
+        let result = try XCTUnwrap(edited.result)
+        XCTAssertEqual(result.name, "Mine")
+        XCTAssertEqual(result.rule, ScreenshotShelfRule(match: .any, conditions: [.app(bundle: "org.gone", name: "Gone"), .text("todo")]),
+                       "Opening a rule and saving it changes nothing, even for an app no longer on the shelf.")
+        XCTAssertEqual(ScreenshotShelfSmartListEditor.apps(in: try store().entries), [])
+    }
+
     // MARK: Files
 
     func testCopiedFilesAreKeptWhereTheyAreAndGoBackAsThemselves() async throws {
@@ -369,10 +559,10 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         await store.waitForWrites()
         XCTAssertEqual(store.entries.map(\.fileLook), [.image, .document])
         XCTAssertEqual(store.entries.map(\.files), [[photo], [note]])
-        XCTAssertTrue(ScreenshotShelfFilter.media.includes(store.entries[0]), "A picture file is media.")
-        XCTAssertTrue(ScreenshotShelfFilter.files.includes(store.entries[1]))
-        XCTAssertFalse(ScreenshotShelfFilter.files.includes(store.entries[0]))
-        XCTAssertFalse(ScreenshotShelfFilter.text.includes(store.entries[1]))
+        XCTAssertEqual(store.entries.map { ScreenshotShelfRule.Kind($0.kind) }, [.image, .file], "A picture file is an image.")
+        let pdfOrText = ScreenshotShelfRule(match: .all, conditions: [.fileExtension(" .PDF, txt ")])
+        XCTAssertEqual(store.entries.map { pdfOrText.matches($0) }, [false, true], "Extensions go without dot or case.")
+        XCTAssertFalse(ScreenshotShelfRule(match: .all, conditions: [.fileExtension(" . ")]).isComplete)
         XCTAssertEqual(try self.store(root).entries, store.entries)
 
         XCTAssertTrue(ScreenshotShelfPanel.copyToPasteboard([store.entries[1]], from: store, pasteboard: board))
@@ -448,7 +638,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         let editor = try XCTUnwrap(search.currentEditor() as? NSTextView)
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         XCTAssertEqual(panel.query, "safari bak", "Return does nothing.")
-        panel.show(.text)
+        panel.show(.group(try XCTUnwrap(store.addGroup(named: "Texts", rule: ScreenshotShelfRule(match: .all, conditions: [.kind(.text)]))).id))
         XCTAssertEqual(panel.query, "", "Another group starts without a search.")
         XCTAssertEqual(search.stringValue, "")
         XCTAssertEqual(ids(panel).count, 2, "Links have a group of their own.")
@@ -596,7 +786,6 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         let group = try XCTUnwrap(store.addGroup(named: "Replies"))
         let panel = try panel(store, style: .clothesline)
         defer { panel.dismiss() }
-        panel.show(.text)
         panel.show(.group(group.id))
         XCTAssertEqual(panel.filter, .all)
         XCTAssertEqual(ids(panel), store.entries.map(\.id))
@@ -606,7 +795,10 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
 
     func testSwitchingGroupsShowsTheirCardsAndKeepsTheBarInPlace() async throws {
         for style in [ScreenshotShelfStyle.cards] {
-            let store = try store()
+            let store = ScreenshotShelfStore(directory: try directory(), addsPresets: true)
+            func preset(_ kind: ScreenshotShelfRule.Kind) throws -> ScreenshotShelfFilter {
+                .group(try XCTUnwrap(ScreenshotShelfPreset.all.first { $0.kind == kind }).id)
+            }
             store.enqueue(NSImage(cgImage: try raster(), size: CGSize(width: 8, height: 8)))
             await store.waitForWrites()
             store.add(Clip(text: "a"))
@@ -616,11 +808,11 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             let panel = try panel(store, style: style)
             let frame = panel.frame
             XCTAssertEqual(ids(panel), store.entries.map(\.id))
-            panel.show(.text)
+            panel.show(try preset(.text))
             XCTAssertEqual(ids(panel), [store.entries[1].id])
-            panel.show(.links)
+            panel.show(try preset(.link))
             XCTAssertEqual(ids(panel), [store.entries[0].id])
-            panel.show(.media)
+            panel.show(try preset(.image))
             XCTAssertEqual(ids(panel), [store.entries[2].id])
             panel.show(.group(group.id))
             XCTAssertEqual(ids(panel), [store.entries[1].id])
@@ -698,7 +890,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             perform(L10n.text("screenshotShelf.group.new"), in: move)
             func field() -> ScreenshotShelfNameField? { views(panel).compactMap { $0 as? ScreenshotShelfNameField }.first }
             let editor = try XCTUnwrap(field()?.currentEditor() as? NSTextView)
-            editor.insertText(L10n.text("screenshotShelf.filter.text"), replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.insertText(L10n.text("screenshotShelf.filter.all"), replacementRange: NSRange(location: NSNotFound, length: 0))
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             XCTAssertNotNil(field(), "The name is taken, so it can be changed.")
             editor.selectAll(nil)
@@ -732,7 +924,8 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         try press(9, on: panel, characters: "v", modifiers: .command)
         await pause()
         XCTAssertTrue(store.entries.isEmpty)
-        panel.show(.media)
+        let images = try XCTUnwrap(store.addGroup(named: "Images", rule: ScreenshotShelfRule(match: .all, conditions: [.kind(.image)])))
+        panel.show(.group(images.id))
         copy("hello", to: board)
         try press(9, on: panel, characters: "v", modifiers: .command)
         await until { !store.entries.isEmpty }

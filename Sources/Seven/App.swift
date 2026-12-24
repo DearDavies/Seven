@@ -229,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         selectionBubbleController.stop()
         screenshotShelfEdgeWatcher.stop()
         screenshotShelfClipboardMonitor.stop()
+        screenshotShelfPreferences.shortcut.stop()
         screenshotRecentApplications.stop()
         screenshotDelivery.cancel()
         if openRequestsReady { screenshotShelfPreferences.store.stopPendingWrites() }

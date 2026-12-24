@@ -238,7 +238,7 @@ struct SettingsView: View {
     @State var accessibilityTrusted = SelectionReader.isAccessibilityTrusted
     @State var screenCaptureTrusted = CGPreflightScreenCaptureAccess()
 
-    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, historyHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers }
+    var allHotKeyManagers: [HotKeyManager] { [inputHotKeyManager, hotKeyManager, screenshotHotKeyManager, imageTranslationHotKeyManager, historyHotKeyManager, replacementHotKeyManager, pinVisibilityHotKeyManager, clipboardPinHotKeyManager,closePinHotKeyManager,closeAllPinsHotKeyManager,regionCaptureHotKeyManager,fullCaptureHotKeyManager,previousCaptureHotKeyManager]+ocrShortcuts.managers+imageEntryShortcuts.managers+[screenshotShelfPreferences?.shortcut].compactMap { $0 } }
 
     /// The settings window hosts this in `ChromeHostingView`, which supplies the chrome-scoped theme.
     var body: some View {

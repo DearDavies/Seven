@@ -209,7 +209,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>已存 %lld 則。自訂群組裡的內容不計入。</string>
+			<string>已存 %lld 則。一般列表裡的內容不計入。</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.screenshotCount</key>
@@ -293,7 +293,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>other</key>
-			<string>裡面有 %lld 項內容。只刪除群組時，內容仍在「全部」裡，並重新按上限和自動清理計算。</string>
+			<string>裡面有 %lld 項內容。只刪除列表時，內容仍在「全部」裡，並重新按上限和自動清理計算。</string>
 		</dict>
 	</dict>
 	<key>screenshotShelf.entryCount</key>

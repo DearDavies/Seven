@@ -4,7 +4,9 @@ import SwiftUI
 struct ScreenshotShelfSettings: View {
     @ObservedObject var preferences: ScreenshotShelfPreferences
     @ObservedObject var store: ScreenshotShelfStore
+    let allShortcuts: [HotKeyManager]
     @State private var confirming = false
+    @State private var recordingShortcut = false
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
     @State private var trim: Trim?
@@ -36,6 +38,9 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
             }
             .disabled(!preferences.isEnabled)
+            SettingsShortcutRow(title: L10n.text("screenshotShelf.shortcut"), manager: preferences.shortcut,
+                                allManagers: allShortcuts, isRecording: $recordingShortcut)
+                .disabled(!preferences.isEnabled)
         }
         .onChange(of: preferences.activePosition, initial: true) { refreshConflict() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
@@ -56,7 +61,7 @@ struct ScreenshotShelfSettings: View {
             // Expiry goes on while the feature is off, and clearing stays available since the shelf itself cannot open then.
             SettingsButtonRow(L10n.text("screenshotShelf.clearRow")) {
                 Button(L10n.text("screenshotShelf.clear")) { confirming = true }
-                    .disabled(!store.entries.contains(where: ScreenshotShelfFilter.all.clears))
+                    .disabled(!store.entries.contains { ScreenshotShelfFilter.all.clears($0, in: []) })
             }
             if deleteFailed { SettingsNote(text: L10n.text("screenshotShelf.deleteFailed"), multiline: true) }
         }
@@ -77,7 +82,7 @@ struct ScreenshotShelfSettings: View {
 
     /// A conflict with the Dock or Stage Manager matters more than how the edge works, so it takes the line.
     private var edgeExplanation: String? {
-        edgeConflict ?? (preferences.activePosition == .manual ? nil : L10n.text("screenshotShelf.position.hint"))
+        edgeConflict ?? L10n.text(preferences.activePosition == .manual ? "screenshotShelf.position.manualHint" : "screenshotShelf.position.hint")
     }
 
     private var positionSelection: Binding<ScreenshotShelfPosition> {
@@ -110,8 +115,10 @@ struct ScreenshotShelfSettings: View {
     }
 
     /// What clearing a view of the shelf removes, by kind, and whether the user's groups keep something.
-    static func clearSummary(_ entries: [ScreenshotShelfStore.Entry], filter: ScreenshotShelfFilter = .all) -> String {
-        let cleared = entries.filter(filter.clears)
+    static func clearSummary(_ entries: [ScreenshotShelfStore.Entry], filter: ScreenshotShelfFilter = .all,
+                             groups: [ScreenshotShelfGroup] = []) -> String {
+        let now = Date()
+        let cleared = entries.filter { filter.clears($0, in: groups, now: now) }
         let kinds: [(String, (ScreenshotShelfStore.Entry) -> Bool)] = [
             ("screenshotShelf.screenshotCount", { $0.kind == .screenshot }), ("screenshotShelf.recordingCount", \.isRecording),
             ("screenshotShelf.clipboardItems", \.isFromClipboard)
@@ -121,7 +128,8 @@ struct ScreenshotShelfSettings: View {
             return count > 0 ? L10n.format(key, Int64(count)) : nil
         }
         let summary = L10n.format("screenshotShelf.clearSummary", counts.formatted(.list(type: .and).locale(L10n.locale)))
-        guard entries.contains(where: { filter.includes($0) && !filter.clears($0) }) else { return summary }
+        guard entries.contains(where: { filter.includes($0, in: groups, now: now) && !filter.clears($0, in: groups, now: now) })
+        else { return summary }
         return summary + "\n" + L10n.text("screenshotShelf.clearKeepsGroups")
     }
 

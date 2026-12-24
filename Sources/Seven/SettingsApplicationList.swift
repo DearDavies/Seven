@@ -50,23 +50,8 @@ struct SettingsApplicationList: View {
     }
 
     private func chooseInstalledApps() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.treatsFilePackagesAsDirectories = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.allowsMultipleSelection = true
-        panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
-        panel.prompt = L10n.text("capture.deliver.addApps")
-        let complete: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK else { return }
-            let picked = panel.urls.compactMap(SettingsApplicationEntry.at(_:))
-            insert(picked.map(\.id))
-        }
-        if let owner = NSApp.keyWindow {
-            panel.beginSheetModal(for: owner, completionHandler: complete)
-        } else {
-            panel.begin(completionHandler: complete)
+        SettingsApplicationEntry.chooseApps(multiple: true, prompt: L10n.text("capture.deliver.addApps")) { urls in
+            insert(urls.compactMap(SettingsApplicationEntry.at(_:)).map(\.id))
         }
     }
 }
@@ -159,6 +144,27 @@ struct SettingsApplicationEntry: Identifiable {
         applications.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    /// Asks for apps in the Applications folder, in a sheet on the key window when there is one; `picked` is not called
+    /// when the user cancels.
+    static func chooseApps(multiple: Bool, prompt: String, picked: @escaping ([URL]) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.treatsFilePackagesAsDirectories = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = multiple
+        panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
+        panel.prompt = prompt
+        let complete: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .OK { picked(panel.urls) }
+        }
+        if let owner = NSApp.keyWindow {
+            panel.beginSheetModal(for: owner, completionHandler: complete)
+        } else {
+            panel.begin(completionHandler: complete)
         }
     }
 
