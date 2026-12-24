@@ -40,8 +40,8 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let orderKey = "screenshotShelf.order.v1"
     private static let retentionKey = "screenshotShelf.retentionDays.v1"
     private static let countKey = "screenshotShelf.keptCount.v2"
-    /// Version 0.21 kept screenshots by count and recordings by size. Neither carries over: any count it allowed is below the
-    /// default, so updating removes nothing.
+    /// Version 0.21 kept screenshots by count and recordings by size. Neither carries over: the default is above any count it
+    /// allowed, though recordings it kept by size may take the total past it.
     private static let screenshotCountKey = "screenshotShelf.retainedCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
     private static let collectsClipboardKey = "screenshotShelf.collectsClipboard.v1"
