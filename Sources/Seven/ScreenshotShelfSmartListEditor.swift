@@ -82,7 +82,9 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
         for case .app(let bundle, let name) in rule?.conditions ?? [] where !apps.contains(where: { $0.bundle == bundle }) {
             apps.append(App(bundle: bundle, name: name))
         }
-        draft = ScreenshotShelfSmartListDraft(name: name, rule: rule, apps: apps, taken: taken)
+        let offered = apps
+        let running = SettingsApplicationEntry.running { id in !offered.contains { $0.bundle == id } }.map { App(bundle: $0.id, name: $0.name) }
+        draft = ScreenshotShelfSmartListDraft(name: name, rule: rule, apps: apps, running: running, taken: taken)
         super.init(contentRect: NSRect(origin: .zero, size: Token.size), styleMask: [.titled, .closable],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
@@ -158,20 +160,27 @@ final class ScreenshotShelfSmartListDraft: ObservableObject {
     @Published var name: String
     @Published var match: Rule.Match
     @Published var rows: [Row]
-    let apps: [ScreenshotShelfSmartListEditor.App]
+    /// Apps something on the shelf came from, and those the user picked since.
+    @Published private(set) var apps: [ScreenshotShelfSmartListEditor.App]
+    /// Apps open now that nothing on the shelf came from yet.
+    let running: [ScreenshotShelfSmartListEditor.App]
     private let taken: Set<String>
 
-    init(name: String, rule: Rule?, apps: [ScreenshotShelfSmartListEditor.App], taken: Set<String>) {
+    init(name: String, rule: Rule?, apps: [ScreenshotShelfSmartListEditor.App], running: [ScreenshotShelfSmartListEditor.App] = [],
+         taken: Set<String>) {
         self.name = name
         self.apps = apps
+        self.running = running
         self.taken = taken
         match = rule?.match ?? .all
         let conditions = rule?.conditions.isEmpty == false ? rule?.conditions ?? [] : [.kind(.text)]
         rows = conditions.map { Row(condition: $0) }
     }
 
-    /// Nothing on the shelf came from an app yet, so there is none to choose.
-    var fields: [Field] { Field.allCases.filter { $0 != .app || !apps.isEmpty } }
+    /// An app chosen from all of them joins those offered.
+    func offer(_ app: ScreenshotShelfSmartListEditor.App) {
+        if !apps.contains(app) { apps.append(app) }
+    }
 
     var isNameTaken: Bool { ScreenshotShelfGroup.cleaned(name).map(taken.contains) ?? false }
 
@@ -214,7 +223,7 @@ final class ScreenshotShelfSmartListDraft: ObservableObject {
     private func defaultCondition(_ field: Field) -> Rule.Condition? {
         switch field {
         case .kind: .kind(.text)
-        case .app: apps.first.map { .app(bundle: $0.bundle, name: $0.name) }
+        case .app: (apps.first ?? running.first).map { .app(bundle: $0.bundle, name: $0.name) }
         case .text: .text("")
         case .period: .period(.today)
         case .fileExtension: .fileExtension("")
@@ -222,78 +231,134 @@ final class ScreenshotShelfSmartListDraft: ObservableObject {
     }
 }
 
-/// The window's layout: the name, a card of conditions headed by how they combine, and the buttons at the bottom.
+/// The window's layout: the name beside its label, a card of conditions headed by how they combine, and the buttons in a
+/// bar at the bottom.
 private struct ScreenshotShelfSmartListForm: View {
     typealias Rule = ScreenshotShelfRule
     typealias Token = ScreenshotShelfSmartListEditor.Token
+    typealias App = ScreenshotShelfSmartListEditor.App
 
     @ObservedObject var draft: ScreenshotShelfSmartListDraft
     let isNew: Bool
     let cancel: () -> Void
     let finish: () -> Void
 
+    /// Stands in the app menu for "Other Apps…", which asks for one in a file panel.
+    private static let otherApp = "\u{0}other"
+
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                Section {
-                    TextField(L10n.text("name"), text: $draft.name, prompt: Text(L10n.text("screenshotShelf.smart.namePlaceholder")))
-                } footer: {
-                    if draft.isNameTaken { SettingsStatus(text: L10n.text("screenshotShelf.smart.nameTaken"), isError: true) }
-                }
-                Section {
-                    matchRow
-                    ForEach(draft.rows) { conditionRow($0) }
-                }
-            }
-            .settingsForm()
-            Divider()
-            HStack(spacing: Design.Space.s) {
-                Spacer()
-                Button(L10n.text("cancel"), action: cancel).keyboardShortcut(.cancelAction)
-                Button(L10n.text(isNew ? "screenshotShelf.smart.create" : "screenshotShelf.smart.done"), action: finish)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(draft.result == nil)
+            VStack(alignment: .leading, spacing: Design.Space.l) {
+                nameRow
+                conditions
             }
             .padding(Design.Layout.pageInset)
+            ThemedDivider()
+            HStack(spacing: Design.Space.m) {
+                Spacer()
+                Button(action: cancel) { Text(L10n.text("cancel")).frame(minWidth: Token.buttonWidth) }
+                    .keyboardShortcut(.cancelAction)
+                Button(action: finish) {
+                    Text(L10n.text(isNew ? "screenshotShelf.smart.create" : "save")).frame(minWidth: Token.buttonWidth)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(draft.result == nil)
+            }
+            .controlSize(.large)
+            .padding(.horizontal, Design.Layout.pageInset)
+            .padding(.vertical, Design.Space.l)
+            .background(ThemeStyle.blockFill)
         }
         .frame(width: Token.size.width, height: Token.size.height)
+        .themeDetailSurface()
+    }
+
+    private var nameRow: some View {
+        VStack(alignment: .leading, spacing: Design.Space.xs) {
+            HStack(spacing: Design.Space.m) {
+                Text(L10n.text("screenshotShelf.smart.namePlaceholder")).foregroundStyle(ThemeStyle.nativeSecondary)
+                // The label beside it says what goes in, so the field shows no placeholder of its own.
+                TextField(L10n.text("screenshotShelf.smart.namePlaceholder"), text: $draft.name, prompt: Text(verbatim: ""))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.large)
+            }
+            if draft.isNameTaken { SettingsStatus(text: L10n.text("screenshotShelf.smart.nameTaken"), isError: true) }
+        }
+        .font(Design.Settings.rowFont)
+    }
+
+    private var conditions: some View {
+        let shape = RoundedRectangle(cornerRadius: Design.Radius.block, style: .continuous)
+        return VStack(spacing: 0) {
+            matchRow
+                .padding(.horizontal, Design.Space.l)
+                .padding(.vertical, Design.Space.m)
+                .background(ThemeStyle.blockFill)
+            ThemedDivider()
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(draft.rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 { ThemedDivider() }
+                        conditionRow(row)
+                            .padding(.horizontal, Design.Space.l)
+                            .padding(.vertical, Design.Space.m)
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .background(ThemeStyle.permissionCardFill, in: shape)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(ThemeStyle.permissionCardStroke) }
+        .font(Design.Settings.rowFont)
     }
 
     /// "Include items matching [all] of the following conditions", the picker standing in the sentence.
     private var matchRow: some View {
         HStack(spacing: Design.Space.s) {
-            Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.tint)
-            Text(L10n.text("screenshotShelf.smart.match.prefix"))
+            Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.tint)
+                .imageScale(.large)
+            Text(L10n.text("screenshotShelf.smart.match.prefix")).foregroundStyle(ThemeStyle.nativeSecondary)
             Picker(L10n.text("screenshotShelf.smart.match.prefix"), selection: $draft.match) {
                 ForEach(Rule.Match.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.match.\($0.rawValue)")).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
-            Text(L10n.text("screenshotShelf.smart.match.suffix"))
+            Text(L10n.text("screenshotShelf.smart.match.suffix")).foregroundStyle(ThemeStyle.nativeSecondary)
             Spacer(minLength: 0)
         }
-        .font(Design.Settings.rowFont)
+        .controlSize(.large)
     }
 
     private func conditionRow(_ row: ScreenshotShelfSmartListDraft.Row) -> some View {
-        HStack(spacing: Design.Space.s) {
+        HStack(spacing: Design.Space.m) {
             Picker(L10n.text("screenshotShelf.smart.field"), selection: draft.field(of: row.id)) {
-                ForEach(draft.fields, id: \.self) { Text(L10n.text($0.key)).tag($0) }
+                ForEach(ScreenshotShelfSmartListDraft.Field.allCases, id: \.self) { Text(L10n.text($0.key)).tag($0) }
             }
             .labelsHidden()
-            .fixedSize()
+            .frame(width: Token.fieldWidth)
             value(draft.condition(of: row.id))
-            Spacer(minLength: 0)
-            Button { draft.remove(row.id) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
+            Spacer(minLength: Design.Space.l)
+            HStack(spacing: Design.Space.s) {
+                Button { draft.remove(row.id) } label: {
+                    Image(systemName: "minus.circle.fill").symbolRenderingMode(.hierarchical).foregroundStyle(ThemeStyle.nativeSecondary)
+                }
                 .disabled(draft.rows.count < 2)
                 .help(L10n.text("screenshotShelf.smart.removeCondition"))
                 .accessibilityLabel(L10n.text("screenshotShelf.smart.removeCondition"))
-            Button { draft.add(after: row.id) } label: { Image(systemName: "plus.circle.fill").foregroundStyle(.tint) }
+                Button { draft.add(after: row.id) } label: {
+                    Image(systemName: "plus.circle.fill").symbolRenderingMode(.hierarchical).foregroundStyle(.tint)
+                }
                 .help(L10n.text("screenshotShelf.smart.addCondition"))
                 .accessibilityLabel(L10n.text("screenshotShelf.smart.addCondition"))
+            }
+            .buttonStyle(.borderless)
+            .imageScale(.large)
         }
-        .buttonStyle(.borderless)
-        .imageScale(.large)
+        .controlSize(.large)
     }
 
     @ViewBuilder private func value(_ condition: Binding<Rule.Condition>) -> some View {
@@ -306,11 +371,21 @@ private struct ScreenshotShelfSmartListForm: View {
             .fixedSize()
         case .app(let bundle, _):
             Picker(L10n.text("screenshotShelf.smart.field.app"), selection: Binding { bundle } set: { chosen in
-                if let app = draft.apps.first(where: { $0.bundle == chosen }) { condition.wrappedValue = .app(bundle: app.bundle, name: app.name) }
-            }) {
-                ForEach(draft.apps, id: \.bundle) { app in
-                    Label { Text(app.name) } icon: { Image(nsImage: Self.icon(of: app.bundle)) }.tag(app.bundle)
+                if chosen == Self.otherApp {
+                    // After the menu has closed, so the panel attaches to a settled window.
+                    DispatchQueue.main.async { chooseApp(for: condition) }
+                } else if let app = (draft.apps + draft.running).first(where: { $0.bundle == chosen }) {
+                    condition.wrappedValue = .app(bundle: app.bundle, name: app.name)
                 }
+            }) {
+                if !draft.apps.isEmpty {
+                    Section(L10n.text("screenshotShelf.smart.appsOnShelf")) { ForEach(draft.apps, id: \.bundle, content: appItem) }
+                }
+                if !draft.running.isEmpty {
+                    Section(L10n.text("capture.deliver.running")) { ForEach(draft.running, id: \.bundle, content: appItem) }
+                }
+                Divider()
+                Text(L10n.text("capture.deliver.otherApps")).tag(Self.otherApp)
             }
             .labelsHidden()
             .fixedSize()
@@ -319,19 +394,42 @@ private struct ScreenshotShelfSmartListForm: View {
                       prompt: Text(L10n.text("screenshotShelf.smart.textPlaceholder")))
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: Token.textFieldWidth)
         case .fileExtension(let text):
             TextField(L10n.text("screenshotShelf.smart.field.extension"), text: Binding { text } set: { condition.wrappedValue = .fileExtension($0) },
                       prompt: Text(L10n.text("screenshotShelf.smart.extensionPlaceholder")))
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: Token.textFieldWidth)
         case .period(let period):
             Picker(L10n.text("screenshotShelf.smart.field.period"), selection: Binding { period } set: { condition.wrappedValue = .period($0) }) {
                 ForEach(Rule.Period.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.period.\($0.rawValue)")).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
+        }
+    }
+
+    private func appItem(_ app: App) -> some View {
+        Label { Text(app.name) } icon: { Image(nsImage: Self.icon(of: app.bundle)) }.tag(app.bundle)
+    }
+
+    /// Any app on this Mac, picked the way the settings' app lists pick one.
+    private func chooseApp(for condition: Binding<Rule.Condition>) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
+        panel.prompt = L10n.text("screenshotShelf.smart.chooseApp")
+        let complete: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = panel.url, let picked = SettingsApplicationEntry.at(url) else { return }
+            let app = App(bundle: picked.id, name: picked.name)
+            draft.offer(app)
+            condition.wrappedValue = .app(bundle: app.bundle, name: app.name)
+        }
+        if let owner = NSApp.keyWindow as? ScreenshotShelfSmartListEditor {
+            panel.beginSheetModal(for: owner, completionHandler: complete)
+        } else {
+            panel.begin(completionHandler: complete)
         }
     }
 

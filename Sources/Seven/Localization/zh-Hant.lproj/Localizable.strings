@@ -856,6 +856,8 @@
 "screenshotShelf.smart.field" = "條件";
 "screenshotShelf.smart.field.kind" = "類型";
 "screenshotShelf.smart.field.app" = "來源 App";
+"screenshotShelf.smart.appsOnShelf" = "暫存架上的來源";
+"screenshotShelf.smart.chooseApp" = "選擇";
 "screenshotShelf.smart.field.text" = "包含文字";
 "screenshotShelf.smart.field.period" = "收錄時間";
 "screenshotShelf.smart.field.extension" = "副檔名";
@@ -872,7 +874,6 @@
 "screenshotShelf.smart.textPlaceholder" = "要尋找的文字";
 "screenshotShelf.smart.extensionPlaceholder" = "例如 pdf";
 "screenshotShelf.smart.create" = "建立";
-"screenshotShelf.smart.done" = "完成";
 "screenshotShelf.smart.nameTaken" = "已有同名列表";
 "screenshotShelf.smart.empty" = "沒有符合條件的內容";
 "screenshotShelf.smart.deleteKeepsContents" = "列表裡的內容不會被刪除。";

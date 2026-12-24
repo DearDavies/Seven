@@ -856,6 +856,8 @@
 "screenshotShelf.smart.field" = "Condición";
 "screenshotShelf.smart.field.kind" = "Tipo";
 "screenshotShelf.smart.field.app" = "App de origen";
+"screenshotShelf.smart.appsOnShelf" = "En la bandeja temporal";
+"screenshotShelf.smart.chooseApp" = "Elegir";
 "screenshotShelf.smart.field.text" = "Contiene el texto";
 "screenshotShelf.smart.field.period" = "Añadido";
 "screenshotShelf.smart.field.extension" = "Extensión de archivo";
@@ -872,7 +874,6 @@
 "screenshotShelf.smart.textPlaceholder" = "Texto que buscar";
 "screenshotShelf.smart.extensionPlaceholder" = "p. ej., pdf";
 "screenshotShelf.smart.create" = "Crear";
-"screenshotShelf.smart.done" = "Listo";
 "screenshotShelf.smart.nameTaken" = "Ya hay una lista con ese nombre";
 "screenshotShelf.smart.empty" = "Ningún elemento cumple las condiciones";
 "screenshotShelf.smart.deleteKeepsContents" = "Los elementos de la lista no se eliminan.";

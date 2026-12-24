@@ -856,6 +856,8 @@
 "screenshotShelf.smart.field" = "条件";
 "screenshotShelf.smart.field.kind" = "类型";
 "screenshotShelf.smart.field.app" = "来源 App";
+"screenshotShelf.smart.appsOnShelf" = "暂存架上的来源";
+"screenshotShelf.smart.chooseApp" = "选择";
 "screenshotShelf.smart.field.text" = "包含文字";
 "screenshotShelf.smart.field.period" = "收录时间";
 "screenshotShelf.smart.field.extension" = "文件扩展名";
@@ -872,7 +874,6 @@
 "screenshotShelf.smart.textPlaceholder" = "要查找的文字";
 "screenshotShelf.smart.extensionPlaceholder" = "例如 pdf";
 "screenshotShelf.smart.create" = "创建";
-"screenshotShelf.smart.done" = "完成";
 "screenshotShelf.smart.nameTaken" = "已有同名列表";
 "screenshotShelf.smart.empty" = "没有符合条件的内容";
 "screenshotShelf.smart.deleteKeepsContents" = "列表里的内容不会被删除。";

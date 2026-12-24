@@ -856,6 +856,8 @@
 "screenshotShelf.smart.field" = "Condition";
 "screenshotShelf.smart.field.kind" = "Type";
 "screenshotShelf.smart.field.app" = "Source App";
+"screenshotShelf.smart.appsOnShelf" = "On the Shelf";
+"screenshotShelf.smart.chooseApp" = "Choose";
 "screenshotShelf.smart.field.text" = "Contains Text";
 "screenshotShelf.smart.field.period" = "Added";
 "screenshotShelf.smart.field.extension" = "File Extension";
@@ -872,7 +874,6 @@
 "screenshotShelf.smart.textPlaceholder" = "Text to find";
 "screenshotShelf.smart.extensionPlaceholder" = "e.g. pdf";
 "screenshotShelf.smart.create" = "Create";
-"screenshotShelf.smart.done" = "Done";
 "screenshotShelf.smart.nameTaken" = "A list with this name already exists";
 "screenshotShelf.smart.empty" = "No items match the conditions";
 "screenshotShelf.smart.deleteKeepsContents" = "Items in the list are not deleted.";
