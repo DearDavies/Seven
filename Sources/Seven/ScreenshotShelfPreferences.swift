@@ -40,9 +40,9 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let orderKey = "screenshotShelf.order.v1"
     private static let retentionKey = "screenshotShelf.retentionDays.v1"
     private static let countKey = "screenshotShelf.keptCount.v2"
-    /// Before one count covered everything: screenshots and clipboard contents counted apart, recordings by size.
+    /// Version 0.21 kept screenshots by count and recordings by size. Neither carries over: any count it allowed is below the
+    /// default, so updating removes nothing.
     private static let screenshotCountKey = "screenshotShelf.retainedCount.v1"
-    private static let clipboardCountKey = "screenshotShelf.clipboardCount.v1"
     private static let recordingBytesKey = "screenshotShelf.recordingBytes.v1"
     private static let collectsClipboardKey = "screenshotShelf.collectsClipboard.v1"
     private static let excludedAppsKey = "screenshotShelf.excludedApps.v1"
@@ -196,12 +196,9 @@ final class ScreenshotShelfPreferences: ObservableObject {
         retentionDays = (defaults.object(forKey: Self.retentionKey) as? Int).flatMap { Self.retentionOptions.contains($0) ? $0 : nil } ?? 0
         refreshActivePosition()
         store.setAcceptingWrites(isEnabled)
-        if let count {
-            defaults.set(count, forKey: Self.countKey)
-            // Only a saved choice overrides the store's own limit, so a store built with a custom limit keeps it.
-            store.setCountLimit(count)
-        }
-        for key in [Self.screenshotCountKey, Self.clipboardCountKey, Self.recordingBytesKey] { defaults.removeObject(forKey: key) }
+        // Only a saved choice overrides the store's own limit, so a store built with a custom limit keeps it.
+        if let count { store.setCountLimit(count) }
+        for key in [Self.screenshotCountKey, Self.recordingBytesKey] { defaults.removeObject(forKey: key) }
         applyRetention()
     }
 
@@ -212,15 +209,9 @@ final class ScreenshotShelfPreferences: ObservableObject {
         return limits
     }
 
-    /// The saved count, or one carried over from the two counts before it: their sum, rounded up to a choice, so updating
-    /// removes nothing those kept.
+    /// The saved count, while it is still one of the choices.
     private static func storedCount(_ defaults: UserDefaults) -> Int? {
-        let options = ScreenshotShelfStore.Limits.countOptions
-        if let count = defaults.object(forKey: countKey) as? Int { return options.contains(count) ? count : nil }
-        let earlier = [screenshotCountKey, clipboardCountKey].map { defaults.object(forKey: $0) as? Int }
-        guard earlier.contains(where: { $0 != nil }) else { return nil }
-        let sum = earlier.reduce(0) { $0 + ($1.flatMap { [10, 20, 30, 40, 50].contains($0) ? $0 : nil } ?? 50) }
-        return options.first { $0 >= sum } ?? options.last
+        (defaults.object(forKey: countKey) as? Int).flatMap { ScreenshotShelfStore.Limits.countOptions.contains($0) ? $0 : nil }
     }
 
     /// The side the Dock sits on, read from its preferences; the Dock defaults to the bottom.

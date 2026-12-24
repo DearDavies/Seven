@@ -68,7 +68,7 @@ struct ScreenshotShelfRule: Codable, Equatable, Sendable {
 
     enum Condition: Codable, Equatable, Sendable {
         case kind(Kind)
-        /// An app by its bundle identifier, and the name it had when chosen, for entries kept before identifiers were.
+        /// An app by its bundle identifier, and the name it had when chosen, shown once the app is gone.
         case app(bundle: String, name: String)
         /// Found the way a search finds it.
         case text(String)
@@ -94,9 +94,7 @@ struct ScreenshotShelfRule: Codable, Equatable, Sendable {
         func matches(_ entry: ScreenshotShelfStore.Entry, now: Date, calendar: Calendar) -> Bool {
             switch self {
             case .kind(let kind): Kind(entry.kind) == kind
-            // An app known only by name, as entries kept before identifiers were, goes by name alone.
-            case .app(let bundle, let name):
-                bundle.isEmpty ? entry.appName == name : entry.appBundle.map { $0 == bundle } ?? (entry.appName == name)
+            case .app(let bundle, _): entry.appBundle == bundle
             case .text(let text): ScreenshotShelfSearch.terms(text).map { ScreenshotShelfSearch.matches(entry, terms: $0) } ?? false
             case .period(let period): period.contains(entry.date, now: now, calendar: calendar)
             case .fileExtension(let text):

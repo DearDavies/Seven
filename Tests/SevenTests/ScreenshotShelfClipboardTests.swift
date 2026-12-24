@@ -283,20 +283,13 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertTrue(again.collectsClipboard)
         XCTAssertEqual(again.store.limits.count, 200)
 
-        // Screenshots and clipboard contents were counted apart; the sum, rounded up, keeps what both kept.
-        for (screenshots, clips, expected) in [(50, 50, 100), (10, nil, 100), (20, 20, 50), (40, 3, 100)] as [(Int, Int?, Int)] {
-            let earlier = try self.defaults()
-            earlier.set(screenshots, forKey: "screenshotShelf.retainedCount.v1")
-            if let clips { earlier.set(clips, forKey: "screenshotShelf.clipboardCount.v1") }
-            earlier.set(5 * 1_024 * 1_024 * 1_024, forKey: "screenshotShelf.recordingBytes.v1")
-            XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(earlier).count, expected)
-            let carried = ScreenshotShelfPreferences(store: try store(), defaults: earlier)
-            XCTAssertEqual(carried.retainedCount, expected)
-            XCTAssertEqual(ScreenshotShelfPreferences.storedLimits(earlier).count, expected, "The carried count is saved.")
-            for key in ["screenshotShelf.retainedCount.v1", "screenshotShelf.clipboardCount.v1", "screenshotShelf.recordingBytes.v1"] {
-                XCTAssertNil(earlier.object(forKey: key))
-            }
-        }
+        // Version 0.21's limits give way to the default, which keeps more than any of them did.
+        let earlier = try self.defaults()
+        earlier.set(50, forKey: "screenshotShelf.retainedCount.v1")
+        earlier.set(5 * 1_024 * 1_024 * 1_024, forKey: "screenshotShelf.recordingBytes.v1")
+        XCTAssertEqual(ScreenshotShelfPreferences(store: try store(), defaults: earlier).retainedCount, ScreenshotShelfStore.Limits.defaultCount)
+        XCTAssertGreaterThan(ScreenshotShelfStore.Limits.defaultCount, 50)
+        for key in ["screenshotShelf.retainedCount.v1", "screenshotShelf.recordingBytes.v1"] { XCTAssertNil(earlier.object(forKey: key)) }
     }
 
     // MARK: Groups
@@ -377,10 +370,8 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
                        "One condition is enough; a screenshot is an image; text is found the way a search finds it, page titles included.")
         let seven = ScreenshotShelfRule(match: .all, conditions: [.app(bundle: ScreenshotShelfRule.seven.bundle, name: "Seven")])
         XCTAssertEqual(entries.filter { seven.matches($0) }.map(\.id), [screenshot.id], "Seven made the screenshot.")
-        XCTAssertEqual(ScreenshotShelfSmartListEditor.apps(in: entries).map(\.name), ["Notes", "Safari", "Seven", "Xcode"],
-                       "Apps are offered by identifier, Seven among them, and by name when that is all an entry kept.")
-        let byName = ScreenshotShelfRule(match: .all, conditions: [.app(bundle: "com.apple.Notes", name: "Notes")])
-        XCTAssertEqual(entries.filter { byName.matches($0) }.map(\.id), [note.id], "Entries kept without an identifier go by the app's name.")
+        XCTAssertEqual(ScreenshotShelfSmartListEditor.apps(in: entries).map(\.name), ["Safari", "Seven", "Xcode"],
+                       "Apps are offered by identifier, Seven among them.")
         XCTAssertFalse(ScreenshotShelfRule(match: .all, conditions: [.text("  ")]).isComplete, "A text to find needs a word.")
         XCTAssertFalse(ScreenshotShelfRule(match: .all, conditions: []).matches(log), "A rule without conditions shows nothing.")
 
@@ -519,18 +510,8 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertTrue(store.groups.isEmpty)
     }
 
-    func testEveryAppCanBeASourceSevenAndAppsKeptByNameIncluded() async throws {
-        let store = try store()
-        store.add(Clip(text: "old", source: "Notes"))
-        store.add(Clip(text: "new", source: "Xcode", sourceBundle: "com.apple.dt.Xcode"))
-        store.add(Clip(text: "also old", source: "Xcode"))
-        let apps = ScreenshotShelfSmartListEditor.apps(in: store.entries)
-        XCTAssertEqual(apps.map(\.name), ["Notes", "Xcode"], "An app kept only by name is offered once, by that name.")
-        let notes = try XCTUnwrap(apps.first { $0.name == "Notes" })
-        let rule = ScreenshotShelfRule(match: .all, conditions: [.app(bundle: notes.bundle, name: notes.name)])
-        XCTAssertEqual(store.entries.filter { rule.matches($0) }.map(\.excerpt), ["old"])
-        XCTAssertTrue(ScreenshotShelfSmartListEditor.running().contains { $0.bundle == ScreenshotShelfRule.seven.bundle },
-                      "Seven can be chosen before anything of its own is on the shelf.")
+    func testSevenCanBeChosenAsASourceBeforeAnyOfItsCapturesAreOnTheShelf() {
+        XCTAssertTrue(ScreenshotShelfSmartListEditor.running().contains { $0.bundle == ScreenshotShelfRule.seven.bundle })
     }
 
     func testAListThatCannotBeSavedKeepsTheEditorOpen() throws {

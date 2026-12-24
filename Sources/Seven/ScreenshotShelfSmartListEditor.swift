@@ -10,12 +10,8 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
     typealias Rule = ScreenshotShelfRule
 
     struct App: Equatable {
-        /// Empty for an app known only by name.
         let bundle: String
         let name: String
-
-        /// Tells apart apps known only by name, which share an empty identifier.
-        var key: String { bundle.isEmpty ? "name:" + name : bundle }
 
         static let seven = App(bundle: ScreenshotShelfRule.seven.bundle, name: ScreenshotShelfRule.seven.name)
     }
@@ -33,17 +29,11 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
     /// Apps something on the shelf came from, by name; Seven's own screenshots and recordings come from Seven.
     static func apps(in entries: [ScreenshotShelfStore.Entry]) -> [App] {
         var seen = Set<String>()
-        let known = entries.compactMap { entry -> App? in
+        let apps = entries.compactMap { entry -> App? in
             guard let bundle = entry.appBundle, let name = entry.appName, seen.insert(bundle).inserted else { return nil }
             return App(bundle: bundle, name: name)
         }
-        // Entries kept before identifiers were know their app by name; one also known by identifier already covers them.
-        var names = Set(known.map(\.name))
-        let byName = entries.compactMap { entry -> App? in
-            guard entry.appBundle == nil, let name = entry.appName, names.insert(name).inserted else { return nil }
-            return App(bundle: "", name: name)
-        }
-        return (known + byName).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// Apps open now, offered after those on the shelf.
@@ -99,11 +89,10 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
     init(name: String, rule: Rule?, isNew: Bool, apps: [App], taken: Set<String>) {
         var apps = apps
         // An app chosen before keeps its place even when nothing from it is left on the shelf.
-        for case .app(let bundle, let name) in rule?.conditions ?? [] {
-            let app = App(bundle: bundle, name: name)
-            if !apps.contains(where: { $0.key == app.key }) { apps.append(app) }
+        for case .app(let bundle, let name) in rule?.conditions ?? [] where !apps.contains(where: { $0.bundle == bundle }) {
+            apps.append(App(bundle: bundle, name: name))
         }
-        let running = Self.running().filter { app in !apps.contains { $0.key == app.key } }
+        let running = Self.running().filter { app in !apps.contains { $0.bundle == app.bundle } }
         draft = ScreenshotShelfSmartListDraft(name: name, rule: rule, apps: apps, running: running, taken: taken)
         super.init(contentRect: NSRect(origin: .zero, size: Token.size), styleMask: [.titled, .closable],
                    backing: .buffered, defer: false)
@@ -348,11 +337,7 @@ private struct ScreenshotShelfSmartListForm: View {
     private var matchRow: some View {
         HStack(spacing: Design.Space.xs) {
             Text(L10n.text("screenshotShelf.smart.match.prefix")).foregroundStyle(ThemeStyle.nativeSecondary)
-            Picker(L10n.text("screenshotShelf.smart.match.prefix"), selection: $draft.match) {
-                ForEach(Rule.Match.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.match.\($0.rawValue)")).tag($0) }
-            }
-            .labelsHidden()
-            .fixedSize()
+            choice("screenshotShelf.smart.match.prefix", $draft.match, named: "screenshotShelf.smart.match")
             Text(L10n.text("screenshotShelf.smart.match.suffix")).foregroundStyle(ThemeStyle.nativeSecondary)
             Spacer(minLength: 0)
         }
@@ -376,25 +361,21 @@ private struct ScreenshotShelfSmartListForm: View {
     @ViewBuilder private func value(_ condition: Binding<Rule.Condition>) -> some View {
         switch condition.wrappedValue {
         case .kind(let kind):
-            Picker(L10n.text("screenshotShelf.smart.field.kind"), selection: Binding { kind } set: { condition.wrappedValue = .kind($0) }) {
-                ForEach(Rule.Kind.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.kind.\($0.rawValue)")).tag($0) }
-            }
-            .labelsHidden()
-            .fixedSize()
-        case .app(let bundle, let name):
-            Picker(L10n.text("screenshotShelf.smart.field.app"), selection: Binding { App(bundle: bundle, name: name).key } set: { chosen in
+            choice("screenshotShelf.smart.field.kind", Binding { kind } set: { condition.wrappedValue = .kind($0) }, named: "screenshotShelf.smart.kind")
+        case .app(let bundle, _):
+            Picker(L10n.text("screenshotShelf.smart.field.app"), selection: Binding { bundle } set: { chosen in
                 if chosen == Self.otherApp {
                     // After the menu has closed, so the panel attaches to a settled window.
                     DispatchQueue.main.async { chooseApp(for: condition) }
-                } else if let app = (draft.apps + draft.running).first(where: { $0.key == chosen }) {
+                } else if let app = (draft.apps + draft.running).first(where: { $0.bundle == chosen }) {
                     condition.wrappedValue = .app(bundle: app.bundle, name: app.name)
                 }
             }) {
                 if !draft.apps.isEmpty {
-                    Section(L10n.text("screenshotShelf.smart.appsOnShelf")) { ForEach(draft.apps, id: \.key, content: appItem) }
+                    Section(L10n.text("screenshotShelf.smart.appsOnShelf")) { ForEach(draft.apps, id: \.bundle, content: appItem) }
                 }
                 if !draft.running.isEmpty {
-                    Section(L10n.text("capture.deliver.running")) { ForEach(draft.running, id: \.key, content: appItem) }
+                    Section(L10n.text("capture.deliver.running")) { ForEach(draft.running, id: \.bundle, content: appItem) }
                 }
                 Divider()
                 Text(L10n.text("capture.deliver.otherApps")).tag(Self.otherApp)
@@ -402,48 +383,47 @@ private struct ScreenshotShelfSmartListForm: View {
             .labelsHidden()
             .fixedSize()
         case .text(let text):
-            TextField(L10n.text("screenshotShelf.smart.field.text"), text: Binding { text } set: { condition.wrappedValue = .text($0) },
-                      prompt: Text(L10n.text("screenshotShelf.smart.textPlaceholder")))
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
+            field("screenshotShelf.smart.field.text", Binding { text } set: { condition.wrappedValue = .text($0) },
+                  prompt: "screenshotShelf.smart.textPlaceholder")
         case .fileExtension(let text):
-            TextField(L10n.text("screenshotShelf.smart.field.extension"), text: Binding { text } set: { condition.wrappedValue = .fileExtension($0) },
-                      prompt: Text(L10n.text("screenshotShelf.smart.extensionPlaceholder")))
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
+            field("screenshotShelf.smart.field.extension", Binding { text } set: { condition.wrappedValue = .fileExtension($0) },
+                  prompt: "screenshotShelf.smart.extensionPlaceholder")
         case .period(let period):
-            Picker(L10n.text("screenshotShelf.smart.field.period"), selection: Binding { period } set: { condition.wrappedValue = .period($0) }) {
-                ForEach(Rule.Period.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.period.\($0.rawValue)")).tag($0) }
-            }
-            .labelsHidden()
-            .fixedSize()
+            choice("screenshotShelf.smart.field.period", Binding { period } set: { condition.wrappedValue = .period($0) },
+                   named: "screenshotShelf.smart.period")
         }
     }
 
+    /// A menu of every case, each titled by the string under `names` and its raw value.
+    private func choice<Value: CaseIterable & Hashable & RawRepresentable>(_ title: String, _ selection: Binding<Value>,
+                                                                         named names: String) -> some View
+    where Value.AllCases: RandomAccessCollection, Value.RawValue == String {
+        Picker(L10n.text(title), selection: selection) {
+            ForEach(Value.allCases, id: \.self) { Text(L10n.text("\(names).\($0.rawValue)")).tag($0) }
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    private func field(_ title: String, _ text: Binding<String>, prompt: String) -> some View {
+        TextField(L10n.text(title), text: text, prompt: Text(L10n.text(prompt)))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+    }
+
     private func appItem(_ app: App) -> some View {
-        Label { Text(app.name) } icon: { Image(nsImage: Self.icon(of: app.bundle)) }.tag(app.key)
+        Label { Text(app.name) } icon: { Image(nsImage: Self.icon(of: app.bundle)) }.tag(app.bundle)
     }
 
     /// Any app on this Mac, picked the way the settings' app lists pick one.
     private func chooseApp(for condition: Binding<Rule.Condition>) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
-        panel.prompt = L10n.text("screenshotShelf.smart.chooseApp")
-        let complete: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK, let url = panel.url else { return }
+        SettingsApplicationEntry.chooseApps(multiple: false, prompt: L10n.text("screenshotShelf.smart.chooseApp")) { urls in
+            guard let url = urls.first else { return }
             // The settings' lists refuse Seven itself, which a smart list may well mean.
             let isSeven = Bundle(url: url)?.bundleIdentifier == ScreenshotShelfRule.seven.bundle
             guard let app = isSeven ? App.seven : SettingsApplicationEntry.at(url).map({ App(bundle: $0.id, name: $0.name) }) else { return }
             draft.offer(app)
             condition.wrappedValue = .app(bundle: app.bundle, name: app.name)
-        }
-        if let owner = NSApp.keyWindow as? ScreenshotShelfSmartListEditor {
-            panel.beginSheetModal(for: owner, completionHandler: complete)
-        } else {
-            panel.begin(completionHandler: complete)
         }
     }
 

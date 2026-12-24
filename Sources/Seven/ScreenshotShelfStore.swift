@@ -46,7 +46,7 @@ final class ScreenshotShelfStore: ObservableObject {
         var title: String?
         /// The app a clipboard entry was copied in.
         var source: String?
-        /// The same app's bundle identifier, for its icon; absent in entries made before icons were shown.
+        /// The same app's bundle identifier, for its icon.
         var sourceBundle: String?
         var digest: String?
         var group: UUID?
@@ -64,8 +64,6 @@ final class ScreenshotShelfStore: ObservableObject {
         var isImage: Bool { kind == .screenshot || kind == .picture }
         var isFromClipboard: Bool { isText || kind == .picture || fileLook != nil }
         var fileLook: FileLook? { if case .file(let look) = kind { look } else { nil } }
-        /// Pictures and moving pictures, whatever brought them.
-        var isMedia: Bool { !isText && fileLook?.isMedia != false }
         /// Files that are neither a picture nor a video.
         var isFile: Bool { fileLook.map { !$0.isMedia } ?? false }
         /// Shown on film: recordings, and a copied video or GIF.
@@ -125,7 +123,7 @@ final class ScreenshotShelfStore: ObservableObject {
         var digest: String?
         /// The group the user put the entry in.
         var group: UUID?
-        /// Present only for files: "document", "folder", "image", "video" or "several"; a video's length is in `seconds`.
+        /// Present only for files: "document", "folder", "image" or "video"; a video's length is in `seconds`.
         var look: String?
     }
 
@@ -473,7 +471,7 @@ final class ScreenshotShelfStore: ObservableObject {
         return missing.isEmpty || saveGroups(ScreenshotShelfPreset.restoring(missing, in: groups))
     }
 
-    /// A shelf from before the presets gets them ahead of its own lists; after that they are the user's to delete.
+    /// A new shelf starts with the presets; after that they are the user's to delete.
     private func addPresetsOnce() {
         let marker = directory.appending(path: Self.presetsFile)
         // A folder or a list of lists that could not be read may still hold the user's names, which saving would replace.
@@ -1233,10 +1231,9 @@ final class ScreenshotShelfStore: ObservableObject {
         }
     }
 
-    /// Entries kept by earlier trial builds as several files at once show as one document.
     nonisolated private static func look(named name: String?) -> FileLook? {
         switch name {
-        case "document", "several": .document
+        case "document": .document
         case "folder": .folder
         case "image": .image
         case "video": .video
