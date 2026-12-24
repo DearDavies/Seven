@@ -10,28 +10,46 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
     typealias Rule = ScreenshotShelfRule
 
     struct App: Equatable {
+        /// Empty for an app known only by name.
         let bundle: String
         let name: String
+
+        /// Tells apart apps known only by name, which share an empty identifier.
+        var key: String { bundle.isEmpty ? "name:" + name : bundle }
+
+        static let seven = App(bundle: ScreenshotShelfRule.seven.bundle, name: ScreenshotShelfRule.seven.name)
     }
 
-    /// Nil when the user called it off.
-    var onFinish: (_ result: (name: String, rule: Rule)?) -> Void = { _ in }
+    /// Nil when the user called it off. False keeps the window open: what the user set could not be saved.
+    var onFinish: (_ result: (name: String, rule: Rule)?) -> Bool = { _ in true }
 
     private let draft: ScreenshotShelfSmartListDraft
     private var isFinished = false
 
     /// The one open, kept alive while it is.
-    private static var current: ScreenshotShelfSmartListEditor?
+    private(set) static var current: ScreenshotShelfSmartListEditor?
     static var isOpen: Bool { current != nil }
 
     /// Apps something on the shelf came from, by name; Seven's own screenshots and recordings come from Seven.
     static func apps(in entries: [ScreenshotShelfStore.Entry]) -> [App] {
         var seen = Set<String>()
-        let apps = entries.compactMap { entry -> App? in
+        let known = entries.compactMap { entry -> App? in
             guard let bundle = entry.appBundle, let name = entry.appName, seen.insert(bundle).inserted else { return nil }
             return App(bundle: bundle, name: name)
         }
-        return apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        // Entries kept before identifiers were know their app by name; one also known by identifier already covers them.
+        var names = Set(known.map(\.name))
+        let byName = entries.compactMap { entry -> App? in
+            guard entry.appBundle == nil, let name = entry.appName, names.insert(name).inserted else { return nil }
+            return App(bundle: "", name: name)
+        }
+        return (known + byName).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Apps open now, offered after those on the shelf.
+    /// Seven is among them, which the settings' app lists leave out, so that its captures can be chosen ahead of time.
+    static func running() -> [App] {
+        [.seven] + SettingsApplicationEntry.running { _ in true }.map { App(bundle: $0.id, name: $0.name) }
     }
 
     /// Opens the editor for the smart list `id`, or for a new one, centred on `screen`, and saves what the user settles
@@ -50,9 +68,7 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
         // Called off, the user goes back to where they were; a list saved is shown on the shelf, which reopens.
         let previous = NSWorkspace.shared.frontmostApplication
         editor.onFinish = { [weak editor] result in
-            guard let editor else { return }
-            current = nil
-            editor.close()
+            guard let editor else { return true }
             var saved: UUID?
             if let result {
                 if let id {
@@ -60,11 +76,15 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
                 } else {
                     saved = store.addGroup(named: result.name, rule: result.rule)?.id
                 }
-                if saved == nil { NSSound.beep() }
+                // Not saved: the window stays with what the user set, to try again or call off.
+                guard saved != nil else { NSSound.beep(); return false }
             } else if let previous, previous != NSRunningApplication.current {
                 previous.activate()
             }
+            current = nil
+            editor.close()
             finished(saved)
+            return true
         }
         current = editor
         if let visible = (screen ?? NSScreen.main)?.visibleFrame {
@@ -79,11 +99,11 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
     init(name: String, rule: Rule?, isNew: Bool, apps: [App], taken: Set<String>) {
         var apps = apps
         // An app chosen before keeps its place even when nothing from it is left on the shelf.
-        for case .app(let bundle, let name) in rule?.conditions ?? [] where !apps.contains(where: { $0.bundle == bundle }) {
-            apps.append(App(bundle: bundle, name: name))
+        for case .app(let bundle, let name) in rule?.conditions ?? [] {
+            let app = App(bundle: bundle, name: name)
+            if !apps.contains(where: { $0.key == app.key }) { apps.append(app) }
         }
-        let offered = apps
-        let running = SettingsApplicationEntry.running { id in !offered.contains { $0.bundle == id } }.map { App(bundle: $0.id, name: $0.name) }
+        let running = Self.running().filter { app in !apps.contains { $0.key == app.key } }
         draft = ScreenshotShelfSmartListDraft(name: name, rule: rule, apps: apps, running: running, taken: taken)
         super.init(contentRect: NSRect(origin: .zero, size: Token.size), styleMask: [.titled, .closable],
                    backing: .buffered, defer: false)
@@ -95,7 +115,7 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
         delegate = self
         let form = ScreenshotShelfSmartListForm(draft: draft, isNew: isNew,
                                                 cancel: { [weak self] in self?.end(nil) },
-                                                finish: { [weak self] in self?.finish() })
+                                                finish: { [weak self] in self?.save() })
         let host = ChromeHostingView(content: form)
         host.sizingOptions = []
         contentView = host
@@ -105,7 +125,8 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
     /// What the window would save, once its name is free and every condition has what it needs.
     var result: (name: String, rule: Rule)? { draft.result }
 
-    private func finish() {
+    /// What "Create" and "Save" do.
+    func save() {
         guard let result else { NSSound.beep(); return }
         end(result)
     }
@@ -113,7 +134,7 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
     private func end(_ result: (name: String, rule: Rule)?) {
         guard !isFinished else { return }
         isFinished = true
-        onFinish(result)
+        isFinished = onFinish(result)
     }
 
     override func cancelOperation(_ sender: Any?) { end(nil) }
@@ -360,20 +381,20 @@ private struct ScreenshotShelfSmartListForm: View {
             }
             .labelsHidden()
             .fixedSize()
-        case .app(let bundle, _):
-            Picker(L10n.text("screenshotShelf.smart.field.app"), selection: Binding { bundle } set: { chosen in
+        case .app(let bundle, let name):
+            Picker(L10n.text("screenshotShelf.smart.field.app"), selection: Binding { App(bundle: bundle, name: name).key } set: { chosen in
                 if chosen == Self.otherApp {
                     // After the menu has closed, so the panel attaches to a settled window.
                     DispatchQueue.main.async { chooseApp(for: condition) }
-                } else if let app = (draft.apps + draft.running).first(where: { $0.bundle == chosen }) {
+                } else if let app = (draft.apps + draft.running).first(where: { $0.key == chosen }) {
                     condition.wrappedValue = .app(bundle: app.bundle, name: app.name)
                 }
             }) {
                 if !draft.apps.isEmpty {
-                    Section(L10n.text("screenshotShelf.smart.appsOnShelf")) { ForEach(draft.apps, id: \.bundle, content: appItem) }
+                    Section(L10n.text("screenshotShelf.smart.appsOnShelf")) { ForEach(draft.apps, id: \.key, content: appItem) }
                 }
                 if !draft.running.isEmpty {
-                    Section(L10n.text("capture.deliver.running")) { ForEach(draft.running, id: \.bundle, content: appItem) }
+                    Section(L10n.text("capture.deliver.running")) { ForEach(draft.running, id: \.key, content: appItem) }
                 }
                 Divider()
                 Text(L10n.text("capture.deliver.otherApps")).tag(Self.otherApp)
@@ -400,7 +421,7 @@ private struct ScreenshotShelfSmartListForm: View {
     }
 
     private func appItem(_ app: App) -> some View {
-        Label { Text(app.name) } icon: { Image(nsImage: Self.icon(of: app.bundle)) }.tag(app.bundle)
+        Label { Text(app.name) } icon: { Image(nsImage: Self.icon(of: app.bundle)) }.tag(app.key)
     }
 
     /// Any app on this Mac, picked the way the settings' app lists pick one.
@@ -412,8 +433,10 @@ private struct ScreenshotShelfSmartListForm: View {
         panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
         panel.prompt = L10n.text("screenshotShelf.smart.chooseApp")
         let complete: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK, let url = panel.url, let picked = SettingsApplicationEntry.at(url) else { return }
-            let app = App(bundle: picked.id, name: picked.name)
+            guard response == .OK, let url = panel.url else { return }
+            // The settings' lists refuse Seven itself, which a smart list may well mean.
+            let isSeven = Bundle(url: url)?.bundleIdentifier == ScreenshotShelfRule.seven.bundle
+            guard let app = isSeven ? App.seven : SettingsApplicationEntry.at(url).map({ App(bundle: $0.id, name: $0.name) }) else { return }
             draft.offer(app)
             condition.wrappedValue = .app(bundle: app.bundle, name: app.name)
         }

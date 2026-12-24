@@ -143,6 +143,8 @@ final class ScreenshotShelfStore: ObservableObject {
     /// presets added; a later version may add more.
     private static let presetsFile = "Presets"
     private static let presetsVersion = "1"
+    /// `Groups.json` is there but could not be read: left as it is until the user changes the lists themselves.
+    private var groupsAreUnreadable = false
 
     /// Room for the date, size and one saved path of up to `PATH_MAX` bytes.
     nonisolated private static let recordByteLimit = 2_048
@@ -474,8 +476,9 @@ final class ScreenshotShelfStore: ObservableObject {
     /// A shelf from before the presets gets them ahead of its own lists; after that they are the user's to delete.
     private func addPresetsOnce() {
         let marker = directory.appending(path: Self.presetsFile)
-        // A folder that could not be read may still hold the user's lists, which saving would replace.
+        // A folder or a list of lists that could not be read may still hold the user's names, which saving would replace.
         if case .failed = Self.list(directory) { return }
+        guard !groupsAreUnreadable else { return }
         guard !FileManager.default.fileExists(atPath: marker.fileSystemPath), restorePresets() else { return }
         try? Data(Self.presetsVersion.utf8).write(to: marker, options: .atomic)
     }
@@ -503,8 +506,10 @@ final class ScreenshotShelfStore: ObservableObject {
 
     /// Entries know their group, so a lost or damaged list of groups costs only the names.
     private func loadGroups() {
-        let data = try? Data(contentsOf: directory.appending(path: Self.groupsFile))
-        groups = data.flatMap { try? JSONDecoder().decode([ScreenshotShelfGroup].self, from: $0) } ?? []
+        let url = directory.appending(path: Self.groupsFile)
+        let decoded = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([ScreenshotShelfGroup].self, from: $0) }
+        groupsAreUnreadable = decoded == nil && FileManager.default.fileExists(atPath: url.fileSystemPath)
+        groups = decoded ?? []
         for entry in entries {
             guard let id = entry.group, !groups.contains(where: { $0.id == id }) else { continue }
             groups.append(ScreenshotShelfGroup(id: id, name: L10n.text("screenshotShelf.group.unnamed")))

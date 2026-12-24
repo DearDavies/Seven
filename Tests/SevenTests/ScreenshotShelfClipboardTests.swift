@@ -377,8 +377,8 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
                        "One condition is enough; a screenshot is an image; text is found the way a search finds it, page titles included.")
         let seven = ScreenshotShelfRule(match: .all, conditions: [.app(bundle: ScreenshotShelfRule.seven.bundle, name: "Seven")])
         XCTAssertEqual(entries.filter { seven.matches($0) }.map(\.id), [screenshot.id], "Seven made the screenshot.")
-        XCTAssertEqual(ScreenshotShelfSmartListEditor.apps(in: entries).map(\.name), ["Safari", "Seven", "Xcode"],
-                       "Apps are offered by identifier, Seven among them.")
+        XCTAssertEqual(ScreenshotShelfSmartListEditor.apps(in: entries).map(\.name), ["Notes", "Safari", "Seven", "Xcode"],
+                       "Apps are offered by identifier, Seven among them, and by name when that is all an entry kept.")
         let byName = ScreenshotShelfRule(match: .all, conditions: [.app(bundle: "com.apple.Notes", name: "Notes")])
         XCTAssertEqual(entries.filter { byName.matches($0) }.map(\.id), [note.id], "Entries kept without an identifier go by the app's name.")
         XCTAssertFalse(ScreenshotShelfRule(match: .all, conditions: [.text("  ")]).isComplete, "A text to find needs a word.")
@@ -505,6 +505,49 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(store.groups.map(\.id), presets.map(\.id) + [mine], "Each comes back in its place.")
         XCTAssertTrue(ScreenshotShelfStore(directory: try directory(), addsPresets: true).groups.count == presets.count,
                       "A shelf that never had a folder starts with them too.")
+    }
+
+    func testADamagedListOfListsIsLeftAloneRatherThanReplacedByThePresets() throws {
+        let root = try directory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appending(path: "Groups.json")
+        let damaged = Data(#"[{"id":"not a uuid","name":"Replies"}"#.utf8)
+        try damaged.write(to: file)
+        let store = ScreenshotShelfStore(directory: root, addsPresets: true)
+        XCTAssertEqual(try Data(contentsOf: file), damaged, "The user's names may still be read from it later.")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "Presets").fileSystemPath))
+        XCTAssertTrue(store.groups.isEmpty)
+    }
+
+    func testEveryAppCanBeASourceSevenAndAppsKeptByNameIncluded() async throws {
+        let store = try store()
+        store.add(Clip(text: "old", source: "Notes"))
+        store.add(Clip(text: "new", source: "Xcode", sourceBundle: "com.apple.dt.Xcode"))
+        store.add(Clip(text: "also old", source: "Xcode"))
+        let apps = ScreenshotShelfSmartListEditor.apps(in: store.entries)
+        XCTAssertEqual(apps.map(\.name), ["Notes", "Xcode"], "An app kept only by name is offered once, by that name.")
+        let notes = try XCTUnwrap(apps.first { $0.name == "Notes" })
+        let rule = ScreenshotShelfRule(match: .all, conditions: [.app(bundle: notes.bundle, name: notes.name)])
+        XCTAssertEqual(store.entries.filter { rule.matches($0) }.map(\.excerpt), ["old"])
+        XCTAssertTrue(ScreenshotShelfSmartListEditor.running().contains { $0.bundle == ScreenshotShelfRule.seven.bundle },
+                      "Seven can be chosen before anything of its own is on the shelf.")
+    }
+
+    func testAListThatCannotBeSavedKeepsTheEditorOpen() throws {
+        _ = NSApplication.shared
+        let root = try directory()
+        let store = try self.store(root)
+        let smart = try XCTUnwrap(store.addGroup(named: "Texts", rule: ScreenshotShelfRule(match: .all, conditions: [.kind(.text)])))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.fileSystemPath)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.fileSystemPath) }
+        var finished = 0
+        ScreenshotShelfSmartListEditor.present(smart.id, store: store, on: nil) { _ in finished += 1 }
+        let editor = try XCTUnwrap(ScreenshotShelfSmartListEditor.current)
+        defer { editor.cancelOperation(nil) }
+        editor.save()
+        XCTAssertTrue(ScreenshotShelfSmartListEditor.isOpen, "What the user set is still there to try again.")
+        XCTAssertTrue(editor.isVisible)
+        XCTAssertEqual(finished, 0)
     }
 
     func testTheEditorSavesOnlyACompleteRuleUnderAFreeName() throws {
