@@ -89,6 +89,9 @@ final class ScreenshotShelfSmartListEditor: NSWindow, NSWindowDelegate {
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         title = L10n.text(isNew ? "screenshotShelf.smart.newTitle" : "screenshotShelf.smart.editTitle")
+        // The title bar runs into the form without a line between them.
+        titlebarAppearsTransparent = true
+        titlebarSeparatorStyle = .none
         delegate = self
         let form = ScreenshotShelfSmartListForm(draft: draft, isNew: isNew,
                                                 cancel: { [weak self] in self?.end(nil) },
