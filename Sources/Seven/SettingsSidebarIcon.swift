@@ -6,6 +6,7 @@ struct SettingsSidebarIcon: View {
     private let tint: Color?
     private let darkTint: Color?
     private let symbolSize: CGFloat
+    private var size = Design.Settings.sidebarIconSize
 
     init(
         _ symbol: String,
@@ -19,9 +20,17 @@ struct SettingsSidebarIcon: View {
         self.symbolSize = symbolSize
     }
 
+    /// Draw the symbol at the requested size without magnifying the plate's border and shadow.
+    func sized(_ size: CGFloat) -> Self {
+        var icon = self
+        icon.size = size
+        return icon
+    }
+
     var body: some View {
         let isDark = theme.variant == .dark
-        let plate = RoundedRectangle(cornerRadius: Design.Settings.sidebarIconRadius, style: .continuous)
+        let scale = size / Design.Settings.sidebarIconSize
+        let plate = RoundedRectangle(cornerRadius: Design.Settings.sidebarIconRadius * scale, style: .continuous)
         let appearanceTint = isDark ? darkTint ?? tint : tint
         let isGray = appearanceTint == nil
         let gray = isDark ? 0.60 : 0.62
@@ -52,9 +61,9 @@ struct SettingsSidebarIcon: View {
 
         Image(systemName: symbol)
             .symbolRenderingMode(.monochrome)
-            .font(.system(size: symbolSize, weight: .semibold))
+            .font(.system(size: symbolSize * scale, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(width: Design.Settings.sidebarIconSize, height: Design.Settings.sidebarIconSize)
+            .frame(width: size, height: size)
             .background {
                 plate
                     .fill(fill)

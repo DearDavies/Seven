@@ -36,6 +36,11 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
             authorize: { [weak self] in self?.authorize($0) },
             advance: { [weak self] in self?.advance() }
         )
+        // Reserve space for wrapped titles and shortcut rows before the user turns the page.
+        var size = Design.Onboarding.contentSize
+        let quickStart = ChromeHostingView(content: view.layout(for: .quickStart).frame(width: size.width))
+        size.height = max(size.height, quickStart.fittingSize.height.rounded(.up))
+        window.setContentSize(size)
         let hostingView = ChromeHostingView(content: view)
         hostingView.sizingOptions = []
         window.contentView = hostingView
