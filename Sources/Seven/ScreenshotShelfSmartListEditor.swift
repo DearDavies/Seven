@@ -254,7 +254,7 @@ private struct ScreenshotShelfSmartListForm: View {
         // Laid out like the settings' sheet for adding languages: its insets, spacing and buttons.
         VStack(alignment: .leading, spacing: Design.Settings.languageAdditionHeaderSpacing) {
             nameRow
-            SettingsPanel { conditions }
+            conditions
             HStack {
                 Spacer()
                 Button(action: cancel) {
@@ -296,28 +296,42 @@ private struct ScreenshotShelfSmartListForm: View {
         .padding(.bottom, Design.Settings.languageAdditionHeaderSpacing)
     }
 
-    /// How the conditions combine, then one row per condition, scrolling once they outgrow the card.
+    /// A card headed by how the conditions combine, on a tinted band without a line under it, then one row per condition,
+    /// scrolling once they outgrow the card.
     private var conditions: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                matchRow.frame(minHeight: Design.Settings.secondaryRowHeight)
-                ForEach(draft.rows) { conditionRow($0).frame(minHeight: Design.Settings.secondaryRowHeight) }
+        let shape = RoundedRectangle(cornerRadius: Design.Radius.block, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            matchRow
+                .padding(.horizontal, Design.Layout.cardInset)
+                .frame(minHeight: Design.Settings.secondaryRowHeight + Design.Space.s)
+                // Translucent, so the band stays a shade off the card in both appearances.
+                .background(ThemeStyle.formCardFill)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(draft.rows) { conditionRow($0).frame(minHeight: Design.Settings.secondaryRowHeight) }
+                }
+                .padding(.horizontal, Design.Layout.cardInset)
+                .padding(.vertical, Design.Space.xs)
             }
-            .padding(.horizontal, Design.Layout.cardInset)
-            .padding(.vertical, Design.Space.xs)
+            .frame(maxHeight: .infinity)
         }
+        // As the permission cards are: their raised fill would glare in the system's dark appearance.
+        .background(theme.isSystem && theme.variant == .dark ? ThemeStyle.blockFill : ThemeStyle.permissionCardFill, in: shape)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(ThemeStyle.permissionCardStroke).allowsHitTesting(false) }
     }
 
-    /// "Include items matching [all] of the following conditions", the picker standing in the sentence.
+    /// "Include items matching [all] of the following conditions": the words in the secondary colour, as a header's are,
+    /// the picker standing in the sentence.
     private var matchRow: some View {
         HStack(spacing: Design.Space.xs) {
-            Text(L10n.text("screenshotShelf.smart.match.prefix"))
+            Text(L10n.text("screenshotShelf.smart.match.prefix")).foregroundStyle(ThemeStyle.nativeSecondary)
             Picker(L10n.text("screenshotShelf.smart.match.prefix"), selection: $draft.match) {
                 ForEach(Rule.Match.allCases, id: \.self) { Text(L10n.text("screenshotShelf.smart.match.\($0.rawValue)")).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
-            Text(L10n.text("screenshotShelf.smart.match.suffix"))
+            Text(L10n.text("screenshotShelf.smart.match.suffix")).foregroundStyle(ThemeStyle.nativeSecondary)
             Spacer(minLength: 0)
         }
     }
@@ -333,7 +347,7 @@ private struct ScreenshotShelfSmartListForm: View {
             Spacer(minLength: Design.Space.s)
             SettingsCompactAction(symbol: "minus", title: L10n.text("screenshotShelf.smart.removeCondition")) { draft.remove(row.id) }.fixedSize()
                 .disabled(draft.rows.count < 2)
-            SettingsCompactAction(symbol: "plus", title: L10n.text("screenshotShelf.smart.addCondition")) { draft.add(after: row.id) }.fixedSize()
+            SettingsCompactAction(symbol: "plus", title: L10n.text("screenshotShelf.smart.addCondition"), tint: .accentInk) { draft.add(after: row.id) }.fixedSize()
         }
     }
 
