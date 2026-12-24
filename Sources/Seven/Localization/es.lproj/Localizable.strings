@@ -32,7 +32,7 @@
 "annotationTools" = "Herramientas de anotación";
 "anotherActionUsesTheDefaultKeyChange" = "Otra acción usa la tecla predeterminada. Cambia primero ese atajo.";
 "anotherAppAlreadyUsesThisShortcutChoose" = "Otra app ya usa este atajo. Elige otra combinación.";
-"anotherAppInterceptedThatShortcutTryA" = "Otra app interceptó el atajo. Prueba con otro.";
+"anotherAppInterceptedThatShortcutTryA" = "macOS u otra app interceptó el atajo. Prueba con otro.";
 "apiFormat" = "Formato de API";
 "app.quit" = "Salir";
 "appearance" = "Apariencia";
@@ -290,7 +290,7 @@
 "holding" = "Manteniendo %1$@";
 "ifOnDeviceSpeechIsUnavailableSeven" = "Si la lectura en voz alta local no está disponible, Seven prueba otros servicios en línea.";
 "ifTheSelectedServiceCannotReadThe" = "Si el servicio seleccionado no puede leer el texto, Seven prueba otro disponible. Los servicios en línea reciben el texto que se leerá.";
-"includeOrAndTryADifferentShortcut" = "Incluye ⌘, ⌥ o ⌃ y prueba con otro atajo.";
+"includeOrAndTryADifferentShortcut" = "Usa un atajo con ⌘, ⌥ o ⌃, o pulsa F1–F12.";
 "indonesian" = "Indonesio";
 "inputLocationOrTextChanged" = "Cambió la posición de entrada o el texto";
 "intensity" = "Intensidad";
@@ -426,7 +426,7 @@
 "portuguese" = "Portugués";
 "preferredSpeechService" = "Servicio de lectura preferido";
 "press09OrAZOr" = "Presiona 0–9 o A–Z, o Esc para cancelar.";
-"pressAShortcutContainingOr" = "Presiona un atajo que incluya ⌘, ⌥ o ⌃.";
+"pressAShortcutContainingOr" = "Pulsa un atajo con ⌘, ⌥ o ⌃, o F1–F12 (usa fn en portátiles).";
 "pronunciation" = "Pronunciación";
 "pronunciationAndAudio" = "Pronunciación y audio";
 "qwen" = "Qwen";
@@ -1008,3 +1008,8 @@
 "menu.confirm" = "Esperando confirmación…";
 "menu.function" = "Función";
 "menu.showCommand" = "Mostrar %@ en la barra de menús";
+"shortcut.example.prefix" = "Ej.";
+"shortcut.example.combination" = "Combinación";
+"shortcut.example.functionKey" = "F1–F12 (usa fn en portátiles)";
+"shortcut.example.doubleTap" = "Doble pulsación";
+"shortcut.doubleTapAccessibilityRequired" = "Se necesita permiso de accesibilidad para usar atajos de doble pulsación de tecla modificadora.";

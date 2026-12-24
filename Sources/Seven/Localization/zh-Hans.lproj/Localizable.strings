@@ -32,7 +32,7 @@
 "annotationTools" = "标注工具";
 "anotherActionUsesTheDefaultKeyChange" = "默认按键已用于其他功能，请先调整该按键。";
 "anotherAppAlreadyUsesThisShortcutChoose" = "快捷键已被其他应用占用，请换一个组合";
-"anotherAppInterceptedThatShortcutTryA" = "刚才的组合被其他应用拦截了，请换一个";
+"anotherAppInterceptedThatShortcutTryA" = "刚才的快捷键被系统或其他应用拦截了，请换一个";
 "apiFormat" = "接口格式";
 "app.quit" = "退出";
 "appearance" = "外观";
@@ -290,7 +290,7 @@
 "holding" = "已按住 %1$@";
 "ifOnDeviceSpeechIsUnavailableSeven" = "本机无法朗读时，将联网使用其他朗读服务";
 "ifTheSelectedServiceCannotReadThe" = "所选服务无法朗读时，会尝试其他可用的朗读服务。使用在线服务时，朗读文字会发送给该服务。";
-"includeOrAndTryADifferentShortcut" = "需包含 ⌘、⌥ 或 ⌃，请换一个组合";
+"includeOrAndTryADifferentShortcut" = "请使用含 ⌘、⌥ 或 ⌃ 的组合，或 F1–F12";
 "indonesian" = "印尼语";
 "inputLocationOrTextChanged" = "输入位置或内容已变化";
 "intensity" = "强度";
@@ -426,7 +426,7 @@
 "portuguese" = "葡萄牙语";
 "preferredSpeechService" = "当前首选朗读服务";
 "press09OrAZOr" = "按 0–9 或 A–Z，Esc 取消";
-"pressAShortcutContainingOr" = "按下包含 ⌘、⌥ 或 ⌃ 的组合";
+"pressAShortcutContainingOr" = "按下含 ⌘、⌥ 或 ⌃ 的组合，或 F1–F12（笔记本可配 fn）";
 "pronunciation" = "音标";
 "pronunciationAndAudio" = "音标与朗读";
 "qwen" = "千问";
@@ -1008,3 +1008,8 @@
 "menu.confirm" = "等待确认…";
 "menu.function" = "功能";
 "menu.showCommand" = "在菜单栏显示“%@”";
+"shortcut.example.prefix" = "例如";
+"shortcut.example.combination" = "组合键";
+"shortcut.example.functionKey" = "F1–F12（笔记本可配 fn）";
+"shortcut.example.doubleTap" = "双击修饰键";
+"shortcut.doubleTapAccessibilityRequired" = "使用双击修饰键需要开启辅助功能权限";

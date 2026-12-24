@@ -32,7 +32,7 @@
 "annotationTools" = "標註工具";
 "anotherActionUsesTheDefaultKeyChange" = "預設按鍵已用於其他功能，請先調整該按鍵。";
 "anotherAppAlreadyUsesThisShortcutChoose" = "快速鍵已被其他 App 佔用，請換一個組合";
-"anotherAppInterceptedThatShortcutTryA" = "剛才的組合被其他 App攔截了，請換一個";
+"anotherAppInterceptedThatShortcutTryA" = "剛才的快捷鍵被系統或其他 App 攔截了，請換一個";
 "apiFormat" = "API 格式";
 "app.quit" = "結束";
 "appearance" = "外觀";
@@ -290,7 +290,7 @@
 "holding" = "已按住 %1$@";
 "ifOnDeviceSpeechIsUnavailableSeven" = "本機無法朗讀時，將網路連線使用其他朗讀服務";
 "ifTheSelectedServiceCannotReadThe" = "所選服務無法朗讀時，會嘗試其他可用的朗讀服務。使用線上服務時，朗讀文字會傳送給該服務。";
-"includeOrAndTryADifferentShortcut" = "需包含 ⌘、⌥ 或 ⌃，請換一個組合";
+"includeOrAndTryADifferentShortcut" = "請使用含 ⌘、⌥ 或 ⌃ 的組合，或 F1–F12";
 "indonesian" = "印尼語";
 "inputLocationOrTextChanged" = "輸入位置或內容已變化";
 "intensity" = "強度";
@@ -426,7 +426,7 @@
 "portuguese" = "葡萄牙語";
 "preferredSpeechService" = "目前首選朗讀服務";
 "press09OrAZOr" = "按 0–9 或 A–Z，Esc 取消";
-"pressAShortcutContainingOr" = "按下包含 ⌘、⌥ 或 ⌃ 的組合";
+"pressAShortcutContainingOr" = "按下含 ⌘、⌥ 或 ⌃ 的組合，或 F1–F12（筆電可配 fn）";
 "pronunciation" = "音標";
 "pronunciationAndAudio" = "音標與朗讀";
 "qwen" = "千問";
@@ -1008,3 +1008,8 @@
 "menu.confirm" = "等待確認…";
 "menu.function" = "功能";
 "menu.showCommand" = "在選單列顯示「%@」";
+"shortcut.example.prefix" = "例如";
+"shortcut.example.combination" = "組合鍵";
+"shortcut.example.functionKey" = "F1–F12（筆電可配 fn）";
+"shortcut.example.doubleTap" = "連按兩下修飾鍵";
+"shortcut.doubleTapAccessibilityRequired" = "使用連按兩下修飾鍵需要開啟輔助使用權限";

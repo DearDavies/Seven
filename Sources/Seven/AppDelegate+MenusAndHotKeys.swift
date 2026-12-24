@@ -138,7 +138,50 @@ extension AppDelegate {
         regionCaptureHotKeyManager.start();fullCaptureHotKeyManager.start();previousCaptureHotKeyManager.start()
         pinVisibilityHotKeyManager.start(); clipboardPinHotKeyManager.start();closeAllPinsHotKeyManager.start()
         ocrShortcuts.managers.forEach{$0.start()}; imageEntryShortcuts.managers.forEach{$0.start()}
+        installDoubleTapPermissionObservers()
         installPanelKeyboardMonitor()
+    }
+
+    private func installDoubleTapPermissionObservers() {
+        lastAccessibilityTrustedForHotKeys = SelectionReader.isAccessibilityTrusted
+        lastActiveApplicationBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if doubleTapPermissionObserver == nil {
+            doubleTapPermissionObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                let activatedBundleID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let leftSystemSettings = self.lastActiveApplicationBundleID == "com.apple.systempreferences"
+                        && activatedBundleID != "com.apple.systempreferences"
+                    self.lastActiveApplicationBundleID = activatedBundleID
+                    self.refreshDoubleTapHotKeys(forceReinstall: leftSystemSettings)
+                }
+            }
+        }
+        if doubleTapPermissionGrantObserver == nil {
+            doubleTapPermissionGrantObserver = NotificationCenter.default.addObserver(
+                forName: HotKeyManager.accessibilityPermissionDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.refreshDoubleTapHotKeys(forceReinstall: true) }
+            }
+        }
+    }
+
+    internal func refreshDoubleTapHotKeys(forceReinstall: Bool = false) {
+        let trusted = SelectionReader.isAccessibilityTrusted
+        guard forceReinstall || lastAccessibilityTrustedForHotKeys != trusted else { return }
+        lastAccessibilityTrustedForHotKeys = trusted
+        if trusted {
+            ModifierDoubleTapMonitor.shared.reinstallIfNeeded()
+        }
+        for (manager, _) in shortcutConflictNames {
+            manager.refreshAccessibilityRegistration()
+        }
     }
 
     private var shortcutConflictNames: [(manager: HotKeyManager, name: LocalizedMessage)] {
@@ -265,6 +308,7 @@ extension AppDelegate {
     }
     func menuWillOpen(_ menu: NSMenu) {
         screenshotShelfEdgeWatcher.menuIsTracking = true
+        refreshDoubleTapHotKeys()
     }
 
     func menuDidClose(_ menu: NSMenu) {
