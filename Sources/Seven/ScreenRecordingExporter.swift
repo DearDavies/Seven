@@ -249,6 +249,15 @@ enum ScreenRecordingExporter {
         return (created, data)
     }
 
+    static func firstFrame(of fileURL: URL, maxSize: CGSize) async -> CGImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: fileURL))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = maxSize
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.15, preferredTimescale: 600)
+        return try? await generator.image(at: .zero).image
+    }
+
     static func generateTimelineThumbnails(
         from fileURL: URL,
         totalSeconds: Double,

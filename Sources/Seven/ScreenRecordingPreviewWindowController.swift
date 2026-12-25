@@ -3,6 +3,21 @@ import AVFoundation
 import CoreGraphics
 import QuartzCore
 
+/// The images the preview opens with, and how long its window may wait for the first one.
+struct ScreenRecordingPreviewFrames: Sendable {
+    var first: @Sendable (URL) async -> CGImage? = {
+        let size = Design.ScreenRecording.previewVideoSize
+        // Two pixels per point keeps the still as sharp as the video it stands in for.
+        return await ScreenRecordingExporter.firstFrame(of: $0, maxSize: CGSize(width: size.width * 2, height: size.height * 2))
+    }
+    var timeline: @Sendable (URL, Double, Int) async -> [CGImage] = {
+        await ScreenRecordingExporter.generateTimelineThumbnails(
+            from: $0, totalSeconds: $1, count: $2, maxHeight: Design.ScreenRecording.trimTrackHeight * 2
+        )
+    }
+    var deadline: @Sendable () async -> Void = { try? await Task.sleep(for: .milliseconds(300)) }
+}
+
 /// Inset video and trimming controls share a single themed card.
 @MainActor
 final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindowDelegate, ThemeApplying {
@@ -17,6 +32,8 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let dimensions: String
         let trimInfo: String
         let hasPlayerLayer: Bool
+        let filmstrip: [CGImage]
+        let coverImage: CGImage?
     }
 
     let clip: ScreenRecordingClip
@@ -29,6 +46,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private var currentTime: Double = 0
     private var isPlaying = false
     private var cleanedUp = false
+    var isClosed: Bool { cleanedUp }
 
     private let player: AVPlayer
     private var timeObserver: Any?
@@ -53,7 +71,10 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     private(set) var showsProcessing = false
     private var delivering = false
     var canDeliver: Bool { !cleanedUp && !delivering && !trimming && exportTask == nil }
+    private let frames: ScreenRecordingPreviewFrames
     private var thumbnailTask: Task<Void, Never>?
+    private var firstFrameSettled = false
+    private var firstFrameWaiter: CheckedContinuation<Void, Never>?
     private var deliveryTargets: [ScreenshotDeliveryTarget] = []
     private weak var deliveryCoordinator: ScreenshotDeliveryCoordinator?
 
@@ -82,9 +103,11 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
     init(
         clip: ScreenRecordingClip,
         export: @escaping Export = { try await ScreenRecordingExporter.export(clip: $0, request: $1) },
+        frames: ScreenRecordingPreviewFrames = ScreenRecordingPreviewFrames(),
         onFinished: @escaping () -> Void = {}
     ) {
         self.clip = clip
+        self.frames = frames
         self.export = export
         self.onFinished = onFinished
 
@@ -172,6 +195,25 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         player.pause()
         seek(to: trim.start)
         playButton.setPlaying(false, animated: false)
+        videoViewport.removeCoverWhenPlayerIsReady()
+    }
+
+    /// Returns once the first frame is in place, could not be read, took too long, or the preview was closed.
+    func waitForFirstFrame() async {
+        guard !firstFrameSettled else { return }
+        let deadline = Task { [weak self, frames] in
+            await frames.deadline()
+            guard !Task.isCancelled else { return }
+            self?.settleFirstFrame()
+        }
+        await withCheckedContinuation { firstFrameWaiter = $0 }
+        deadline.cancel()
+    }
+
+    private func settleFirstFrame() {
+        firstFrameSettled = true
+        firstFrameWaiter?.resume()
+        firstFrameWaiter = nil
     }
 
     func applyTheme(_ palette: ThemePalette) {
@@ -212,7 +254,9 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
             trimFrameInWindow: trimBar.convert(trimBar.bounds, to: nil),
             dimensions: dimensionsLabel.stringValue,
             trimInfo: trimInfoLabel.stringValue,
-            hasPlayerLayer: videoViewport.hasPlayerLayer
+            hasPlayerLayer: videoViewport.hasPlayerLayer,
+            filmstrip: trimBar.thumbnails,
+            coverImage: videoViewport.cover
         )
     }
 
@@ -535,11 +579,16 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         let seconds = clip.seconds
         let estimatedWidth = Design.ScreenRecording.previewVideoSize.width
         let count = max(10, min(18, Int((estimatedWidth / 44).rounded())))
-        thumbnailTask = Task { @MainActor [weak self] in
-            let images = await ScreenRecordingExporter.generateTimelineThumbnails(
-                from: url, totalSeconds: seconds, count: count, maxHeight: Design.ScreenRecording.trimTrackHeight * 2
-            )
-            guard let self, !Task.isCancelled, !self.cleanedUp else { return }
+        thumbnailTask = Task { @MainActor [weak self, frames] in
+            let first = await frames.first(url)
+            guard !Task.isCancelled, self?.cleanedUp == false else { return }
+            if let first {
+                self?.videoViewport.showCover(first)
+                self?.trimBar.thumbnails = Array(repeating: first, count: count)
+            }
+            self?.settleFirstFrame()
+            let images = await frames.timeline(url, seconds, count)
+            guard let self, !Task.isCancelled, !self.cleanedUp, !images.isEmpty else { return }
             self.trimBar.thumbnails = images
         }
     }
@@ -786,6 +835,7 @@ final class ScreenRecordingPreviewWindowController: NSWindowController, NSWindow
         }
         invalidateExport()
         thumbnailTask?.cancel()
+        settleFirstFrame()
         trimBar.thumbnails = []
         player.replaceCurrentItem(with: nil)
         videoViewport.detachPlayer()
@@ -973,10 +1023,34 @@ private final class ScreenRecordingPlayerLayerView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+/// Shows the first frame over the player until the player can draw it.
+@MainActor
+private final class ScreenRecordingCoverView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.contentsGravity = .resizeAspect
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    var image: CGImage? {
+        didSet {
+            layer?.contents = image
+            isHidden = image == nil
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// Video viewport: single click toggles playback, dragging moves the floating preview card.
 @MainActor
 private final class ScreenRecordingVideoViewportView: NSView {
     private let playerView: ScreenRecordingPlayerLayerView
+    private let coverView = ScreenRecordingCoverView()
+    private var readyObservation: NSKeyValueObservation?
     private var mouseDownPoint: CGPoint?
     private var mouseDownEvent: NSEvent?
 
@@ -984,7 +1058,40 @@ private final class ScreenRecordingVideoViewportView: NSView {
 
     var hasPlayerLayer: Bool { playerView.playerLayer != nil }
     var playerLayerFrame: CGRect { playerView.playerLayer?.frame ?? .zero }
-    func detachPlayer() { playerView.detachPlayer() }
+    var cover: CGImage? { coverView.image }
+
+    func showCover(_ image: CGImage) {
+        // A late still must not cover a player that is already on screen.
+        if readyObservation != nil, playerView.playerLayer?.isReadyForDisplay == true { return }
+        coverView.image = image
+    }
+
+    /// Call once the window is on screen.
+    func removeCoverWhenPlayerIsReady() {
+        guard readyObservation == nil else { return }
+        readyObservation = playerView.playerLayer?.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+            guard layer.isReadyForDisplay else { return }
+            Task { @MainActor in self?.fadeCover() }
+        }
+    }
+
+    private func fadeCover() {
+        guard coverView.image != nil else { return }
+        // Fading hides the moment the player's own first frame reaches the screen.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Design.Motion.reduced ? 0 : Design.Motion.fast
+            coverView.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated { self?.coverView.image = nil }
+        }
+    }
+
+    func detachPlayer() {
+        readyObservation?.invalidate()
+        readyObservation = nil
+        coverView.image = nil
+        playerView.detachPlayer()
+    }
 
     init(player: AVPlayer) {
         self.playerView = ScreenRecordingPlayerLayerView(player: player)
@@ -1000,6 +1107,9 @@ private final class ScreenRecordingVideoViewportView: NSView {
             playerView.leadingAnchor.constraint(equalTo: leadingAnchor),
             playerView.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
+        coverView.frame = bounds
+        coverView.autoresizingMask = [.width, .height]
+        addSubview(coverView)
     }
 
     required init?(coder: NSCoder) { nil }

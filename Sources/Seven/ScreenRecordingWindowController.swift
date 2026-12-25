@@ -50,7 +50,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
     private let events: any ScreenshotScrollEventMonitoring
     private let presentAlert: (NSAlert) -> NSApplication.ModalResponse
     private let output: ScreenRecordingDirectOutput
-    private let onFinished: (ScreenRecordingClip) -> Void
+    /// Returns whether the preview opened; it does not when Seven quits first.
+    private let onFinished: (ScreenRecordingClip) async -> Bool
     private let onDeliveredDirectly: (ScreenRecordingDelivered) -> Void
     private let onCancel: () -> Void
 
@@ -160,7 +161,7 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         presentAlert: (@MainActor (NSAlert) -> NSApplication.ModalResponse)? = nil,
         output: ScreenRecordingDirectOutput = ScreenRecordingDirectOutput(),
         recordingUptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-        onFinished: @escaping (ScreenRecordingClip) -> Void,
+        onFinished: @escaping (ScreenRecordingClip) async -> Bool,
         onDeliveredDirectly: @escaping (ScreenRecordingDelivered) -> Void = { _ in },
         onCancel: @escaping () -> Void = {}
     ) {
@@ -1255,8 +1256,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         transferredToPreview = true
         cleanedUp = true
         close()
-        onFinished(clip)
-        if action == .lowDisk { showRecordingError(ScreenRecordingError.lowDiskSpace) }
+        // The preview is on screen when this returns, so the alert below opens over it.
+        let previewOpened = await onFinished(clip)
+        if previewOpened, action == .lowDisk { showRecordingError(ScreenRecordingError.lowDiskSpace) }
     }
 
     @objc func cancelSession() {

@@ -215,7 +215,7 @@ final class ScreenRecordingTests: XCTestCase {
     @MainActor
     func testOrdinaryCaptureCancellationPreservesRecordingAndPreview() async throws {
         let app = AppDelegate()
-        let recording = ScreenRecordingWindowController(rect: CGRect(x: 40, y: 40, width: 250, height: 150), onFinished: { _ in })
+        let recording = ScreenRecordingWindowController(rect: CGRect(x: 40, y: 40, width: 250, height: 150), onFinished: { _ in true })
         app.screenRecording = recording
         app.cancelScreenshotWork()
         XCTAssertTrue(app.screenRecording === recording)
@@ -245,7 +245,7 @@ final class ScreenRecordingTests: XCTestCase {
             await withCheckedContinuation { pending = $0; started.fulfill() }
         }
         engine.onCancel = { cancelled.fulfill() }
-        let controller = ScreenRecordingWindowController(rect: rect, makeEngine: { engine }, onFinished: { _ in })
+        let controller = ScreenRecordingWindowController(rect: rect, makeEngine: { engine }, onFinished: { _ in true })
         controller.handleGlobalShortcut()
         await fulfillment(of: [started], timeout: 2)
         controller.cancelAndClose()
@@ -504,7 +504,7 @@ final class ScreenRecordingTests: XCTestCase {
     func testRecordingSelectionHandlesStopAtMinimumAndDoNotMoveOppositeCorner() throws {
         let screen = try XCTUnwrap(NSScreen.main)
         let tiny = CGRect(x: screen.frame.midX - 10, y: screen.frame.midY - 10, width: 20, height: 20)
-        let controller = ScreenRecordingWindowController(rect: tiny, onFinished: { _ in })
+        let controller = ScreenRecordingWindowController(rect: tiny, onFinished: { _ in true })
         defer { controller.cancelAndClose() }
         let window = try XCTUnwrap(controller.window)
         let border = try XCTUnwrap(window.contentView)
@@ -870,7 +870,7 @@ final class ScreenRecordingTests: XCTestCase {
             await withCheckedContinuation { pending = $0; started.fulfill() }
         }
         engine.onPause = { paused.fulfill() }
-        let controller = ScreenRecordingWindowController(rect: rect, makeEngine: { engine }, onFinished: { _ in })
+        let controller = ScreenRecordingWindowController(rect: rect, makeEngine: { engine }, onFinished: { _ in true })
         defer { controller.cancelAndClose() }
         controller.handleGlobalShortcut()
         await fulfillment(of: [started], timeout: 2)
@@ -912,6 +912,7 @@ final class ScreenRecordingTests: XCTestCase {
                     XCTAssertEqual(recording, clip)
                     XCTAssertEqual(format, .gif)
                     edited?.fulfill()
+                    return true
                 },
                 onDeliveredDirectly: { _ in XCTFail("The recording limit must not copy or save.") }
             )
@@ -938,6 +939,39 @@ final class ScreenRecordingTests: XCTestCase {
                 controller.updateRecordingLimit()
                 XCTAssertTrue(controller.phase.isRecordingActive)
             }
+        }
+    }
+
+    @MainActor
+    func testLowDiskAlertFollowsThePreviewAndIsSkippedWhenItNeverOpened() async throws {
+        let suite = "SevenTests.RecordingLowDisk.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = ScreenRecordingPreferences(defaults: defaults)
+        prefs.countdownDuration = .off
+        for opened in [true, false] {
+            let dir = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let rect = CGRect(x: 100, y: 100, width: 400, height: 300)
+            let clip = ScreenRecordingClip(fileURL: dir.appending(path: "clip.mp4"), workspaceDirectory: dir,
+                                           pixelSize: rect.size, seconds: 2, hasAudio: false, targetFormat: .mp4,
+                                           captureRect: rect, screenFrame: rect)
+            let engine = ClipEngine(clip)
+            let started = expectation(description: "Engine started")
+            engine.onStart = { started.fulfill() }
+            var events: [String] = []
+            let controller = ScreenRecordingWindowController(
+                rect: rect, preferences: prefs, makeEngine: { engine },
+                presentAlert: { _ in events.append("alert"); return .alertFirstButtonReturn },
+                onFinished: { _ in await Task.yield(); events.append("preview"); return opened }
+            )
+            defer { controller.cancelAndClose() }
+            controller.handleGlobalShortcut()
+            await fulfillment(of: [started], timeout: 2)
+            engine.onLowDiskSpace?()
+            try await waitUntil { !events.isEmpty }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(events, opened ? ["preview", "alert"] : ["preview"])
         }
     }
 
@@ -985,6 +1019,7 @@ final class ScreenRecordingTests: XCTestCase {
                     XCTAssertEqual(original, clip)
                     events.append("preview")
                     finished.fulfill()
+                    return true
                 },
                 onDeliveredDirectly: { delivered in
                     XCTAssertEqual(delivered.recording.file, url)
@@ -1095,7 +1130,7 @@ final class ScreenRecordingTests: XCTestCase {
                 observedAlertLevel = alert.window.level
                 return .alertFirstButtonReturn
             },
-            onFinished: { _ in }
+            onFinished: { _ in true }
         )
         controllerRef = controller
         defer { controller.cancelAndClose() }
@@ -1211,7 +1246,7 @@ final class ScreenRecordingTests: XCTestCase {
                 alertCount += 1
                 return .alertFirstButtonReturn
             },
-            onFinished: { _ in },
+            onFinished: { _ in true },
             onCancel: { cancelled = true }
         )
         defer { controller.cancelAndClose() }
@@ -1324,7 +1359,8 @@ final class ScreenRecordingTests: XCTestCase {
 
     @MainActor
     private func makePreviewController(
-        export: @escaping ScreenRecordingPreviewWindowController.Export = { try await ScreenRecordingExporter.export(clip: $0, request: $1) }
+        export: @escaping ScreenRecordingPreviewWindowController.Export = { try await ScreenRecordingExporter.export(clip: $0, request: $1) },
+        frames: ScreenRecordingPreviewFrames = ScreenRecordingPreviewFrames()
     ) async throws -> ScreenRecordingPreviewWindowController {
         let workspace = try ScreenRecordingTemporaryStore.makeSessionDirectory()
         addTeardownBlock { try? FileManager.default.removeItem(at: workspace) }
@@ -1342,7 +1378,7 @@ final class ScreenRecordingTests: XCTestCase {
             screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900)
         )
 
-        return ScreenRecordingPreviewWindowController(clip: clip, export: export)
+        return ScreenRecordingPreviewWindowController(clip: clip, export: export, frames: frames)
     }
 
     @MainActor
@@ -1424,6 +1460,88 @@ final class ScreenRecordingTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: controller.clip.workspaceDirectory.fileSystemPath))
+    }
+
+    private nonisolated static func solidFrame() -> CGImage? {
+        CGContext(data: nil, width: 16, height: 9, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+    }
+
+    @MainActor
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<300 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(condition())
+    }
+
+    @MainActor
+    func testPreviewOpensWithItsFirstFrameInTheVideoAndTheWholeFilmstrip() async throws {
+        let firstGate = ReproGate(), timelineGate = ReproGate(), deadlineGate = ReproGate()
+        let first = try XCTUnwrap(Self.solidFrame()), later = try XCTUnwrap(Self.solidFrame())
+        let controller = try await makePreviewController(frames: ScreenRecordingPreviewFrames(
+            first: { _ in await firstGate.pause(); return first },
+            timeline: { _, _, count in await timelineGate.pause(); return Array(repeating: later, count: count) },
+            deadline: { await deadlineGate.pause() }
+        ))
+        defer {
+            controller.close()
+            for gate in [firstGate, timelineGate, deadlineGate] { gate.release() }
+        }
+        // The still stays in place until the window is shown, so what it opens with can be read here.
+        firstGate.release()
+        await controller.waitForFirstFrame()
+        let opening = controller.layoutSnapshotForTesting()
+        XCTAssertTrue(opening.coverImage === first)
+        XCTAssertGreaterThanOrEqual(opening.filmstrip.count, 10)
+        XCTAssertTrue(opening.filmstrip.allSatisfy { $0 === first })
+        await AppDelegate().presentScreenRecordingPreview(controller)
+        XCTAssertEqual(controller.window?.isVisible, true)
+
+        timelineGate.release()
+        try await waitUntil { controller.layoutSnapshotForTesting().filmstrip.first === later }
+        XCTAssertEqual(controller.layoutSnapshotForTesting().filmstrip.count, opening.filmstrip.count)
+        try await waitUntil { controller.layoutSnapshotForTesting().coverImage == nil }
+    }
+
+    @MainActor
+    func testPreviewOpensWithoutAFirstFrameWhenItIsLateOrUnreadable() async throws {
+        let firstGate = ReproGate()
+        let late = try await makePreviewController(frames: ScreenRecordingPreviewFrames(
+            first: { _ in await firstGate.pause(); return nil }, timeline: { _, _, _ in [] }, deadline: {}
+        ))
+        defer { late.close(); firstGate.release() }
+        await AppDelegate().presentScreenRecordingPreview(late)
+        XCTAssertEqual(late.window?.isVisible, true)
+
+        let deadlineGate = ReproGate()
+        let unreadable = try await makePreviewController(frames: ScreenRecordingPreviewFrames(
+            first: { _ in nil }, timeline: { _, _, _ in [] }, deadline: { await deadlineGate.pause() }
+        ))
+        defer { unreadable.close(); deadlineGate.release() }
+        await AppDelegate().presentScreenRecordingPreview(unreadable)
+        XCTAssertEqual(unreadable.window?.isVisible, true)
+    }
+
+    @MainActor
+    func testPreviewClosedWhileWaitingForItsFirstFrameNeverOpens() async throws {
+        let firstGate = ReproGate(), deadlineGate = ReproGate()
+        let controller = try await makePreviewController(frames: ScreenRecordingPreviewFrames(
+            first: { _ in await firstGate.pause(); return Self.solidFrame() },
+            timeline: { _, _, _ in [] }, deadline: { await deadlineGate.pause() }
+        ))
+        let app = AppDelegate()
+        let presenting = Task { await app.presentScreenRecordingPreview(controller) }
+        try await waitUntil { firstGate.entered && deadlineGate.entered }
+        XCTAssertEqual(controller.window?.isVisible, false)
+        XCTAssertTrue(app.screenRecordingPreview === controller)
+        app.cancelRecordingForTermination()
+        let opened = await presenting.value
+        XCTAssertFalse(opened)
+        firstGate.release()
+        deadlineGate.release()
+        let directory = controller.clip.workspaceDirectory.fileSystemPath
+        try await waitUntil { !FileManager.default.fileExists(atPath: directory) }
+        XCTAssertEqual(controller.window?.isVisible, false)
+        XCTAssertNil(app.screenRecordingPreview)
     }
 
     @MainActor
