@@ -29,3 +29,13 @@ jobs:
 
       - name: Check Sparkle full and delta feeds offline
         run: /usr/bin/python3 -B Tools/test_release_appcast.py
+
+  release-build:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Uses the packaging flags without signing; also fails if the compiler ignores the size flag.
+      - name: Build Release
+        run: ./build-app.sh --compile-only

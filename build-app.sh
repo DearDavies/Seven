@@ -9,8 +9,9 @@ variant=""
 target_arch=""
 universal=false
 local_signing=false
+compile_only=false
 usage() {
-  print -u2 "用法：./build-app.sh [release|debug] [--variant <name>] [--arch arm64|x86_64 | --universal] [--local-signing]"
+  print -u2 "用法：./build-app.sh [release|debug] [--variant <name>] [--arch arm64|x86_64 | --universal] [--local-signing]\n      ./build-app.sh --compile-only"
   exit 2
 }
 if (( $# > 0 )) && [[ "$1" == release || "$1" == debug ]]; then
@@ -33,11 +34,15 @@ while (( $# > 0 )); do
       ;;
     --universal) universal=true ;;
     --local-signing) local_signing=true ;;
+    --compile-only) compile_only=true ;;
     *) usage ;;
   esac
   shift
 done
 if [[ "$universal" == true && -n "$target_arch" ]]; then
+  usage
+fi
+if [[ "$compile_only" == true && ( "$configuration" != release || -n "$variant$target_arch" || "$universal" == true || "$local_signing" == true ) ]]; then
   usage
 fi
 
@@ -49,6 +54,38 @@ build_lock="$project_dir/.build/seven-build.lock"
 if ! zsystem flock -t 0 "$build_lock"; then
   print -u2 "已有打包任务在此 worktree 运行。"
   exit 1
+fi
+
+build_arguments=(-c "$configuration")
+if [[ -n "$variant" ]]; then
+  build_arguments+=(-Xswiftc -DSEVEN_DEVELOPMENT)
+fi
+if [[ "$configuration" == release ]]; then
+  # The app has no public library API. Keep statically linked Markdown symbols private.
+  build_arguments+=(
+    -Xswiftc -Osize
+    -Xswiftc -cross-module-optimization
+    # Emit one LLVM module instead of one per source file, so -Osize outlines repeated instructions across files.
+    # Mostly shrinks arm64. This is a hidden frontend flag: if a toolchain update breaks it, remove the next line.
+    -Xswiftc -Xfrontend -Xswiftc -enable-single-module-llvm-emission
+    -Xlinker -exported_symbol -Xlinker _main
+    -Xswiftc -debug-prefix-map -Xswiftc "$project_dir=/seven"
+    -Xcc "-fdebug-prefix-map=$project_dir=/seven"
+  )
+fi
+
+# Compile the native slice with the exact release flags and no signing, so CI notices when a toolchain breaks or ignores them.
+if [[ "$compile_only" == true ]]; then
+  swift build "${build_arguments[@]}"
+  objects=("$(swift build "${build_arguments[@]}" --show-bin-path)"/Seven.build/*.o(N))
+  with_code="$(xcrun size -m "${objects[@]}" | awk '/__text\)?:/ && $NF > 0 { count++ } END { print count + 0 }')"
+  # With one LLVM module nearly all code lands in one object file; otherwise every source file has its own.
+  if (( ${#objects} == 0 || with_code == 0 || with_code * 4 > ${#objects} )); then
+    print -u2 "单 LLVM 模块输出未生效：${#objects} 个目标文件中有 $with_code 个包含代码。请检查 -enable-single-module-llvm-emission。"
+    exit 1
+  fi
+  print "Release 编译通过，${#objects} 个目标文件中有 $with_code 个包含代码。"
+  exit 0
 fi
 
 output_dir="${SEVEN_BUILD_OUTPUT_DIR:-$project_dir}"
@@ -118,23 +155,6 @@ cleanup_build() {
   rm -rf "$tmp_dir"
 }
 trap cleanup_build EXIT
-build_arguments=(-c "$configuration")
-if [[ -n "$variant" ]]; then
-  build_arguments+=(-Xswiftc -DSEVEN_DEVELOPMENT)
-fi
-if [[ "$configuration" == release ]]; then
-  # The app has no public library API. Keep statically linked Markdown symbols private.
-  build_arguments+=(
-    -Xswiftc -Osize
-    -Xswiftc -cross-module-optimization
-    # Emit one LLVM module instead of one per source file, so -Osize outlines repeated instructions across files.
-    # Mostly shrinks arm64. This is a hidden frontend flag: if a toolchain update breaks it, remove the next line.
-    -Xswiftc -Xfrontend -Xswiftc -enable-single-module-llvm-emission
-    -Xlinker -exported_symbol -Xlinker _main
-    -Xswiftc -debug-prefix-map -Xswiftc "$project_dir=/seven"
-    -Xcc "-fdebug-prefix-map=$project_dir=/seven"
-  )
-fi
 
 build_slice() {
   local output_binary="$1"

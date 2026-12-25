@@ -59,7 +59,7 @@ atos -i -o Seven.dSYM/Contents/Resources/DWARF/Seven -arch <架构> -l <加载�
 
 应用包注册 `seven://`。使用 `./build-app.sh release --variant <name>` 构建的试用包使用独立的 Bundle ID 和 `seven-<name>://`。
 
-Release 构建使用 Swift 的 `-Osize`、跨模块优化（`-cross-module-optimization`）与单 LLVM 模块输出（`-enable-single-module-llvm-emission`，让 `-Osize` 跨源文件提取重复指令，主要缩小 arm64 主程序；这是编译器隐藏参数，升级 Xcode 后须确认 Release 构建与体积正常），只导出主程序入口，完整调试符号单独归档后再剥离符号，并将体积更小的本地化 `.strings`/`.stringsdict` 转为二进制 plist。打包时只在嵌入的 Sparkle 副本中移除开发头文件、模块描述、非沙箱用不到的 `XPCServices/` 与 Seven 不支持的语言包（保留 `Base`、`en`、`zh_CN`、`zh_TW`、`ja`、`ko`、`es`）。正式 ZIP 使用 zlib 最高压缩级别（`9`），DMG 使用 `ULMO`（LZMA）压缩。单架构包（默认本机架构或 `--arch arm64|x86_64`）的框架与辅助程序跟随主程序架构并在正式签名时写入 `appcast-<arch>.xml`，通用过渡包（`--universal`）保留 `arm64` 和 `x86_64` 并保留 `appcast.xml`。
+Release 构建使用 Swift 的 `-Osize`、跨模块优化（`-cross-module-optimization`）与单 LLVM 模块输出（`-enable-single-module-llvm-emission`，让 `-Osize` 跨源文件提取重复指令，主要缩小 arm64 主程序；这是编译器隐藏参数，CI 用 `./build-app.sh --compile-only` 以相同参数编译，参数报错或未生效时失败），只导出主程序入口，完整调试符号单独归档后再剥离符号，并将体积更小的本地化 `.strings`/`.stringsdict` 转为二进制 plist。打包时只在嵌入的 Sparkle 副本中移除开发头文件、模块描述、非沙箱用不到的 `XPCServices/` 与 Seven 不支持的语言包（保留 `Base`、`en`、`zh_CN`、`zh_TW`、`ja`、`ko`、`es`）。正式 ZIP 使用 zlib 最高压缩级别（`9`），DMG 使用 `ULMO`（LZMA）压缩。单架构包（默认本机架构或 `--arch arm64|x86_64`）的框架与辅助程序跟随主程序架构并在正式签名时写入 `appcast-<arch>.xml`，通用过渡包（`--universal`）保留 `arm64` 和 `x86_64` 并保留 `appcast.xml`。
 
 应用和 DMG 共用 [AppIcon.icns](../Resources/AppIcon.icns)，包含从 16 到 1024 像素的七个尺寸。打包时直接复制这个文件，`actool` 只编译应用内图片和符号。
 
