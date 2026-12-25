@@ -246,8 +246,9 @@ import XCTest
         }
         let session = try ScreenshotSharingSession(image: image())
         defer { session.hostDidExit() }
-        XCTAssertFalse(session.cancelPicker(clicking: button, with: try click(20)), "菜单出现前再次点击不取消")
         session.receive(.presented)
+        XCTAssertFalse(session.cancelPicker(clicking: button, with: try click(20)), "菜单出现前再次点击不取消")
+        session.receive(.shown)
         XCTAssertFalse(session.cancelPicker(clicking: button, with: try click(80)))
         XCTAssertTrue(session.cancelPicker(clicking: button, with: try click(20)))
     }

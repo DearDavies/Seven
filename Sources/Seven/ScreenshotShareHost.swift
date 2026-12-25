@@ -4,17 +4,21 @@ import UniformTypeIdentifiers
 /// Presents AppKit's share picker in a process that can exit without stopping the main app.
 @MainActor final class ScreenshotShareHost: NSObject, NSApplicationDelegate, @preconcurrency NSSharingServicePickerDelegate, NSSharingServiceDelegate {
     static let launchArgument = "--screenshot-share-host"
-    enum Event: UInt8 { case presented = 1, selected }
+    enum Event: UInt8 { case presented = 1, selected, shown }
     /// Sent by the main app to close an undecided picker. End of input means the main app itself is gone.
     static let cancelCommand = Data("\n".utf8)
     /// A chosen destination is reported asynchronously, so a click waits this long before it counts as a cancel.
     private static let outsideClickDelay: TimeInterval = 0.1
+    /// AppKit reports the picker visible slightly before it is drawn, and nobody can react to it sooner than this.
+    private static let reactionTime: TimeInterval = 0.25
 
     private let fileURL: URL
     private let anchor: AnchorWindow
     private var picker: NSSharingServicePicker?
     private var escapeMonitor: Any?
     private var outsideClickMonitor: Any?
+    private var shownTimer: Timer?
+    private var shown = false
     private var selected = false
     private var finished = false
 
@@ -91,8 +95,8 @@ import UniformTypeIdentifiers
         // The editor behind the picker belongs to the main app, so AppKit does not always close the picker for clicks there.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                let frames = NSApp.windows.filter { $0.isVisible && $0 !== self.anchor }.map(\.frame)
+                guard let self, self.shown else { return }
+                let frames = self.pickerWindows.map(\.frame)
                 guard Self.isOutside(NSEvent.mouseLocation, windows: frames) else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.outsideClickDelay) { [weak self] in self?.cancelPicker() }
             }
@@ -101,6 +105,25 @@ import UniformTypeIdentifiers
         anchor.makeKey()
         picker.show(relativeTo: content.bounds, of: content, preferredEdge: .minY)
         send(.presented)
+        // AppKit loads destinations before the picker reaches the screen. Until then, a repeated click is impatience, not a cancel.
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reportShown() }
+        }
+        shownTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private var pickerWindows: [NSWindow] { NSApp.windows.filter { $0.isVisible && $0 !== anchor } }
+
+    private func reportShown() {
+        guard pickerWindows.contains(where: { $0.occlusionState.contains(.visible) }) else { return }
+        shownTimer?.invalidate()
+        shownTimer = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.reactionTime) { [weak self] in
+            guard let self, !self.selected, !self.finished else { return }
+            self.shown = true
+            self.send(.shown)
+        }
     }
 
     func sharingServicePicker(_ picker: NSSharingServicePicker, delegateFor service: NSSharingService) -> (any NSSharingServiceDelegate)? { self }
@@ -138,6 +161,8 @@ import UniformTypeIdentifiers
     }
 
     private func removeCancelMonitors() {
+        shownTimer?.invalidate()
+        shownTimer = nil
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         escapeMonitor = nil
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }

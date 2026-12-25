@@ -17,6 +17,7 @@ import AppKit
     private var cancelRequested = false
     private var sourceClosed = false
     private var presented = false
+    private var pickerShown = false
 
     @MainActor private struct WindowState {
         weak var window: NSWindow?
@@ -145,9 +146,9 @@ import AppKit
     }
 
     /// Clicking the button that opened the picker closes it, instead of reopening it on mouse up.
-    /// While the host is still launching, an impatient second click must not cancel a picker that has not appeared.
+    /// Before the picker is on screen, an impatient second click must not cancel a picker that has not appeared.
     func cancelPicker(clicking toggle: NSButton?, with event: NSEvent) -> Bool {
-        guard presented, !isFinished, !serviceStarted, let toggle, event.window === toggle.window,
+        guard pickerShown, !isFinished, !serviceStarted, let toggle, event.window === toggle.window,
               toggle.bounds.contains(toggle.convert(event.locationInWindow, from: nil)) else { return false }
         requestCancel()
         return true
@@ -163,6 +164,7 @@ import AppKit
     func receive(_ event: ScreenshotShareHost.Event) {
         switch event {
         case .presented: presented = true
+        case .shown: pickerShown = true
         case .selected: beginService()
         }
     }
