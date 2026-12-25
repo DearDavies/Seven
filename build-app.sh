@@ -127,6 +127,9 @@ if [[ "$configuration" == release ]]; then
   build_arguments+=(
     -Xswiftc -Osize
     -Xswiftc -cross-module-optimization
+    # Emit one LLVM module instead of one per source file, so -Osize outlines repeated instructions across files.
+    # Mostly shrinks arm64. This is a hidden frontend flag: if a toolchain update breaks it, remove the next line.
+    -Xswiftc -Xfrontend -Xswiftc -enable-single-module-llvm-emission
     -Xlinker -exported_symbol -Xlinker _main
     -Xswiftc -debug-prefix-map -Xswiftc "$project_dir=/seven"
     -Xcc "-fdebug-prefix-map=$project_dir=/seven"
