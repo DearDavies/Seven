@@ -6,6 +6,18 @@
     <description>Seven for macOS (Apple Silicon) releases</description>
     <!-- Tools/release.sh adds the signed Apple Silicon enclosure for each split release. -->
     <item>
+      <title>Seven 0.22.0</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.22.0</link>
+      <pubDate>Fri, 25 Dec 2026 09:42:44 GMT</pubDate>
+      <sparkle:version>89</sparkle:version>
+      <sparkle:shortVersionString>0.22.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.22.0/Seven-0.22.0-arm64.zip" sparkle:edSignature="aZqZm3LU/NsayJNI2ab0jINbk2RpthsrhZBkGqZWHG8pA/uvG9Pi1JjXQcHC9C1jbDX90q6GdqY6qQBv3IVdBw==" length="3937409" type="application/octet-stream" />
+      <sparkle:deltas>
+        <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.22.0/Seven-0.22.0-arm64-from-88.delta" sparkle:edSignature="4CYeB5XpMFR41YD9Qbk9XlIp4MnhfUKjBAd+DOK8sJnRuQDqDv9Xex+Ah93zfIavSQ+mr/1L/vA0WcyG9qgeAA==" length="2172258" type="application/octet-stream" sparkle:deltaFrom="88" sparkle:deltaFromSparkleExecutableSize="468528" sparkle:deltaFromSparkleLocales="es,ja,ko,zh_CN,zh_TW" />
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Seven 0.21.1</title>
       <link>https://github.com/crismakes/Seven/releases/tag/v0.21.1</link>
       <pubDate>Sun, 20 Dec 2026 03:42:53 GMT</pubDate>
