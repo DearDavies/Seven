@@ -325,7 +325,16 @@ final class ScreenshotClotheslineTests: XCTestCase {
             panel.handleOutsideClick()
             XCTAssertTrue(panel.isPresented)
         }
-        moveTo(CGPoint(x: line.bounds.midX, y: 0))
+        let toolbarBottom = bar.convert(bar.barRect, to: line).maxY
+        for peg in line.pegs.values {
+            let clip = peg.clipFrame
+            let point = CGPoint(x: clip.midX, y: clip.minY + 1)
+            moveTo(point)
+            XCTAssertFalse(panel.ignoresMouseEvents)
+            XCTAssertTrue(panel.contentView?.hitTest(line.convert(point, to: nil)) === peg,
+                          "The toolbar shadow must not intercept a press on the clip.")
+        }
+        moveTo(CGPoint(x: line.bounds.midX, y: toolbarBottom + 1))
         XCTAssertTrue(panel.ignoresMouseEvents, "The gap between the controls and rope lets clicks through.")
 
         moveTo(CGPoint(x: (first.maxX + second.minX) / 2, y: first.midY))

@@ -574,11 +574,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                              targetFrame.maxY - (anchorScreen?.frame.minY ?? targetFrame.minY))
             let frame = CGRect(x: targetFrame.minX, y: targetFrame.maxY - height, width: targetFrame.width, height: height)
             setFrame(frame, display: isVisible)
-            let barHeight = ScreenshotShelfSurface.floatingHeight
-            let barWidth = min(frame.width, surface.windowSize(cardCount: Design.ScreenshotShelf.visibleCards).width)
-            let lineHeight = max(0, height - barHeight)
-            clothesline.frame = CGRect(x: 0, y: 0, width: frame.width, height: lineHeight)
-            surface.frame = CGRect(x: floor((frame.width - barWidth) / 2), y: lineHeight, width: barWidth, height: barHeight)
+            clothesline.frame = CGRect(origin: .zero, size: frame.size)
+            layoutFloatingBar()
             return
         }
         travelRoom = room
@@ -586,6 +583,21 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                                                          screen: anchorScreen?.frame ?? targetFrame)
         setFrame(travel.frame, display: isVisible)
         surface.frame = travel.bar
+    }
+
+    /// Keep the search field and tabs at the same height while the filtered line changes below them.
+    private func layoutFloatingBar() {
+        guard let clothesline, clothesline.bounds.width > 0 else { return }
+        let shelf = Design.ScreenshotShelf.self
+        let limit = min(clothesline.bounds.width, surface.windowSize(cardCount: shelf.visibleCards).width)
+        let width = min(limit, ceil(surface.fullLineLength) + Design.Space.l)
+        let height = ScreenshotShelfSurface.floatingHeight
+        let top = Design.Space.xl - shelf.shadowGutter.top
+        let frame = CGRect(x: floor((clothesline.bounds.width - width) / 2), y: clothesline.bounds.height - top - height,
+                           width: width, height: height)
+        guard surface.frame != frame else { return }
+        surface.frame = frame
+        clothesline.toolbarRect = surface.convert(surface.barRect, to: clothesline)
     }
 
     /// Ends any motion and shows the bar at full opacity in place.
@@ -827,6 +839,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.countLabel.isHidden = count == 0
         // A row's groups end where the count begins.
         surface.needsLayout = true
+        layoutFloatingBar()
         surface.clearButton.isEnabled = !selection.isEmpty || canClear
         updateTrashLabel()
     }
@@ -953,6 +966,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         naming = request
         let name = request.group.map { ScreenshotShelfFilter.group($0).title(in: groups) } ?? ""
         surface.tray.beginNaming(name, for: request.group.map { .group($0) })
+        layoutFloatingBar()
         surface.needsLayout = true
     }
 
@@ -988,6 +1002,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         naming = nil
         leftAt = nil
         surface.tray.endNaming()
+        layoutFloatingBar()
         surface.needsLayout = true
         makeFirstResponder(clothesline ?? collection)
     }

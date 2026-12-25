@@ -113,6 +113,12 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
                       height: max(0, bounds.height - gutter.top - gutter.bottom))
     }
 
+    /// The floating shadow can overlap a peg. Only the visible bar takes clicks.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if floatsAboveLine, !barRect.contains(convert(point, from: superview)) { return nil }
+        return super.hitTest(point)
+    }
+
     // MARK: Lines
 
     /// Where the groups are, in the view's coordinates.
@@ -130,7 +136,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 
     /// The count and the three buttons at the end of a row's line.
     private var controlsWidth: CGFloat {
-        let count = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs + Design.Space.xs
+        let count = countLabel.isHidden && !floatsAboveLine ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs + Design.Space.xs
         return count + 3 * Design.ScreenshotEditor.toolbarButtonSize
     }
 

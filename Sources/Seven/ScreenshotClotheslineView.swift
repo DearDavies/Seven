@@ -19,6 +19,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     var coverSize: (ScreenshotShelfStore.Entry) -> CGSize? = { _ in nil }
     var pixelDimensions: (UUID) -> CGSize? = { _ in nil }
 
+    var toolbarRect: CGRect = .zero { didSet { needsLayout = true } }
     private(set) var motion = ScreenshotClotheslineMotion()
     private(set) var pegs: [UUID: ScreenshotClotheslinePeg] = [:]
     private var entries: [ScreenshotShelfStore.Entry] = []
@@ -372,7 +373,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         // Worked out once for the whole frame: the line and every card on it read the same shape.
-        let shape = motion.lineShape()
+        let shape = motion.lineShape(below: toolbarRect)
         for model in motion.pegs {
             let center = motion.screenX(of: model)
             let reach = model.size.width / 2 + Token.cardBleed

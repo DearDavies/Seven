@@ -97,6 +97,7 @@ struct ScreenshotClotheslineMotion {
     /// every point.
     struct LineShape {
         fileprivate var width: CGFloat = 0
+        fileprivate var top = Token.lineTop
         /// Places along the line, as parts of its width, of the cards weighing on it, in order.
         fileprivate var places: [CGFloat] = []
         /// For each count of leading places, the sum of load × place over those cards, and of load × (1 − place) over
@@ -110,7 +111,7 @@ struct ScreenshotClotheslineMotion {
         func y(at x: CGFloat) -> CGFloat {
             guard width > 0 else { return Token.lineTop }
             let part = min(1, max(0, x / width))
-            var y = Token.lineTop + Token.bareSag * 4 * part * (1 - part) + loadedSag(at: part)
+            var y = top + Token.bareSag * 4 * part * (1 - part) + loadedSag(at: part)
             for dip in dips {
                 let distance = (x - dip.x) / Token.dipReach
                 if abs(distance) < 3 { y += dip.dip * exp(-distance * distance) }
@@ -133,7 +134,7 @@ struct ScreenshotClotheslineMotion {
         }
     }
 
-    func lineShape() -> LineShape {
+    func lineShape(below toolbar: CGRect = .zero) -> LineShape {
         var shape = LineShape()
         shape.width = width
         guard width > 0 else { return shape }
@@ -151,6 +152,21 @@ struct ScreenshotClotheslineMotion {
         var trailing = [CGFloat](repeating: 0, count: loads.count + 1)
         for index in loads.indices.reversed() { trailing[index] = trailing[index + 1] + loads[index].load * (1 - loads[index].place) }
         shape.trailing = trailing
+        // Measure before local tugs and swings. The curve is concave, so only the outermost
+        // clips under the bar can be closest to it. Keep the rope itself clear at both corners.
+        if !toolbar.isEmpty {
+            let edge = min(shape.y(at: toolbar.minX), shape.y(at: toolbar.maxX))
+            let span = toolbar.insetBy(dx: -Token.pegSize.width / 2, dy: 0)
+            let clips = shape.places.lazy.map { $0 * width }.filter { $0 >= span.minX && $0 <= span.maxX }
+            var offset = Design.ScreenshotShelf.barInset - edge
+            if let first = clips.first, let last = clips.last {
+                let nearest = min(shape.y(at: first), shape.y(at: last))
+                // Leave room for approaching clips without making the whole line bob on every scroll.
+                let gap = maxScroll > 0 ? min(Design.Space.m, Design.Space.s + nearest - edge) : Design.ScreenshotShelf.barInset
+                offset = max(Design.Space.xxs - edge, gap + Token.pegRise - nearest)
+            }
+            shape.top += toolbar.maxY + offset
+        }
         shape.dips = pegs.filter { $0.dip != 0 }.map { (screenX(of: $0), $0.dip) }
         return shape
     }
