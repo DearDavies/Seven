@@ -235,6 +235,23 @@ import XCTest
         XCTAssertFalse(controller.isCapturing)
     }
 
+    func testShareButtonClosesItsPickerOnlyOnceShown() throws {
+        let window = sourceWindow()
+        defer { window.close() }
+        let button = NSButton(frame: NSRect(x: 10, y: 10, width: 30, height: 30))
+        window.contentView?.addSubview(button)
+        func click(_ x: CGFloat) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: x, y: 20), modifierFlags: [], timestamp: 0,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let session = try ScreenshotSharingSession(image: image())
+        defer { session.hostDidExit() }
+        XCTAssertFalse(session.cancelPicker(clicking: button, with: try click(20)), "菜单出现前再次点击不取消")
+        session.receive(.presented)
+        XCTAssertFalse(session.cancelPicker(clicking: button, with: try click(80)))
+        XCTAssertTrue(session.cancelPicker(clicking: button, with: try click(20)))
+    }
+
     func testOnlyClicksOutsidePickerWindowsCancel() {
         let picker = NSRect(x: 100, y: 100, width: 200, height: 300)
         let submenu = NSRect(x: -400, y: -200, width: 200, height: 300)

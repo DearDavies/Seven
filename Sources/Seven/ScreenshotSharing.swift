@@ -145,8 +145,9 @@ import AppKit
     }
 
     /// Clicking the button that opened the picker closes it, instead of reopening it on mouse up.
-    private func cancelPicker(clicking toggle: NSButton?, with event: NSEvent) -> Bool {
-        guard !isFinished, !serviceStarted, let toggle, event.window === toggle.window,
+    /// While the host is still launching, an impatient second click must not cancel a picker that has not appeared.
+    func cancelPicker(clicking toggle: NSButton?, with event: NSEvent) -> Bool {
+        guard presented, !isFinished, !serviceStarted, let toggle, event.window === toggle.window,
               toggle.bounds.contains(toggle.convert(event.locationInWindow, from: nil)) else { return false }
         requestCancel()
         return true
