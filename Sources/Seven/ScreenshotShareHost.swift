@@ -5,6 +5,10 @@ import UniformTypeIdentifiers
 @MainActor final class ScreenshotShareHost: NSObject, NSApplicationDelegate, @preconcurrency NSSharingServicePickerDelegate, NSSharingServiceDelegate {
     static let launchArgument = "--screenshot-share-host"
     enum Event: UInt8 { case presented = 1, selected }
+    /// Sent by the main app to close an undecided picker. End of input means the main app itself is gone.
+    static let cancelCommand = Data("\n".utf8)
+    /// A chosen destination is reported asynchronously, so a click waits this long before it counts as a cancel.
+    private static let outsideClickDelay: TimeInterval = 0.1
 
     private let fileURL: URL
     private let anchor: AnchorWindow
@@ -68,7 +72,10 @@ import UniformTypeIdentifiers
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         FileHandle.standardInput.readabilityHandler = { [weak self] handle in
-            guard handle.availableData.isEmpty else { return }
+            guard handle.availableData.isEmpty else {
+                DispatchQueue.main.async { self?.cancelPicker() }
+                return
+            }
             handle.readabilityHandler = nil
             DispatchQueue.main.async { self?.finish() }
         }
@@ -86,7 +93,8 @@ import UniformTypeIdentifiers
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let frames = NSApp.windows.filter { $0.isVisible && $0 !== self.anchor }.map(\.frame)
-                if Self.isOutside(NSEvent.mouseLocation, windows: frames) { self.cancelPicker() }
+                guard Self.isOutside(NSEvent.mouseLocation, windows: frames) else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.outsideClickDelay) { [weak self] in self?.cancelPicker() }
             }
         }
         anchor.orderFrontRegardless()
@@ -107,8 +115,9 @@ import UniformTypeIdentifiers
     func sharingService(_ service: NSSharingService, didFailToShareItems items: [Any], error: Error) { finish(removeDirectory: true) }
 
     /// Picker content may be drawn by a system service, so its clicks can also arrive as events from another process.
+    /// Without a visible picker window the click cannot be judged and must not cancel a choice in progress.
     nonisolated static func isOutside(_ point: NSPoint, windows: [NSRect]) -> Bool {
-        !windows.contains { $0.contains(point) }
+        !windows.isEmpty && !windows.contains { $0.contains(point) }
     }
 
     nonisolated static func isEscape(_ event: NSEvent) -> Bool {
@@ -124,7 +133,15 @@ import UniformTypeIdentifiers
     private func selectService() {
         guard !finished, !selected else { return }
         selected = true
+        removeCancelMonitors()
         send(.selected)
+    }
+
+    private func removeCancelMonitors() {
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        outsideClickMonitor = nil
     }
 
     private func send(_ event: Event) {
@@ -136,10 +153,7 @@ import UniformTypeIdentifiers
         guard !finished else { return }
         finished = true
         FileHandle.standardInput.readabilityHandler = nil
-        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
-        escapeMonitor = nil
-        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
-        outsideClickMonitor = nil
+        removeCancelMonitors()
         // Let AppKit finish unwinding the delegate callback before closing its interface.
         DispatchQueue.main.async {
             self.picker?.delegate = nil
