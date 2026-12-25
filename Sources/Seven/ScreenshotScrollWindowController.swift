@@ -80,7 +80,7 @@ private actor ScreenshotScrollProcessor {
     private var sequence = 0
     private var directionHint = 0
     private var processor = ScreenshotScrollProcessor()
-    private var sharing:ScreenshotSharingSession?
+    var sharing:ScreenshotSharingSession?
     private(set) var sharingServiceActive=false
     /// Set once the stitched image reaches its height or pixel limit: capture stops and the preview stays as it is.
     private(set) var captureLimitReached = false
@@ -263,7 +263,7 @@ private actor ScreenshotScrollProcessor {
         }
     }
     private func cancelOnEscape(_ event: NSEvent) -> Bool {
-        guard !stopped, !sharingServiceActive, event.type == .keyDown, event.keyCode == 53,
+        guard !stopped, !sharingServiceActive, event.type == .keyDown, event.keyCode == 53, !event.isARepeat,
               event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
               NSApp.modalWindow == nil, window?.attachedSheet == nil, toolbarPanel.attachedSheet == nil else { return false }
         close()
@@ -304,6 +304,7 @@ private actor ScreenshotScrollProcessor {
         resizeToolbarAndPositionPanels()
     }
     @discardableResult func performShortcut(_ event:NSEvent)->Bool {
+        if sharing?.cancelPicker(with: event) == true { return true }
         guard let action=toolbarPreferences.action(for:event,context:.longCapture) else{return false}
         if event.isARepeat {return true}
         switch action {

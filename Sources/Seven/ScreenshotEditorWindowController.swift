@@ -38,7 +38,7 @@ enum ScreenshotShelfExportAction {
     var onPinUpdate: ((NSImage,ScreenshotEditorDocument)->Void)?
     var onEditingEnded: (()->Void)?
     weak var sharingCompanionWindow:NSWindow?
-    private var sharing:ScreenshotSharingSession?
+    var sharing:ScreenshotSharingSession?
     private var previewShadow:ScreenshotPinShadowView?
     private let shadowStyle:ScreenshotShadowStyle
     private let isPinEditing:Bool
@@ -592,6 +592,7 @@ enum ScreenshotShelfExportAction {
     private func applyToolbarPreferences() { updateControls() }
     @discardableResult func performShortcut(_ event:NSEvent)->Bool {
         guard !editingFinished, window?.attachedSheet == nil else { return false }
+        if sharing?.cancelPicker(with: event) == true { return true }
         if isImageTranslationActive { return performImageTranslationShortcut(event) }
         if canvas.placingAnnotation, event.keyCode == 53 { canvas.commitText(); return true }
         if [UInt16(51),117].contains(event.keyCode),event.modifierFlags.intersection([.command,.option,.control]).isEmpty {
