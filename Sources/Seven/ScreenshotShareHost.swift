@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
     private let anchor: AnchorWindow
     private var picker: NSSharingServicePicker?
     private var escapeMonitor: Any?
+    private var outsideClickMonitor: Any?
     private var selected = false
     private var finished = false
 
@@ -80,6 +81,14 @@ import UniformTypeIdentifiers
             let cancelled = MainActor.assumeIsolated { self?.cancelPicker() == true }
             return cancelled ? nil : event
         }
+        // The editor behind the picker belongs to the main app, so AppKit does not always close the picker for clicks there.
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let frames = NSApp.windows.filter { $0.isVisible && $0 !== self.anchor }.map(\.frame)
+                if Self.isOutside(NSEvent.mouseLocation, windows: frames) { self.cancelPicker() }
+            }
+        }
         anchor.orderFrontRegardless()
         anchor.makeKey()
         picker.show(relativeTo: content.bounds, of: content, preferredEdge: .minY)
@@ -97,7 +106,12 @@ import UniformTypeIdentifiers
     func sharingService(_ service: NSSharingService, didShareItems items: [Any]) { finish(removeDirectory: false) }
     func sharingService(_ service: NSSharingService, didFailToShareItems items: [Any], error: Error) { finish(removeDirectory: true) }
 
-    private nonisolated static func isEscape(_ event: NSEvent) -> Bool {
+    /// Picker content may be drawn by a system service, so its clicks can also arrive as events from another process.
+    nonisolated static func isOutside(_ point: NSPoint, windows: [NSRect]) -> Bool {
+        !windows.contains { $0.contains(point) }
+    }
+
+    nonisolated static func isEscape(_ event: NSEvent) -> Bool {
         event.keyCode == 53 && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
     }
 
@@ -124,6 +138,8 @@ import UniformTypeIdentifiers
         FileHandle.standardInput.readabilityHandler = nil
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         escapeMonitor = nil
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        outsideClickMonitor = nil
         // Let AppKit finish unwinding the delegate callback before closing its interface.
         DispatchQueue.main.async {
             self.picker?.delegate = nil

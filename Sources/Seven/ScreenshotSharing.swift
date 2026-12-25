@@ -12,6 +12,7 @@ import AppKit
     private var hostInput: FileHandle?
     private var hostOutput: FileHandle?
     private var sourceCloseObserver: NSObjectProtocol?
+    private var escapeMonitor: Any?
     private weak var sourceWindow: NSWindow?
     private var presentationCancelled = false
     private var presented = false
@@ -93,6 +94,10 @@ import AppKit
         sourceCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.cancelPresentation() }
         }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let cancelled = MainActor.assumeIsolated { self?.cancelPicker(with: event) == true }
+            return cancelled ? nil : event
+        }
         hostOutput?.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             if data.isEmpty { handle.readabilityHandler = nil }
@@ -104,6 +109,13 @@ import AppKit
                 }
             }
         }
+    }
+
+    /// Esc can reach the editor instead of the host's picker. It then closes only the picker and keeps the editor open.
+    func cancelPicker(with event: NSEvent) -> Bool {
+        guard !isFinished, !serviceStarted, ScreenshotShareHost.isEscape(event) else { return false }
+        cancelPresentation()
+        return true
     }
 
     private func cancelPresentation() {
@@ -142,6 +154,8 @@ import AppKit
         isFinished = true
         if let sourceCloseObserver { NotificationCenter.default.removeObserver(sourceCloseObserver) }
         sourceCloseObserver = nil
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
         try? hostInput?.close()
         hostInput = nil
         hostOutput = nil

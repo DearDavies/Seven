@@ -117,6 +117,40 @@ import XCTest
         await fulfillment(of: [exited], timeout: 3)
     }
 
+    func testEscapeInMainAppEndsPendingShareHostButNotStartedService() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        func key(_ code: UInt16) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                           context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+        }
+        let session = try ScreenshotSharingSession(image: image())
+        let exited = expectation(description: "Host observes its input closing")
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sh")
+        process.arguments = ["-c", #"printf '\001'; read -r line"#]
+        process.terminationHandler = { _ in exited.fulfill() }
+        try session.start(process, from: window)
+        defer { if process.isRunning { process.terminate() } }
+        XCTAssertFalse(session.cancelPicker(with: try key(49)))
+        XCTAssertTrue(session.cancelPicker(with: try key(53)))
+        await fulfillment(of: [exited], timeout: 3)
+
+        let started = try ScreenshotSharingSession(image: image())
+        started.receive(.selected)
+        XCTAssertFalse(started.cancelPicker(with: try key(53)), "选定目的地后 Esc 不再取消")
+        started.hostDidExit()
+        try? FileManager.default.removeItem(at: started.fileURL.deletingLastPathComponent())
+    }
+
+    func testOnlyClicksOutsidePickerWindowsCancel() {
+        let picker = NSRect(x: 100, y: 100, width: 200, height: 300)
+        XCTAssertFalse(ScreenshotShareHost.isOutside(NSPoint(x: 150, y: 200), windows: [picker]))
+        XCTAssertTrue(ScreenshotShareHost.isOutside(NSPoint(x: 50, y: 200), windows: [picker]))
+    }
+
     func testUnstartedShareRemovesTemporaryFileOnRelease() throws {
         var session: ScreenshotSharingSession? = try ScreenshotSharingSession(image: image())
         let path = try XCTUnwrap(session).fileURL.path
