@@ -88,9 +88,16 @@ final class ServiceInstanceTests: XCTestCase {
 
         let services = settings.migrateServiceInstances()
 
-        XCTAssertEqual(services.map(\.provider), [.dictionary, .apple, .youdao, .google])
+        XCTAssertEqual(services.map(\.provider), [.apple, .youdao, .google, .dictionary])
         XCTAssertEqual(services.filter(\.enabled).map(\.provider), [.apple, .youdao, .google])
         XCTAssertEqual(settings.serviceInstances, services)
+    }
+
+    func testLegacyPreferencesKeepTheDictionaryFirst() throws {
+        let (_, settings) = try store()
+        settings.googleEnabled = true
+
+        XCTAssertEqual(settings.migrateServiceInstances().map(\.provider), [.dictionary, .apple, .youdao, .google])
     }
 
     func testSavedServiceListPreservesDisabledOnlineProvidersAndOrder() throws {
