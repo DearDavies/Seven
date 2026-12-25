@@ -5,7 +5,7 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>A native macOS menu bar utility for AI translation, screenshot annotation, and on-device OCR.</strong>
+  <strong>A native macOS menu bar utility for AI translation, screenshot annotation, clipboard management, and on-device OCR.</strong>
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 ## Philosophy
 
-Seven brings the everyday screen workflows that naturally connect—translation, screenshots, annotations, screen recording, pinning, and OCR—into one **lightweight, clean, and restrained** native macOS app. The goal is not to make features more complex, but to make the most important ones **simpler and more effortless**.
+Seven brings the everyday screen workflows that naturally connect—translation, screenshots, annotations, screen recording, pinning, clipboard, and OCR—into one **lightweight, clean, and restrained** native macOS app. The goal is not to make features more complex, but to make the most important ones **simpler and more effortless**.
 
 As AI grows more capable, many heavy, complex features are no longer needed. Seven focuses on capturing and organizing what is on your screen so you can hand text, screenshots, or video smoothly to **other apps or your AI Agent**, then get out of your way.
 
@@ -70,7 +70,6 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
 - **Scrolling capture** — Stitch and preview as you scroll, up to 60,000 pixels, then output directly or keep annotating in the editor.
 - **Screen recording** — Record a selected area as MP4 or GIF, annotate or pause while recording, then trim in the preview and copy, save, or send it to another app in one click.
 - **Floating pins** — Keep screenshots, clipboard images, or text on top of every window, with resizing, opacity, and re-annotation.
-- **Shelf** — Screenshots and recordings are kept automatically, and copied text, links, images and files can be collected too, organized into lists or sorted automatically by smart lists, and searched. Open the shelf from a screen edge, click to copy, drag out to use, or multi-select; screenshots also offer OCR and translation from the right-click menu.
 - **Send to recent apps** — The toolbar shows the apps you added. Click one to send your screenshot or recording to it and try to paste. [Learn more](https://appseven.top/features/#quick-paste)
 - **Redact sensitive info** — Detect credentials, email addresses, and phone numbers on your Mac and mask them automatically, then adjust each block or press ⌘Z to undo the whole batch.
 
@@ -87,21 +86,27 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="Docs/assets/demo-screenshot-history.gif" width="400" alt="Shelf demo" /><br />
-      <sub><b>Shelf</b> — slide open recent captures from the screen edge to copy, drag out, multi-select, or run OCR / translate</sub>
-    </td>
-    <td align="center" width="50%">
       <img src="Docs/assets/demo-quick-paste.gif" width="400" alt="Quick Paste demo" /><br />
       <sub><b>Quick Paste</b> — click a recent app icon on the toolbar to copy and paste captures straight into it</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="50%">
       <img src="Docs/assets/demo-screen-recording.gif" width="400" alt="Screen recording demo" /><br />
       <sub><b>Screen recording</b> — record a selected area, annotate while recording, then trim and copy or save as MP4 / GIF</sub>
     </td>
   </tr>
 </table>
+
+### Shelf and clipboard management
+
+- **Clipboard history** — Turn it on to collect the text, links, images, and files you copy, alongside your screenshots and recordings.
+- **Lists and search** — Keep items in your own lists, let smart lists sort them by condition, and find them again with search.
+- **Always within reach** — Open the shelf from a screen edge or with a shortcut, click to copy, drag out to use, multi-select, or preview; screenshots also offer OCR and translation from the right-click menu.
+- **Two styles** — Choose Standard Cards, or Clothesline, which pegs your items to a line.
+
+<p align="center">
+  <img src="Docs/assets/demo-screenshot-history.gif" width="800" alt="Shelf and clipboard management demo" /><br />
+  <sub><b>Shelf</b> — open copied items and captures from the screen edge, drag out several at once, browse by list, or switch to the Clothesline style</sub>
+</p>
 
 ### On-device OCR and customization
 
@@ -178,6 +183,7 @@ Follow the first-launch guide to grant permissions: selection translation, Trans
 
 - **No automatic crash uploads** — Seven has no crash reporting. If something goes wrong, export a diagnostics package from **Settings → About**. It contains no source text, translations, screenshots, or API keys, and you decide whether to send it.
 - **Credentials stay on your Mac** — API keys are stored in local files only you can read and never appear in exports or logs.
+- **Clipboard collection is up to you** — It is off by default, and collected items are stored only on your Mac. Automatic collection skips password fields, and you can exclude apps.
 - **On-device OCR & opt-in cloud requests** — Text recognition runs on your Mac by default. Content is sent only to the services you choose for online translation, read-aloud, or AI vision. When the language is hard to tell, up to 500 characters may go to the online detection service; you can switch to on-device detection in Settings.
 - **Technical diagnostics** — The local log records only technical metrics such as timing and sizes, never your content, and leaves your Mac only when you export diagnostics.
 
