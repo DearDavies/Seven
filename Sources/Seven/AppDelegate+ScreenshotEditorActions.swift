@@ -134,10 +134,10 @@ extension AppDelegate {
             onFinished: { [weak self] clip in
                 guard let self else {
                     try? FileManager.default.removeItem(at: clip.workspaceDirectory)
-                    return
+                    return false
                 }
                 if self.screenRecording?.sessionID == activeID { self.screenRecording = nil }
-                self.presentScreenRecordingPreview(clip, deliveryTargets: deliveryTargets)
+                return await self.presentScreenRecordingPreview(clip, deliveryTargets: deliveryTargets)
             },
             onDeliveredDirectly: { [weak self] delivered in
                 if self?.screenRecording?.sessionID == activeID { self?.screenRecording = nil }
@@ -154,7 +154,7 @@ extension AppDelegate {
         }
     }
 
-    func presentScreenRecordingPreview(_ clip: ScreenRecordingClip, deliveryTargets: [ScreenshotDeliveryTarget]) {
+    func presentScreenRecordingPreview(_ clip: ScreenRecordingClip, deliveryTargets: [ScreenshotDeliveryTarget]) async -> Bool {
         let controller = ScreenRecordingPreviewWindowController(
             clip: clip,
             onFinished: { [weak self] in
@@ -163,10 +163,20 @@ extension AppDelegate {
         )
         controller.configureDelivery(deliveryTargets, coordinator: screenshotDelivery)
         controller.onDelivered = { [weak self] in self?.shelveRecording($0) }
+        return await presentScreenRecordingPreview(controller)
+    }
+
+    /// Returns false when the preview was closed before it could open.
+    @discardableResult
+    func presentScreenRecordingPreview(_ controller: ScreenRecordingPreviewWindowController) async -> Bool {
+        // Holds the session during the wait, so no other recording can start.
         screenRecordingPreview = controller
+        await controller.waitForFirstFrame()
+        guard screenRecordingPreview === controller, !controller.isClosed else { return false }
         ScreenshotAuxiliaryWindows.show(controller, activateApplication: false) { [weak self] in
             if self?.screenRecordingPreview === controller { self?.screenRecordingPreview = nil }
         }
+        return true
     }
     /// The store ignores it while the shelf is off.
     func shelveRecording(_ delivered: ScreenRecordingDelivered) {
