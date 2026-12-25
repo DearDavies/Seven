@@ -28,11 +28,12 @@ extension TranslationModel {
 
     /// Services included in the results list under current settings, in display order, as idle placeholder results.
     /// Filters by enabled state and dictionary/Apple availability without validating BYOK configuration; config errors are surfaced during requests.
-    internal func visibleServices() -> [TranslationServiceResult] {
+    /// Apple Translation is unavailable while the panel is closed; `keepingAppleResult` keeps its slot so an existing result is not dropped.
+    internal func visibleServices(keepingAppleResult: Bool = false) -> [TranslationServiceResult] {
         serviceInstances.compactMap { item in
             guard item.enabled else { return nil }
             if item.provider == .dictionary, !dictionaryService.isAvailable { return nil }
-            if item.provider == .apple, !systemTranslationBridgeAvailable { return nil }
+            if item.provider == .apple, !systemTranslationBridgeAvailable, !keepingAppleResult { return nil }
             return servicePlaceholder(id: item.id, title: item.displayName, subtitle: item.provider.isBuiltIn ? "" : item.configuration.hostLabel, isTranslation: item.provider != .dictionary)
         }
     }
@@ -42,7 +43,7 @@ extension TranslationModel {
     /// When no results exist yet, the list is generated live from settings by `displayedServiceResults`, so nothing needs updating.
     internal func serviceListDidChange() {
         guard !serviceResults.isEmpty else { return }
-        let wanted = visibleServices()
+        let wanted = visibleServices(keepingAppleResult: hasCurrentResult(.appleTranslation))
         let wantedIDs = Set(wanted.map(\.id))
         for removed in serviceResults where !wantedIDs.contains(removed.id) {
             serviceTasks[removed.id]?.cancel()
