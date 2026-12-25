@@ -539,29 +539,8 @@ enum Design {
             static let pegSlotColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.4)
             static let pegEdgeColor = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.7)
 
-            // Tag with the count and buttons, tied to the line by a string; it starts at the trailing end and slides along
-            static let tagWidth: CGFloat = 40
-            /// While a group is being named in it.
-            static let tagNamingWidth: CGFloat = 108
-            /// The tag's center from the trailing end of the line.
-            static let tagInset: CGFloat = 40
-            /// Kept free of cards while the tag is inside it, so none rests behind the tag. With the fade before the tag,
-            /// cards are gone by the tag's leading edge: the inset plus half the width.
-            static let tagZone: CGFloat = 112
-            static let tagRadius = Space.s
-            static let tagString: CGFloat = 20
-            static let tagHoleSize: CGFloat = 5
-            static let tagCountText = Design.Text.label
-            static let tagButtonSize: CGFloat = 24
-            static let tagIcon: CGFloat = 14
-            static let tagRuleWidth: CGFloat = 20
-            /// The tag's card under the system look, light then dark; other themes draw it from their own palette.
-            static let tagCardFill = (NSColor(srgbRed: 0.984, green: 0.980, blue: 0.969, alpha: 1),
-                                      NSColor(srgbRed: 0.173, green: 0.184, blue: 0.212, alpha: 1))
-            static let tagCardEdge = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.08), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.10))
-            /// Cards fade out over this length before the tag, and over a shorter one at the leading edge.
-            static let trailingFade: CGFloat = 48
-            static let leadingFade: CGFloat = 22
+            /// Cards fade out over this length at either end.
+            static let edgeFade: CGFloat = 22
 
             // Motion
             static let swing: CGFloat = 10
@@ -591,9 +570,6 @@ enum Design {
             static let arrivalDrop: CGFloat = 60
             static let arrivalImpulse: CGFloat = 130
             static let releaseImpulse: CGFloat = 50
-            /// How far the line sags under the tag while it is held, and how much sliding it along swings it.
-            static let tagPull: CGFloat = 7
-            static let tagSwing: CGFloat = 1.6
             static let nudgeImpulse: CGFloat = 60
             /// How hard a card swept by the pointer swings, as a share of a nudge's three.
             static let brushSpin: CGFloat = 1.5

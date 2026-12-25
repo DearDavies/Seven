@@ -68,14 +68,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private let layout = NSCollectionViewFlowLayout()
     let style: ScreenshotShelfStyle
     let bar: ScreenshotShelfBar
-    /// The compact bar has no groups, so nothing can be sorted into one; the clothesline sorts from its menu.
-    private var sortsIntoGroups: Bool { clothesline != nil || bar == .full }
-    /// Takes the place of the bar and its card row when the shelf is shown as a clothesline.
+    /// Only the standard cards can opt out of the full toolbar.
+    private var hasFullBar: Bool { clothesline != nil || bar == .full }
     private let clothesline: ScreenshotClotheslineView?
     private var emptyLabel: NSTextField { clothesline?.emptyLabel ?? surface.emptyLabel }
-    private var countLabel: NSTextField { clothesline?.countLabel ?? surface.countLabel }
-    private var keepOpenButton: AnimatedSymbolButton { clothesline?.keepOpenButton ?? surface.keepOpenButton }
-    private var clearButton: SymbolButton { clothesline?.clearButton ?? surface.clearButton }
     /// The clothesline's keyboard focus; the card row keeps its own in the collection view.
     private var clotheslineFocus: UUID?
 
@@ -119,8 +115,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         didSet {
             guard keepsOpen != oldValue else { return }
             let animated = isPresented && animationsEnabled
-            if let clothesline { clothesline.setKeepOpen(keepsOpen, animated: animated) }
-            else { surface.setKeepOpen(keepsOpen, animated: animated) }
+            surface.setKeepOpen(keepsOpen, animated: animated)
         }
     }
     private var feedback: Task<Void, Never>?
@@ -142,7 +137,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private(set) var isPresented = false
     private var blocksPointerDismissal: Bool {
         keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil || slidingID != nil || naming != nil
-            || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true || searchField?.isEditing == true
+            || clothesline?.isCardSliding == true || searchField?.isEditing == true
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
@@ -151,12 +146,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     var animationsEnabled = true
     /// Played once per deletion that removed anything, however many cards it took.
     var playDeletionSound: () -> Void = {}
-    /// Where the clothesline's tag hangs, kept by the owner between openings.
-    var clotheslineTagPosition: CGFloat? {
-        get { clothesline?.tagPosition }
-        set { clothesline?.tagPosition = newValue }
-    }
-    var didMoveClotheslineTag: (CGFloat?) -> Void = { _ in }
     /// The order entries were put in by hand, shared by both styles and kept by the owner between openings.
     var order: [UUID] = []
     var didReorder: ([UUID]) -> Void = { _ in }
@@ -353,8 +342,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         refreshGroups()
         collection.setAccessibilityLabel(title)
         clothesline?.refreshLanguage(title: title)
-        keepOpenButton.updateLocalizedLabel(L10n.text("screenshotShelf.keepOpen"))
-        keepOpenButton.setAccessibilityValue(L10n.text(keepsOpen ? "pinned" : "unpinned"))
+        surface.keepOpenButton.updateLocalizedLabel(L10n.text("screenshotShelf.keepOpen"))
+        surface.keepOpenButton.setAccessibilityValue(L10n.text(keepsOpen ? "pinned" : "unpinned"))
         updateCount()
         if isPresented {
             updatePlacement()
@@ -383,13 +372,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 // The cards and the bar take no keyboard focus, so a click on them would leave it in the field.
                 if let searchField, searchField.isEditing,
                    contentView?.hitTest(event.locationInWindow)?.isDescendant(of: searchField) != true {
-                    makeFirstResponder(collection)
+                    makeFirstResponder(clothesline ?? collection)
                 }
             }
             if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
                 let point = event.locationInWindow
                 let menu: NSMenu
-                if clothesline == nil, bar == .full, surface.trayRect.contains(surface.convert(point, from: nil)) {
+                if hasFullBar, surface.trayRect.contains(surface.convert(point, from: nil)) {
                     guard case .group(let id) = surface.tray.tab(atWindowPoint: point)?.filter else { return }
                     menu = groupMenu(for: id)
                 } else {
@@ -414,7 +403,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         // Typing in the search field stays there; the field handles Return and Esc.
         if searchField?.isEditing == true { return false }
-        // The clothesline and the compact bar have no search field.
         if searchField != nil, modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
             beginSearch()
             return true
@@ -459,11 +447,21 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func configureContent() {
         drawer.wantsLayer = true
         drawer.layer?.masksToBounds = true
-        if let clothesline { configureClothesline(clothesline); return }
-        surface.autoresizingMask = [.width, .height]
+        if let clothesline {
+            surface.floatsAboveLine = true
+            configureClothesline(clothesline)
+        } else {
+            surface.autoresizingMask = [.width, .height]
+            configureCards()
+        }
         drawer.addSubview(surface)
         contentView = drawer
         ThemeManager.shared.register(surface)
+        configureBar()
+        refreshLanguage()
+    }
+
+    private func configureCards() {
         layout.itemSize = Design.ScreenshotShelf.cardSize
         layout.scrollDirection = .horizontal
         layout.minimumLineSpacing = Design.ScreenshotShelf.cardSpacing
@@ -477,6 +475,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collection.register(ScreenshotShelfCard.self, forItemWithIdentifier: ScreenshotShelfCard.identifier)
         surface.scroll.documentView = collection
         surface.onScroll = { [weak self] in self?.suspendHover() }
+    }
+
+    private func configureBar() {
         surface.keepOpenButton.target = self
         surface.keepOpenButton.action = #selector(toggleKeepOpen)
         surface.clearButton.target = self
@@ -487,15 +488,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         surface.tray.onAdd = { [weak self] in self?.showNewListMenu(below: $0) }
         surface.tray.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
         surface.tray.onPicker = { [weak self] in self?.showGroupPicker(below: $0) }
-        surface.showsTray = bar == .full
-        if clothesline == nil, bar == .full { makeSearchField() }
-        refreshLanguage()
+        surface.showsTray = hasFullBar
+        if hasFullBar { makeSearchField() }
     }
 
     private func configureClothesline(_ clothesline: ScreenshotClotheslineView) {
-        clothesline.autoresizingMask = [.width, .height]
         drawer.addSubview(clothesline)
-        contentView = drawer
         clothesline.thumbnail = { [store] in store.thumbnail(for: $0, paper: .hanging) }
         clothesline.coverSize = { [store] in store.thumbnailSize(for: $0) }
         clothesline.restoreThumbnail = { [store] entry in
@@ -510,19 +508,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             keepOrder(ofVisible: order)
             entries = arranged(entries)
         }
-        clothesline.onName = { [weak self] in self?.finishNaming($0, isFinal: $1) ?? true }
-        clothesline.onTagMove = { [weak self] in self?.didMoveClotheslineTag($0) }
         clothesline.onDrag = { [weak self] id, peg, event in
             let frame = peg.pictureFrame.offsetBy(dx: peg.pulled.dx, dy: peg.pulled.dy)
             self?.startDrag(id, from: peg, frame: frame, image: peg.image, event: event)
         }
-        keepOpenButton.target = self
-        keepOpenButton.action = #selector(toggleKeepOpen)
-        clearButton.target = self
-        clearButton.action = #selector(deleteFromBar)
-        clothesline.settingsButton.target = self
-        clothesline.settingsButton.action = #selector(showSettings)
-        refreshLanguage()
     }
 
     private func updatePlacement() {
@@ -585,7 +574,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                              targetFrame.maxY - (anchorScreen?.frame.minY ?? targetFrame.minY))
             let frame = CGRect(x: targetFrame.minX, y: targetFrame.maxY - height, width: targetFrame.width, height: height)
             setFrame(frame, display: isVisible)
-            clothesline.frame = CGRect(origin: .zero, size: frame.size)
+            let barHeight = ScreenshotShelfSurface.floatingHeight
+            let barWidth = min(frame.width, surface.windowSize(cardCount: Design.ScreenshotShelf.visibleCards).width)
+            let lineHeight = max(0, height - barHeight)
+            clothesline.frame = CGRect(x: 0, y: 0, width: frame.width, height: lineHeight)
+            surface.frame = CGRect(x: floor((frame.width - barWidth) / 2), y: lineHeight, width: barWidth, height: barHeight)
             return
         }
         travelRoom = room
@@ -702,15 +695,21 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     /// Lets clicks through wherever nothing hangs, and lights up the card under the pointer. The line is a transparent
-    /// window across the whole screen, so it takes the mouse only over a card or the tag.
+    /// window across the whole screen, so it takes the mouse only over a card or the toolbar.
     func updateClotheslinePointer() {
         guard isPresented, let clothesline else { return }
         guard activeDrags.isEmpty else { ignoresMouseEvents = true; return }
         guard menuDepth == 0, !showingConfirmation, attachedSheet == nil, sharing == nil else { ignoresMouseEvents = false; return }
-        let point = clothesline.convert(convertPoint(fromScreen: pointerLocation()), from: nil)
-        clothesline.trackPointer(clothesline.isInteractive(at: point) ? point : nil)
-        let takesMouse = clothesline.isInteractive(at: point) || clothesline.holdsPointer
+        let point = convertPoint(fromScreen: pointerLocation())
+        let local = clothesline.convert(point, from: nil)
+        let onLine = clothesline.isInteractive(at: local)
+        clothesline.trackPointer(onLine ? local : nil)
+        let takesMouse = onLine || clothesline.holdsPointer || onToolbar(point)
         if ignoresMouseEvents == takesMouse { ignoresMouseEvents = !takesMouse }
+    }
+
+    private func onToolbar(_ windowPoint: CGPoint) -> Bool {
+        surface.barRect.contains(surface.convert(windowPoint, from: nil))
     }
 
     /// Whether `screenPoint` is on the shelf itself, not on the empty parts of its window.
@@ -718,7 +717,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         guard let clothesline else {
             return targetFrame.contains(screenPoint)
         }
-        return clothesline.isInteractive(at: clothesline.convert(convertPoint(fromScreen: screenPoint), from: nil))
+        let point = convertPoint(fromScreen: screenPoint)
+        return onToolbar(point) || clothesline.isInteractive(at: clothesline.convert(point, from: nil))
     }
 
     /// Lets clicks through the empty parts of the window around the bar.
@@ -796,7 +796,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             if isVisible, previousFrame != targetFrame { applyFrame(room: travelRoom) }
         }
         if let clothesline {
-            clothesline.show(entries, opening: switching || movedAway)
+            if entries.isEmpty { refreshEmptyMessage() }
+            clothesline.show(entries, switching: switching || movedAway)
             clothesline.setSelection(selection)
             if entries.isEmpty { clotheslineFocus = nil }
             else { focus(entries.firstIndex { $0.id == id } ?? min(previousIndex ?? 0, entries.count - 1), scrollIntoView: false) }
@@ -816,18 +817,17 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         refreshPreview()
     }
 
-    /// How many cards the current group shows. Digits alone read the same in every language; the tooltip and VoiceOver say
-    /// what they mean. A column has no name of its own to show, so the group goes in front.
+    /// The tooltip and VoiceOver include the name of the current list.
     private func updateCount() {
         let count = entries.count
         let spoken = filter.title(in: groups) + " · " + L10n.format("screenshotShelf.itemCount", Int64(count))
-        countLabel.stringValue = L10n.format("screenshotShelf.entryCount", Int64(count))
-        countLabel.toolTip = spoken
-        countLabel.setAccessibilityLabel(spoken)
-        countLabel.isHidden = count == 0
+        surface.countLabel.stringValue = L10n.format("screenshotShelf.entryCount", Int64(count))
+        surface.countLabel.toolTip = spoken
+        surface.countLabel.setAccessibilityLabel(spoken)
+        surface.countLabel.isHidden = count == 0
         // A row's groups end where the count begins.
         surface.needsLayout = true
-        clearButton.isEnabled = !selection.isEmpty || canClear
+        surface.clearButton.isEnabled = !selection.isEmpty || canClear
         updateTrashLabel()
     }
 
@@ -853,7 +853,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     @objc private func cancelSearch() { endSearch() }
 
-    /// The cards keep a search field on the bar for as long as the shelf exists; the clothesline has none.
     private func makeSearchField() {
         let field = ScreenshotShelfSearchField()
         field.delegate = self
@@ -915,8 +914,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     /// Shows one group, starting from its first card.
     func show(_ filter: ScreenshotShelfFilter) {
-        // The clothesline always shows everything; entries still move into groups from its menu.
-        guard isPresented, filter != self.filter, clothesline == nil else { return }
+        guard isPresented, filter != self.filter else { return }
         // A search looks in one group, so another group starts without one.
         endSearch(reloading: false)
         self.filter = filter
@@ -945,8 +943,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func refreshGroups() {
         refreshEmptyMessage()
-        // The clothesline always shows everything.
-        if clothesline != nil { return }
         let filters = ScreenshotShelfFilter.builtIn + groups.map { .group($0.id) }
         surface.tray.show(filters.map { ($0, $0.title(in: groups)) }, selected: filter)
         surface.needsLayout = true
@@ -956,12 +952,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         guard isPresented, naming == nil else { return }
         naming = request
         let name = request.group.map { ScreenshotShelfFilter.group($0).title(in: groups) } ?? ""
-        if let clothesline {
-            clothesline.beginNaming(name)
-        } else {
-            surface.tray.beginNaming(name, for: request.group.map { .group($0) })
-            surface.needsLayout = true
-        }
+        surface.tray.beginNaming(name, for: request.group.map { .group($0) })
+        surface.needsLayout = true
     }
 
     /// Takes the name typed, or calls naming off when there is none. False keeps the field open: the name is taken.
@@ -988,14 +980,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func commitNaming() {
         guard naming != nil else { return }
-        if let clothesline { clothesline.commitNaming() } else { surface.tray.commitNaming() }
+        surface.tray.commitNaming()
     }
 
     private func endNaming() {
         guard naming != nil else { return }
         naming = nil
         leftAt = nil
-        clothesline?.endNaming()
         surface.tray.endNaming()
         surface.needsLayout = true
         makeFirstResponder(clothesline ?? collection)
@@ -1221,7 +1212,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             share.representedObject = id
             share.target = self
             menu.addItem(share)
-            if sortsIntoGroups { menu.addItem(moveItem(for: selection)) }
+            if hasFullBar { menu.addItem(moveItem(for: selection)) }
             menu.addItem(.separator())
             let item = NSMenuItem(title: L10n.format("screenshotShelf.deleteSelected", Int64(selection.count)),
                                   action: #selector(confirmDeleteSelection), keyEquivalent: "")
@@ -1232,7 +1223,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             let details = NSMenuItem(title: [caption.age, caption.detail].compactMap { $0 }.joined(separator: " · "), action: nil, keyEquivalent: "")
             details.isEnabled = false
             menu.addItem(details)
-            for group in Action.menu(for: entry, sorts: sortsIntoGroups) {
+            for group in Action.menu(for: entry, sorts: hasFullBar) {
                 menu.addItem(.separator())
                 addActions(group, for: entry, to: menu)
             }
@@ -1599,7 +1590,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     /// The bar's trash names what it will remove: the selected cards, or the whole shelf.
     private func updateTrashLabel() {
-        clearButton.updateLocalizedLabel(selection.isEmpty ? clearTitle
+        surface.clearButton.updateLocalizedLabel(selection.isEmpty ? clearTitle
             : L10n.format("screenshotShelf.deleteSelected", Int64(selection.count)))
     }
 

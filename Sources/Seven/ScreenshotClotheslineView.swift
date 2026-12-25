@@ -1,26 +1,16 @@
 import AppKit
 import QuartzCore
 
-/// The clothesline: a line across the top of the screen with every entry pegged to it, and a tag holding the count,
-/// Keep Open and Clear. It only shows and animates; the shelf panel owns the entries and every action.
+/// Shows and animates the hanging cards. The shelf panel owns the entries, toolbar and actions.
 @MainActor
 final class ScreenshotClotheslineView: NSView, ThemeApplying {
     typealias Token = Design.ScreenshotShelf.Clothesline
 
     let emptyLabel = NSTextField(labelWithString: "")
-    var countLabel: NSTextField { tagView.countLabel }
-    var keepOpenButton: AnimatedSymbolButton { tagView.keepOpenButton }
-    var clearButton: SymbolButton { tagView.clearButton }
-    var settingsButton: SymbolButton { tagView.settingsButton }
-
     var onClick: (UUID, NSEvent.ModifierFlags) -> Void = { _, _ in }
     var onAction: (ScreenshotShelfPanel.Action, UUID) -> Void = { _, _ in }
-    /// The tag was let go at a new place; nil is its usual one at the trailing end.
-    var onTagMove: (CGFloat?) -> Void = { _ in }
     /// A card was slid to another place; gives every card in its new order.
     var onReorder: ([UUID]) -> Void = { _ in }
-    /// The name typed on the tag for a new group; see `ScreenshotShelfTray.onName`.
-    var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
     var onDrag: (UUID, ScreenshotClotheslinePeg, NSEvent) -> Void = { _, _, _ in }
     /// The entry's cached thumbnail, or nil when it has to be drawn again.
     var thumbnail: (ScreenshotShelfStore.Entry) -> NSImage? = { _ in nil }
@@ -39,8 +29,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     private let line = ScreenshotClotheslineRope()
     /// Holds the cards, faded at both ends of the line.
     private let rail = ScreenshotClotheslineRail()
-    private let tagView = ScreenshotClotheslineTag()
-    private let emptyBacking = ScreenshotToolbarSurface(cornerRadius: Token.tagRadius)
+    private let emptyBacking = ScreenshotToolbarSurface(cornerRadius: Design.Space.s)
     private var displayLink: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
     private var lastScroll: CFTimeInterval = -.infinity
@@ -52,9 +41,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     private var lastPointerX: CGFloat?
     private var pointerDirection: CGFloat = 0
     private var heldIDs: Set<UUID> = []
-    /// Where the tag hangs between openings; see `ScreenshotClotheslineMotion.tagPosition`.
-    var tagPosition: CGFloat? { didSet { motion.hangTag(at: tagPosition) } }
-    private var tagStart: CGFloat = 0
     /// Where the sliding card started and the order before it.
     private var slide: (center: CGFloat, order: [UUID])?
     var animates = true { didSet { motion.isStill = !animates } }
@@ -66,28 +52,8 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         super.init(frame: frameRect)
         wantsLayer = true
         emptyLabel.font = Design.Text.body.nsFont
-        tagView.onName = { [weak self] in self?.onName($0, $1) ?? true }
-        tagView.onGrab = { [weak self] in
-            guard let self else { return }
-            tagStart = motion.tagCenter
-            motion.holdTag()
-            wake()
-        }
-        tagView.onSlide = { [weak self] distance in
-            guard let self else { return }
-            motion.slideTag(to: tagStart + distance)
-            place()
-            wake()
-        }
-        tagView.onRelease = { [weak self] in
-            guard let self else { return }
-            motion.releaseTag()
-            tagPosition = motion.tagPosition
-            onTagMove(tagPosition)
-            place()
-            wake()
-        }
-        for view in [line, rail, emptyBacking, emptyLabel, tagView] { addSubview(view) }
+        emptyLabel.lineBreakMode = .byTruncatingTail
+        for view in [line, rail, emptyBacking, emptyLabel] { addSubview(view) }
         rail.setAccessibilityElement(true)
         rail.setAccessibilityRole(.list)
         ThemeManager.shared.register(self)
@@ -99,9 +65,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     // MARK: Measures
 
-    /// The strip the line and its cards take up, with a little room to aim; leaving it closes the shelf.
+    /// The toolbar, line and cards, with a little room to aim. Leaving this band closes the shelf.
     static func bandHeight(width: CGFloat) -> CGFloat {
-        ceil(Token.lineTop + Token.sag(width: width) + Token.cardOffset + Token.tallPictureHeight + 2 * Token.glassInset + Design.Space.l)
+        ceil(ScreenshotShelfSurface.floatingHeight + Token.lineTop + Token.sag(width: width) + Token.cardOffset + Token.tallPictureHeight + 2 * Token.glassInset + Design.Space.l)
     }
 
     /// The band plus the space cards fall through.
@@ -110,19 +76,20 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     // MARK: Content
 
     /// Shows `entries`, newest first. `opening` starts them swinging; otherwise new ones clip on and missing ones fall.
-    func show(_ newEntries: [ScreenshotShelfStore.Entry], opening: Bool = false, showsEmptyMessage: Bool = true) {
+    func show(_ newEntries: [ScreenshotShelfStore.Entry], opening: Bool = false, switching: Bool = false, showsEmptyMessage: Bool = true) {
         let kept = Set(newEntries.map(\.id))
         motion.width = bounds.width
-        if opening { motion.scrollToStart() }
+        if opening || switching { motion.scrollToStart() }
         let leaving = entries.filter { !kept.contains($0.id) }.compactMap { pegs.removeValue(forKey: $0.id) }
-        if opening || !animates {
+        if opening || switching || !animates {
             leaving.forEach { $0.removeFromSuperview() }
         } else {
             startFalling(leaving)
         }
         if let hoveredID, !kept.contains(hoveredID) { setHovered(nil) }
         entries = newEntries
-        motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, arriving: !opening)
+        motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, arriving: !opening && !switching)
+        if switching { motion.settle() }
         if opening { motion.swingOnOpening() }
         let isEmpty = newEntries.isEmpty && showsEmptyMessage
         emptyLabel.isHidden = !isEmpty
@@ -366,8 +333,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         entries = []
         motion = ScreenshotClotheslineMotion()
         motion.isStill = !animates
-        motion.hangTag(at: tagPosition)
-        tagView.cancelPress()
         slide = nil
         selection = []
         heldIDs = []
@@ -390,12 +355,11 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     }
 
     private func placeEmptyMessage(on shape: ScreenshotClotheslineMotion.LineShape) {
-        let label = emptyLabel.intrinsicContentSize
-        let center = motion.trailingLimit / 2
-        var frame = CGRect(x: (center - label.width / 2).rounded(), y: shape.y(at: center) + Token.cardOffset + Design.Space.s,
-                           width: ceil(label.width), height: ceil(label.height)).insetBy(dx: -Design.Space.m, dy: -Design.Space.s)
-        // The tag may hang right where the message goes.
-        if frame.intersects(tagView.frame) { frame.origin.y = tagView.frame.maxY + Design.Space.s }
+        let center = bounds.midX
+        let inset = Design.Space.m
+        let width = min(ceil(emptyLabel.intrinsicContentSize.width), max(0, bounds.width - 4 * inset))
+        let frame = CGRect(x: (center - width / 2).rounded(), y: shape.y(at: center) + Token.cardOffset + Design.Space.s,
+                           width: width, height: ceil(emptyLabel.intrinsicContentSize.height)).insetBy(dx: -inset, dy: -Design.Space.s)
         emptyBacking.frame = frame
         emptyLabel.frame = frame.insetBy(dx: Design.Space.m, dy: Design.Space.s)
     }
@@ -407,7 +371,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        // Worked out once for the whole frame: the line, every card on it and the tag all read the same shape.
+        // Worked out once for the whole frame: the line and every card on it read the same shape.
         let shape = motion.lineShape()
         for model in motion.pegs {
             let center = motion.screenX(of: model)
@@ -432,13 +396,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
             peg.layer?.zPosition = model.id == motion.carried?.id ? 3 : model.drop != 0 ? 2 : model.id == hoveredID || model.id == focusID ? 1 : 0
         }
         line.update { shape.y(at: $0) }
-        rail.reservesTagZone = motion.reservesTagZone
-        let tagCenter = motion.tagCenter
-        // Wider while a group is being named, it must not reach past the end of the line.
-        let tagX = min(max(Design.Space.s, tagCenter - tagView.frame.width / 2), bounds.width - tagView.frame.width - Design.Space.s)
-        tagView.setFrameOrigin(CGPoint(x: (tagX * scale).rounded() / scale,
-                                       y: (shape.y(at: tagCenter) * scale).rounded() / scale))
-        tagView.swing(by: motion.tagAngle)
         placeEmptyMessage(on: shape)
     }
 
@@ -446,8 +403,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     /// The card under `point`; the one in focus wins where cards overlap.
     func entryID(at point: CGPoint) -> UUID? {
-        guard !tagView.frame.contains(point), !isOnEmptyClip(point), !motion.reservesTagZone || point.x < bounds.width - Token.tagZone + Token.trailingFade
-        else { return nil }
+        guard !isOnEmptyClip(point) else { return nil }
         if let hoveredID, takes(point, hoveredID) { return hoveredID }
         return motion.pegs.last { takes(point, $0.id) }?.id
     }
@@ -462,12 +418,12 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     /// Whether the shelf wants the pointer at `point`. Everywhere else belongs to the app behind.
     func isInteractive(at point: CGPoint) -> Bool {
-        tagView.frame.contains(point) || isOnEmptyClip(point) || entryID(at: point) != nil
+        isOnEmptyClip(point) || entryID(at: point) != nil
     }
 
     /// A press or a scroll in progress keeps the pointer even while it passes over a gap.
     var holdsPointer: Bool {
-        CACurrentMediaTime() - lastScroll < Token.scrollHold || isTagPressed || pegs.values.contains { $0.isPressed }
+        CACurrentMediaTime() - lastScroll < Token.scrollHold || pegs.values.contains { $0.isPressed }
     }
 
     /// A card is in the user's hand: pressed, slid along the line, tugged, or dragged out of the shelf. Whatever must not
@@ -477,21 +433,16 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         !heldIDs.isEmpty || slide != nil || motion.carried != nil || motion.pull != nil || pegs.values.contains(where: \.isPressed)
     }
 
-    /// The tag follows the pointer sideways even when the pointer strays from the line.
-    var isTagPressed: Bool { tagView.isPressed }
-
-    /// So does a card being slid.
     var isCardSliding: Bool { pegs.values.contains { $0.isSliding } }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
-        if tagView.frame.contains(local) { return super.hitTest(point) }
         return entryID(at: local).flatMap { pegs[$0] } ?? (bounds.contains(local) && (holdsPointer || isOnEmptyClip(local)) ? self : nil)
     }
 
     /// Follows the pointer; nil means it left the shelf.
     func trackPointer(_ point: CGPoint?) {
-        guard !isHandlingCard, !motion.isScrolling, !isTagPressed else { return }
+        guard !isHandlingCard, !motion.isScrolling else { return }
         let swept = hoveredID
         if let point {
             if let lastPointerX, point.x != lastPointerX { pointerDirection = point.x - lastPointerX }
@@ -531,23 +482,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         motion.scroll(by: -(event.hasPreciseScrollingDeltas ? delta : delta * Design.ScreenshotShelf.wheelLineStep))
         place()
         wake()
-    }
-
-    func setKeepOpen(_ on: Bool, animated: Bool) { tagView.setKeepOpen(on, animated: animated) }
-
-    // MARK: Groups
-
-    func beginNaming(_ name: String) {
-        tagView.beginNaming(name)
-        place()
-        window?.makeFirstResponder(tagView.field)
-    }
-
-    func commitNaming() { tagView.commitNaming() }
-
-    func endNaming() {
-        tagView.endNaming()
-        place()
     }
 }
 
@@ -589,12 +523,11 @@ private final class ScreenshotClotheslineRope: NSView {
     }
 }
 
-/// The cards' container. Its mask fades cards out toward both ends, and before the tag while it hangs at the trailing one.
+/// The cards' container. Its mask fades cards out toward both ends.
 @MainActor
 private final class ScreenshotClotheslineRail: NSView {
     typealias Token = Design.ScreenshotShelf.Clothesline
     private let fade = CAGradientLayer()
-    var reservesTagZone = true { didSet { if reservesTagZone != oldValue { needsLayout = true } } }
 
     override var isFlipped: Bool { true }
 
@@ -605,294 +538,18 @@ private final class ScreenshotClotheslineRail: NSView {
         fade.startPoint = CGPoint(x: 0, y: 0.5)
         fade.endPoint = CGPoint(x: 1, y: 0.5)
         let opaque = NSColor.black.cgColor, clear = NSColor.clear.cgColor
-        fade.colors = [clear, opaque, opaque, clear, clear]
+        fade.colors = [clear, opaque, opaque, clear]
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func layout() {
         super.layout()
-        let width = max(1, bounds.width)
-        let end = reservesTagZone ? width - Token.tagZone + Token.trailingFade + Design.Space.xs : width
-        let length = reservesTagZone ? Token.trailingFade : Token.leadingFade
+        let edge = min(0.5, Token.edgeFade / max(1, bounds.width))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = bounds
-        fade.locations = [0, Token.leadingFade / width, (end - length) / width, end / width, 1].map { NSNumber(value: Double($0)) }
+        fade.locations = [0, edge, 1 - edge, 1].map { NSNumber(value: Double($0)) }
         CATransaction.commit()
-    }
-}
-
-/// The tag tied to the line by a string: a narrow card with the count, and Keep Open, Clear and Settings below it. The line always
-/// shows everything, so the tag names no group. Dragging it anywhere, its buttons included, slides it along.
-@MainActor
-private final class ScreenshotClotheslineTag: ThemedDrawingView, NSTextFieldDelegate {
-    typealias Token = Design.ScreenshotShelf.Clothesline
-    let countLabel = ScreenshotClotheslineCountLabel()
-    let keepOpenButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("screenshotShelf.keepOpen"), size: Token.tagIcon)
-    let clearButton = SymbolButton(symbol: "trash", label: L10n.text("screenshotShelf.clearContext"), size: Token.tagIcon)
-    /// The same button as the cards' bar has, opening the shelf's settings.
-    let settingsButton = SymbolButton(symbol: "switch.2", label: L10n.text("screenshotShelf.openSettings"), size: Token.tagIcon)
-    private(set) var field: ScreenshotShelfNameField?
-    private let card = ScreenshotClotheslineTagCard()
-    private let string = ScreenshotClotheslineTagString()
-
-    var onName: (_ name: String?, _ isFinal: Bool) -> Bool = { _, _ in true }
-    var onGrab: () -> Void = {}
-    /// How far the pointer is from where it took the tag, to the right.
-    var onSlide: (CGFloat) -> Void = { _ in }
-    var onRelease: () -> Void = {}
-    private var pressPoint: CGPoint?
-    private var pressedButton: NSButton?
-    private var isSliding = false
-
-    override var isFlipped: Bool { true }
-
-    /// Where the count starts: below the hole the string goes through.
-    private static var countTop: CGFloat {
-        typealias Token = Design.ScreenshotShelf.Clothesline
-        return Token.tagString + Design.Space.xs + Token.tagHoleSize + Design.Space.xs
-    }
-
-    init() {
-        let buttons = 3 * Token.tagButtonSize + 2 * Design.Space.xxs
-        let height = Self.countTop + countLabel.lineHeight + 2 * Design.Space.xs + buttons + Design.Space.xs
-        super.init(frame: CGRect(x: 0, y: 0, width: Token.tagWidth, height: height))
-        wantsLayer = true
-        let shadow = NSShadow()
-        shadow.shadowColor = Token.shadowColor
-        shadow.shadowBlurRadius = Design.ScreenshotEditor.toolbarShadowBlur
-        shadow.shadowOffset = Design.ScreenshotEditor.toolbarShadowOffset
-        card.wantsLayer = true
-        card.shadow = shadow
-        keepOpenButton.translatesAutoresizingMaskIntoConstraints = true
-        clearButton.translatesAutoresizingMaskIntoConstraints = true
-        settingsButton.translatesAutoresizingMaskIntoConstraints = true
-        for view in [card, string, countLabel, keepOpenButton, clearButton, settingsButton] { addSubview(view) }
-        arrange()
-    }
-
-    private func arrange() {
-        let width = bounds.width
-        card.frame = CGRect(x: 0, y: Token.tagString, width: width, height: bounds.height - Token.tagString)
-        string.frame = bounds
-        string.needsDisplay = true
-        let line = countLabel.lineHeight
-        countLabel.frame = CGRect(x: Design.Space.xxs, y: Self.countTop, width: width - 2 * Design.Space.xxs, height: line)
-        // A new group's name is typed where the count is. Fading it leaves its hiding on an empty line to the shelf.
-        countLabel.alphaValue = field == nil ? 1 : 0
-        let fieldHeight = Design.ScreenshotShelf.Tray.tabHeight
-        field?.frame = CGRect(x: Design.Space.xs, y: (countLabel.frame.midY - fieldHeight / 2).rounded(),
-                              width: width - 2 * Design.Space.xs, height: fieldHeight)
-        let rule = countLabel.frame.maxY + Design.Space.xs
-        let size = Token.tagButtonSize
-        keepOpenButton.frame = CGRect(x: ((width - size) / 2).rounded(), y: rule + Design.Space.xs, width: size, height: size)
-        clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: size + Design.Space.xxs)
-        settingsButton.frame = clearButton.frame.offsetBy(dx: 0, dy: size + Design.Space.xxs)
-        card.rule = CGRect(x: (width - Token.tagRuleWidth) / 2, y: rule - card.frame.minY, width: Token.tagRuleWidth,
-                           height: Design.ScreenshotShelf.hairline)
-    }
-
-    // MARK: Naming
-
-    /// Swaps the count for a field naming a new group, in a wider tag.
-    func beginNaming(_ name: String) {
-        endNaming()
-        let field = ScreenshotShelfNameField(name: name)
-        field.delegate = self
-        self.field = field
-        addSubview(field)
-        setFrameSize(CGSize(width: Token.tagNamingWidth, height: frame.height))
-        arrange()
-    }
-
-    func endNaming() {
-        guard let field else { return }
-        self.field = nil
-        field.delegate = nil
-        field.removeFromSuperview()
-        setFrameSize(CGSize(width: Token.tagWidth, height: frame.height))
-        arrange()
-    }
-
-    func commitNaming() {
-        guard let field else { return }
-        _ = onName(field.stringValue, true)
-    }
-
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        switch selector {
-        case #selector(NSResponder.insertNewline(_:)): if !onName(textView.string, false) { NSSound.beep() }
-        case #selector(NSResponder.cancelOperation(_:)): _ = onName(nil, true)
-        default: return false
-        }
-        return true
-    }
-
-    func controlTextDidEndEditing(_ notification: Notification) { commitNaming() }
-
-    required init?(coder: NSCoder) { nil }
-
-    // MARK: Mouse
-
-    var isPressed: Bool { pressPoint != nil }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    /// Takes presses for the buttons too, since a press may turn into a slide. Everything else, such as their hover and
-    /// tooltips, still finds them.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let hit = super.hitTest(point) else { return nil }
-        if let field, hit === field || hit.isDescendant(of: field) { return hit }
-        return NSApp.currentEvent?.type == .leftMouseDown ? self : hit
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        pressPoint = event.locationInWindow
-        isSliding = false
-        pressedButton = button(at: event)
-        pressedButton?.highlight(true)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let pressPoint else { return }
-        let point = event.locationInWindow
-        if !isSliding, hypot(point.x - pressPoint.x, point.y - pressPoint.y) >= Design.ScreenshotShelf.dragThreshold {
-            isSliding = true
-            pressedButton?.highlight(false)
-            pressedButton = nil
-            onGrab()
-        }
-        if isSliding { onSlide(point.x - pressPoint.x) }
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard isPressed else { return }
-        let slid = isSliding, pressed = pressedButton
-        cancelPress()
-        if slid { onRelease() } else if let pressed, pressed === button(at: event) { pressed.performClick(nil) }
-    }
-
-    /// Forgets a press that the shelf closed under.
-    func cancelPress() {
-        pressedButton?.highlight(false)
-        pressPoint = nil
-        pressedButton = nil
-        isSliding = false
-    }
-
-    private func button(at event: NSEvent) -> NSButton? {
-        let point = convert(event.locationInWindow, from: nil)
-        return [keepOpenButton, clearButton, settingsButton].first { $0.isEnabled && !$0.isHidden && $0.frame.contains(point) }
-    }
-
-    func swing(by degrees: CGFloat) {
-        layer?.sublayerTransform = ScreenshotClotheslinePeg.turn(in: self, by: degrees, around: CGPoint(x: bounds.midX, y: 0), offset: .zero)
-    }
-
-    func setKeepOpen(_ on: Bool, animated: Bool) {
-        keepOpenButton.setSymbol(on ? "pin.fill" : "pin", animated: animated)
-        if animated, on { keepOpenButton.wiggle() }
-        keepOpenButton.setThemeTint(on ? .accent : .inkSecondary)
-        keepOpenButton.setAccessibilityValue(L10n.text(on ? "pinned" : "unpinned"))
-    }
-
-    override func applyTheme(_ palette: ThemePalette) {
-        super.applyTheme(palette)
-        countLabel.palette = palette
-    }
-}
-
-/// The tag's card: paper under the system look, the theme's raised surface otherwise, with a short rule between the count
-/// and the buttons.
-@MainActor
-private final class ScreenshotClotheslineTagCard: ThemedDrawingView {
-    typealias Token = Design.ScreenshotShelf.Clothesline
-    var rule = CGRect.zero { didSet { needsDisplay = true } }
-
-    override var isFlipped: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let dark = theme.variant == .dark
-        let hairline = Design.ScreenshotShelf.hairline
-        let inset = bounds.insetBy(dx: hairline / 2, dy: hairline / 2)
-        let shape = NSBezierPath(roundedRect: inset, xRadius: Token.tagRadius, yRadius: Token.tagRadius)
-        (theme.isSystem ? (dark ? Token.tagCardFill.1 : Token.tagCardFill.0) : theme.surfaceRaised).setFill()
-        shape.fill()
-        shape.lineWidth = hairline
-        (theme.isSystem ? (dark ? Token.tagCardEdge.1 : Token.tagCardEdge.0) : theme.separator).setStroke()
-        shape.stroke()
-        theme.separator.setFill()
-        NSBezierPath(rect: rule).fill()
-    }
-}
-
-/// The count on the tag. It shows the number alone, since units in some languages do not fit; the whole count stays its
-/// value, for its tooltip and for VoiceOver.
-@MainActor
-final class ScreenshotClotheslineCountLabel: NSTextField {
-    typealias Token = Design.ScreenshotShelf.Clothesline
-    var palette = ThemePalette.system { didSet { restyle() } }
-    private var text = ""
-
-    init() {
-        super.init(frame: .zero)
-        isEditable = false
-        isSelectable = false
-        isBordered = false
-        drawsBackground = false
-        alignment = .center
-        usesSingleLineMode = true
-        maximumNumberOfLines = 1
-        cell?.lineBreakMode = .byClipping
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override var stringValue: String {
-        get { text }
-        set {
-            text = newValue
-            restyle()
-        }
-    }
-
-    /// The height the field needs for its line.
-    var lineHeight: CGFloat {
-        let measure = NSTextFieldCell(textCell: "")
-        measure.isBordered = false
-        measure.attributedStringValue = NSAttributedString(string: "0", attributes: [.font: Self.font])
-        return ceil(measure.cellSize.height)
-    }
-
-    static var font: NSFont {
-        let base = Token.tagCountText.nsFont
-        return NSFont(descriptor: base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor, size: base.pointSize) ?? base
-    }
-
-    private func restyle() {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        let number = text.filter(\.isNumber)
-        super.attributedStringValue = NSAttributedString(string: number.isEmpty ? text : number, attributes: [
-            .font: Self.font, .foregroundColor: palette.ink, .paragraphStyle: style
-        ])
-    }
-}
-
-/// The string through the hole at the top of the tag.
-@MainActor
-private final class ScreenshotClotheslineTagString: NSView {
-    typealias Token = Design.ScreenshotShelf.Clothesline
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func draw(_ dirtyRect: NSRect) {
-        Token.lineColor.setFill()
-        let hole = CGRect(x: bounds.midX - Token.tagHoleSize / 2, y: Token.tagString + Design.Space.xs,
-                          width: Token.tagHoleSize, height: Token.tagHoleSize)
-        NSBezierPath(ovalIn: hole).fill()
-        let width = Token.lineWidth
-        NSBezierPath(rect: CGRect(x: bounds.midX - width / 2, y: 0, width: width, height: hole.midY)).fill()
     }
 }

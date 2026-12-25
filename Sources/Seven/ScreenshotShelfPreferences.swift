@@ -36,7 +36,6 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let styleKey = "screenshotShelf.style.v1"
     private static let barKey = "screenshotShelf.bar.v1"
     private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
-    private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
     private static let orderKey = "screenshotShelf.order.v1"
     private static let retentionKey = "screenshotShelf.retentionDays.v1"
     private static let countKey = "screenshotShelf.keptCount.v2"
@@ -103,7 +102,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         }
     }
 
-    /// Only the cards have this bar; the clothesline keeps its tag either way.
+    /// The cards can use a compact bar. The clothesline always has the full bar.
     @Published var bar: ScreenshotShelfBar {
         didSet {
             defaults.set(bar.rawValue, forKey: Self.barKey)
@@ -112,12 +111,6 @@ final class ScreenshotShelfPreferences: ObservableObject {
     }
     /// Lets the app open the shelf, so the user sees the style or bar they picked.
     var lookChanged: () -> Void = {}
-
-    /// Where the clothesline's tag was left, as a part of the line's width; nil is its usual place at the trailing end.
-    var clotheslineTagPosition: CGFloat? {
-        get { (defaults.object(forKey: Self.clotheslineTagPositionKey) as? Double).flatMap { (0...1).contains($0) ? CGFloat($0) : nil } }
-        set { defaults.set(newValue.map(Double.init), forKey: Self.clotheslineTagPositionKey) }
-    }
 
     /// Entries as last arranged by hand, in either style; see `ScreenshotShelfPanel.arrange`.
     var order: [UUID] {

@@ -57,14 +57,6 @@ struct ScreenshotClotheslineMotion {
 
     private(set) var pegs: [Peg] = []
     private(set) var scroll: CGFloat = 0
-    private(set) var tagAngle: CGFloat = 0
-    /// Where the tag hangs, as a part of the line's width; nil is its place at the trailing end on every display.
-    private(set) var tagPosition: CGFloat?
-    private(set) var isTagHeld = false
-    /// Whether cards keep clear of the trailing end for the tag. It changes only once the tag is let go.
-    private(set) var reservesTagZone = true
-    private(set) var tagDip: CGFloat = 0
-    private var tagDipVelocity: CGFloat = 0
     /// The card under the pointer or the keyboard hangs straight and comes a little closer.
     var straightened: UUID?
     /// The card being tugged and how far the pointer has pulled it.
@@ -79,32 +71,20 @@ struct ScreenshotClotheslineMotion {
     var isStill = false
     private var scrollTarget: CGFloat = 0
     private var scrollVelocity: CGFloat = 0
-    private var tagVelocity: CGFloat = 0
 
-    var width: CGFloat = 0 { didSet { if width != oldValue { updateTagZone() } } }
+    var width: CGFloat = 0 { didSet { if width != oldValue { clampScroll() } } }
 
     // MARK: Layout
-
-    /// Where cards must end so none hides behind the tag at the trailing end. Elsewhere on the line they pass behind it.
-    var trailingLimit: CGFloat { max(0, width - (reservesTagZone ? Token.tagZone : 0)) }
-
-    private var lastTagCenter: CGFloat { max(Token.tagInset, width - Token.tagInset) }
-    var tagCenter: CGFloat { tagPosition.map { min(max(Token.tagInset, $0 * width), lastTagCenter) } ?? lastTagCenter }
-
-    private mutating func updateTagZone() {
-        reservesTagZone = tagCenter - Token.tagWidth / 2 >= width - Token.tagZone
-        clampScroll()
-    }
 
     private var contentWidth: CGFloat {
         pegs.reduce(2 * Token.leadingInset) { $0 + $1.size.width } + CGFloat(max(0, pegs.count - 1)) * Token.spacing
     }
 
-    var maxScroll: CGFloat { max(0, contentWidth - trailingLimit) }
+    var maxScroll: CGFloat { max(0, contentWidth - width) }
 
     /// Centers of the cards at rest: newest first from the leading end, centered while they all fit.
     var restingCenters: [CGFloat] {
-        var x = Token.leadingInset + max(0, (trailingLimit - contentWidth) / 2)
+        var x = Token.leadingInset + max(0, (width - contentWidth) / 2)
         return pegs.map { peg in
             defer { x += peg.size.width + Token.spacing }
             return x + peg.size.width / 2
@@ -172,7 +152,6 @@ struct ScreenshotClotheslineMotion {
         for index in loads.indices.reversed() { trailing[index] = trailing[index + 1] + loads[index].load * (1 - loads[index].place) }
         shape.trailing = trailing
         shape.dips = pegs.filter { $0.dip != 0 }.map { (screenX(of: $0), $0.dip) }
-        if tagDip != 0 { shape.dips.append((tagCenter, tagDip)) }
         return shape
     }
 
@@ -224,7 +203,6 @@ struct ScreenshotClotheslineMotion {
             let sign: CGFloat = index.isMultiple(of: 2) ? 1 : -1
             pegs[index].angle = sign * Token.swing * (0.3 + 0.35 * abs(pegs[index].lean))
         }
-        tagAngle = Token.swing * 0.3
     }
 
     /// A nudge after copying a card.
@@ -252,7 +230,7 @@ struct ScreenshotClotheslineMotion {
     /// Slides a card so its center follows `x` on screen; the others make room as it passes them.
     mutating func carry(_ id: UUID, to x: CGFloat) {
         guard let index = pegs.firstIndex(where: { $0.id == id }) else { return }
-        let x = min(max(0, x), trailingLimit)
+        let x = min(max(0, x), width)
         if !isStill { pegs[index].angleVelocity += (x - (carried?.x ?? x)) * Token.slideSwing }
         carried = (id, x)
         if isStill {
@@ -291,34 +269,9 @@ struct ScreenshotClotheslineMotion {
     private mutating func scrollWhileCarrying(for time: CGFloat) {
         guard let carried else { return }
         let zone = Token.slideScrollZone
-        let pressure = carried.x < zone ? carried.x / zone - 1 : max(0, (carried.x - trailingLimit) / zone + 1)
+        let pressure = carried.x < zone ? carried.x / zone - 1 : max(0, (carried.x - width) / zone + 1)
         scrollTarget += pressure * Token.slideScrollSpeed * time
         clampScroll()
-    }
-
-    // MARK: Tag
-
-    mutating func hangTag(at position: CGFloat?) {
-        tagPosition = position
-        updateTagZone()
-        if isStill { settle() }
-    }
-
-    mutating func holdTag() { isTagHeld = true }
-
-    /// Slides the held tag; the bottom of it lags behind.
-    mutating func slideTag(to x: CGFloat) {
-        guard width > 0 else { return }
-        let previous = tagCenter
-        // At the very end it returns to its usual place, which holds on displays of any width.
-        tagPosition = x >= lastTagCenter ? nil : max(Token.tagInset, x) / width
-        if !isStill { tagVelocity += (tagCenter - previous) * Token.tagSwing }
-    }
-
-    mutating func releaseTag() {
-        isTagHeld = false
-        updateTagZone()
-        if isStill { settle() }
     }
 
     // MARK: Scrolling
@@ -335,7 +288,7 @@ struct ScreenshotClotheslineMotion {
         let center = restingCenters[index]
         let reach = pegs[index].size.width / 2 + Token.leadingInset
         if center - reach < scrollTarget { scrollTarget = center - reach }
-        if center + reach - scrollTarget > trailingLimit { scrollTarget = center + reach - trailingLimit }
+        if center + reach - scrollTarget > width { scrollTarget = center + reach - width }
         clampScroll()
         if isStill { scroll = scrollTarget }
     }
@@ -369,10 +322,6 @@ struct ScreenshotClotheslineMotion {
         }
         fadingLoads = []
         scrollVelocity = 0
-        tagAngle = 0
-        tagVelocity = 0
-        tagDip = 0
-        tagDipVelocity = 0
         pull = nil
     }
 
@@ -461,23 +410,6 @@ struct ScreenshotClotheslineMotion {
             }
             pegs[index] = peg
         }
-        for _ in 0..<steps {
-            tagVelocity += (-60 * tagAngle - 2 * damping * tagVelocity) * step
-            tagAngle += tagVelocity * step
-            tagDipVelocity += (-420 * (tagDip - (isTagHeld ? Token.tagPull : 0)) - 26 * tagDipVelocity) * step
-            tagDip += tagDipVelocity * step
-        }
-        tagAngle = min(Token.maximumSwing, max(-Token.maximumSwing, tagAngle))
-        if isTagHeld {
-            moving = true
-        } else if abs(tagDip) < 0.05, abs(tagDipVelocity) < 1 {
-            tagDip = 0
-            tagDipVelocity = 0
-        } else { moving = true }
-        if abs(tagAngle) < 0.05, abs(tagVelocity) < 0.4 {
-            tagAngle = 0
-            tagVelocity = 0
-        } else { moving = true }
         return moving
     }
 

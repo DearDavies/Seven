@@ -24,6 +24,19 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
             needsLayout = true
         }
     }
+    /// On the clothesline the same horizontal controls float alone above the rope.
+    var floatsAboveLine = false {
+        didSet {
+            for view in [scroll, emptyLabel, divider] { view.isHidden = floatsAboveLine }
+            needsLayout = true
+        }
+    }
+
+    static var floatingHeight: CGFloat {
+        let shelf = Design.ScreenshotShelf.self
+        return shelf.shadowGutter.top + 2 * shelf.lineEdgeInset + Design.ScreenshotEditor.toolbarButtonSize + shelf.shadowGutter.bottom
+    }
+
     /// Above the bottom line; a column has a second one under its top line.
     private let divider = NSView()
     private let topDivider = NSView()
@@ -105,7 +118,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// Where the groups are, in the view's coordinates.
     var trayRect: CGRect { tray.frame }
 
-    /// The row length that shows every group along with the count and the two buttons.
+    /// The row length that shows every group along with the count and the three buttons.
     var fullLineLength: CGFloat {
         let shelf = Design.ScreenshotShelf.self
         let gutter = shelf.shadowGutter
@@ -167,7 +180,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         if isVertical { layoutColumn() } else if showsTray { layoutRow() } else { layoutCompactRow() }
         for button in [backButton, forwardButton, upButton, downButton] { button.isHidden = true }
         needsDisplay = true
-        updateScrollAffordances()
+        if !floatsAboveLine { updateScrollAffordances() }
     }
 
     /// The line of buttons along the bar's bottom edge: Clear at the trailing end, then Keep Open and Settings.
@@ -197,6 +210,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
                                   width: countWidth, height: countHeight)
         let trayEnd = (countLabel.isHidden ? settingsButton.frame.minX : countLabel.frame.minX) - Design.Space.s
         tray.frame = showsTray ? CGRect(x: line.minX, y: line.minY, width: max(0, trayEnd - line.minX), height: line.height) : .zero
+        guard !floatsAboveLine else { return }
         let inset = shelf.barInset - shelf.ringRoom
         let row = CGRect(x: bar.minX + inset, y: bar.minY + inset, width: max(0, bar.width - 2 * inset),
                          height: max(0, divider.frame.minY - shelf.lineGap + shelf.ringRoom - bar.minY - inset))
@@ -219,7 +233,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     }
 
     /// Cards leading; after a card-high divider, Keep Open, Clear and Settings stack down from the thumbnails' top edge,
-    /// in the clothesline tag's order, and the count sits on the cards' caption line.
+    /// and the count sits on the cards' caption line.
     private func layoutCompactRow() {
         let shelf = Design.ScreenshotShelf.self
         let bar = barRect, button = Design.ScreenshotEditor.toolbarButtonSize
@@ -341,7 +355,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let radius = Design.ScreenshotShelf.barRadius
+        let radius = floatsAboveLine ? Design.ScreenshotShelf.cardRadius : Design.ScreenshotShelf.barRadius
         let bar = barRect
         let barBody = RoundedRectPath.make(bar, cornerRadius: radius)
         let body = barBody
