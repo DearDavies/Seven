@@ -1139,6 +1139,37 @@ final class TranslationModelTests: XCTestCase {
         model.cancel()
     }
 
+    func testAppleResultSurvivesServiceListChangesWhilePanelIsClosed() async throws {
+        let suite = "AppleClosedPanel.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(modelDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = TranslationModel(service: ImmediateService(response: "unused"), dictionaryService: ImmediateDictionaryService(entry: nil),
+            googleService: ImmediateOnlineService(response: "Google result"), credentials: MemoryCredentials(), settings: SettingsStore(defaults: defaults),
+            appleAvailability: MockAppleAvailability(value: .installed))
+        defer { model.cancel() }
+        model.setSystemTranslationBridgeAvailable(true)
+        _ = model.addService(.google)
+        model.setServiceEnabled(.appleTranslation, enabled: true); model.setServiceEnabled(.google, enabled: true)
+        for item in model.serviceInstances where item.provider != .apple && item.provider != .google { try model.deleteService(item.id) }
+        model.setSource("en"); model.setTarget("zh-Hans"); model.updateInput("Hello")
+        model.translate()
+        for task in Array(model.serviceTasks.values) { await task.value }
+        model.completeAppleTranslation(try XCTUnwrap(model.appleTranslationRequest), text: "你好")
+
+        // Closing the panel removes the view that hosts Apple Translation.
+        model.setSystemTranslationBridgeAvailable(false)
+        let last = try XCTUnwrap(model.serviceInstances.indices.last)
+        model.moveServices(from: IndexSet(integer: last), to: 0)
+        XCTAssertEqual(model.serviceResults.map(\.id), model.serviceInstances.map(\.id), "保留全部结果并按新顺序排列")
+        model.setServiceEnabled(.google, enabled: false)
+        XCTAssertEqual(model.serviceResults.map(\.id), [.appleTranslation])
+        XCTAssertEqual(model.serviceResults.first?.text, "你好")
+        XCTAssertEqual(model.serviceResults.first?.phase, .success)
+
+        model.setServiceEnabled(.appleTranslation, enabled: false)
+        XCTAssertFalse(model.hasCurrentResult(.appleTranslation), "停用 Apple 翻译后仍应移除结果")
+    }
+
     func testSkippedAppleDownloadLanguagesSurviveRenameReorderAndDisableOtherService() async throws {
         let suite = "AppleCardListChanges.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(modelDefaults(suiteName: suite))
