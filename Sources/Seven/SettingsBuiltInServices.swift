@@ -22,10 +22,11 @@ extension SettingsView {
             servicePageHeader
         } content: {
             SettingsGroup() {
-                SettingsNote(text: appleTranslationAvailable ? L10n.text("onDeviceTranslationLanguagePacksAreRequired") : L10n.text("requiresMacOS15OrLater"))
-                SettingsDivider()
-                SettingsLinkRow(title: "", text: L10n.text("manageDownloadedLanguages"),
-                                destination: URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension?translation")!)
+                SettingsStatusActionRow(title: "", status: L10n.text(appleTranslationAvailable ? "onDeviceTranslationLanguagePacksAreRequired" : "requiresMacOS15OrLater")) {
+                    Button(L10n.text("manageDownloadedLanguages")) {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension?translation")!)
+                    }
+                }
             }
         }
     }

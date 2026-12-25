@@ -1000,7 +1000,6 @@ struct SettingsExpandableTextRow: View {
                 }
                 .buttonStyle(.link)
                 .tint(theme.usesNativeAccent ? nil : theme.swiftUI.link)
-                .modifier(SettingsHoverStyle())
                 .accessibilityLabel(L10n.format(expanded ? "collapseDetails" : "showDetails", accessibilityLabel))
             }
             if expanded {
@@ -1746,7 +1745,6 @@ struct SettingsLinkRow: View {
             Link(destination: destination) { SettingsLinkLabel(title: text) }
                 .buttonStyle(.link)
                 .tint(theme.usesNativeAccent ? nil : theme.swiftUI.link)
-                .modifier(SettingsHoverStyle())
         }
     }
 }
@@ -1756,11 +1754,7 @@ private struct SettingsLinkLabel: View {
     let title: String
 
     var body: some View {
-        if theme.usesNativeAccent {
-            Text(title)
-        } else {
-            Text(title).foregroundStyle(theme.swiftUI.link)
-        }
+        Text(title).foregroundStyle(theme.swiftUI.link)
     }
 }
 

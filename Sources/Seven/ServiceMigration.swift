@@ -20,12 +20,14 @@ extension SettingsStore {
             return repaired
         }
         let hasLegacyPreferences = hasLegacyServicePreferences
+        let dictionary = ServiceInstance(provider: .dictionary, enabled: ecdictEnabled)
         var instances = [
-            ServiceInstance(provider: .dictionary, enabled: ecdictEnabled),
             ServiceInstance(provider: .apple, enabled: appleTranslationEnabled),
             ServiceInstance(provider: .youdao, enabled: !hasLegacyPreferences || youdaoEnabled),
             ServiceInstance(provider: .google, enabled: !hasLegacyPreferences || googleEnabled)
         ]
+        // Fresh installs list the optional dictionary last; upgrades from legacy preferences keep the order users already had.
+        instances.insert(dictionary, at: hasLegacyPreferences ? 0 : instances.endIndex)
         if configured {
             let legacy = configuration
             var instance = ServiceInstance(provider: .inferred(from: legacy), id: .compatible, name: legacy.name, enabled: customServiceEnabled)
