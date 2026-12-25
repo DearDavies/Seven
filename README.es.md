@@ -70,7 +70,7 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 - **Captura con desplazamiento** — Une y previsualiza mientras te desplazas, hasta 60 000 píxeles, y exporta directamente o sigue anotando en el editor.
 - **Grabación de pantalla** — Graba un área como MP4 o GIF, anota o pausa durante la grabación y, al terminar, recorta en la vista previa y copia, guarda o envía a otra app con un clic.
 - **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto por encima de todo, con zoom, opacidad y nuevas anotaciones.
-- **Bandeja temporal** — Las capturas y grabaciones se guardan solas, y también puede recoger el texto, los enlaces, las imágenes y los archivos que copies, con grupos y búsqueda. Abre la bandeja desde un borde de la pantalla, haz clic para copiar, arrastra para usar o selecciona varias; las capturas también ofrecen OCR y traducción con el clic derecho.
+- **Bandeja temporal** — Las capturas y grabaciones se guardan solas, y también puede recoger el texto, los enlaces, las imágenes y los archivos que copies, organizarlos en listas o clasificarlos automáticamente con listas inteligentes, y buscarlos. Abre la bandeja desde un borde de la pantalla, haz clic para copiar, arrastra para usar o selecciona varias; las capturas también ofrecen OCR y traducción con el clic derecho.
 - **Enviar a apps recientes** — La barra muestra las apps que añadiste; haz clic en una para enviarle tu captura o grabación e intentar pegarla. [Más información](https://appseven.top/features/#quick-paste)
 - **Ocultar datos sensibles** — Detecta en tu Mac credenciales, correos y teléfonos y los oculta automáticamente; ajusta cada bloque o pulsa ⌘Z para deshacer todo el lote.
 
