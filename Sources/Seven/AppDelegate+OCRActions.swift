@@ -11,17 +11,22 @@ extension AppDelegate {
     func startOCR(_ mode:OCRMode) {
         guard canOpenImageEntry else { return }
         inputReplacement.cancel();cancelSelectionWork();cancelScreenshotWork();model.cancel()
+        ocrWindowController?.cancelPendingRecognition()
         ocrWindowController?.hideIfUnpinned()
         let token=screenshotGate.begin()
         frozenScreenshotCapture.start(purpose: .ocr) { [weak self] result in
             guard let self,self.screenshotGate.accepts(token) else{return}
             switch result {
             case .success(let image):
-                self.ocrCoordinator.start(image:image,mode:mode,completed:{ [weak self] result in
+                guard mode == .silent else {
+                    // The window opens at once and recognizes the image itself, with its own progress and cancel button.
+                    self.screenshotGate.finish(token)
+                    self.showScreenshotOCR(image)
+                    return
+                }
+                self.ocrCoordinator.start(image:image,completed:{ [weak self] in
                     guard let self,self.screenshotGate.finish(token) else{return}
-                    if let result {
-                        self.showRecognizedOCR(result, image: image)
-                    } else if mode.playsCompletionSound(in: .standard) {
+                    if mode.playsCompletionSound(in: .standard) {
                         _ = Self.silentOCRCompletionSound?.stop()
                         _ = Self.silentOCRCompletionSound?.play()
                     }

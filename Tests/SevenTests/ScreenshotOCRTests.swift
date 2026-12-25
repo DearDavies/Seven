@@ -144,19 +144,22 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         // Copying the results would replace what the user has on the clipboard.
         defaults.set(false, forKey: OCRPreferences.autoCopyResult.rawValue)
         let delegate = AppDelegate()
-        delegate.showRecognizedOCR(.init(text: "previous", averageConfidence: 1), image: try fixture())
+        delegate.logger = NoopDiagnosticLogger()
+        delegate.showScreenshotOCR(try fixture())
         defer { delegate.ocrWindowController?.close() }
         let previous = try XCTUnwrap(delegate.ocrWindowController)
         previous.togglePin()
         previous.hide()
         XCTAssertTrue(delegate.ocrWindowController === previous)
 
-        delegate.showRecognizedOCR(.init(text: "before", averageConfidence: 1), image: try fixture())
+        delegate.showScreenshotOCR(try fixture())
         let controller = try XCTUnwrap(delegate.ocrWindowController)
         let window = try XCTUnwrap(controller.window)
         XCTAssertFalse(controller === previous)
         XCTAssertTrue(controller.isPinned)
         XCTAssertNil(previous.imagePreview?.image)
+        // The editor is locked while the image is still being recognized.
+        controller.cancelPendingRecognition()
         controller.replaceText("edited", action: "Edit")
         XCTAssertTrue(controller.textView.undoManager?.canUndo == true)
 

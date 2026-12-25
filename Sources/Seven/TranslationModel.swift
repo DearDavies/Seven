@@ -48,6 +48,8 @@ final class TranslationModel: ObservableObject {
     internal var languageRestorePending = false
     @Published var serviceResults: [TranslationServiceResult] = []
     @Published var isLoading = false
+    /// The panel is open while a framed screenshot is still being recognized; the input shows progress in place of its hint.
+    @Published var isRecognizingScreenshot = false
     @Published var status = "准备好，开始一段翻译。"
     @Published var issue: LocalizedMessage?
     var errorMessage: String? { issue?.text }
@@ -108,6 +110,8 @@ final class TranslationModel: ObservableObject {
     var onOpenSettings: (() -> Void)?
     var onOpenHistory: (() -> Void)?
     var onStartScreenshot: (() -> Void)?
+    /// The user hid the panel or typed over a pending recognition, so its result is no longer wanted.
+    var onScreenshotRecognitionDismissed: (() -> Void)?
 
     init(service: TranslationServing = CompatibleTranslationService(),
          dictionaryService: DictionaryServing = ECDictionaryService(),

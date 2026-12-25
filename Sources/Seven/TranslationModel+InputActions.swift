@@ -28,6 +28,7 @@ extension TranslationModel {
     }
 
     func editOccurred() {
+        dismissScreenshotRecognition()
         speech.stop()
         cancel()
         historyRound = nil
@@ -45,6 +46,7 @@ extension TranslationModel {
     }
 
     func beginClearTransition() {
+        dismissScreenshotRecognition()
         speech.stop()
         cancel()
         input = ""
@@ -81,6 +83,7 @@ extension TranslationModel {
     }
 
     func prepareSelectedText(_ value: String) {
+        endScreenshotRecognition()
         endHiddenExternalSession()
         speech.stop()
         cancel()
@@ -96,6 +99,7 @@ extension TranslationModel {
     }
 
     func presentSelectionError(_ error: SelectionReadError) {
+        endScreenshotRecognition()
         endHiddenExternalSession()
         speech.stop()
         cancel()
@@ -106,6 +110,24 @@ extension TranslationModel {
         status = "划词翻译未完成"
     }
 
+    /// Empties the panel for a framed screenshot whose text is still being recognized.
+    func beginScreenshotRecognition() {
+        prepareSelectedText("")
+        resolvedTarget = nil
+        isRecognizingScreenshot = true
+        status = "正在识别文字…"
+    }
+
+    func endScreenshotRecognition() {
+        if isRecognizingScreenshot { isRecognizingScreenshot = false }
+    }
+
+    private func dismissScreenshotRecognition() {
+        guard isRecognizingScreenshot else { return }
+        endScreenshotRecognition()
+        onScreenshotRecognitionDismissed?()
+    }
+
     func prepareScreenshotText(_ value: String, needsReview: Bool = false) {
         prepareSelectedText(value)
         status = needsReview
@@ -114,6 +136,7 @@ extension TranslationModel {
     }
 
     func presentScreenshotError(_ error: ScreenshotTranslationError) {
+        endScreenshotRecognition()
         endHiddenExternalSession()
         speech.stop()
         cancel()
@@ -136,7 +159,7 @@ extension TranslationModel {
         if recoveryAction == .serviceSettings { openSettings() }
     }
 
-    func hide() { speech.stop(); cancel(); onHide?() }
+    func hide() { dismissScreenshotRecognition(); speech.stop(); cancel(); onHide?() }
     func openSettings() { onOpenSettings?() }
     func openHistory() { onOpenHistory?() }
     func startScreenshot() { onStartScreenshot?() }

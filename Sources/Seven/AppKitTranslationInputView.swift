@@ -20,7 +20,7 @@ final class AppKitTranslationInputView: LayerBackedView, NSTextViewDelegate, The
     private var synchronizedInput = ""
 
     func refreshInterfaceLanguage() {
-        textView.placeholder = L10n.text("enterToTranslateOrEnterForA")
+        updatePlaceholder()
         copyButton.updateLocalizedLabel(L10n.text("copySourceText"))
         clearButton.updateLocalizedLabel(L10n.text("clearSourceText"))
         updateSpeechButton()
@@ -176,8 +176,14 @@ final class AppKitTranslationInputView: LayerBackedView, NSTextViewDelegate, The
         _ = updateGeometry(animated: false)
     }
 
+    private func updatePlaceholder() {
+        let text = L10n.text(model.isRecognizingScreenshot ? "recognizingText" : "enterToTranslateOrEnterForA")
+        if textView.placeholder != text { textView.placeholder = text }
+    }
+
     @discardableResult
     func applyModel(animated: Bool) -> Bool {
+        updatePlaceholder()
         maximumHeight = CGFloat(model.inputMaximumHeight)
         textView.maximumVisibleHeight = maximumHeight
         if textView.hasMarkedText(), model.input == synchronizedInput {

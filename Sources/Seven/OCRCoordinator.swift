@@ -1,6 +1,6 @@
 import AppKit
 
-/// Both standalone region-selection entry points share on-device recognition; screenshot content is never stored or auto-translated.
+/// Both standalone region-selection entry points recognize on device; screenshot content is never stored or auto-translated.
 enum OCRMode:String,CaseIterable,Identifiable {
     case standard,silent
 
@@ -30,29 +30,30 @@ enum OCRFailure:LocalizedError,Equatable {
     }
 }
 
+/// Runs silent OCR, which copies its result without a window. Standard OCR is recognized by its result window.
 @MainActor final class OCRCoordinator {
+    private let log:OCRRecognitionLog
     private let recognizer:TextRecognizing
     private let copyText:(String)->Bool
     private var generation=UUID()
     private(set) var task:Task<Void,Never>?
-    init(recognizer:TextRecognizing? = nil,copyText:((String)->Bool)? = nil) {
+    init(recognizer:TextRecognizing? = nil,logger:any DiagnosticLogging = NoopDiagnosticLogger(),copyText:((String)->Bool)? = nil) {
+        log=OCRRecognitionLog(logger:logger,entry:.silent)
         self.recognizer=recognizer ?? OCRPreferredTextRecognizer()
         self.copyText=copyText ?? {text in NSPasteboard.general.clearForOwnWrite();return NSPasteboard.general.setString(text,forType:.string)}
     }
-    func start(image:NSImage,mode:OCRMode,completed:@escaping(RecognizedOCRText?)->Void,failed:@escaping(OCRFailure)->Void) {
+    func start(image:NSImage,completed:@escaping()->Void,failed:@escaping(OCRFailure)->Void) {
         cancel()
         guard let cg=ScreenshotSaving.cgImage(image) else{failed(.imageUnavailable);return}
-        let token=generation,recognizer=recognizer
+        let token=generation,recognizer=recognizer,log=log
         task=Task { [weak self] in
             do {
-                let result=try await recognizer.recognizeText(in:cg)
+                let result=try await log.measure{try await recognizer.recognizeText(in:cg)}
                 guard let self,self.generation==token,!Task.isCancelled else{return}
                 self.task=nil
                 guard !result.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{failed(.noText);return}
-                if mode == .silent {
-                    guard self.copyText(result.text) else{failed(.clipboardWriteFailed);return}
-                    completed(nil)
-                } else {completed(result)}
+                guard self.copyText(result.text) else{failed(.clipboardWriteFailed);return}
+                completed()
             } catch {
                 guard let self,self.generation==token,!Task.isCancelled else{return}
                 self.task=nil

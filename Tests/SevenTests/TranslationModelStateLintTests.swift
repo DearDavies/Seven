@@ -7,7 +7,7 @@ final class TranslationModelStateLintTests: XCTestCase {
         // Model-managed state; the service instance list replaces the legacy single config and configured flag.
         // Add new model-managed @Published state to this list by default, excluding intentionally writable properties like settings.
         "input", "detectedSource", "serviceResults", "isLoading",
-        "status", "errorMessage", "serviceInstances", "recoveryAction",
+        "isRecognizingScreenshot", "status", "errorMessage", "serviceInstances", "recoveryAction",
         "primaryLanguage", "commonLanguages", "secondaryLanguage", "resolvedTarget",
         "isTestingConfiguration", "configurationTestMessage", "configurationTestSucceeded",
         "inputMaximumHeight", "maximumWindowHeightRatio", "panelScreenHeight",

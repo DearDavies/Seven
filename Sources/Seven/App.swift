@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal static let panelFrameName = "SevenTranslationPanelV2"
     internal var preferredPanelHeight: CGFloat = 440
     internal var preferredPanelWidth = TranslationPanelSize.defaultWidth
-    internal let logger: DiagnosticLogging = FileDiagnosticLogger.shared
+    internal var logger: DiagnosticLogging = FileDiagnosticLogger.shared
     private lazy var historyStore = HistoryStore()
     private lazy var dictionaryManager = ECDictionaryManager()
     internal private(set) var modelStorage: TranslationModel?
@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         created.onHide = { [weak self] in self?.panel?.dismiss() }
         created.onOpenSettings = { [weak self] in self?.showSettings() }
         created.onOpenHistory = { [weak self] in self?.showHistory() }
+        created.onScreenshotRecognitionDismissed = { [weak self] in self?.cancelScreenshotWork() }
         created.onStartScreenshot = { [weak self] in self?.startScreenshotTranslation() }
         modelStorage = created
         return created
@@ -101,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return ExternalCommandURLParser(scheme: schemes?.first ?? "seven")
     }()
     internal let ocrShortcuts=OCRShortcuts()
-    internal let ocrCoordinator=OCRCoordinator()
+    internal lazy var ocrCoordinator=OCRCoordinator(logger: logger)
     internal var ocrWindowController: ScreenshotOCRWindowController?
     internal let closePinHotKeyManager=ScreenshotPinShortcuts.closeCurrent()
     internal let closeAllPinsHotKeyManager=ScreenshotPinShortcuts.closeAll()
