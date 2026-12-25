@@ -65,9 +65,10 @@ import UniformTypeIdentifiers
     static func shareItem(for fileURL: URL) -> NSItemProvider {
         // System Copy turns additional URL representations into separate pasteboard items.
         // One file-backed PNG lets extensions load either the file or its bytes.
+        // Opening it in place hands out the retained export. A temporary copy would vanish before Notes or Messages reads it.
         let item = NSItemProvider()
         item.suggestedName = fileURL.lastPathComponent
-        item.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all) { completion in
+        item.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, fileOptions: .openInPlace, visibility: .all) { completion in
             completion(fileURL, false, nil)
             return nil
         }

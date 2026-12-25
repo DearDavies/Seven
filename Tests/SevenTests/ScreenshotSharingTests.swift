@@ -53,6 +53,18 @@ import XCTest
         session.hostDidExit()
     }
 
+    /// Notes and Messages keep the URL from `loadItem` and read it only when the user confirms.
+    func testShareItemFileStaysReadableAfterReceiverCallbackReturns() async throws {
+        let session = try ScreenshotSharingSession(image: image())
+        defer { session.hostDidExit() }
+        let item = ScreenshotShareHost.shareItem(for: session.fileURL)
+        let value = try await item.loadItem(forTypeIdentifier: UTType.png.identifier)
+        let url = try XCTUnwrap(value as? URL)
+        // A temporary copy is deleted shortly after the callback returns.
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(try Data(contentsOf: url), try Data(contentsOf: session.fileURL))
+    }
+
     func testShareFileRemainsAvailableUntilHostExits() async throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 80),
                               styleMask: .titled, backing: .buffered, defer: false)
