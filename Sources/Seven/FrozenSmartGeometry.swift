@@ -31,4 +31,6 @@ struct FrozenSmartSelectionResult: Sendable {
     var ancestry: [FrozenSmartRegion] = []
     /// Sibling controls already clipped to the same window and scroll viewport for reuse within this capture session.
     var siblings: [FrozenSmartRegion] = []
+    /// The target app was only just asked for its full tree and may still be publishing it, so the same point is worth asking again.
+    var isWarmingUp = false
 }

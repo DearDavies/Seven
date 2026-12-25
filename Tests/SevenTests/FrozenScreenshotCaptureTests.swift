@@ -82,6 +82,22 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertEqual(result.width, 60)
         XCTAssertEqual(result.height, 80)
     }
+    /// macOS reports windows under a fully opaque overlay as hidden, and browsers then stop building their page tree.
+    func testFrozenScreenDoesNotFullyOccludeTheWindowsBelow() async throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main)
+        let capture = FrozenCaptureFixture()
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen.frame, image: try image(width: 200, height: 160))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        defer { coordinator.cancel() }
+        coordinator.start { _ in }
+        await waitForSelectionPanel()
+        let overlays = NSApp.windows.filter { $0 is ScreenshotEditorOverlayPanel && $0.isVisible }
+        XCTAssertFalse(overlays.isEmpty)
+        XCTAssertTrue(overlays.allSatisfy { $0.alphaValue < 1 })
+    }
+
     func testScreenshotShelfHidesBeforeFreezeAndCannotOpenDuringCapture() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

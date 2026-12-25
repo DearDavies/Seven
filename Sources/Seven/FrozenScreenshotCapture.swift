@@ -87,6 +87,9 @@ final class FrozenScreenshotCaptureCoordinator {
     private var windowCaptureTask: Task<Void, Never>?
     private static let previousAreaKey = "screenshotPreviousArea.v1"
     private var purpose = FrozenCapturePurpose.screenshot
+    /// Just below 1, which looks identical but keeps macOS from reporting covered windows as hidden. Chromium pauses hidden pages,
+    /// so a fully opaque overlay kept a browser from publishing its page tree for as long as the capture stayed open.
+    private static let overlayAlpha: CGFloat = 0.999
     private var panels: [ScreenshotEditorOverlayPanel] = []
     private var pendingEditorPanel: ScreenshotEditorOverlayPanel?
     private var completion: Completion?
@@ -144,6 +147,7 @@ final class FrozenScreenshotCaptureCoordinator {
             panel.level = .screenSaver
             panel.hasShadow = false
             panel.isOpaque = true
+            panel.alphaValue = Self.overlayAlpha
             panel.acceptsMouseMovedEvents = true
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             let backdrop = FrozenScreenshotBackdrop(frame: CGRect(origin: .zero, size: frame.screenFrame.size), image: frame.image)
@@ -441,6 +445,7 @@ final class FrozenSelectionView: ThemedDrawingView {
         smartTarget.map { $0.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY).intersection(bounds) }
     }
     private var smartQueryTask: Task<Void, Never>?
+    private var smartRefreshTask: Task<Void, Never>?
     private var smartSelectionActive = true
     private var anchor: CGPoint?
     private var dragged = false
@@ -570,9 +575,20 @@ final class FrozenSelectionView: ThemedDrawingView {
                 self.selection = self.smartRect ?? self.windowRect
                 self.updateSelectionAppearance()
                 if currentGlobal != global { self.requestSmartSelection() }
+                else if result.isWarmingUp { self.refreshSmartSelectionAfterWarmup() }
             } else if self.hovered != candidate, let pointer = self.pointer, self.bounds.contains(pointer) {
                 self.requestSmartSelection()
             }
+        }
+    }
+    /// Asks about a still pointer again while the target app publishes its tree, so page content appears without moving the mouse.
+    private func refreshSmartSelectionAfterWarmup() {
+        smartRefreshTask?.cancel()
+        smartRefreshTask = Task { [weak self] in
+            do { try await Task.sleep(for: FrozenSmartAccessibilitySession.warmupInterval) } catch { return }
+            guard let self, self.smartSelectionActive else { return }
+            self.lastSmartPoint = nil
+            self.requestSmartSelection()
         }
     }
     private func updateMagnifier(at point: CGPoint, avoiding selection: CGRect = .zero) {
@@ -595,6 +611,7 @@ final class FrozenSelectionView: ThemedDrawingView {
     }
     func cancelSmartSelection() {
         smartSelectionActive = false
+        smartRefreshTask?.cancel(); smartRefreshTask = nil
         smartQueryTask?.cancel(); smartQueryTask = nil
         smartSelector.finishSession()
     }

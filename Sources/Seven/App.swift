@@ -224,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if self.openRequestsReady { await self.screenshotShelfPreferences.store.drain() }
         }) {
             cancelScreenshotWork()
+            FrozenSmartAccessibilitySession.captures.finish()
             cancelRecordingForTermination()
             inputReplacement.terminate()
         }
