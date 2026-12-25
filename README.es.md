@@ -5,7 +5,7 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>Una app nativa en la barra de menús de macOS para traducción con IA, anotación de capturas y OCR local.</strong>
+  <strong>Una app nativa en la barra de menús de macOS para traducción con IA, anotación de capturas, gestión del portapapeles y OCR local.</strong>
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 ## Filosofía
 
-Seven reúne los flujos de pantalla que ocurren juntos cada día —traducción, capturas, anotaciones, grabación de pantalla, fijado y OCR— en una sola herramienta nativa de macOS **ligera, limpia y contenida**. La meta no es volver las funciones más complejas, sino hacer lo más importante **más simple y natural**.
+Seven reúne los flujos de pantalla que ocurren juntos cada día —traducción, capturas, anotaciones, grabación de pantalla, fijado, portapapeles y OCR— en una sola herramienta nativa de macOS **ligera, limpia y contenida**. La meta no es volver las funciones más complejas, sino hacer lo más importante **más simple y natural**.
 
 En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y complejas dejan de hacer falta. Seven se centra en capturar y organizar lo que hay en tu pantalla para que puedas llevar texto, capturas o vídeo sin esfuerzo a **otras aplicaciones o a tu AI Agent**, y apartarse en cuanto terminas.
 
@@ -70,7 +70,6 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 - **Captura con desplazamiento** — Une y previsualiza mientras te desplazas, hasta 60 000 píxeles, y exporta directamente o sigue anotando en el editor.
 - **Grabación de pantalla** — Graba un área como MP4 o GIF, anota o pausa durante la grabación y, al terminar, recorta en la vista previa y copia, guarda o envía a otra app con un clic.
 - **Notas e imágenes fijadas** — Mantén capturas, imágenes del portapapeles o texto por encima de todo, con zoom, opacidad y nuevas anotaciones.
-- **Bandeja temporal** — Las capturas y grabaciones se guardan solas, y también puede recoger el texto, los enlaces, las imágenes y los archivos que copies, organizarlos en listas o clasificarlos automáticamente con listas inteligentes, y buscarlos. Abre la bandeja desde un borde de la pantalla, haz clic para copiar, arrastra para usar o selecciona varias; las capturas también ofrecen OCR y traducción con el clic derecho.
 - **Enviar a apps recientes** — La barra muestra las apps que añadiste; haz clic en una para enviarle tu captura o grabación e intentar pegarla. [Más información](https://appseven.top/features/#quick-paste)
 - **Ocultar datos sensibles** — Detecta en tu Mac credenciales, correos y teléfonos y los oculta automáticamente; ajusta cada bloque o pulsa ⌘Z para deshacer todo el lote.
 
@@ -87,21 +86,27 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="Docs/assets/demo-screenshot-history.gif" width="400" alt="Demostración de la bandeja temporal" /><br />
-      <sub><b>Bandeja temporal</b> — desliza las capturas recientes desde el borde de la pantalla para copiar, arrastrar, seleccionar varias o ejecutar OCR y traducción</sub>
-    </td>
-    <td align="center" width="50%">
       <img src="Docs/assets/demo-quick-paste.gif" width="400" alt="Demostración de pegado rápido" /><br />
       <sub><b>Pegado rápido</b> — haz clic en un icono de app reciente en la barra para copiar y pegar la captura directamente en ella</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="50%">
       <img src="Docs/assets/demo-screen-recording.gif" width="400" alt="Demostración de grabación de pantalla" /><br />
       <sub><b>Grabación de pantalla</b> — Graba un área seleccionada, anota mientras grabas y luego recorta y copia o guarda en MP4 / GIF</sub>
     </td>
   </tr>
 </table>
+
+### Bandeja temporal y gestión del portapapeles
+
+- **Historial del portapapeles** — Actívalo para reunir el texto, los enlaces, las imágenes y los archivos que copies junto a tus capturas y grabaciones.
+- **Listas y búsqueda** — Organiza los elementos en tus propias listas, deja que las listas inteligentes los clasifiquen según condiciones y encuéntralos con la búsqueda.
+- **Siempre a mano** — Abre la bandeja desde un borde de la pantalla o con un atajo, haz clic para copiar, arrastra para usar, selecciona varios o previsualiza; las capturas también ofrecen OCR y traducción con el clic derecho.
+- **Dos estilos** — Elige Tarjetas estándar o Cuerda de tender, que cuelga los elementos de una cuerda con pinzas.
+
+<p align="center">
+  <img src="Docs/assets/demo-screenshot-history.gif" width="800" alt="Demostración de la bandeja temporal y la gestión del portapapeles" /><br />
+  <sub><b>Bandeja temporal</b> — abre desde el borde de la pantalla lo que has copiado y tus capturas, arrastra varios elementos a la vez, míralos por listas o cambia al estilo Cuerda de tender</sub>
+</p>
 
 ### OCR local y personalización
 
@@ -178,6 +183,7 @@ Sigue la guía del primer inicio para conceder permisos: la traducción de selec
 
 - **Sin envío automático de fallos** — Seven no incluye informes de fallos. Si algo falla, exporta un paquete de diagnóstico en **Ajustes → Acerca de**; no contiene texto original, traducciones, capturas ni claves API, y tú decides si lo envías.
 - **Credenciales en tu Mac** — Las claves API se guardan en archivos locales que solo tú puedes leer y nunca aparecen en exportaciones ni registros.
+- **Tú activas la recopilación del portapapeles** — Está desactivada por defecto y lo recopilado se guarda solo en tu Mac. La recopilación automática omite los campos de contraseña y puedes excluir apps.
 - **OCR local y envíos opcionales** — El reconocimiento de texto se hace en tu Mac por defecto. El contenido solo se envía a los servicios que elijas para traducción en línea, lectura en voz alta o visión con IA. Si el idioma es difícil de identificar, hasta 500 caracteres pueden ir al servicio de detección en línea; puedes cambiar a detección local en Ajustes.
 - **Diagnósticos técnicos** — El registro local solo guarda métricas técnicas como tiempos y tamaños, nunca tu contenido, y solo sale de tu Mac cuando exportas el diagnóstico.
 
