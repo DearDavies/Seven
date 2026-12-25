@@ -301,8 +301,8 @@ struct ScreenshotRedactionScanner {
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try autoreleasepool {
-                try VNImageRequestHandler(cgImage: ScreenshotImageTextRecognizer.imageForRecognition(bitmap), orientation: .up)
-                    .perform([request])
+                let handler = VNImageRequestHandler(cgImage: ScreenshotImageTextRecognizer.imageForRecognition(bitmap), orientation: .up)
+                try OCRPreparation.shared.track { try handler.perform([request]) }
                 let rules = ScreenshotRedactionRules()
                 var result = TileResult()
                 for observation in request.results ?? [] {

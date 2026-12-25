@@ -741,6 +741,10 @@
 "ocr.switchResult" = "Cambiar resultado de reconocimiento";
 "ocr.currentSource" = "Origen actual · %1$@";
 "ocr.source" = "Origen del reconocimiento";
+"ocr.preparing.title" = "Preparando el reconocimiento de Apple";
+"ocr.preparing.detail" = "En el primer uso tras instalar o actualizar, macOS prepara los modelos de reconocimiento de texto. Tarda 1 o 2 minutos y luego continúa automáticamente.";
+"ocr.preparing.ready" = "Reconocimiento de Apple listo";
+"ocr.preparing.hide" = "Ocultar";
 "ocr.recognizingWith" = "Reconociendo con %1$@…";
 
 "imageTranslation.action" = "Traducir en la imagen";

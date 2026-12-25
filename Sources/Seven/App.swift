@@ -143,6 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     internal var screenRecordingPreview: ScreenRecordingPreviewWindowController?
     internal var screenshotEditors: [ScreenshotEditorWindowController] = []
     internal lazy var textRecognizer: TextRecognizing = VisionTextRecognizer()
+    private let ocrPreparationNotice = OCRPreparationNotice()
     private lazy var launchAtLogin = LaunchAtLoginController()
     private let onboarding: OnboardingFlow?
     internal private(set) lazy var updater = AppUpdater.makeForCurrentApp(defaults: .standard)
@@ -167,6 +168,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         )
         NSApp.setActivationPolicy(.accessory)
         ThemeManager.shared.start(observing: NSApp)
+        OCRPreparation.shared.activate(defaults: .standard, present: { [ocrPreparationNotice] in ocrPreparationNotice.show() },
+                                       dismiss: { [ocrPreparationNotice] in ocrPreparationNotice.finish(succeeded: $0) })
         setupMenu()
         setupStatusItem()
         setupHotKeys()

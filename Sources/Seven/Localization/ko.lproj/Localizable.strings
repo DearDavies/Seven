@@ -741,6 +741,10 @@
 "ocr.switchResult" = "인식 결과 전환";
 "ocr.currentSource" = "현재 출처 · %1$@";
 "ocr.source" = "인식 출처";
+"ocr.preparing.title" = "Apple 텍스트 인식 준비 중";
+"ocr.preparing.detail" = "설치 또는 업데이트 후 처음 사용할 때 macOS가 텍스트 인식 모델을 준비합니다. 약 1~2분 걸리며, 완료되면 자동으로 계속됩니다.";
+"ocr.preparing.ready" = "Apple 텍스트 인식 준비 완료";
+"ocr.preparing.hide" = "가리기";
 "ocr.recognizingWith" = "%1$@(으)로 인식 중…";
 
 "imageTranslation.action" = "이미지 내 번역";

@@ -741,6 +741,10 @@
 "ocr.switchResult" = "Switch Recognition Result";
 "ocr.currentSource" = "Current Source · %1$@";
 "ocr.source" = "OCR Source";
+"ocr.preparing.title" = "Preparing Apple Text Recognition";
+"ocr.preparing.detail" = "On first use after installing or updating, macOS prepares its text recognition models. This takes about 1–2 minutes, then continues automatically.";
+"ocr.preparing.ready" = "Apple Text Recognition Is Ready";
+"ocr.preparing.hide" = "Hide";
 "ocr.recognizingWith" = "Recognizing with %1$@…";
 
 "imageTranslation.action" = "Translate in Place";

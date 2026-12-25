@@ -121,7 +121,7 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let lines = try autoreleasepool {
-                try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+                try OCRPreparation.shared.track { try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request]) }
                 return (request.results ?? []).flatMap { observation -> [OCRTextLine] in
                     guard let candidate = observation.topCandidates(1).first else { return [] }
                     let original = OCRTextLine(text: candidate.string, boundingBox: observation.boundingBox, confidence: candidate.confidence)

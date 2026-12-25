@@ -84,7 +84,7 @@ struct VisionTextRecognizer: TextRecognizing {
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let handler = VNImageRequestHandler(cgImage: image)
-            try handler.perform([request])
+            try OCRPreparation.shared.track { try handler.perform([request]) }
             try Task.checkCancellation()
             let lines = (request.results ?? []).compactMap { observation -> OCRTextLine? in
                 guard let candidate = observation.topCandidates(1).first else { return nil }
