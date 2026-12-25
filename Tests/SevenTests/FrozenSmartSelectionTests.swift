@@ -9,10 +9,13 @@ private actor SmartSelectionMock: FrozenSmartSelecting {
     var pausesFirst: Bool
     var parents: [FrozenSmartRegion] = []
     var siblings: [FrozenSmartRegion] = []
+    /// Answers returned before the mock settles on `result`, as an app still publishing its tree would give.
+    private var warmupAnswers: [FrozenSmartSelectionResult] = []
     private var pending: CheckedContinuation<CGRect?, Never>?
     init(result: CGRect?, pausesFirst: Bool = false) { self.result = result; self.pausesFirst = pausesFirst }
     func regions(at point: CGPoint, in window: FrozenWindowCandidate, geometry: FrozenSmartGeometry) async -> FrozenSmartSelectionResult {
         calls.append(point); queriedWindows.append(window.id)
+        if !warmupAnswers.isEmpty { return warmupAnswers.removeFirst() }
         if pausesFirst {
             pausesFirst = false
             let frame = await withCheckedContinuation { pending = $0 }
@@ -20,6 +23,7 @@ private actor SmartSelectionMock: FrozenSmartSelecting {
         }
         return FrozenSmartSelectionResult(ancestry: (result.map { [FrozenSmartRegion(role: "AXButton", frame: $0)] } ?? []) + parents, siblings: siblings)
     }
+    func warmUp(with answers: [FrozenSmartSelectionResult]) { warmupAnswers = answers }
     func release() { pending?.resume(returning: result); pending = nil }
     func pauseNext(returning result: CGRect?) { self.result = result; pausesFirst = true }
     func setParents(_ regions: [FrozenSmartRegion]) { parents = regions }
@@ -78,6 +82,24 @@ private actor SmartSelectionMock: FrozenSmartSelecting {
         selection.mouseUp(with: try event(.leftMouseUp, at: point))
         XCTAssertEqual(rect, button); XCTAssertNil(window)
     }
+    func testStillPointerPicksUpPageContentOnceTheAppPublishesIt() async throws {
+        let page = FrozenSmartRegion(role: "AXScrollArea", frame: CGRect(x: 0, y: 0, width: 800, height: 500))
+        let mock = SmartSelectionMock(result: button)
+        await mock.warmUp(with: [.init(ancestry: [page], isWarmingUp: true), .init(isWarmingUp: true)])
+        var rect: CGRect?
+        let selection = try view(mock) { captured, _ in rect = captured }
+        let point = CGPoint(x: 350, y: 320)
+        selection.mouseMoved(with: try event(.mouseMoved, at: point))
+        try await settle(mock, calls: 3)
+        selection.mouseDown(with: try event(.leftMouseDown, at: point))
+        selection.mouseUp(with: try event(.leftMouseUp, at: point))
+        XCTAssertEqual(rect, button)
+        let calls = await mock.calls.count
+        try await Task.sleep(for: FrozenSmartAccessibilitySession.warmupInterval * 2)
+        let later = await mock.calls.count
+        XCTAssertEqual(later, calls, "结束框选后不再查询")
+    }
+
     func testUnavailableElementFallsBackToWindow() async throws {
         let mock = SmartSelectionMock(result: nil)
         var rect: CGRect?, window: FrozenWindowCandidate?

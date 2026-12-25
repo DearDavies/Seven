@@ -180,6 +180,7 @@ extension AppDelegate {
         inputReplacement.cancel()
         cancelSelectionWork()
         cancelScreenshotWork()
+        ocrWindowController?.cancelPendingRecognition()
         model.cancel()
         let generation = screenshotGate.begin()
         let anchor = NSEvent.mouseLocation
@@ -190,21 +191,21 @@ extension AppDelegate {
             guard let self, screenshotGate.accepts(generation) else { return }
             switch result {
             case .success(let image):
+                // Show the panel before recognition so a slow first model load is visible and can be dismissed.
+                model.beginScreenshotRecognition()
+                presentPanel(near: anchor)
                 screenshotTask = Task {
                     do {
-                        guard let cg = ScreenshotSaving.cgImage(image) else { throw ScreenshotTranslationError.captureFailed }
-                        let result = try await self.textRecognizer.recognizeText(in: cg)
+                        let result = try await OCRRecognitionLog(logger: self.logger, entry: .translation).measure {
+                            guard let cg = ScreenshotSaving.cgImage(image) else { throw ScreenshotTranslationError.captureFailed }
+                            return try await self.textRecognizer.recognizeText(in: cg)
+                        }
                         guard self.screenshotGate.accepts(generation), !Task.isCancelled else { return }
-                        await self.logger.record(.info, "screenshot_ocr_succeeded", metadata: [
-                            "characters": String(result.text.count),
-                            "confidence": String(format: "%.3f", result.averageConfidence)
-                        ])
                         let needsReview = OCRQualityPolicy.needsReview(result)
                         self.model.prepareScreenshotText(
                             result.text,
                             needsReview: needsReview
                         )
-                        self.presentPanel(near: anchor)
                         if needsReview {
                             await self.logger.record(.warning, "screenshot_ocr_needs_review", metadata: [
                                 "confidence": String(format: "%.3f", result.averageConfidence)
@@ -212,18 +213,10 @@ extension AppDelegate {
                         } else {
                             self.model.translate()
                         }
-                    } catch let error as ScreenshotTranslationError {
-                        guard self.screenshotGate.accepts(generation), !Task.isCancelled else { return }
-                        await self.logger.record(.warning, "screenshot_ocr_failed", metadata: ["reason": String(describing: type(of: error))])
-                        Self.routeTranslationCaptureFailure(.screenshot(error), model: self.model) {
-                            self.presentPanel(near: anchor)
-                        }
                     } catch {
                         guard self.screenshotGate.accepts(generation), !Task.isCancelled else { return }
-                        await self.logger.record(.warning, "screenshot_ocr_failed", metadata: ["reason": String(describing: type(of: error))])
-                        Self.routeTranslationCaptureFailure(.screenshot(.noText), model: self.model) {
-                            self.presentPanel(near: anchor)
-                        }
+                        // The panel is already open and may have been moved, so the error appears where it is.
+                        self.model.presentScreenshotError(error as? ScreenshotTranslationError ?? .noText)
                     }
                     guard self.screenshotGate.finish(generation) else { return }
                     self.screenshotTask = nil
@@ -278,6 +271,7 @@ extension AppDelegate {
         screenshotGate.invalidate()
         screenshotTask?.cancel()
         screenshotTask = nil
+        modelStorage?.endScreenshotRecognition()
         frozenScreenshotCapture.cancel()
         scrollCapture?.close(); scrollCapture = nil
     }

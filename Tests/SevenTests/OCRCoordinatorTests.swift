@@ -34,17 +34,10 @@ private actor OCRHeldRecognizer:TextRecognizing {
         for _ in 0..<100 {if await recognizer.count>0 {return};try await Task.sleep(for:.milliseconds(2))}
         XCTFail("识别未开始")
     }
-    func testStandardOCRReturnsResultWithoutWritingClipboard() async throws {
-        var copied:[String]=[],result:RecognizedOCRText?
-        let coordinator=OCRCoordinator(recognizer:OCRFixtureRecognizer(text:"本机 OCR\nSecond line"),copyText:{copied.append($0);return true})
-        coordinator.start(image:try image(),mode:.standard,completed:{result=$0},failed:{XCTFail("\($0)")})
-        await coordinator.task?.value
-        XCTAssertEqual(result?.text,"本机 OCR\nSecond line");XCTAssertTrue(copied.isEmpty);XCTAssertNil(coordinator.task)
-    }
     func testSilentOCRCopiesExactTextWithoutPresentingResult() async throws {
         var copied:[String]=[],completed=false
         let coordinator=OCRCoordinator(recognizer:OCRFixtureRecognizer(text:"第一行\n日本語\n  retained spacing"),copyText:{copied.append($0);return true})
-        coordinator.start(image:try image(),mode:.silent,completed:{XCTAssertNil($0);completed=true},failed:{XCTFail("\($0)")})
+        coordinator.start(image:try image(),completed:{completed=true},failed:{XCTFail("\($0)")})
         await coordinator.task?.value
         XCTAssertTrue(completed);XCTAssertEqual(copied,["第一行\n日本語\n  retained spacing"])
     }
@@ -66,33 +59,33 @@ private actor OCRHeldRecognizer:TextRecognizing {
     func testCancelRejectsLateRecognitionWithoutCallbacksOrClipboardChanges() async throws {
         let recognizer=OCRHeldRecognizer();var calls=0
         let coordinator=OCRCoordinator(recognizer:recognizer,copyText:{_ in calls+=1;return true})
-        coordinator.start(image:try image(),mode:.silent,completed:{_ in calls+=1},failed:{_ in calls+=1})
+        coordinator.start(image:try image(),completed:{calls+=1},failed:{_ in calls+=1})
         let task=coordinator.task;try await waitForStart(recognizer)
         coordinator.cancel();await recognizer.release();await task?.value
         XCTAssertEqual(calls,0);XCTAssertNil(coordinator.task)
     }
     func testNewRequestWinsWhenOldRecognizerIgnoresCancellation() async throws {
-        let recognizer=OCRHeldRecognizer();var copied:[String]=[],results:[String]=[]
+        let recognizer=OCRHeldRecognizer();var copied:[String]=[],completions=0
         let coordinator=OCRCoordinator(recognizer:recognizer,copyText:{copied.append($0);return true})
-        coordinator.start(image:try image(),mode:.silent,completed:{_ in XCTFail("旧结果不可完成")},failed:{_ in XCTFail("旧结果不可报错")})
+        coordinator.start(image:try image(),completed:{XCTFail("旧结果不可完成")},failed:{_ in XCTFail("旧结果不可报错")})
         let old=coordinator.task;try await waitForStart(recognizer)
-        coordinator.start(image:try image(),mode:.standard,completed:{if let value=$0 {results.append(value.text)}},failed:{XCTFail("\($0)")})
+        coordinator.start(image:try image(),completed:{completions+=1},failed:{XCTFail("\($0)")})
         await coordinator.task?.value
         await recognizer.release();await old?.value
-        XCTAssertEqual(results,["new result"]);XCTAssertTrue(copied.isEmpty);XCTAssertNil(coordinator.task)
+        XCTAssertEqual(copied,["new result"]);XCTAssertEqual(completions,1);XCTAssertNil(coordinator.task)
     }
     func testEmptyAndFailedRecognitionPreserveClipboardAndUseFixedErrors() async throws {
         for recognizer in [OCRFixtureRecognizer(text:" \n ") as any TextRecognizing,OCRFailingRecognizer(error:.noText),OCRFailingRecognizer(error:nil)] {
             var copied=0,failure:OCRFailure?
             let coordinator=OCRCoordinator(recognizer:recognizer,copyText:{_ in copied+=1;return true})
-            coordinator.start(image:try image(),mode:.silent,completed:{_ in XCTFail("不能成功")},failed:{failure=$0})
+            coordinator.start(image:try image(),completed:{XCTFail("不能成功")},failed:{failure=$0})
             await coordinator.task?.value
             XCTAssertEqual(copied,0);XCTAssertNotNil(failure)
             XCTAssertFalse(failure?.localizedDescription.contains("do not expose") ?? true)
         }
         let coordinator=OCRCoordinator(recognizer:OCRFixtureRecognizer(text:"ok"),copyText:{_ in false})
         var failure:OCRFailure?
-        coordinator.start(image:try image(),mode:.silent,completed:{_ in XCTFail("复制失败不可成功")},failed:{failure=$0})
+        coordinator.start(image:try image(),completed:{XCTFail("复制失败不可成功")},failed:{failure=$0})
         await coordinator.task?.value;XCTAssertEqual(failure,.clipboardWriteFailed)
     }
     func testResultWindowUsesRecognizedTextWithoutAnotherOCRPassAndAllowsTranslation() throws {

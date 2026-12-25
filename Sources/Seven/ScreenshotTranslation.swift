@@ -77,13 +77,15 @@ protocol TextRecognizing: Sendable {
 
 struct VisionTextRecognizer: TextRecognizing {
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
-        try await Task.detached(priority: .userInitiated) {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            request.automaticallyDetectsLanguage = true
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        request.automaticallyDetectsLanguage = true
+        let worker = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
             let handler = VNImageRequestHandler(cgImage: image)
-            try handler.perform([request])
+            try OCRPreparation.shared.track { try handler.perform([request]) }
+            try Task.checkCancellation()
             let lines = (request.results ?? []).compactMap { observation -> OCRTextLine? in
                 guard let candidate = observation.topCandidates(1).first else { return nil }
                 return OCRTextLine(
@@ -96,6 +98,10 @@ struct VisionTextRecognizer: TextRecognizing {
             guard !result.isEmpty else { throw ScreenshotTranslationError.noText }
             let confidence = lines.reduce(0) { $0 + $1.confidence } / Float(lines.count)
             return RecognizedOCRText(text: result, averageConfidence: confidence)
-        }.value
+        }
+        // A detached task does not inherit cancellation, so a superseded request must be stopped explicitly.
+        return try await withTaskCancellationHandler { try await worker.value } onCancel: {
+            request.cancel(); worker.cancel()
+        }
     }
 }

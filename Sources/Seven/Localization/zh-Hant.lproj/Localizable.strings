@@ -741,6 +741,10 @@
 "ocr.switchResult" = "切換辨識結果";
 "ocr.currentSource" = "目前來源 · %1$@";
 "ocr.source" = "辨識來源";
+"ocr.preparing.title" = "正在準備 Apple 文字辨識";
+"ocr.preparing.detail" = "安裝或更新後首次使用時，macOS 需要準備文字辨識模型，約 1～2 分鐘。完成後會自動繼續。";
+"ocr.preparing.ready" = "Apple 文字辨識已準備好";
+"ocr.preparing.hide" = "隱藏";
 "ocr.recognizingWith" = "正在使用 %1$@ 辨識⋯";
 
 "imageTranslation.action" = "原圖翻譯";

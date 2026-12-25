@@ -3,6 +3,11 @@ import XCTest
 import os
 @testable import Seven
 
+/// Stand-ins whose process never changes need no launch date.
+extension FrozenSmartAccessibilityAttributes {
+    func launchDate(of pid: pid_t) -> Date? { nil }
+}
+
 private struct SmartAccessibilityAttributesMock: FrozenSmartAccessibilityAttributes {
     struct Write: Equatable, Sendable {
         let pid: pid_t
@@ -13,6 +18,7 @@ private struct SmartAccessibilityAttributesMock: FrozenSmartAccessibilityAttribu
         var values: [pid_t: [FrozenSmartAccessibilityAttribute: Bool]]
         var ignored: Set<FrozenSmartAccessibilityAttribute> = []
         var writes: [Write] = []
+        var launchDates: [pid_t: Date] = [:]
     }
     let storage: OSAllocatedUnfairLock<State>
     init(_ values: [pid_t: [FrozenSmartAccessibilityAttribute: Bool]], ignored: Set<FrozenSmartAccessibilityAttribute> = []) {
@@ -27,6 +33,8 @@ private struct SmartAccessibilityAttributesMock: FrozenSmartAccessibilityAttribu
         return .success
     }
     var writes: [Write] { storage.withLock { $0.writes } }
+    func launchDate(of pid: pid_t) -> Date? { storage.withLock { $0.launchDates[pid] } }
+    func launch(_ pid: pid_t, at date: Date) { storage.withLock { $0.launchDates[pid] = date } }
 }
 
 final class FrozenSmartAccessibilityTests: XCTestCase {
@@ -50,6 +58,29 @@ final class FrozenSmartAccessibilityTests: XCTestCase {
         await session.finish().value
         XCTAssertEqual(backend.read(.enhanced, in: 9), false)
         XCTAssertEqual(backend.writes.last, .init(pid: 9, attribute: .enhanced, value: false))
+    }
+    func testRestoreSkipsAnotherAppThatReusedThePid() async {
+        let backend = SmartAccessibilityAttributesMock([1: [.enhanced: false], 2: [.enhanced: false]])
+        backend.launch(1, at: Date(timeIntervalSince1970: 1)); backend.launch(2, at: Date(timeIntervalSince1970: 1))
+        let session = FrozenSmartAccessibilitySession(attributes: backend)
+        XCTAssertTrue(session.prepare(1)); XCTAssertTrue(session.prepare(2))
+        backend.launch(1, at: Date(timeIntervalSince1970: 2))
+        await session.finish().value
+        XCTAssertEqual(backend.read(.enhanced, in: 1), true)
+        XCTAssertEqual(backend.read(.enhanced, in: 2), false)
+    }
+    func testLaunchDateIsKnownForProcessesStartedOutsideLaunchServices() throws {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/sleep", directoryHint: .notDirectory)
+        process.arguments = ["30"]
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
+        let system = SystemFrozenSmartAccessibilityAttributes(), pid = process.processIdentifier
+        let started = try XCTUnwrap(system.launchDate(of: pid))
+        XCTAssertLessThan(abs(started.timeIntervalSinceNow), 10)
+        XCTAssertEqual(system.launchDate(of: pid), started)
+        process.terminate(); process.waitUntilExit()
+        XCTAssertNil(system.launchDate(of: pid))
     }
     func testAlreadyEnabledModeIsNeverDisabledAndUnknownAttributesAreNotWritten() async {
         let backend = SmartAccessibilityAttributesMock([1: [.manual: true, .enhanced: false], 2: [.enhanced: true], 3: [:]])
@@ -79,6 +110,27 @@ final class FrozenSmartAccessibilityTests: XCTestCase {
         XCTAssertEqual(backend.writes.count, before + 1)
         XCTAssertEqual(backend.read(.manual, in: 1), false)
         XCTAssertEqual(backend.read(.enhanced, in: 2), false)
+    }
+
+    func testModeStaysOnBetweenCapturesAndIsRestoredWhenSevenQuits() async {
+        let backend = SmartAccessibilityAttributesMock([1: [.enhanced: false], 2: [.enhanced: true]])
+        let session = FrozenSmartAccessibilitySession(attributes: backend, restorations: .init())
+        XCTAssertTrue(session.prepare(1)); XCTAssertFalse(session.prepare(2))
+        XCTAssertTrue(session.isWarmingUp(1)); XCTAssertFalse(session.isWarmingUp(2))
+        session.endCapture()
+
+        XCTAssertFalse(session.prepare(1), "第二次截图直接使用已生成的控件树")
+        XCTAssertEqual(backend.writes, [.init(pid: 1, attribute: .enhanced, value: true)])
+
+        // Another tool may turn the mode off between captures.
+        _ = backend.set(false, for: .enhanced, in: 1)
+        session.endCapture()
+        XCTAssertTrue(session.prepare(1))
+
+        await session.finish().value
+        XCTAssertEqual(backend.read(.enhanced, in: 1), false)
+        XCTAssertEqual(backend.read(.enhanced, in: 2), true, "其他程序开启的模式不能被关闭")
+        XCTAssertFalse(session.isWarmingUp(1))
     }
 
     func testFinishingAnUnpublishedManualModeCancelsThePendingEnable() async {

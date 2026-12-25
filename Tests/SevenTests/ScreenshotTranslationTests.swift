@@ -94,6 +94,17 @@ final class ScreenshotTranslationTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelledVisionRecognitionStopsInsteadOfReturningText() async throws {
+        let image = try renderedImage(lines: ["Superseded screenshot"], fontSize: 44)
+        let task = Task { try await VisionTextRecognizer().recognizeText(in: image) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("重试后旧识别应停止")
+        } catch { XCTAssertTrue(error is CancellationError) }
+    }
+
+    @MainActor
     func testVisionRecognizerReadsChineseMultilineImage() async throws {
         let image = try renderedImage(
             lines: ["清晨的风穿过安静街道", "每一次出发都值得期待"],

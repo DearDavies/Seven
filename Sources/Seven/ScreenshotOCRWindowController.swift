@@ -89,6 +89,7 @@ import UniformTypeIdentifiers
     private var compressionUnavailable = false
     private let recognizer: @Sendable (String, Bool) -> any TextRecognizing
     private let defaults: UserDefaults?
+    private let recognitionLog: OCRRecognitionLog
     private let supportedLanguages: [String]
     private let copy: (String) -> Bool
     private var language: String
@@ -116,7 +117,9 @@ import UniformTypeIdentifiers
          contentFontSize: ContentFontSize? = nil,
          supportedLanguages: [String]? = nil, copy: ((String) -> Bool)? = nil,
          failureFeedbackDuration: Duration = Design.OCR.failureFeedbackDuration,
-         imageAnalyzer: (any OCRImageAnalyzing)? = nil) {
+         imageAnalyzer: (any OCRImageAnalyzing)? = nil,
+         logger: any DiagnosticLogging = NoopDiagnosticLogger()) {
+        self.recognitionLog = OCRRecognitionLog(logger: logger, entry: .window)
         self.failureFeedbackDuration = failureFeedbackDuration
         self.image = image; self.originalImageSize = image?.size
         self.layoutSource = result.map { LayoutSource(text: $0.text, lines: $0.lines) }; self.defaults = defaults
@@ -562,7 +565,7 @@ import UniformTypeIdentifiers
         isRecognizingWithAI = usingAI
         pendingAI = ai
         pendingSourceName = ai?.name
-        let recognitionLanguage = language
+        let recognitionLanguage = language, recognitionLog = recognitionLog
         isRecognizing = true
         updatePreviewAnalysis()
         progress.isHidden = false; progress.startAnimation(nil)
@@ -576,14 +579,16 @@ import UniformTypeIdentifiers
                 let graphicsBaseline = waitsForFirstText ? OCRResultPresentation.graphicsFootprint() : nil
                 let result: RecognizedOCRText
                 if let bands = image.screenshotBands, let local = worker as? ScreenshotImageTextRecognizer {
-                    result = try await local.recognizeText(in: bands)
+                    result = try await recognitionLog.measure { try await local.recognizeText(in: bands) }
                 } else {
                     let raster: CGImage?
                     if let bands = image.screenshotBands, usingAI {
                         raster = bands.scaledRaster(by: min(1, 2_048 / CGFloat(max(bands.width, bands.height))))
                     } else { raster = ScreenshotSaving.cgImage(image) }
                     guard let raster else { throw OCRFailure.imageUnavailable }
-                    result = try await worker.recognizeText(in: raster)
+                    // The AI services report their own requests; this log covers on-device recognition.
+                    result = usingAI ? try await worker.recognizeText(in: raster)
+                        : try await recognitionLog.measure { try await worker.recognizeText(in: raster) }
                 }
                 if let graphicsBaseline {
                     try Task.checkCancellation()
@@ -614,7 +619,8 @@ import UniformTypeIdentifiers
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 let issue = (error as? TranslationError)?.issue
                 let imageFailures = ["ocr.modelDoesNotSupportImages", "ocr.imageInputUnsupported"]
-                self.progressKey = imageFailures.first { issue == .key($0) } ?? failure
+                self.progressKey = (error as? ScreenshotTranslationError) == .noText ? "noTextWasRecognizedInTheSelected"
+                    : imageFailures.first { issue == .key($0) } ?? failure
                 self.finishRecognition()
             }
         }
@@ -810,7 +816,7 @@ import UniformTypeIdentifiers
         guard isRecognizingWithAI else { return }
         cancelPendingRecognition()
     }
-    @objc private func cancelPendingRecognition() { discardPendingRecognition(resumePreview: true) }
+    @objc func cancelPendingRecognition() { discardPendingRecognition(resumePreview: true) }
 
     private func discardPendingRecognition(resumePreview: Bool) {
         guard isRecognizing else { return }

@@ -741,6 +741,10 @@
 "ocr.switchResult" = "認識結果を切り替える";
 "ocr.currentSource" = "現在のソース · %1$@";
 "ocr.source" = "認識元";
+"ocr.preparing.title" = "Apple のテキスト認識を準備中";
+"ocr.preparing.detail" = "インストールまたはアップデート後の初回使用時は、macOS がテキスト認識モデルを準備します。約 1～2 分かかり、完了後は自動的に続行します。";
+"ocr.preparing.ready" = "Apple のテキスト認識の準備ができました";
+"ocr.preparing.hide" = "隠す";
 "ocr.recognizingWith" = "%1$@で認識中…";
 
 "imageTranslation.action" = "画像内翻訳";

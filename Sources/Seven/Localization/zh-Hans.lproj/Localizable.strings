@@ -741,6 +741,10 @@
 "ocr.switchResult" = "切换识别结果";
 "ocr.currentSource" = "当前来源 · %1$@";
 "ocr.source" = "识别来源";
+"ocr.preparing.title" = "正在准备 Apple 文字识别";
+"ocr.preparing.detail" = "安装或更新后首次使用时，macOS 需要准备文字识别模型，约 1～2 分钟。完成后会自动继续。";
+"ocr.preparing.ready" = "Apple 文字识别已准备好";
+"ocr.preparing.hide" = "隐藏";
 "ocr.recognizingWith" = "正在用 %1$@ 识别…";
 
 "imageTranslation.action" = "原图翻译";
