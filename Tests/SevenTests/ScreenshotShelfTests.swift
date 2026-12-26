@@ -1940,10 +1940,13 @@ final class ScreenshotShelfTests: XCTestCase {
         watcher.dwellDelayLimit = .milliseconds(30)
         watcher.canOpen = { true }
         watcher.now = { ContinuousClock.now.advanced(by: clockOffset) }
-        watcher.pointerLocation = { pointer }
+        var pointerChecks = 0
+        var clickChecks = 0
+        var systemUIChecks = 0
+        watcher.pointerLocation = { pointerChecks += 1; return pointer }
         watcher.pressedMouseButtons = { 0 }
-        watcher.secondsSinceLastMouseDown = { lastMouseDownAge }
-        watcher.systemUIPriority = { _, _ in blockedBySystemUI }
+        watcher.secondsSinceLastMouseDown = { clickChecks += 1; return lastMouseDownAge }
+        watcher.systemUIPriority = { _, _ in systemUIChecks += 1; return blockedBySystemUI }
         watcher.open = { _ in opened += 1 }
         watcher.start(preferences: preferences)
         defer { watcher.stop() }
@@ -1959,30 +1962,32 @@ final class ScreenshotShelfTests: XCTestCase {
         clockOffset = .milliseconds(400)
         lastMouseDownAge = 0.35
         watcher.pointerEntered(display: displayID, at: enteredAt)
-        try await Task.sleep(for: .milliseconds(60))
+        try await waitUntil { clickChecks == 1 }
         XCTAssertEqual(opened, 0, "Click 50ms after entering must still suppress a delayed wake-up at 400ms.")
         clockOffset = .zero
 
         // Holding steady with no recent click opens the shelf.
         lastMouseDownAge = 10
         watcher.pointerEntered(display: displayID)
-        try await Task.sleep(for: .milliseconds(60))
+        try await waitUntil { opened == 1 }
         XCTAssertEqual(opened, 1)
 
         // Sliding along the same strip from a Dock-priority region into an open region retries and opens.
         blockedBySystemUI = true
+        let checksBeforeBlock = systemUIChecks
         watcher.pointerEntered(display: displayID)
-        try await Task.sleep(for: .milliseconds(60))
+        try await waitUntil { systemUIChecks > checksBeforeBlock }
         XCTAssertEqual(opened, 1)
         blockedBySystemUI = false
         watcher.pointerMoved(display: displayID)
-        try await Task.sleep(for: .milliseconds(60))
+        try await waitUntil { opened == 2 }
         XCTAssertEqual(opened, 2)
 
         // Leaving the trigger area before dwell ends suppresses opening even without an explicit exit event.
         pointer = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
+        let checksBeforeLeaving = pointerChecks
         watcher.pointerEntered(display: displayID)
-        try await Task.sleep(for: .milliseconds(60))
+        try await waitUntil { pointerChecks > checksBeforeLeaving }
         XCTAssertEqual(opened, 2)
 
         // Entering during the reopen cooldown extends the deadline until the cooldown finishes.
@@ -1990,6 +1995,15 @@ final class ScreenshotShelfTests: XCTestCase {
         watcher.suppressReopen(at: now)
         XCTAssertEqual(watcher.dwellDeadline(at: now.advanced(by: .milliseconds(200))), now.advanced(by: .seconds(1)))
         XCTAssertEqual(watcher.dwellDeadline(at: now.advanced(by: .milliseconds(990))), now.advanced(by: .milliseconds(1020)))
+    }
+
+    /// Waits for the outcome itself, because a loaded machine can wake the dwell task late.
+    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(condition(), "Timed out waiting for the edge watcher.", file: file, line: line)
     }
 
     private func windowInfo(layer: CGWindowLevelKey, bounds: CGRect, pid: pid_t = 0) -> [String: Any] {
