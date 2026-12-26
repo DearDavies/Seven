@@ -19,7 +19,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
     }
 
     convenience init(flow: OnboardingFlow, launchAtLogin: LaunchAtLoginController,
-                     shortcuts: OnboardingShortcuts, didClose: @escaping () -> Void) {
+                     didClose: @escaping () -> Void) {
         let window = Self.makeWindow()
         self.init(flow: flow, window: window, permissionGuide: .shared,
                   didClose: didClose)
@@ -32,11 +32,10 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         let view = OnboardingView(
             launchAtLogin: launchAtLogin,
             flow: flow,
-            shortcuts: shortcuts,
             authorize: { [weak self] in self?.authorize($0) },
             advance: { [weak self] in self?.advance() }
         )
-        // Reserve space for wrapped titles and shortcut rows before the user turns the page.
+        // Reserve space for wrapped titles before the user turns the page.
         var size = Design.Onboarding.contentSize
         let quickStart = ChromeHostingView(content: view.layout(for: .quickStart).frame(width: size.width))
         size.height = max(size.height, quickStart.fittingSize.height.rounded(.up))

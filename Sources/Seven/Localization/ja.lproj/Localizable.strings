@@ -378,7 +378,7 @@
 "onboarding.screenshot" = "注釈の追加、ピン留め、スクロールキャプチャ";
 "onboarding.recording" = "画面を収録して MP4 または GIF を作成";
 "onboarding.ocr" = "画面や画像の文字をこの Mac 上で抽出";
-"onboarding.shelf" = "スクリーンショットや録画をリストで整理して、いつでも探してコピーしたり、ドラッグしたりできます。クリップボードの保存を有効にすると、コピーしたテキスト、リンク、画像、ファイルも取り出せます。";
+"onboarding.shelf" = "スクリーンショットや録画を整理し、クリップボード保存を有効にするとコピーした内容もすぐ取り出せます";
 "onboarding.welcome" = "Seven へようこそ";
 "online" = "オンライン";
 "opacity" = "不透明度";

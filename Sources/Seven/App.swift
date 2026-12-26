@@ -276,10 +276,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let controller = OnboardingWindowController(
             flow: onboarding,
             launchAtLogin: launchAtLogin,
-            shortcuts: OnboardingShortcuts(
-                translation: hotKeyManager, screenshot: regionCaptureHotKeyManager,
-                recording: imageEntryShortcuts.record, ocr: ocrShortcuts.standard
-            ),
             didClose: { [weak self] in self?.onboardingWindowController = nil }
         )
         onboardingWindowController = controller
