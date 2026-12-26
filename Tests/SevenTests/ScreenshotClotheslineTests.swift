@@ -498,6 +498,205 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).order, order)
     }
 
+    func testDraggingTheTagMovesItWithoutPressingItsButtons() async throws {
+        let panel = try await makePanel(count: 3, bar: .compact)
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        let keepOpen = try XCTUnwrap(line.keepOpenButton)
+        let tag = try XCTUnwrap(line.subviews.last)
+        XCTAssertTrue(keepOpen.isDescendant(of: tag))
+        var saved: [CGFloat?] = []
+        panel.didMoveClotheslineTag = { saved.append($0) }
+        let start = tag.frame.midX
+        func onKeepOpen() -> CGPoint {
+            keepOpen.convert(CGPoint(x: keepOpen.bounds.midX, y: keepOpen.bounds.midY), to: nil)
+        }
+        let press = onKeepOpen()
+        let far = CGPoint(x: press.x - 500, y: press.y - 400)
+        tag.mouseDown(with: try mouse(.leftMouseDown, at: press))
+        tag.mouseDragged(with: try mouse(.leftMouseDragged, at: far))
+        panel.pointerLocation = { panel.convertPoint(toScreen: far) }
+        let now = ContinuousClock.now
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(1)))
+        XCTAssertTrue(panel.isPresented, "Straying from the line does not close it under a held tag.")
+        tag.mouseUp(with: try mouse(.leftMouseUp, at: far))
+        XCTAssertFalse(panel.keepsOpen)
+        XCTAssertEqual(tag.frame.midX, start - 500, accuracy: 1)
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(try XCTUnwrap(saved.last ?? nil) * line.bounds.width, start - 500, accuracy: 1)
+        XCTAssertNil(line.entryID(at: CGPoint(x: tag.frame.midX, y: tag.frame.midY)), "The tag is in front of the cards.")
+
+        let click = onKeepOpen()
+        tag.mouseDown(with: try mouse(.leftMouseDown, at: click))
+        tag.mouseUp(with: try mouse(.leftMouseUp, at: click))
+        XCTAssertTrue(panel.keepsOpen)
+        XCTAssertEqual(saved.count, 1)
+    }
+
+    func testTheTagIsBackWhereItWasLeftAfterReopening() async throws {
+        let panel = try await makePanel(count: 1, bar: .compact)
+        let line = try clothesline(in: panel)
+        panel.clotheslineTagPosition = 0.25
+        panel.dismiss()
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        defer { panel.dismiss() }
+        XCTAssertEqual(line.motion.tagCenter, line.bounds.width / 4, accuracy: 0.01)
+
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let store = ScreenshotShelfStore(directory: try directory())
+        ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition = 0.25
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition, 0.25)
+        ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition = nil
+        XCTAssertNil(ScreenshotShelfPreferences(store: store, defaults: defaults).clotheslineTagPosition)
+    }
+
+    func testTheTagShowsTheCountsNumberAlone() async throws {
+        let panel = try await makePanel(count: 1, bar: .compact)
+        defer { panel.dismiss() }
+        let label = try XCTUnwrap(clothesline(in: panel).countLabel)
+        label.stringValue = "10 elementos"
+        XCTAssertEqual(label.stringValue, "10 elementos")
+        XCTAssertEqual(label.attributedStringValue.string, "10", "Units too long for the narrow tag are left off in every language.")
+        label.stringValue = "9 条"
+        XCTAssertEqual(label.attributedStringValue.string, "9")
+    }
+
+    func testMovingACardOutOfAScrolledListKeepsTheLineScrollPosition() async throws {
+        let store = try await makeStore(count: 20)
+        let group = try XCTUnwrap(store.addGroup(named: "Work"))
+        let ids = store.entries.map(\.id)
+        XCTAssertTrue(store.move(ids, to: group.id))
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let line = try clothesline(in: panel)
+        panel.show(.group(group.id))
+        XCTAssertGreaterThan(line.motion.maxScroll, 200)
+        line.setFocus(ids.last, reveal: true)
+        let scrolled = line.motion.scroll
+        XCTAssertGreaterThan(scrolled, 100)
+
+        XCTAssertTrue(store.move([ids[5]], to: nil))
+        XCTAssertEqual(line.motion.pegs.count, 19)
+        XCTAssertGreaterThan(line.motion.scroll, 100, "Moving a card out of the list must not jump the line back to the start.")
+        XCTAssertEqual(line.motion.scroll, min(scrolled, line.motion.maxScroll), accuracy: 1)
+
+        panel.show(.all)
+        XCTAssertEqual(line.motion.scroll, 0, accuracy: 0.01, "Switching lists still starts at the beginning.")
+    }
+
+    func testTheLineAboveTheCardsMovesSmoothlyAsClipsAppearFadeAndScroll() {
+        let width: CGFloat = 1_440
+        for barWidth in [CGFloat(500), 1_000] {
+            let toolbar = CGRect(x: (width - barWidth) / 2, y: 12, width: barWidth, height: 36)
+            var motion = ScreenshotClotheslineMotion()
+            motion.width = width
+            let item = (UUID(), CGSize(width: 158, height: 112))
+            func barOffset(_ motion: ScreenshotClotheslineMotion) -> CGFloat {
+                motion.lineShape(below: toolbar).y(at: 0) - motion.lineShape().y(at: 0)
+            }
+
+            var previous = barOffset(motion)
+            motion.hang([item], arriving: true)
+            let arrivalStep = abs(barOffset(motion) - previous)
+            XCTAssertEqual(arrivalStep, 0, accuracy: 0.01, "An arriving card at load 0 must not jump the rope.")
+            var maxStep: CGFloat = arrivalStep
+            for _ in 0..<180 {
+                let moving = motion.advance(by: 1.0 / 60)
+                let current = barOffset(motion)
+                maxStep = max(maxStep, abs(current - previous))
+                previous = current
+                if !moving { break }
+            }
+            XCTAssertLessThan(maxStep, 2.0, "Rope offset should descend smoothly as the first card settles (barWidth=\(barWidth)).")
+
+            motion.hang([], arriving: false)
+            maxStep = 0
+            var lastStep: CGFloat = 0
+            for _ in 0..<180 {
+                let moving = motion.advance(by: 1.0 / 60)
+                let current = barOffset(motion)
+                lastStep = abs(current - previous)
+                maxStep = max(maxStep, lastStep)
+                previous = current
+                if !moving { break }
+            }
+            XCTAssertLessThan(maxStep, 2.0, "Rope offset should rise smoothly as the last card fades out (barWidth=\(barWidth)).")
+            XCTAssertLessThan(lastStep, 0.25, "Dropping the last fading load must not snap the rope (barWidth=\(barWidth)).")
+
+            let many = (0..<18).map { _ in (UUID(), CGSize(width: 158, height: 112)) }
+            motion.isStill = true
+            motion.hang(many, arriving: false)
+            previous = barOffset(motion)
+            var maxScrollStep: CGFloat = 0
+            for _ in 0..<100 {
+                motion.scroll(by: 4)
+                let current = barOffset(motion)
+                maxScrollStep = max(maxScrollStep, abs(current - previous))
+                previous = current
+            }
+            XCTAssertLessThan(maxScrollStep, 0.25, "Clips crossing the toolbar edges while scrolling must not step the rope (barWidth=\(barWidth)).")
+        }
+    }
+
+    func testSwitchingGroupsAndSearchingKeepTheFloatingBarFrameFixed() async throws {
+        let store = try await makeStore(count: 12)
+        let group = try XCTUnwrap(store.addGroup(named: "Few"))
+        XCTAssertTrue(store.move(Array(store.entries.prefix(2).map(\.id)), to: group.id))
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let bar = try toolbar(in: panel)
+        let field = try XCTUnwrap(bar.searchField)
+        bar.layoutSubtreeIfNeeded()
+        let initialBarFrame = bar.frame
+        let initialFieldFrame = field.convert(field.bounds, to: nil)
+
+        panel.show(.group(group.id))
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertEqual(bar.frame, initialBarFrame, "Switching from 12 items to 2 items must not shift the floating bar.")
+        XCTAssertEqual(field.convert(field.bounds, to: nil), initialFieldFrame)
+
+        panel.show(.all)
+        bar.layoutSubtreeIfNeeded()
+        XCTAssertEqual(bar.frame, initialBarFrame)
+
+        if let search = field as? NSSearchField {
+            search.stringValue = "no-such-match-xyz"
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: search)
+            bar.layoutSubtreeIfNeeded()
+            XCTAssertEqual(bar.frame, initialBarFrame, "Searching down to 0 items must not shift the floating bar.")
+            XCTAssertEqual(field.convert(field.bounds, to: nil), initialFieldFrame)
+        }
+    }
+
+    func testHoldingAPressOnTheFloatingToolbarKeepsMouseEventsWhenDraggingOutside() async throws {
+        let panel = try await makePanel(count: 2)
+        defer { panel.dismiss() }
+        let bar = try toolbar(in: panel)
+        let field = try XCTUnwrap(bar.searchField)
+        XCTAssertTrue(bar.barRect.contains(bar.convert(field.bounds, from: field)))
+        // Press on a non-tracking view inside the floating bar so sendEvent returns without blocking on a modal loop.
+        let pressPoint = bar.countLabel.convert(CGPoint(x: bar.countLabel.bounds.midX, y: bar.countLabel.bounds.midY), to: nil)
+        let outside = CGPoint(x: 4, y: 4)
+        var pointer = panel.convertPoint(toScreen: pressPoint)
+        panel.pointerLocation = { pointer }
+        panel.updateClotheslinePointer()
+        XCTAssertFalse(panel.ignoresMouseEvents)
+
+        panel.sendEvent(try mouse(.leftMouseDown, at: pressPoint))
+        pointer = panel.convertPoint(toScreen: outside)
+        panel.updateClotheslinePointer()
+        XCTAssertFalse(panel.ignoresMouseEvents, "Dragging off the toolbar while holding a press must keep delivering mouse events.")
+        let now = ContinuousClock.now
+        panel.updatePointerDismissal(at: now)
+        panel.updatePointerDismissal(at: now.advanced(by: .seconds(1)))
+        XCTAssertTrue(panel.isPresented, "Dragging off the toolbar must not dismiss the shelf mid-selection.")
+
+        panel.sendEvent(try mouse(.leftMouseUp, at: outside))
+        panel.updateClotheslinePointer()
+        XCTAssertTrue(panel.ignoresMouseEvents)
+    }
+
     func testASideEdgeOpensTheLineAtTheTopAndGivesThePointerTimeToReachIt() async throws {
         let panel = try await makePanel(count: 2)
         panel.dismiss()
@@ -783,11 +982,13 @@ final class ScreenshotClotheslineTests: XCTestCase {
         return NSImage(cgImage: try XCTUnwrap(context.makeImage()), size: CGSize(width: width, height: 200))
     }
 
-    private func makePanel(count: Int) async throws -> ScreenshotShelfPanel { makePanel(store: try await makeStore(count: count)) }
+    private func makePanel(count: Int, bar: ScreenshotShelfBar = .full) async throws -> ScreenshotShelfPanel {
+        makePanel(store: try await makeStore(count: count), bar: bar)
+    }
 
-    private func makePanel(store: ScreenshotShelfStore, copy: ((NSImage) -> Bool)? = nil) -> ScreenshotShelfPanel {
+    private func makePanel(store: ScreenshotShelfStore, bar: ScreenshotShelfBar = .full, copy: ((NSImage) -> Bool)? = nil) -> ScreenshotShelfPanel {
         _ = NSApplication.shared
-        let panel = ScreenshotShelfPanel(store: store, style: .clothesline, copyImage: copy, pinImage: { _ in }, didDismiss: {})
+        let panel = ScreenshotShelfPanel(store: store, style: .clothesline, bar: bar, copyImage: copy, pinImage: { _ in }, didDismiss: {})
         panel.animationsEnabled = false
         panel.quickLook.presentsPanel = false
         panel.pointerLocation = { .zero }

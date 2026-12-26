@@ -116,13 +116,15 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
 
     // MARK: Content
 
-    /// Shows `entries`, newest first. `opening` starts them swinging; otherwise new ones clip on and missing ones fall.
-    func show(_ newEntries: [ScreenshotShelfStore.Entry], opening: Bool = false, switching: Bool = false, showsEmptyMessage: Bool = true) {
+    /// Shows `entries`, newest first. `opening` starts them swinging; `switching` jumps to the start in place;
+    /// `leavesWithoutFall` removes entries that moved to another group without dropping them or resetting scroll.
+    func show(_ newEntries: [ScreenshotShelfStore.Entry], opening: Bool = false, switching: Bool = false,
+              leavesWithoutFall: Bool = false, showsEmptyMessage: Bool = true) {
         let kept = Set(newEntries.map(\.id))
         motion.width = bounds.width
         if opening || switching { motion.scrollToStart() }
         let leaving = entries.filter { !kept.contains($0.id) }.compactMap { pegs.removeValue(forKey: $0.id) }
-        if opening || switching || !animates {
+        if opening || switching || leavesWithoutFall || !animates {
             leaving.forEach { $0.removeFromSuperview() }
         } else {
             startFalling(leaving)

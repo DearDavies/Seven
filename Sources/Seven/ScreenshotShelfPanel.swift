@@ -143,9 +143,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var isClosing = false
     /// False from the moment a close begins, while the bar may still be fading out.
     private(set) var isPresented = false
+    /// Keeps the floating clothesline toolbar receiving mouse events while a press started inside it is held.
+    private var holdsToolbarPointer = false
+    private var toolbarPressWasHardware = false
     private var blocksPointerDismissal: Bool {
         keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil || slidingID != nil || naming != nil
-            || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true || searchField?.isEditing == true
+            || holdsToolbarPointer || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true || searchField?.isEditing == true
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
@@ -235,6 +238,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         layout.scrollDirection = edge.isVertical ? .vertical : .horizontal
         showsKeyboardFocus = false
         keepsOpen = false
+        holdsToolbarPointer = false
+        toolbarPressWasHardware = false
         selection = []
         selectionAnchor = nil
         anchorScreen = screen
@@ -304,6 +309,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         hoverResume = nil
         hoverSuspended = false
         keepsOpen = false
+        holdsToolbarPointer = false
+        toolbarPressWasHardware = false
         selection = []
         selectionAnchor = nil
         observation = nil
@@ -401,8 +408,20 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 trackContextMenu { NSMenu.popUpContextMenu(menu, with: event, for: clothesline ?? surface) }
                 return
             }
+            if event.type == .leftMouseDown, showsFloatingBar, onToolbar(event.locationInWindow) {
+                holdsToolbarPointer = true
+                toolbarPressWasHardware = event.timestamp != 0
+            } else if event.type == .leftMouseUp {
+                holdsToolbarPointer = false
+                toolbarPressWasHardware = false
+            }
         }
         super.sendEvent(event)
+        // Native controls such as NSTextView and NSButton finish their tracking loop before sendEvent returns.
+        if event.type == .leftMouseDown, toolbarPressWasHardware, (NSEvent.pressedMouseButtons & 1) == 0 {
+            holdsToolbarPointer = false
+            toolbarPressWasHardware = false
+        }
     }
 
     func entryID(atWindowPoint point: CGPoint) -> UUID? {
@@ -739,13 +758,17 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// window across the whole screen, so it takes the mouse only over a card or the toolbar.
     func updateClotheslinePointer() {
         guard isPresented, let clothesline else { return }
+        if holdsToolbarPointer, toolbarPressWasHardware, (NSEvent.pressedMouseButtons & 1) == 0 {
+            holdsToolbarPointer = false
+            toolbarPressWasHardware = false
+        }
         guard activeDrags.isEmpty else { ignoresMouseEvents = true; return }
         guard menuDepth == 0, !showingConfirmation, attachedSheet == nil, sharing == nil else { ignoresMouseEvents = false; return }
         let point = convertPoint(fromScreen: pointerLocation())
         let local = clothesline.convert(point, from: nil)
         let onLine = clothesline.isInteractive(at: local)
         clothesline.trackPointer(onLine ? local : nil)
-        let takesMouse = onLine || clothesline.holdsPointer || onToolbar(point)
+        let takesMouse = onLine || clothesline.holdsPointer || holdsToolbarPointer || onToolbar(point)
         if ignoresMouseEvents == takesMouse { ignoresMouseEvents = !takesMouse }
     }
 
@@ -838,7 +861,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
         if let clothesline {
             if entries.isEmpty { refreshEmptyMessage() }
-            clothesline.show(entries, switching: switching || movedAway)
+            clothesline.show(entries, switching: switching, leavesWithoutFall: movedAway)
             clothesline.setSelection(selection)
             if entries.isEmpty { clotheslineFocus = nil }
             else { focus(entries.firstIndex { $0.id == id } ?? min(previousIndex ?? 0, entries.count - 1), scrollIntoView: false) }
@@ -866,6 +889,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         activeCountLabel.toolTip = spoken
         activeCountLabel.setAccessibilityLabel(spoken)
         activeCountLabel.isHidden = count == 0
+        if showsFloatingBar { surface.reservedCountText = L10n.format("screenshotShelf.entryCount", Int64(totalCount)) }
         // A row's groups end where the count begins.
         if showsFloatingBar || clothesline == nil {
             surface.needsLayout = true

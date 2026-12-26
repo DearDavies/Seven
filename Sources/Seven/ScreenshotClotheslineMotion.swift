@@ -36,9 +36,11 @@ struct ScreenshotClotheslineMotion {
 
         var rotation: CGFloat { angle + tilt }
 
+        static let minimumWeight: CGFloat = 0.3
+
         /// Larger cards weigh more, against an ordinary one of 1.
         var weight: CGFloat {
-            min(1.8, max(0.3, size.width * size.height / (Token.pictureWidth * Token.pictureHeight)))
+            min(1.8, max(Self.minimumWeight, size.width * size.height / (Token.pictureWidth * Token.pictureHeight)))
         }
 
         fileprivate mutating func rest(at target: CGFloat, tilt: CGFloat, lift: CGFloat, load: CGFloat) {
@@ -75,8 +77,8 @@ struct ScreenshotClotheslineMotion {
     private(set) var carried: (id: UUID, x: CGFloat)?
     /// Cards dragged elsewhere, which do not weigh on the line meanwhile.
     var unloaded: Set<UUID> = []
-    /// Weight of removed cards, still fading, at their place along the line.
-    private var fadingLoads: [(x: CGFloat, load: CGFloat)] = []
+    /// Weight of removed cards, still fading, at their place along the line, with the peak load they started from.
+    private var fadingLoads: [(x: CGFloat, load: CGFloat, peak: CGFloat)] = []
     /// Reduce Motion places everything at rest at once.
     var isStill = false
     private var scrollTarget: CGFloat = 0
@@ -160,32 +162,49 @@ struct ScreenshotClotheslineMotion {
         var shape = LineShape()
         shape.width = width
         guard width > 0 else { return shape }
-        var loads: [(place: CGFloat, load: CGFloat)] = []
-        func add(_ x: CGFloat, _ load: CGFloat) {
+        var loads: [(place: CGFloat, load: CGFloat, peak: CGFloat)] = []
+        func add(_ x: CGFloat, _ load: CGFloat, _ peak: CGFloat) {
             let place = (x - scroll) / width
             // Cards off the line's ends do not weigh on it.
-            if place > 0, place < 1 { loads.append((place, load)) }
+            if place > 0, place < 1 { loads.append((place, load, peak)) }
         }
-        for peg in pegs { add(peg.x, peg.load) }
-        for fading in fadingLoads { add(fading.x, fading.load) }
+        for peg in pegs { add(peg.x, peg.load, peg.weight) }
+        for fading in fadingLoads { add(fading.x, fading.load, fading.peak) }
         loads.sort { $0.place < $1.place }
         shape.places = loads.map(\.place)
         shape.leading = loads.reduce(into: [0]) { $0.append($0[$0.count - 1] + $1.load * $1.place) }
         var trailing = [CGFloat](repeating: 0, count: loads.count + 1)
         for index in loads.indices.reversed() { trailing[index] = trailing[index + 1] + loads[index].load * (1 - loads[index].place) }
         shape.trailing = trailing
-        // Measure before local tugs and swings. The curve is concave, so only the outermost
-        // clips under the bar can be closest to it. Keep the rope itself clear at both corners.
+        // Measure before local tugs and swings. Blend clip clearance by both load progress and horizontal proximity to
+        // the bar span so arriving, fading, or scrolling clips never make the line jump in one frame.
         if !toolbar.isEmpty {
             let edge = min(shape.y(at: toolbar.minX), shape.y(at: toolbar.maxX))
             let span = toolbar.insetBy(dx: -Token.pegSize.width / 2, dy: 0)
-            let clips = shape.places.lazy.map { $0 * width }.filter { $0 >= span.minX && $0 <= span.maxX }
-            var offset = Design.ScreenshotShelf.barInset - edge
-            if let first = clips.first, let last = clips.last {
-                let nearest = min(shape.y(at: first), shape.y(at: last))
-                // Leave room for approaching clips without making the whole line bob on every scroll.
-                let gap = maxScroll > 0 ? min(Design.Space.m, Design.Space.s + nearest - edge) : Design.ScreenshotShelf.barInset
-                offset = max(Design.Space.xxs - edge, gap + Token.pegRise - nearest)
+            let ramp = Token.pictureWidth / 2
+            let bare = Design.ScreenshotShelf.barInset - edge
+            var maxPresence: CGFloat = 0
+            var clips: [(presence: CGFloat, needed: CGFloat)] = []
+            for entry in loads where entry.load > 0 {
+                let x = entry.place * width
+                let outside = max(span.minX - x, x - span.maxX, 0)
+                guard outside < ramp else { continue }
+                let spatial = 1 - outside / ramp
+                let loadRatio = min(1, entry.load / max(entry.peak, Peg.minimumWeight))
+                let presence = spatial * spatial * (3 - 2 * spatial) * loadRatio * loadRatio * (3 - 2 * loadRatio)
+                let clampedX = min(max(x, span.minX), span.maxX)
+                let clipY = shape.y(at: clampedX)
+                // On a scrollable line clips pass directly under the bar corners, so clear the corners steadily without bobbing.
+                let needed = maxScroll > 0
+                    ? Design.Space.s + Token.pegRise - edge
+                    : max(Design.Space.xxs - edge, Design.ScreenshotShelf.barInset + Token.pegRise - clipY)
+                maxPresence = max(maxPresence, presence)
+                clips.append((presence, needed))
+            }
+            let floor = bare + (Design.Space.xxs - Design.ScreenshotShelf.barInset) * maxPresence
+            var offset = floor
+            for clip in clips {
+                offset = max(offset, floor + (clip.needed - floor) * clip.presence)
             }
             shape.top += toolbar.maxY + offset
         }
@@ -207,7 +226,7 @@ struct ScreenshotClotheslineMotion {
         let neighbors = pegs.indices.filter { !removed.contains(pegs[$0].id) }.filter { index in
             (index > 0 && removed.contains(pegs[index - 1].id)) || (index + 1 < pegs.count && removed.contains(pegs[index + 1].id))
         }.map { pegs[$0].id }
-        if !isStill { fadingLoads += pegs.filter { removed.contains($0.id) }.map { ($0.x, $0.load) } }
+        if !isStill { fadingLoads += pegs.filter { removed.contains($0.id) }.map { ($0.x, $0.load, max($0.load, Peg.minimumWeight)) } }
         if let carried, removed.contains(carried.id) { self.carried = nil }
         pegs = items.map { item in
             var peg = old[item.id] ?? Peg(id: item.id, size: item.size)

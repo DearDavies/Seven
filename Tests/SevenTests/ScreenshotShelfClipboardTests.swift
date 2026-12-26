@@ -822,6 +822,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             XCTAssertTrue(store.move([store.entries[1].id], to: group.id))
             let panel = try panel(store, style: style)
             let frame = panel.frame
+            let barFrame = try surface(panel).frame
             XCTAssertEqual(ids(panel), store.entries.map(\.id))
             panel.show(try preset(.text))
             XCTAssertEqual(ids(panel), [store.entries[1].id])
@@ -832,6 +833,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             panel.show(.group(group.id))
             XCTAssertEqual(ids(panel), [store.entries[1].id])
             XCTAssertEqual(panel.frame, frame)
+            XCTAssertEqual(try surface(panel).frame, barFrame)
             panel.dismiss()
             panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
             XCTAssertEqual(panel.filter, .all, "It always opens on everything.")
