@@ -29,8 +29,8 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         didSet {
             guard floatsAboveLine != oldValue else { return }
             for view in [scroll, emptyLabel, divider] { view.isHidden = floatsAboveLine }
-            updateLiquidGlassHost()
             needsLayout = true
+            needsDisplay = true
         }
     }
 
@@ -44,33 +44,6 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     }
 
     private let countSizingLabel = NSTextField(labelWithString: "")
-    private var glassHost: NSView?
-    private var glassContent: FlippedGlassContentView?
-
-    private var barControls: [NSView] { [countLabel, settingsButton, keepOpenButton, clearButton, tray] }
-
-    private func updateLiquidGlassHost() {
-        let wantsGlass = floatsAboveLine && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        if wantsGlass {
-            if #available(macOS 26.0, *) {
-                guard glassHost == nil else { return }
-                let host = NSGlassEffectView()
-                host.style = .regular
-                let content = FlippedGlassContentView()
-                host.contentView = content
-                addSubview(host, positioned: .below, relativeTo: nil)
-                for control in barControls { content.addSubview(control) }
-                glassHost = host
-                glassContent = content
-                return
-            }
-        }
-        guard let host = glassHost else { return }
-        for control in barControls { addSubview(control) }
-        host.removeFromSuperview()
-        glassHost = nil
-        glassContent = nil
-    }
 
     static var floatingHeight: CGFloat {
         let shelf = Design.ScreenshotShelf.self
@@ -228,11 +201,6 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 
     override func layout() {
         super.layout()
-        if #available(macOS 26.0, *), let host = glassHost as? NSGlassEffectView {
-            host.frame = barRect
-            host.cornerRadius = barRect.height / 2
-            glassContent?.frame = CGRect(origin: .zero, size: barRect.size)
-        }
         if isVertical { layoutColumn() } else if showsTray { layoutRow() } else { layoutCompactRow() }
         for button in [backButton, forwardButton, upButton, downButton] { button.isHidden = true }
         needsDisplay = true
@@ -242,7 +210,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// The line of buttons along the bar's bottom edge: Clear at the trailing end, then Keep Open and Settings.
     private func bottomLine() -> CGRect {
         let shelf = Design.ScreenshotShelf.self
-        let bar = glassContent != nil ? CGRect(origin: .zero, size: barRect.size) : barRect
+        let bar = barRect
         let button = Design.ScreenshotEditor.toolbarButtonSize
         let line = CGRect(x: bar.minX + shelf.lineInset, y: bar.maxY - shelf.lineEdgeInset - button,
                           width: max(0, bar.width - 2 * shelf.lineInset), height: button)
@@ -413,7 +381,6 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if glassHost != nil { return }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let bar = barRect
         let radius = floatsAboveLine ? bar.height / 2 : Design.ScreenshotShelf.barRadius
@@ -440,10 +407,6 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         context.setLineWidth(2 * width)
         context.strokePath()
     }
-}
-
-private final class FlippedGlassContentView: NSView {
-    override var isFlipped: Bool { true }
 }
 
 /// The card row's scroller: a vertical wheel scrolls a row sideways, and page buttons move by whole cards.

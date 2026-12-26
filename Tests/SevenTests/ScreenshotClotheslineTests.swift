@@ -42,7 +42,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertFalse(motion.advance(by: 0.016))
         XCTAssertEqual(motion.scroll, 300, "Scrolling follows the wheel directly.")
         XCTAssertTrue(motion.pegs.allSatisfy { $0.angle == 0 && $0.dip == 0 && $0.drop == 0 })
-        motion.hang([(UUID(), CGSize(width: 100, height: 80))], arriving: true)
+        motion.hang([(UUID(), CGSize(width: 100, height: 80))], style: .arrive)
         XCTAssertEqual(motion.pegs[0].drop, 0)
         XCTAssertEqual(motion.pegs[0].x, motion.restingCenters[0])
     }
@@ -68,7 +68,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         motion.scroll(by: 100_000)
         _ = run(&motion)
         let kept = Array(motion.pegs.prefix(2))
-        motion.hang(kept.map { ($0.id, $0.size) }, arriving: true)
+        motion.hang(kept.map { ($0.id, $0.size) }, style: .arrive)
         _ = run(&motion)
         XCTAssertEqual(motion.scroll, 0)
         XCTAssertEqual(motion.pegs[1].x - motion.pegs[0].x, 158 + Token.spacing, accuracy: 0.01)
@@ -322,7 +322,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertLessThanOrEqual(depth(line(widths: Array(repeating: 158, count: 50))), Token.lineTop + Token.sag(width: 1_200))
 
         var motion = line(widths: Array(repeating: 158, count: 6))
-        motion.hang([], arriving: true)
+        motion.hang([], style: .arrive)
         XCTAssertEqual(depth(motion), many, accuracy: 0.5, "The line rises gradually once its cards are gone.")
         XCTAssertLessThan(run(&motion), 4)
         XCTAssertEqual(depth(motion), bare, accuracy: 0.01)
@@ -597,7 +597,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
             }
 
             var previous = barOffset(motion)
-            motion.hang([item], arriving: true)
+            motion.hang([item], style: .arrive)
             let arrivalStep = abs(barOffset(motion) - previous)
             XCTAssertEqual(arrivalStep, 0, accuracy: 0.01, "An arriving card at load 0 must not jump the rope.")
             var maxStep: CGFloat = arrivalStep
@@ -610,7 +610,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
             }
             XCTAssertLessThan(maxStep, 2.0, "Rope offset should descend smoothly as the first card settles (barWidth=\(barWidth)).")
 
-            motion.hang([], arriving: false)
+            motion.hang([], style: .inPlace)
             maxStep = 0
             var lastStep: CGFloat = 0
             for _ in 0..<180 {
@@ -628,10 +628,10 @@ final class ScreenshotClotheslineTests: XCTestCase {
             for delaySteps in [3, 6, 9] {
                 var early = ScreenshotClotheslineMotion()
                 early.width = width
-                early.hang([item], arriving: true)
+                early.hang([item], style: .arrive)
                 for _ in 0..<delaySteps { _ = early.advance(by: 1.0 / 60) }
                 let beforeRemoval = barOffset(early)
-                early.hang([], arriving: false)
+                early.hang([], style: .inPlace)
                 XCTAssertEqual(abs(barOffset(early) - beforeRemoval), 0, accuracy: 0.01,
                                "Removing a card before its load settles must not jump the rope (barWidth=\(barWidth), steps=\(delaySteps)).")
             }
@@ -640,18 +640,18 @@ final class ScreenshotClotheslineTests: XCTestCase {
             var full = ScreenshotClotheslineMotion()
             full.width = width
             let seven = (0..<7).map { _ in (UUID(), CGSize(width: 158, height: 112)) }
-            full.hang(seven, arriving: false)
+            full.hang(seven, style: .inPlace)
             full.settle()
             XCTAssertEqual(full.maxScroll, 0)
             let beforeOverflow = barOffset(full)
-            full.hang(seven + [(UUID(), CGSize(width: 158, height: 112))], arriving: true)
+            full.hang(seven + [(UUID(), CGSize(width: 158, height: 112))], style: .arrive)
             XCTAssertGreaterThan(full.maxScroll, 0)
             XCTAssertEqual(abs(barOffset(full) - beforeOverflow), 0, accuracy: 0.01,
                            "Crossing from fit to scrollable must not jump the rope (barWidth=\(barWidth)).")
 
             let many = (0..<18).map { _ in (UUID(), CGSize(width: 158, height: 112)) }
             motion.isStill = true
-            motion.hang(many, arriving: false)
+            motion.hang(many, style: .inPlace)
             previous = barOffset(motion)
             var maxScrollStep: CGFloat = 0
             for _ in 0..<100 {
@@ -729,6 +729,112 @@ final class ScreenshotClotheslineTests: XCTestCase {
         panel.sendEvent(try mouse(.leftMouseUp, at: outside))
         panel.updateClotheslinePointer()
         XCTAssertTrue(panel.ignoresMouseEvents)
+    }
+
+    func testFloatingBarAndCompactTagUseFixedThemeSurfaceWithoutGlassHost() async throws {
+        let fullPanel = try await makePanel(count: 2, bar: .full)
+        defer { fullPanel.dismiss() }
+        let bar = try toolbar(in: fullPanel)
+        let compactPanel = try await makePanel(count: 2, bar: .compact)
+        defer { compactPanel.dismiss() }
+        let line = try clothesline(in: compactPanel)
+        let tag = try XCTUnwrap(line.subviews.last)
+        if #available(macOS 26.0, *) {
+            XCTAssertTrue(bar.subviews.compactMap { $0 as? NSGlassEffectView }.isEmpty,
+                          "Floating bar must use fixed theme surface without adaptive glass.")
+            XCTAssertTrue(tag.subviews.compactMap { $0 as? NSGlassEffectView }.isEmpty,
+                          "Compact tag must use fixed theme surface without adaptive glass.")
+        }
+    }
+
+    func testSwitchingGroupsAnimatesRopeAndCardsSmoothlyAndAvoidsDuplicatesOnRapidSwitches() async throws {
+        var motion = line(widths: Array(repeating: 158, count: 14))
+        motion.scroll(by: 400)
+        _ = motion.advance(by: 1.0 / 60)
+        XCTAssertTrue(motion.suppressesHover, "Fast scrolling must suppress hover.")
+        _ = run(&motion)
+        XCTAssertFalse(motion.suppressesHover)
+        let keptID = motion.pegs[6].id
+        let keptScreenXBefore = motion.screenX(of: motion.pegs[6])
+        let enteringID = UUID()
+
+        motion.hang([(keptID, CGSize(width: 158, height: 112)), (enteringID, CGSize(width: 158, height: 112))],
+                    style: .switchList)
+        XCTAssertEqual(motion.scroll, 0, accuracy: 0.01)
+        XCTAssertTrue(motion.suppressesHover, "Switching with gliding kept cards must suppress hover.")
+        let keptAfter = try XCTUnwrap(motion.pegs.first { $0.id == keptID })
+        let enteringAfter = try XCTUnwrap(motion.pegs.first { $0.id == enteringID })
+        XCTAssertEqual(motion.screenX(of: keptAfter), keptScreenXBefore, accuracy: 0.5,
+                       "Kept cards start gliding from their previous on-screen position.")
+        XCTAssertEqual(enteringAfter.load, 0, accuracy: 0.001, "Entering cards ramp load from 0 so the rope glides.")
+        XCTAssertEqual(enteringAfter.drop, -Token.switchLift, accuracy: 0.01)
+        XCTAssertGreaterThan(run(&motion), 0.1, "Switching motion runs smoothly until settled.")
+        XCTAssertFalse(motion.suppressesHover)
+        XCTAssertEqual(motion.pegs[0].x, motion.restingCenters[0], accuracy: 0.2)
+
+        // Rapid switch away and back in a real panel must not leave duplicate peg views for a re-entering card.
+        let store = try await makeStore(count: 4)
+        let group = try XCTUnwrap(store.addGroup(named: "One"))
+        let ids = store.entries.map(\.id)
+        XCTAssertTrue(store.move([ids[0]], to: group.id))
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let view = try clothesline(in: panel)
+        view.animates = true
+        panel.show(.group(group.id))
+        XCTAssertTrue(view.isMoving, "Switching groups starts the clothesline display link.")
+        panel.show(.all)
+        let pegViews = view.subviews.flatMap(\.subviews).compactMap { $0 as? ScreenshotClotheslinePeg }
+        XCTAssertEqual(Set(pegViews.map(\.entry.id)).count, pegViews.count,
+                       "Rapidly switching back must clear any fading view for a re-entering entry.")
+        // Removing a card while it is still fading in must not leave a stale fade entry keeping the line moving.
+        _ = store.remove([ids[1]])
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while view.isMoving, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(view.isMoving, "Removing a card during switch fade-in must still let the display link stop.")
+    }
+
+    func testSwitchingGlideDoesNotLightUpCardsUnderAStillPointer() async throws {
+        let store = try await makeStore(count: 20)
+        let group = try XCTUnwrap(store.addGroup(named: "Work"))
+        let ids = store.entries.map(\.id)
+        XCTAssertTrue(store.move(Array(ids.dropLast(2)), to: group.id))
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let view = try clothesline(in: panel)
+        view.setFocus(ids.last, reveal: true)
+        XCTAssertGreaterThan(view.motion.scroll, 200)
+
+        let visiblePeg = try XCTUnwrap(view.pegs.values.first { $0.frame.midX > 100 && $0.frame.midX < view.bounds.width - 100 })
+        let point = CGPoint(x: visiblePeg.frame.midX, y: visiblePeg.frame.midY)
+        view.trackPointer(point)
+        XCTAssertEqual(view.hoveredEntryID, visiblePeg.entry.id)
+        view.animates = true
+        panel.show(.group(group.id))
+
+        var seenDuringGlide: [UUID] = []
+        let glideSampleEnd = ContinuousClock.now.advanced(by: .milliseconds(400))
+        while ContinuousClock.now < glideSampleEnd {
+            let gliding = view.motion.suppressesHover
+            view.trackPointer(point)
+            if gliding {
+                XCTAssertNil(view.hoveredEntryID, "Cards gliding under a still pointer must not light up during a switch glide.")
+            }
+            if let hovered = view.hoveredEntryID, seenDuringGlide.last != hovered {
+                seenDuringGlide.append(hovered)
+            }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        XCTAssertLessThanOrEqual(seenDuringGlide.count, 1,
+                                 "Cards gliding under a still pointer during a group switch must not light up one after another (saw \(seenDuringGlide.count)).")
+        let settleDeadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while view.motion.suppressesHover, ContinuousClock.now < settleDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(view.motion.suppressesHover, "Switch glide hover suppression must clear once cards settle.")
+        let settledPeg = try XCTUnwrap(view.pegs.values.first { $0.frame.midX > 100 && $0.frame.midX < view.bounds.width - 100 })
+        view.trackPointer(CGPoint(x: settledPeg.frame.midX, y: settledPeg.frame.midY))
+        XCTAssertEqual(view.hoveredEntryID, settledPeg.entry.id, "Hover must resume once the switch glide settles.")
     }
 
     func testASideEdgeOpensTheLineAtTheTopAndGivesThePointerTimeToReachIt() async throws {
@@ -984,7 +1090,7 @@ final class ScreenshotClotheslineTests: XCTestCase {
     private func line(widths: [CGFloat]) -> ScreenshotClotheslineMotion {
         var motion = ScreenshotClotheslineMotion()
         motion.width = 1_200
-        motion.hang(widths.map { (UUID(), CGSize(width: $0, height: 112)) }, arriving: false)
+        motion.hang(widths.map { (UUID(), CGSize(width: $0, height: 112)) }, style: .inPlace)
         return motion
     }
 

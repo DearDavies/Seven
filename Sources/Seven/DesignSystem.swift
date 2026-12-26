@@ -553,10 +553,6 @@ enum Design {
             static let tagButtonSize: CGFloat = 24
             static let tagIcon: CGFloat = 14
             static let tagRuleWidth: CGFloat = 20
-            /// The tag's card under the system look, light then dark; other themes draw it from their own palette.
-            static let tagCardFill = (NSColor(srgbRed: 0.984, green: 0.980, blue: 0.969, alpha: 1),
-                                      NSColor(srgbRed: 0.173, green: 0.184, blue: 0.212, alpha: 1))
-            static let tagCardEdge = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.08), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.10))
             /// Cards fade out over this length before the tag, and over a shorter one at either open end.
             static let trailingFade: CGFloat = 48
             static let leadingFade: CGFloat = 22
@@ -589,6 +585,13 @@ enum Design {
             static let arrivalDrop: CGFloat = 60
             static let arrivalImpulse: CGFloat = 130
             static let releaseImpulse: CGFloat = 50
+            /// Soft transition when switching groups or filtering on the clothesline.
+            static let switchFadeOutDuration: TimeInterval = 0.16
+            static let switchFadeInDuration: TimeInterval = 0.22
+            static let switchLift: CGFloat = 14
+            static let switchScale: CGFloat = 0.94
+            static let switchSwing: CGFloat = 0.35
+            static let switchImpulse: CGFloat = 45
             /// How far the line sags under the tag while it is held, and how much sliding it along swings it.
             static let tagPull: CGFloat = 7
             static let tagSwing: CGFloat = 1.6
