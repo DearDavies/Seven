@@ -378,7 +378,7 @@
 "onboarding.screenshot" = "스크린샷 주석 추가, 고정 또는 스크롤 캡처";
 "onboarding.recording" = "화면을 MP4 또는 GIF로 녹화";
 "onboarding.ocr" = "이 Mac에서 화면이나 이미지의 텍스트 추출";
-"onboarding.shelf" = "스크린샷과 녹화를 목록으로 정리하고 언제든지 찾아서 복사하거나 드래그하세요. 클립보드 내용 수집을 켜면 복사한 텍스트, 링크, 이미지, 파일도 다시 찾을 수 있습니다.";
+"onboarding.shelf" = "스크린샷, 녹화, 클립보드 항목을 언제든지 찾아 복사하거나 드래그하세요";
 "onboarding.welcome" = "Seven에 오신 것을 환영합니다";
 "online" = "온라인";
 "opacity" = "불투명도";

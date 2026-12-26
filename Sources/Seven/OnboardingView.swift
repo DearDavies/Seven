@@ -10,7 +10,6 @@ struct OnboardingView: View {
     @State private var screenRecordingGranted = CGPreflightScreenCaptureAccess()
 
     @ObservedObject var flow: OnboardingFlow
-    let shortcuts: OnboardingShortcuts
     let authorize: (PermissionGuide.Permission) -> Void
     let advance: () -> Void
     @State private var isKey = false
@@ -64,7 +63,7 @@ struct OnboardingView: View {
             if page == .permissions {
                 settingsCards
             } else {
-                OnboardingQuickStart(shortcuts: shortcuts)
+                OnboardingQuickStart()
             }
         }
         .fixedSize(horizontal: false, vertical: true)

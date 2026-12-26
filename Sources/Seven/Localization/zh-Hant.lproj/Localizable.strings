@@ -378,7 +378,7 @@
 "onboarding.screenshot" = "標註截圖、釘圖或擷取長截圖";
 "onboarding.recording" = "錄製螢幕，輸出 MP4 或 GIF";
 "onboarding.ocr" = "在本機擷取螢幕或圖片中的文字";
-"onboarding.shelf" = "用列表整理截圖和錄影，隨時找回、複製或拖出。\n開啟剪貼簿收錄後，還能找回複製的文字、連結、圖片和檔案。";
+"onboarding.shelf" = "整理截圖、錄影和剪貼簿內容，隨時找回、複製或拖出";
 "onboarding.welcome" = "歡迎使用 Seven";
 "online" = "線上";
 "opacity" = "不透明度";

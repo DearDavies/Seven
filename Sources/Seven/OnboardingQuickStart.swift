@@ -1,29 +1,16 @@
 import SwiftUI
 
-struct OnboardingShortcuts {
-    let translation: HotKeyManager
-    let screenshot: HotKeyManager
-    let recording: HotKeyManager
-    let ocr: HotKeyManager
-}
-
 struct OnboardingQuickStart: View {
-    let shortcuts: OnboardingShortcuts
-
     var body: some View {
         VStack(spacing: Design.Onboarding.cardSpacing) {
             HStack(spacing: Design.Onboarding.cardSpacing) {
-                Feature(section: .translation, title: "translationGroup", detail: "onboarding.translation",
-                        command: .selection, manager: shortcuts.translation)
-                Feature(section: .screenshot, title: "screenshot", detail: "onboarding.screenshot",
-                        command: .capture, manager: shortcuts.screenshot)
+                Feature(section: .translation, title: "translationGroup", detail: "onboarding.translation")
+                Feature(section: .screenshot, title: "screenshot", detail: "onboarding.screenshot")
             }
             .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Design.Onboarding.cardSpacing) {
-                Feature(section: .screenRecording, title: "screenRecording.title", detail: "onboarding.recording",
-                        command: .record, manager: shortcuts.recording)
-                Feature(section: .ocr, title: "recognizeText", detail: "onboarding.ocr",
-                        command: .ocr, manager: shortcuts.ocr)
+                Feature(section: .screenRecording, title: "screenRecording.title", detail: "onboarding.recording")
+                Feature(section: .ocr, title: "recognizeText", detail: "onboarding.ocr")
             }
             .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: Design.Space.s) {
@@ -53,37 +40,15 @@ struct OnboardingQuickStart: View {
         let section: SettingsSection
         let title: String
         let detail: String
-        let command: StatusCommand
-        @ObservedObject var manager: HotKeyManager
 
         var body: some View {
             VStack(alignment: .leading, spacing: Design.Space.s) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Design.Space.xs) {
-                        heading(section, title: title)
-                        Spacer(minLength: 0)
-                        shortcut
-                    }
-                    VStack(alignment: .leading, spacing: Design.Space.xs) {
-                        heading(section, title: title)
-                        shortcut
-                    }
-                }
+                heading(section, title: title)
                 OnboardingQuickStart.detail(detail)
             }
             .frame(maxHeight: .infinity, alignment: .topLeading)
             .onboardingCard()
             .accessibilityElement(children: .combine)
-        }
-
-        @ViewBuilder private var shortcut: some View {
-            if manager.isRegistered {
-                KeycapRow(keys: manager.shortcut.keyLabels, text: .note)
-                    .fixedSize()
-                    .help(command.title)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(command.title + " " + manager.shortcut.displayName)
-            }
         }
     }
 }

@@ -378,7 +378,7 @@
 "onboarding.screenshot" = "Annotate, pin, or take scrolling screenshots";
 "onboarding.recording" = "Record your screen as an MP4 or GIF";
 "onboarding.ocr" = "Extract text from your screen or images on this Mac";
-"onboarding.shelf" = "Organize screenshots and recordings in lists to find, copy, or drag them out. Turn on clipboard collection to find text, links, images, and files you’ve copied.";
+"onboarding.shelf" = "Find, copy, or drag out screenshots, recordings, and clipboard items";
 "onboarding.welcome" = "Welcome to Seven";
 "online" = "Online";
 "opacity" = "Opacity";
