@@ -81,10 +81,20 @@ struct ScreenshotClotheslineMotion {
     private var fadingLoads: [(x: CGFloat, load: CGFloat, peak: CGFloat)] = []
     /// Reduce Motion places everything at rest at once.
     var isStill = false
+    /// How cards enter or settle when replacing the line's contents.
+    enum HangStyle {
+        /// Place new cards directly at rest without resetting scroll.
+        case inPlace
+        /// Clip newly added cards on from above and spring neighbors when items are removed.
+        case arrive
+        /// Rebase scroll to zero so kept cards glide smoothly from their current on-screen position.
+        case switchList
+    }
+
     private var scrollTarget: CGFloat = 0
     private var scrollVelocity: CGFloat = 0
     /// True while kept cards are still gliding sideways after a group or search switch.
-    private(set) var isSwitchingGlide = false
+    private var isSwitchingGlide = false
     private var tagVelocity: CGFloat = 0
 
     var width: CGFloat = 0 { didSet { if width != oldValue { updateTagZone() } } }
@@ -208,9 +218,9 @@ struct ScreenshotClotheslineMotion {
 
     // MARK: Changes
 
-    /// Replaces what hangs on the line. Cards already there keep moving from where they are. `arriving` cards clip on
-    /// from above; `switching` uses a lighter entry and glides kept cards smoothly without a deletion jolt.
-    mutating func hang(_ items: [(id: UUID, size: CGSize)], arriving: Bool, switching: Bool = false) {
+    /// Replaces what hangs on the line according to `style`. Cards already there keep moving from where they are.
+    mutating func hang(_ items: [(id: UUID, size: CGSize)], style: HangStyle) {
+        if style == .switchList { rebaseScrollToStart() }
         let old = Dictionary(uniqueKeysWithValues: pegs.map { ($0.id, $0) })
         let removed = Set(old.keys).subtracting(items.map(\.id))
         let neighbors = pegs.indices.filter { !removed.contains(pegs[$0].id) }.filter { index in
@@ -224,10 +234,10 @@ struct ScreenshotClotheslineMotion {
             return peg
         }
         let centers = restingCenters
-        if switching { isSwitchingGlide = false }
+        if style == .switchList { isSwitchingGlide = false }
         for index in pegs.indices {
             if let previous = old[pegs[index].id] {
-                if switching, !isStill {
+                if style == .switchList, !isStill {
                     let travel = centers[index] - previous.x
                     if abs(travel) > 4 {
                         pegs[index].angleVelocity -= min(max(travel * 0.04, -14), 14)
@@ -239,12 +249,15 @@ struct ScreenshotClotheslineMotion {
             pegs[index].rest(at: centers[index], tilt: restingTilt(pegs[index]), lift: restingLift(pegs[index]),
                              load: restingLoad(pegs[index]))
             guard !isStill else { continue }
-            if arriving {
+            switch style {
+            case .inPlace:
+                break
+            case .arrive:
                 pegs[index].angle = Token.swing * 1.6
                 pegs[index].drop = -Token.arrivalDrop
                 pegs[index].load = 0
                 pegs[index].dipVelocity = Token.arrivalImpulse
-            } else if switching {
+            case .switchList:
                 let sign: CGFloat = index.isMultiple(of: 2) ? 1 : -1
                 pegs[index].angle = sign * Token.swing * Token.switchSwing
                 pegs[index].drop = -Token.switchLift
@@ -252,7 +265,7 @@ struct ScreenshotClotheslineMotion {
                 pegs[index].dipVelocity = Token.switchImpulse
             }
         }
-        if !isStill, !switching {
+        if !isStill, style != .switchList {
             for index in pegs.indices where neighbors.contains(pegs[index].id) {
                 pegs[index].dipVelocity -= Token.releaseImpulse
                 pegs[index].angleVelocity += pegs[index].lean * Token.swing * 3
@@ -394,7 +407,7 @@ struct ScreenshotClotheslineMotion {
 
     /// Resets scroll to zero while keeping cards and fading loads at their current on-screen x so list switches glide
     /// smoothly from where cards already were.
-    mutating func rebaseScrollToStart() {
+    private mutating func rebaseScrollToStart() {
         let shift = scroll
         scrollTarget = 0
         scroll = 0
@@ -406,8 +419,8 @@ struct ScreenshotClotheslineMotion {
 
     private mutating func clampScroll() { scrollTarget = min(max(0, scrollTarget), maxScroll) }
 
-    /// Cards sliding under a still pointer must not light up one after another.
-    var isScrolling: Bool { abs(scrollVelocity) > Token.hoverScrollSpeed }
+    /// Cards sliding under a still pointer — from scrolling or a list switch — must not light up one after another.
+    var suppressesHover: Bool { abs(scrollVelocity) > Token.hoverScrollSpeed || isSwitchingGlide }
 
     // MARK: Time
 

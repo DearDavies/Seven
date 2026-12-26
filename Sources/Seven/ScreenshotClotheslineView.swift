@@ -122,11 +122,7 @@ final class ScreenshotClotheslineView: NSView {
         let kept = Set(newEntries.map(\.id))
         motion.width = bounds.width
         let animateSwitch = switching && !opening && animates && window != nil
-        if opening || (switching && !animateSwitch) {
-            motion.scrollToStart()
-        } else if animateSwitch {
-            motion.rebaseScrollToStart()
-        }
+        if opening || (switching && !animateSwitch) { motion.scrollToStart() }
         // Any previously fading card that re-enters on a rapid switch or keystroke is cleared immediately.
         fadingOut.removeAll { item in
             guard opening || !animates || kept.contains(item.peg.entry.id) else { return false }
@@ -154,8 +150,9 @@ final class ScreenshotClotheslineView: NSView {
                 fadingIn[entry.id] = now
             }
         }
-        motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, arriving: !opening && !switching, switching: animateSwitch)
-        if animateSwitch, motion.isSwitchingGlide { setHovered(nil) }
+        let hangStyle: ScreenshotClotheslineMotion.HangStyle = animateSwitch ? .switchList : (opening || switching ? .inPlace : .arrive)
+        motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, style: hangStyle)
+        if animateSwitch, motion.suppressesHover { setHovered(nil) }
         if switching && !animateSwitch { motion.settle() }
         if opening { motion.swingOnOpening() }
         place()
@@ -173,7 +170,7 @@ final class ScreenshotClotheslineView: NSView {
               let model = motion.pegs.first(where: { $0.id == entry.id }), cardSize(for: entry) != model.size else { return }
         // A card's size is fixed when it is made, so the next placing makes it again at the new size.
         pegs.removeValue(forKey: entry.id)?.removeFromSuperview()
-        motion.hang(entries.map { ($0.id, cardSize(for: $0)) }, arriving: false)
+        motion.hang(entries.map { ($0.id, cardSize(for: $0)) }, style: .inPlace)
         place()
         wake()
     }
@@ -562,7 +559,7 @@ final class ScreenshotClotheslineView: NSView {
 
     /// Follows the pointer; nil means it left the shelf.
     func trackPointer(_ point: CGPoint?) {
-        guard !isHandlingCard, !motion.isScrolling, !motion.isSwitchingGlide, !isTagPressed else { return }
+        guard !isHandlingCard, !motion.suppressesHover, !isTagPressed else { return }
         let swept = hoveredID
         if let point {
             if let lastPointerX, point.x != lastPointerX { pointerDirection = point.x - lastPointerX }
