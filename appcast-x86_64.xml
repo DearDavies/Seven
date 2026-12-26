@@ -6,6 +6,19 @@
     <description>Seven for macOS (Intel) releases</description>
     <!-- Tools/release.sh adds the signed Intel enclosure for each split release. -->
     <item>
+      <title>Seven 0.23.0</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.23.0</link>
+      <pubDate>Sat, 26 Dec 2026 14:02:21 GMT</pubDate>
+      <sparkle:version>90</sparkle:version>
+      <sparkle:shortVersionString>0.23.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.23.0/Seven-0.23.0-x86_64.zip" sparkle:edSignature="UGxbdrr1KnOGM0W/+GNy2dwV7mfb77sSAGTbiNJAG+VSm9mjS9v7pG4FvRDDa+pHii6G4wjg0GyA/WfHU8luDw==" length="4536794" type="application/octet-stream" />
+      <sparkle:deltas>
+        <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.23.0/Seven-0.23.0-x86_64-from-89.delta" sparkle:edSignature="S6SG28msw2hB8oDlS/jTY7LmIcvUjXyTV5tUejnl2KdG/7SaWu93wwowFw3UnKrFJSvhUI34XdIvpfydy+XfCA==" length="613682" type="application/octet-stream" sparkle:deltaFrom="89" sparkle:deltaFromSparkleExecutableSize="479392" sparkle:deltaFromSparkleLocales="es,ja,ko,zh_CN,zh_TW" />
+        <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.23.0/Seven-0.23.0-x86_64-from-88.delta" sparkle:edSignature="MagFxRffw2vTDLePh+7u9uDvRltejnjGNcNS21R8ln9sx6gAupqyijlnHdX8WnHLryUuTysIhNXKnbt1e8NPDQ==" length="2001918" type="application/octet-stream" sparkle:deltaFrom="88" sparkle:deltaFromSparkleExecutableSize="479392" sparkle:deltaFromSparkleLocales="es,ja,ko,zh_CN,zh_TW" />
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Seven 0.22.0</title>
       <link>https://github.com/crismakes/Seven/releases/tag/v0.22.0</link>
       <pubDate>Fri, 25 Dec 2026 09:45:18 GMT</pubDate>
