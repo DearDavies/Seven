@@ -23,6 +23,18 @@ import XCTest
         for tool in ScreenshotEditorTool.toolbarCases { XCTAssertEqual(reopened.options(for: tool), expected[tool.rawValue]) }
     }
 
+    func testArrowStyleRestoresTheFilledHeadAndFallsBackForRemovedStyles() {
+        let canvas = ScreenshotEditorCanvas(image: NSImage(size: CGSize(width: 10, height: 10)))
+        canvas.arrowStyle = .filledHead
+        var options = ScreenshotToolOptions(canvas: canvas, tool: .arrow)
+        canvas.arrowStyle = .openHead
+        options.apply(to: canvas, tool: .arrow)
+        XCTAssertEqual(canvas.arrowStyle, .filledHead)
+        options.arrowStyle = 0
+        options.apply(to: canvas, tool: .arrow)
+        XCTAssertEqual(canvas.arrowStyle, .solid)
+    }
+
     func testFocusReadsExistingToolOptionsFromSlotEight() throws {
         let suite = "SevenTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(isolatedDefaults(suiteName: suite))

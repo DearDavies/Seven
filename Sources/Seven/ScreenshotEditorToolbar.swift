@@ -363,9 +363,10 @@ final class ScreenshotValueBubble: NSView {
 
 @MainActor enum ScreenshotToolbarSymbols {
     static func arrow(_ style: ScreenshotArrowStyle) -> NSImage? {
-        let symbol = Design.Icon.symbol(style.symbol, description: style.title)?
+        if style == .filledHead { return filledHeadArrow(description: style.title) }
+        let symbol = Design.Icon.symbol(style == .openHead ? "arrow.up.right" : "arrowshape.up.fill", description: style.title)?
             .withSymbolConfiguration(.init(pointSize: Design.Segmented.iconSize, weight: style == .solid ? .bold : .regular))
-        guard style != .openHead, let symbol else { return symbol }
+        guard style == .solid, let symbol else { return symbol }
         // Rotate the standard upward arrow while keeping the glyph from SF Symbols.
         return NSImage(size: symbol.size, flipped: false) { rect in
             NSGraphicsContext.saveGraphicsState()
@@ -376,6 +377,19 @@ final class ScreenshotValueBubble: NSView {
             NSGraphicsContext.restoreGraphicsState()
             return true
         }
+    }
+    /// SF Symbols has no even-shaft arrow with a filled head, so the icon uses the annotation's own outline.
+    private static func filledHeadArrow(description: String) -> NSImage {
+        let side = Design.Segmented.iconSize
+        let image = NSImage(size: CGSize(width: side, height: side), flipped: false) { rect in
+            let box = rect.insetBy(dx: side / 12, dy: side / 12)
+            NSColor.black.setFill()
+            ScreenshotEditorGeometry.filledHeadArrow(start: CGPoint(x: box.minX, y: box.minY),
+                                                     end: CGPoint(x: box.maxX, y: box.maxY), width: side / 7).fill()
+            return true
+        }
+        image.accessibilityDescription = description
+        return image
     }
     static func text(_ style: ScreenshotEditorTextStyle) -> NSImage {
         // Pin the Latin "Aa" glyph via withLocale so Chinese macOS locales do not substitute a localized character.
