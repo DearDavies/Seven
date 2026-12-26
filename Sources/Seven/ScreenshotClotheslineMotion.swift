@@ -83,6 +83,8 @@ struct ScreenshotClotheslineMotion {
     var isStill = false
     private var scrollTarget: CGFloat = 0
     private var scrollVelocity: CGFloat = 0
+    /// True while kept cards are still gliding sideways after a group or search switch.
+    private(set) var isSwitchingGlide = false
     private var tagVelocity: CGFloat = 0
 
     var width: CGFloat = 0 { didSet { if width != oldValue { updateTagZone() } } }
@@ -222,12 +224,14 @@ struct ScreenshotClotheslineMotion {
             return peg
         }
         let centers = restingCenters
+        if switching { isSwitchingGlide = false }
         for index in pegs.indices {
             if let previous = old[pegs[index].id] {
                 if switching, !isStill {
                     let travel = centers[index] - previous.x
                     if abs(travel) > 4 {
                         pegs[index].angleVelocity -= min(max(travel * 0.04, -14), 14)
+                        isSwitchingGlide = true
                     }
                 }
                 continue
@@ -423,6 +427,7 @@ struct ScreenshotClotheslineMotion {
         }
         fadingLoads = []
         scrollVelocity = 0
+        isSwitchingGlide = false
         tagAngle = 0
         tagVelocity = 0
         tagDip = 0
@@ -514,6 +519,13 @@ struct ScreenshotClotheslineMotion {
                 } else { moving = true }
             }
             pegs[index] = peg
+        }
+        if isSwitchingGlide {
+            let gliding = pegs.indices.contains { index in
+                pegs[index].id != carried?.id &&
+                    (abs(pegs[index].xVelocity) > Token.hoverScrollSpeed || abs(pegs[index].x - centers[index]) > 4)
+            }
+            if !gliding { isSwitchingGlide = false }
         }
         if showsTag {
             for _ in 0..<steps {

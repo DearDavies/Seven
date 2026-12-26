@@ -784,10 +784,53 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertEqual(Set(pegViews.map(\.entry.id)).count, pegViews.count,
                        "Rapidly switching back must clear any fading view for a re-entering entry.")
         // Removing a card while it is still fading in must not leave a stale fade entry keeping the line moving.
-        store.remove([ids[1]])
+        _ = store.remove([ids[1]])
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while view.isMoving, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertFalse(view.isMoving, "Removing a card during switch fade-in must still let the display link stop.")
+    }
+
+    func testSwitchingGlideDoesNotLightUpCardsUnderAStillPointer() async throws {
+        let store = try await makeStore(count: 20)
+        let group = try XCTUnwrap(store.addGroup(named: "Work"))
+        let ids = store.entries.map(\.id)
+        XCTAssertTrue(store.move(Array(ids.dropLast(2)), to: group.id))
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let view = try clothesline(in: panel)
+        view.setFocus(ids.last, reveal: true)
+        XCTAssertGreaterThan(view.motion.scroll, 200)
+
+        let visiblePeg = try XCTUnwrap(view.pegs.values.first { $0.frame.midX > 100 && $0.frame.midX < view.bounds.width - 100 })
+        let point = CGPoint(x: visiblePeg.frame.midX, y: visiblePeg.frame.midY)
+        view.trackPointer(point)
+        XCTAssertEqual(view.hoveredEntryID, visiblePeg.entry.id)
+        view.animates = true
+        panel.show(.group(group.id))
+
+        var seenDuringGlide: [UUID] = []
+        let glideSampleEnd = ContinuousClock.now.advanced(by: .milliseconds(400))
+        while ContinuousClock.now < glideSampleEnd {
+            let gliding = view.motion.isSwitchingGlide
+            view.trackPointer(point)
+            if gliding {
+                XCTAssertNil(view.hoveredEntryID, "Cards gliding under a still pointer must not light up during a switch glide.")
+            }
+            if let hovered = view.hoveredEntryID, seenDuringGlide.last != hovered {
+                seenDuringGlide.append(hovered)
+            }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        XCTAssertLessThanOrEqual(seenDuringGlide.count, 1,
+                                 "Cards gliding under a still pointer during a group switch must not light up one after another (saw \(seenDuringGlide.count)).")
+        let settleDeadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while view.motion.isSwitchingGlide, ContinuousClock.now < settleDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(view.motion.isSwitchingGlide, "Switch glide state must clear once cards settle.")
+        let settledPeg = try XCTUnwrap(view.pegs.values.first { $0.frame.midX > 100 && $0.frame.midX < view.bounds.width - 100 })
+        view.trackPointer(CGPoint(x: settledPeg.frame.midX, y: settledPeg.frame.midY))
+        XCTAssertEqual(view.hoveredEntryID, settledPeg.entry.id, "Hover must resume once the switch glide settles.")
     }
 
     func testASideEdgeOpensTheLineAtTheTopAndGivesThePointerTimeToReachIt() async throws {

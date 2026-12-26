@@ -155,6 +155,7 @@ final class ScreenshotClotheslineView: NSView {
             }
         }
         motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, arriving: !opening && !switching, switching: animateSwitch)
+        if animateSwitch, motion.isSwitchingGlide { setHovered(nil) }
         if switching && !animateSwitch { motion.settle() }
         if opening { motion.swingOnOpening() }
         place()
@@ -561,7 +562,7 @@ final class ScreenshotClotheslineView: NSView {
 
     /// Follows the pointer; nil means it left the shelf.
     func trackPointer(_ point: CGPoint?) {
-        guard !isHandlingCard, !motion.isScrolling, !isTagPressed else { return }
+        guard !isHandlingCard, !motion.isScrolling, !motion.isSwitchingGlide, !isTagPressed else { return }
         let swept = hoveredID
         if let point {
             if let lastPointerX, point.x != lastPointerX { pointerDirection = point.x - lastPointerX }
