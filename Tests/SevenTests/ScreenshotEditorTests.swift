@@ -18,6 +18,41 @@ import XCTest
         XCTAssertTrue(ScreenshotEditorGeometry.hit(CGPoint(x: 50, y: 75), stroke: curve))
         XCTAssertFalse(ScreenshotEditorGeometry.hit(CGPoint(x: 50, y: 0), stroke: curve))
     }
+    func testFilledHeadArrowStaysBetweenItsEndpointsAndIsSelectable() {
+        for length in [CGFloat(3), 12, 200] {
+            var arrow = stroke(.arrow, end: CGPoint(x: length, y: 0))
+            arrow.arrowStyle = .filledHead; arrow.width = 10
+            let bounds = ScreenshotEditorGeometry.path(arrow).bounds
+            XCTAssertEqual(bounds.minX, 0, accuracy: 0.01)
+            XCTAssertLessThanOrEqual(bounds.maxX, length + 0.01)
+            XCTAssertEqual(bounds.maxX, length, accuracy: min(arrow.width, length / 4) / 4, "圆角只让箭尖略微缩回")
+        }
+        var arrow = stroke(.arrow, end: CGPoint(x: 200, y: 0))
+        arrow.arrowStyle = .filledHead; arrow.width = 10
+        XCTAssertTrue(ScreenshotEditorGeometry.hit(CGPoint(x: 100, y: 0), stroke: arrow))
+        XCTAssertTrue(ScreenshotEditorGeometry.hit(CGPoint(x: 173, y: 14.5), stroke: arrow), "实心三角头的边角也能选中，此处在开放箭头头部之外")
+        XCTAssertFalse(ScreenshotEditorGeometry.hit(CGPoint(x: 100, y: 13), stroke: arrow))
+    }
+    func testFilledHeadArrowExportsAnEvenShaftAndMatchesTheSolidStyleWhenCurved() throws {
+        let base = NSImage(size: CGSize(width: 240, height: 120), flipped: false) { rect in
+            NSColor.white.setFill(); rect.fill(); return true
+        }
+        var arrow = ScreenshotEditorStroke(id: UUID(), tool: .arrow, start: CGPoint(x: 20, y: 60), end: CGPoint(x: 210, y: 60), color: .red, width: 10, opacity: 1)
+        arrow.arrowStyle = .filledHead
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(ScreenshotEditorRenderer.image(base: base, strokes: [arrow]).tiffRepresentation)))
+        func isPainted(_ x: Int, _ y: Int) throws -> Bool {
+            let color = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide * x / 240, y: bitmap.pixelsHigh * y / 120)?.usingColorSpace(.deviceRGB))
+            return color.greenComponent < 0.5
+        }
+        XCTAssertTrue(try isPainted(40, 60)); XCTAssertTrue(try isPainted(160, 60))
+        for x in [40, 160] { for y in [52, 68] { XCTAssertFalse(try isPainted(x, y), "杆身不能比设定的线宽更粗") } }
+        for y in [48, 72] { XCTAssertTrue(try isPainted(184, y), "三角头内部是实心的") }
+
+        arrow.setCurved(true)
+        let curved = try XCTUnwrap(ScreenshotEditorRenderer.image(base: base, strokes: [arrow]).tiffRepresentation)
+        arrow.arrowStyle = .solid
+        XCTAssertEqual(ScreenshotEditorRenderer.image(base: base, strokes: [arrow]).tiffRepresentation, curved)
+    }
     func testSegmentHitUsesRecoveredPointerBoxEdges() {
         XCTAssertTrue(ScreenshotEditorGeometry.segmentCrossesPointerBox(.zero, CGPoint(x: 20, y: 0), center: CGPoint(x: 10, y: 0), radius: 3))
         XCTAssertFalse(ScreenshotEditorGeometry.segmentCrossesPointerBox(.zero, CGPoint(x: 20, y: 0), center: CGPoint(x: 10, y: 4), radius: 3))

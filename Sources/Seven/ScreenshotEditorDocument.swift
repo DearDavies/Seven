@@ -66,9 +66,14 @@ enum ScreenshotShapeMode: Int, CaseIterable {
 
 enum ScreenshotArrowStyle: Int, CaseIterable {
     // Keep persisted raw values after removing the legacy thin-shaft solid-head style (0).
-    case openHead = 1, solid = 2
-    var title: String { self == .openHead ? L10n.text("openArrowhead") : L10n.text("thickFilledArrow") }
-    var symbol: String { self == .openHead ? "arrow.up.right" : "arrowshape.up.fill" }
+    case openHead = 1, solid = 2, filledHead = 3
+    var title: String {
+        switch self {
+        case .openHead: L10n.text("openArrowhead")
+        case .solid: L10n.text("thickFilledArrow")
+        case .filledHead: L10n.text("arrow")
+        }
+    }
 }
 
 enum ScreenshotPencilMode: Int, CaseIterable {
@@ -293,6 +298,30 @@ enum ScreenshotEditorGeometry {
             CGPoint(x:start.x + scale*(point.x*cos(angle)-point.y*sin(angle)), y:start.y + scale*(point.x*sin(angle)+point.y*cos(angle)))
         }
     }
+    /// Outlines a straight arrow with an even shaft and a filled triangular head whose slightly rounded tip points at `end`.
+    static func filledHeadArrow(start: CGPoint, end: CGPoint, width: CGFloat) -> NSBezierPath {
+        let path = NSBezierPath()
+        let length = hypot(end.x - start.x, end.y - start.y)
+        guard length > 0 else { return path }
+        // Scale short arrows down as a whole so the head never extends past the start.
+        let width = min(width, length / 4)
+        let half = width / 2, headHalf = width * 1.75, neck = length - width * 3
+        let ux = (end.x - start.x) / length, uy = (end.y - start.y) / length
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: start.x + ux * x - uy * y, y: start.y + uy * x + ux * y)
+        }
+        let tailRadius = width / 4, headRadius = width / 8
+        path.move(to: point(width / 2, half))
+        path.line(to: point(neck, half))
+        path.appendArc(from: point(neck, headHalf), to: point(length, 0), radius: headRadius)
+        path.appendArc(from: point(length, 0), to: point(neck, -headHalf), radius: headRadius)
+        path.appendArc(from: point(neck, -headHalf), to: point(neck, -half), radius: headRadius)
+        path.line(to: point(neck, -half))
+        path.appendArc(from: point(0, -half), to: point(0, half), radius: tailRadius)
+        path.appendArc(from: point(0, half), to: point(width / 2, half), radius: tailRadius)
+        path.close()
+        return path
+    }
     /// Extends the curved arrow along its terminal tangent by `2 * (width + 3)`.
     static func curveHead(end: CGPoint, control2: CGPoint, width: CGFloat) -> [CGPoint] {
         let dx = end.x-control2.x, dy = end.y-control2.y, length = hypot(dx,dy), a = width+3
@@ -310,6 +339,8 @@ enum ScreenshotEditorGeometry {
         case .arrow where !stroke.curved && stroke.arrowStyle == .solid:
             let vertices = arrowVertices(start:stroke.start,end:stroke.end,width:stroke.width)
             if let first = vertices.first { path.move(to:first); vertices.dropFirst().forEach(path.line); path.close() }
+        case .arrow where !stroke.curved && stroke.arrowStyle == .filledHead:
+            return filledHeadArrow(start: stroke.start, end: stroke.end, width: stroke.width)
         case .arrow where stroke.curved:
             path.move(to:stroke.start)
             path.curve(to:stroke.end, controlPoint1:stroke.control1 ?? stroke.start, controlPoint2:stroke.control2 ?? stroke.end)
@@ -406,7 +437,7 @@ enum ScreenshotEditorGeometry {
             return segmentCrossesPointerBox(stroke.start, stroke.end, center: point, radius: CGFloat(max(3, Int(stroke.width) / 2)))
         case .pencil where stroke.pencilMode == .highlighter:
             return path(stroke).contains(point)
-        case .arrow where stroke.arrowStyle != .solid:
+        case .arrow where stroke.arrowStyle == .openHead:
             return segmentCrossesPointerBox(stroke.start, stroke.end, center: point, radius: max(3, stroke.width / 2)) || arrowHead(stroke).contains(point)
         case .pencil:
             let radius = CGFloat(max(4, (Int(stroke.width) + 1) / 2))
@@ -519,7 +550,7 @@ enum ScreenshotEditorGeometry {
             image.draw(in: stroke.rect, from: stroke.rect.offsetBy(dx: effectOrigin.x, dy: effectOrigin.y), operation: .sourceOver, fraction: 1)
         case .pencil where stroke.pencilMode == .highlighter:
             stroke.color.withAlphaComponent(stroke.opacity).setFill(); path.fill()
-        case .arrow where stroke.arrowStyle != .solid:
+        case .arrow where stroke.arrowStyle == .openHead:
             stroke.color.withAlphaComponent(1).set()
             path.stroke()
             let head = ScreenshotEditorGeometry.arrowHead(stroke)
