@@ -610,9 +610,6 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView {
     let settingsButton = SymbolButton(symbol: "switch.2", label: L10n.text("screenshotShelf.openSettings"), size: Token.tagIcon)
     private let card = ScreenshotClotheslineTagCard()
     private let string = ScreenshotClotheslineTagString()
-    private let glassRule = NSView()
-    private var glassHost: NSView?
-    private var glassContent: FlippedTagContentView?
 
     var onGrab: () -> Void = {}
     /// How far the pointer is from where it took the tag, to the right.
@@ -638,50 +635,31 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView {
         keepOpenButton.translatesAutoresizingMaskIntoConstraints = true
         clearButton.translatesAutoresizingMaskIntoConstraints = true
         settingsButton.translatesAutoresizingMaskIntoConstraints = true
-        glassRule.wantsLayer = true
-        if #available(macOS 26.0, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-            let host = NSGlassEffectView()
-            host.style = .regular
-            host.cornerRadius = Token.tagRadius
-            let content = FlippedTagContentView()
-            host.contentView = content
-            for view in [countLabel, glassRule, keepOpenButton, clearButton, settingsButton] { content.addSubview(view) }
-            for view in [host, string] { addSubview(view) }
-            glassHost = host
-            glassContent = content
-        } else {
-            let shadow = NSShadow()
-            shadow.shadowColor = Token.shadowColor
-            shadow.shadowBlurRadius = Design.ScreenshotEditor.toolbarShadowBlur
-            shadow.shadowOffset = Design.ScreenshotEditor.toolbarShadowOffset
-            card.wantsLayer = true
-            card.shadow = shadow
-            for view in [card, string, countLabel, keepOpenButton, clearButton, settingsButton] { addSubview(view) }
-        }
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(Design.ScreenshotEditor.toolbarShadowOpacity)
+        shadow.shadowBlurRadius = Design.ScreenshotEditor.toolbarShadowBlur
+        shadow.shadowOffset = Design.ScreenshotEditor.toolbarShadowOffset
+        card.wantsLayer = true
+        card.shadow = shadow
+        for view in [card, string, countLabel, keepOpenButton, clearButton, settingsButton] { addSubview(view) }
         arrange()
-        refreshRuleColor()
     }
 
     private func arrange() {
         let width = bounds.width
         let cardFrame = CGRect(x: 0, y: Token.tagString, width: width, height: bounds.height - Token.tagString)
         card.frame = cardFrame
-        glassHost?.frame = cardFrame
-        glassContent?.frame = CGRect(origin: .zero, size: cardFrame.size)
         string.frame = bounds
         string.needsDisplay = true
-        let yOffset: CGFloat = glassContent != nil ? -Token.tagString : 0
         let line = countLabel.lineHeight
-        countLabel.frame = CGRect(x: Design.Space.xxs, y: Self.countTop + yOffset, width: width - 2 * Design.Space.xxs, height: line)
+        countLabel.frame = CGRect(x: Design.Space.xxs, y: Self.countTop, width: width - 2 * Design.Space.xxs, height: line)
         let rule = countLabel.frame.maxY + Design.Space.xs
         let size = Token.tagButtonSize
         keepOpenButton.frame = CGRect(x: ((width - size) / 2).rounded(), y: rule + Design.Space.xs, width: size, height: size)
         clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: size + Design.Space.xxs)
         settingsButton.frame = clearButton.frame.offsetBy(dx: 0, dy: size + Design.Space.xxs)
-        let ruleRect = CGRect(x: (width - Token.tagRuleWidth) / 2, y: rule - (glassContent != nil ? 0 : cardFrame.minY),
-                              width: Token.tagRuleWidth, height: Design.ScreenshotShelf.hairline)
-        card.rule = ruleRect
-        glassRule.frame = ruleRect
+        card.rule = CGRect(x: (width - Token.tagRuleWidth) / 2, y: rule - cardFrame.minY,
+                           width: Token.tagRuleWidth, height: Design.ScreenshotShelf.hairline)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -754,27 +732,11 @@ private final class ScreenshotClotheslineTag: ThemedDrawingView {
     override func applyTheme(_ palette: ThemePalette) {
         super.applyTheme(palette)
         countLabel.palette = palette
-        refreshRuleColor()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        refreshRuleColor()
-    }
-
-    private func refreshRuleColor() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            glassRule.layer?.backgroundColor = theme.separator.cgColor
-        }
     }
 }
 
-private final class FlippedTagContentView: NSView {
-    override var isFlipped: Bool { true }
-}
-
-/// The tag's card: paper under the system look, the theme's raised surface otherwise, with a short rule between the count
-/// and the buttons.
+/// The tag's card: shares the exact fixed raised surface, border and shadow as the floating clothesline bar across
+/// light mode, dark mode and custom themes, with a short rule between the count and the buttons.
 @MainActor
 private final class ScreenshotClotheslineTagCard: ThemedDrawingView {
     typealias Token = Design.ScreenshotShelf.Clothesline
@@ -783,14 +745,13 @@ private final class ScreenshotClotheslineTagCard: ThemedDrawingView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let dark = theme.variant == .dark
-        let hairline = Design.ScreenshotShelf.hairline
-        let inset = bounds.insetBy(dx: hairline / 2, dy: hairline / 2)
+        let width = 1 / (window?.backingScaleFactor ?? 2)
+        let inset = bounds.insetBy(dx: width / 2, dy: width / 2)
         let shape = NSBezierPath(roundedRect: inset, xRadius: Token.tagRadius, yRadius: Token.tagRadius)
-        (theme.isSystem ? (dark ? Token.tagCardFill.1 : Token.tagCardFill.0) : theme.surfaceRaised).setFill()
+        theme.surfaceRaised.setFill()
         shape.fill()
-        shape.lineWidth = hairline
-        (theme.isSystem ? (dark ? Token.tagCardEdge.1 : Token.tagCardEdge.0) : theme.separator).setStroke()
+        shape.lineWidth = width
+        theme.swatch.border.withAlphaComponent(Design.ScreenshotEditor.toolbarBorderOpacity).setStroke()
         shape.stroke()
         theme.separator.setFill()
         NSBezierPath(rect: rule).fill()

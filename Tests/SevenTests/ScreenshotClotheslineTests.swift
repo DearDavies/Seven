@@ -731,6 +731,22 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertTrue(panel.ignoresMouseEvents)
     }
 
+    func testFloatingBarAndCompactTagUseFixedThemeSurfaceWithoutGlassHost() async throws {
+        let fullPanel = try await makePanel(count: 2, bar: .full)
+        defer { fullPanel.dismiss() }
+        let bar = try toolbar(in: fullPanel)
+        let compactPanel = try await makePanel(count: 2, bar: .compact)
+        defer { compactPanel.dismiss() }
+        let line = try clothesline(in: compactPanel)
+        let tag = try XCTUnwrap(line.subviews.last)
+        if #available(macOS 26.0, *) {
+            XCTAssertTrue(bar.subviews.compactMap { $0 as? NSGlassEffectView }.isEmpty,
+                          "Floating bar must use fixed theme surface without adaptive glass.")
+            XCTAssertTrue(tag.subviews.compactMap { $0 as? NSGlassEffectView }.isEmpty,
+                          "Compact tag must use fixed theme surface without adaptive glass.")
+        }
+    }
+
     func testASideEdgeOpensTheLineAtTheTopAndGivesThePointerTimeToReachIt() async throws {
         let panel = try await makePanel(count: 2)
         panel.dismiss()

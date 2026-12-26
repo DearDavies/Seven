@@ -263,6 +263,11 @@ final class ScreenshotShelfTab: NSButton, ThemeApplying {
         needsDisplay = true
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     private func label(_ color: NSColor) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
@@ -332,7 +337,9 @@ final class ScreenshotShelfNameField: NSTextField, ThemeApplying {
     func applyTheme(_ palette: ThemePalette) {
         textColor = palette.ink
         backgroundColor = palette.surfaceRaised
-        layer?.borderColor = palette.focusStroke.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = palette.focusStroke.cgColor
+        }
     }
 
     init(name: String) {
