@@ -224,6 +224,65 @@ final class ScreenshotClotheslineTests: XCTestCase {
         XCTAssertFalse(line.isInteractive(at: CGPoint(x: card.midX, y: card.maxY + reach + 1)))
     }
 
+    func testCardsKeepClearOfTheTagOnlyWhileItHangsAtTheEnd() {
+        var motion = line(widths: Array(repeating: 158, count: 20))
+        motion.showsTag = true
+        let usual = motion.tagCenter
+        XCTAssertTrue(motion.reservesTagZone)
+        motion.scroll(by: 100_000)
+        _ = run(&motion)
+        XCTAssertLessThanOrEqual(motion.screenX(of: motion.pegs[19]) + motion.pegs[19].size.width / 2, motion.trailingLimit)
+        motion.holdTag()
+        motion.slideTag(to: 400)
+        XCTAssertTrue(motion.reservesTagZone, "Cards stay put while the tag is still in the hand.")
+        motion.releaseTag()
+        XCTAssertLessThan(run(&motion), 4)
+        XCTAssertEqual(motion.tagCenter, 400, accuracy: 0.01)
+        XCTAssertEqual(motion.trailingLimit, motion.width)
+        motion.width = 600
+        XCTAssertEqual(motion.tagCenter, 200, accuracy: 0.01, "The tag keeps its place on a narrower display.")
+        motion.width = 1_200
+        motion.holdTag()
+        motion.slideTag(to: 5_000)
+        motion.releaseTag()
+        XCTAssertNil(motion.tagPosition)
+        XCTAssertEqual(motion.tagCenter, usual)
+        XCTAssertTrue(motion.reservesTagZone)
+    }
+
+    func testCompactClotheslineShowsHangingTagWithoutFloatingToolbar() async throws {
+        let store = try await makeStore(count: 2)
+        let panel = ScreenshotShelfPanel(store: store, style: .clothesline, bar: .compact, pinImage: { _ in }, didDismiss: {})
+        panel.animationsEnabled = false
+        panel.pointerLocation = { .zero }
+        defer { panel.dismiss() }
+        panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let line = try clothesline(in: panel)
+        XCTAssertTrue(line.showsTag)
+        XCTAssertNotNil(line.countLabel)
+        XCTAssertNil(panel.contentView?.subviews.compactMap { $0 as? ScreenshotShelfSurface }.first,
+                     "Compact clothesline uses the hanging tag instead of the floating bar.")
+        var pointer = CGPoint.zero
+        panel.pointerLocation = { pointer }
+        let tagPoint = CGPoint(x: line.bounds.width - Token.tagInset, y: Token.lineTop + Token.tagString + 30)
+        pointer = panel.convertPoint(toScreen: line.convert(tagPoint, to: nil))
+        panel.updateClotheslinePointer()
+        XCTAssertFalse(panel.ignoresMouseEvents, "The hanging tag takes mouse events.")
+        panel.handleOutsideClick()
+        XCTAssertTrue(panel.isVisible, "A click on the hanging tag is not outside.")
+
+        let keepOpen = try XCTUnwrap(line.keepOpenButton)
+        let buttonCenter = keepOpen.convert(CGPoint(x: keepOpen.bounds.midX, y: keepOpen.bounds.midY), to: nil)
+        XCTAssertTrue(panel.contentView?.hitTest(buttonCenter) === keepOpen,
+                      "The button inside the Liquid Glass tag receives hit-testing.")
+        let tag = try XCTUnwrap(line.subviews.last)
+        XCTAssertFalse(panel.keepsOpen)
+        tag.mouseDown(with: try mouse(.leftMouseDown, at: buttonCenter))
+        tag.mouseUp(with: try mouse(.leftMouseUp, at: buttonCenter))
+        XCTAssertTrue(panel.keepsOpen, "Clicking a button on the Liquid Glass hanging tag triggers its action.")
+    }
+
     func testASlidCardTakesThePlaceItReachesAndTheOthersMakeRoom() {
         var motion = line(widths: [158, 60, 158, 100])
         let ids = motion.pegs.map(\.id)
@@ -316,6 +375,11 @@ final class ScreenshotClotheslineTests: XCTestCase {
         panel.handleOutsideClick()
         XCTAssertTrue(panel.isVisible, "A click on a card is not outside.")
         let bar = try toolbar(in: panel)
+        XCTAssertTrue(bar.barRect.contains(bar.trayRect), "The floating tray stays inside barRect even when hosted in Liquid Glass.")
+        let firstTab = try XCTUnwrap(bar.tray.tabs.first)
+        let tabPoint = firstTab.convert(CGPoint(x: firstTab.bounds.midX, y: firstTab.bounds.midY), to: nil)
+        XCTAssertTrue(bar.trayRect.contains(bar.convert(tabPoint, from: nil)))
+        XCTAssertTrue(bar.tray.tab(atWindowPoint: tabPoint) === firstTab, "Tab hit-testing resolves through the Liquid Glass host.")
         for control in [try XCTUnwrap(bar.searchField), bar.keepOpenButton, bar.clearButton, bar.settingsButton] {
             let point = CGPoint(x: control.bounds.midX, y: control.bounds.midY)
             moveTo(control.convert(point, to: line))

@@ -671,11 +671,11 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(panel.query, "", "Closing the shelf clears it.")
     }
 
-    func testClotheslineSearchFiltersHangingCardsAndReturnsFocusEvenAfterCompactCards() throws {
+    func testClotheslineSearchFiltersHangingCardsAndReturnsFocus() throws {
         let store = try store()
         store.add(Clip(text: "apple"))
         store.add(Clip(text: "pear"))
-        let panel = try panel(store, style: .clothesline, bar: .compact)
+        let panel = try panel(store, style: .clothesline, bar: .full)
         defer { panel.dismiss() }
         let line = try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotClotheslineView }.first)
         let field = try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
@@ -703,24 +703,33 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
     }
 
     func testTheCompactBarShowsEverythingWithoutSearchOrGroups() throws {
-        let store = try store()
-        store.add(Clip(text: "a"))
-        store.add(Clip(text: "b"))
-        let group = try XCTUnwrap(store.addGroup(named: "Kept"))
-        XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
-        let panel = try panel(store, bar: .compact)
-        defer { panel.dismiss() }
-        XCTAssertEqual(Set(ids(panel)), Set(store.entries.map(\.id)), "Everything shows, what is in a group too.")
-        try press(0, on: panel, characters: "a")
-        try press(3, on: panel, characters: "f", modifiers: .command)
-        panel.beginSearch()
-        XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
-        XCTAssertEqual(panel.query, "")
-        XCTAssertTrue(try surface(panel).tray.isHidden)
-        for id in [store.entries[0].id, store.entries[1].id] {
-            XCTAssertFalse(panel.contextMenu(for: id).items.contains { $0.submenu != nil }, "Nothing to move into.")
+        for style in ScreenshotShelfStyle.allCases {
+            let store = try store()
+            store.add(Clip(text: "a"))
+            store.add(Clip(text: "b"))
+            let group = try XCTUnwrap(store.addGroup(named: "Kept"))
+            XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
+            let panel = try panel(store, style: style, bar: .compact)
+            defer { panel.dismiss() }
+            XCTAssertEqual(Set(ids(panel)), Set(store.entries.map(\.id)), "Everything shows, what is in a group too.")
+            panel.show(.group(group.id))
+            XCTAssertEqual(panel.filter, .all)
+            try press(0, on: panel, characters: "a")
+            try press(3, on: panel, characters: "f", modifiers: .command)
+            panel.beginSearch()
+            XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
+            XCTAssertEqual(panel.query, "")
+            if style == .cards {
+                XCTAssertTrue(try surface(panel).tray.isHidden)
+            } else {
+                let line = try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotClotheslineView }.first)
+                XCTAssertTrue(line.showsTag)
+            }
+            for id in [store.entries[0].id, store.entries[1].id] {
+                XCTAssertFalse(panel.contextMenu(for: id).items.contains { $0.submenu != nil }, "Nothing to move into.")
+            }
+            XCTAssertEqual(store.entries.first { $0.id == store.entries[0].id }?.group, group.id, "Groups stay as they were.")
         }
-        XCTAssertEqual(store.entries.first { $0.id == store.entries[0].id }?.group, group.id, "Groups stay as they were.")
     }
 
     func testCardsOutOfViewAreNotFoundUnderTheControls() throws {
