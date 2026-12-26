@@ -24,6 +24,59 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
             needsLayout = true
         }
     }
+    /// On the clothesline the same horizontal controls float alone above the rope.
+    var floatsAboveLine = false {
+        didSet {
+            guard floatsAboveLine != oldValue else { return }
+            for view in [scroll, emptyLabel, divider] { view.isHidden = floatsAboveLine }
+            updateLiquidGlassHost()
+            needsLayout = true
+        }
+    }
+
+    /// Widest count text the floating bar reserves space for, so switching groups or searching never shifts it.
+    var reservedCountText: String? {
+        didSet {
+            guard reservedCountText != oldValue else { return }
+            countSizingLabel.stringValue = reservedCountText ?? ""
+            needsLayout = true
+        }
+    }
+
+    private let countSizingLabel = NSTextField(labelWithString: "")
+    private var glassHost: NSView?
+    private var glassContent: FlippedGlassContentView?
+
+    private var barControls: [NSView] { [countLabel, settingsButton, keepOpenButton, clearButton, tray] }
+
+    private func updateLiquidGlassHost() {
+        let wantsGlass = floatsAboveLine && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        if wantsGlass {
+            if #available(macOS 26.0, *) {
+                guard glassHost == nil else { return }
+                let host = NSGlassEffectView()
+                host.style = .regular
+                let content = FlippedGlassContentView()
+                host.contentView = content
+                addSubview(host, positioned: .below, relativeTo: nil)
+                for control in barControls { content.addSubview(control) }
+                glassHost = host
+                glassContent = content
+                return
+            }
+        }
+        guard let host = glassHost else { return }
+        for control in barControls { addSubview(control) }
+        host.removeFromSuperview()
+        glassHost = nil
+        glassContent = nil
+    }
+
+    static var floatingHeight: CGFloat {
+        let shelf = Design.ScreenshotShelf.self
+        return shelf.shadowGutter.top + 2 * shelf.lineEdgeInset + Design.ScreenshotEditor.toolbarButtonSize + shelf.shadowGutter.bottom
+    }
+
     /// Above the bottom line; a column has a second one under its top line.
     private let divider = NSView()
     private let topDivider = NSView()
@@ -74,6 +127,8 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         countLabel.font = Design.Text.noteDigits.nsFont
         countLabel.alignment = .right
         countLabel.lineBreakMode = .byClipping
+        countSizingLabel.font = Design.Text.noteDigits.nsFont
+        countSizingLabel.lineBreakMode = .byClipping
         for line in [divider, topDivider] { line.wantsLayer = true }
         topDivider.isHidden = true
         for button in [settingsButton, keepOpenButton, clearButton] { button.translatesAutoresizingMaskIntoConstraints = true }
@@ -100,12 +155,18 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
                       height: max(0, bounds.height - gutter.top - gutter.bottom))
     }
 
+    /// The floating shadow can overlap a peg. Only the visible bar takes clicks.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if floatsAboveLine, !barRect.contains(convert(point, from: superview)) { return nil }
+        return super.hitTest(point)
+    }
+
     // MARK: Lines
 
     /// Where the groups are, in the view's coordinates.
-    var trayRect: CGRect { tray.frame }
+    var trayRect: CGRect { convert(tray.bounds, from: tray) }
 
-    /// The row length that shows every group along with the count and the two buttons.
+    /// The row length that shows every group along with the count and the three buttons.
     var fullLineLength: CGFloat {
         let shelf = Design.ScreenshotShelf.self
         let gutter = shelf.shadowGutter
@@ -117,7 +178,10 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 
     /// The count and the three buttons at the end of a row's line.
     private var controlsWidth: CGFloat {
-        let count = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs + Design.Space.xs
+        let intrinsic = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width)
+        let reserved = floatsAboveLine && !(reservedCountText ?? "").isEmpty ? ceil(countSizingLabel.intrinsicContentSize.width) : 0
+        let label = max(intrinsic, reserved)
+        let count = label > 0 ? label + 2 * Design.Space.xxs + Design.Space.xs : 0
         return count + 3 * Design.ScreenshotEditor.toolbarButtonSize
     }
 
@@ -164,16 +228,22 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 
     override func layout() {
         super.layout()
+        if #available(macOS 26.0, *), let host = glassHost as? NSGlassEffectView {
+            host.frame = barRect
+            host.cornerRadius = barRect.height / 2
+            glassContent?.frame = CGRect(origin: .zero, size: barRect.size)
+        }
         if isVertical { layoutColumn() } else if showsTray { layoutRow() } else { layoutCompactRow() }
         for button in [backButton, forwardButton, upButton, downButton] { button.isHidden = true }
         needsDisplay = true
-        updateScrollAffordances()
+        if !floatsAboveLine { updateScrollAffordances() }
     }
 
     /// The line of buttons along the bar's bottom edge: Clear at the trailing end, then Keep Open and Settings.
     private func bottomLine() -> CGRect {
         let shelf = Design.ScreenshotShelf.self
-        let bar = barRect, button = Design.ScreenshotEditor.toolbarButtonSize
+        let bar = glassContent != nil ? CGRect(origin: .zero, size: barRect.size) : barRect
+        let button = Design.ScreenshotEditor.toolbarButtonSize
         let line = CGRect(x: bar.minX + shelf.lineInset, y: bar.maxY - shelf.lineEdgeInset - button,
                           width: max(0, bar.width - 2 * shelf.lineInset), height: button)
         clearButton.frame = CGRect(x: line.maxX - button, y: line.minY, width: button, height: button)
@@ -191,12 +261,15 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         let line = bottomLine()
         // A little over its own width, so the last digit is not clipped.
         let countWidth = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs
+        let reservedWidth = floatsAboveLine && !(reservedCountText ?? "").isEmpty
+            ? max(countWidth, ceil(countSizingLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs) : countWidth
         let countHeight = ceil(countLabel.intrinsicContentSize.height)
         countLabel.alignment = .right
         countLabel.frame = CGRect(x: settingsButton.frame.minX - Design.Space.xs - countWidth, y: (line.midY - countHeight / 2).rounded(),
                                   width: countWidth, height: countHeight)
-        let trayEnd = (countLabel.isHidden ? settingsButton.frame.minX : countLabel.frame.minX) - Design.Space.s
+        let trayEnd = (reservedWidth == 0 ? settingsButton.frame.minX : settingsButton.frame.minX - Design.Space.xs - reservedWidth) - Design.Space.s
         tray.frame = showsTray ? CGRect(x: line.minX, y: line.minY, width: max(0, trayEnd - line.minX), height: line.height) : .zero
+        guard !floatsAboveLine else { return }
         let inset = shelf.barInset - shelf.ringRoom
         let row = CGRect(x: bar.minX + inset, y: bar.minY + inset, width: max(0, bar.width - 2 * inset),
                          height: max(0, divider.frame.minY - shelf.lineGap + shelf.ringRoom - bar.minY - inset))
@@ -219,7 +292,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     }
 
     /// Cards leading; after a card-high divider, Keep Open, Clear and Settings stack down from the thumbnails' top edge,
-    /// in the clothesline tag's order, and the count sits on the cards' caption line.
+    /// and the count sits on the cards' caption line.
     private func layoutCompactRow() {
         let shelf = Design.ScreenshotShelf.self
         let bar = barRect, button = Design.ScreenshotEditor.toolbarButtonSize
@@ -340,9 +413,10 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if glassHost != nil { return }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let radius = Design.ScreenshotShelf.barRadius
         let bar = barRect
+        let radius = floatsAboveLine ? bar.height / 2 : Design.ScreenshotShelf.barRadius
         let barBody = RoundedRectPath.make(bar, cornerRadius: radius)
         let body = barBody
 
@@ -366,6 +440,10 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         context.setLineWidth(2 * width)
         context.strokePath()
     }
+}
+
+private final class FlippedGlassContentView: NSView {
+    override var isFlipped: Bool { true }
 }
 
 /// The card row's scroller: a vertical wheel scrolls a row sideways, and page buttons move by whole cards.

@@ -671,36 +671,65 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertEqual(panel.query, "", "Closing the shelf clears it.")
     }
 
-    func testTheClotheslineHasNoSearch() throws {
+    func testClotheslineSearchFiltersHangingCardsAndReturnsFocus() throws {
         let store = try store()
-        store.add(Clip(text: "a"))
-        let panel = try panel(store, style: .clothesline)
+        store.add(Clip(text: "apple"))
+        store.add(Clip(text: "pear"))
+        let panel = try panel(store, style: .clothesline, bar: .full)
         defer { panel.dismiss() }
+        let line = try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotClotheslineView }.first)
+        let field = try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
         try press(0, on: panel, characters: "a")
+        XCTAssertNotNil(field.currentEditor())
+        panel.search("apple")
+        XCTAssertEqual(ids(panel), [store.entries[1].id])
+        XCTAssertFalse(try surface(panel).clearButton.isEnabled)
+        panel.search("missing")
+        XCTAssertTrue(ids(panel).isEmpty)
+        XCTAssertTrue(line.subviews.compactMap { $0 as? NSTextField }.isEmpty, "An empty clothesline shows the bare rope without a text notice.")
+        try XCTUnwrap(field.currentEditor() as? NSTextView).doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        XCTAssertTrue(panel.firstResponder === line)
+        XCTAssertEqual(ids(panel), store.entries.map(\.id))
         try press(3, on: panel, characters: "f", modifiers: .command)
-        panel.beginSearch()
-        XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
+        XCTAssertNotNil(field.currentEditor())
+        panel.search("pear")
+        let group = try XCTUnwrap(store.addGroup(named: "Saved"))
+        XCTAssertTrue(store.move([store.entries[1].id], to: group.id))
+        let tab = try XCTUnwrap(surface(panel).tray.tabs.first { $0.filter == .group(group.id) })
+        tab.performClick(nil)
+        XCTAssertEqual(panel.query, "")
+        XCTAssertEqual(ids(panel), [store.entries[1].id])
+        XCTAssertTrue(panel.firstResponder === line)
     }
 
     func testTheCompactBarShowsEverythingWithoutSearchOrGroups() throws {
-        let store = try store()
-        store.add(Clip(text: "a"))
-        store.add(Clip(text: "b"))
-        let group = try XCTUnwrap(store.addGroup(named: "Kept"))
-        XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
-        let panel = try panel(store, bar: .compact)
-        defer { panel.dismiss() }
-        XCTAssertEqual(Set(ids(panel)), Set(store.entries.map(\.id)), "Everything shows, what is in a group too.")
-        try press(0, on: panel, characters: "a")
-        try press(3, on: panel, characters: "f", modifiers: .command)
-        panel.beginSearch()
-        XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
-        XCTAssertEqual(panel.query, "")
-        XCTAssertTrue(try surface(panel).tray.isHidden)
-        for id in [store.entries[0].id, store.entries[1].id] {
-            XCTAssertFalse(panel.contextMenu(for: id).items.contains { $0.submenu != nil }, "Nothing to move into.")
+        for style in ScreenshotShelfStyle.allCases {
+            let store = try store()
+            store.add(Clip(text: "a"))
+            store.add(Clip(text: "b"))
+            let group = try XCTUnwrap(store.addGroup(named: "Kept"))
+            XCTAssertTrue(store.move([store.entries[0].id], to: group.id))
+            let panel = try panel(store, style: style, bar: .compact)
+            defer { panel.dismiss() }
+            XCTAssertEqual(Set(ids(panel)), Set(store.entries.map(\.id)), "Everything shows, what is in a group too.")
+            panel.show(.group(group.id))
+            XCTAssertEqual(panel.filter, .all)
+            try press(0, on: panel, characters: "a")
+            try press(3, on: panel, characters: "f", modifiers: .command)
+            panel.beginSearch()
+            XCTAssertNil(views(panel).compactMap { $0 as? ScreenshotShelfSearchField }.first)
+            XCTAssertEqual(panel.query, "")
+            if style == .cards {
+                XCTAssertTrue(try surface(panel).tray.isHidden)
+            } else {
+                let line = try XCTUnwrap(views(panel).compactMap { $0 as? ScreenshotClotheslineView }.first)
+                XCTAssertTrue(line.showsTag)
+            }
+            for id in [store.entries[0].id, store.entries[1].id] {
+                XCTAssertFalse(panel.contextMenu(for: id).items.contains { $0.submenu != nil }, "Nothing to move into.")
+            }
+            XCTAssertEqual(store.entries.first { $0.id == store.entries[0].id }?.group, group.id, "Groups stay as they were.")
         }
-        XCTAssertEqual(store.entries.first { $0.id == store.entries[0].id }?.group, group.id, "Groups stay as they were.")
     }
 
     func testCardsOutOfViewAreNotFoundUnderTheControls() throws {
@@ -779,22 +808,8 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
 
     // MARK: Panel
 
-    func testTheClotheslineAlwaysShowsEverything() async throws {
-        let store = try store()
-        store.add(Clip(text: "a"))
-        store.add(Clip(link: "https://example.com"))
-        let group = try XCTUnwrap(store.addGroup(named: "Replies"))
-        let panel = try panel(store, style: .clothesline)
-        defer { panel.dismiss() }
-        panel.show(.group(group.id))
-        XCTAssertEqual(panel.filter, .all)
-        XCTAssertEqual(ids(panel), store.entries.map(\.id))
-        XCTAssertTrue(store.move([store.entries[0].id], to: group.id), "Cards still go into groups.")
-        XCTAssertEqual(ids(panel), store.entries.map(\.id))
-    }
-
     func testSwitchingGroupsShowsTheirCardsAndKeepsTheBarInPlace() async throws {
-        for style in [ScreenshotShelfStyle.cards] {
+        for style in ScreenshotShelfStyle.allCases {
             let store = ScreenshotShelfStore(directory: try directory(), addsPresets: true)
             func preset(_ kind: ScreenshotShelfRule.Kind) throws -> ScreenshotShelfFilter {
                 .group(try XCTUnwrap(ScreenshotShelfPreset.all.first { $0.kind == kind }).id)
@@ -807,6 +822,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             XCTAssertTrue(store.move([store.entries[1].id], to: group.id))
             let panel = try panel(store, style: style)
             let frame = panel.frame
+            let barFrame = try surface(panel).frame
             XCTAssertEqual(ids(panel), store.entries.map(\.id))
             panel.show(try preset(.text))
             XCTAssertEqual(ids(panel), [store.entries[1].id])
@@ -817,6 +833,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             panel.show(.group(group.id))
             XCTAssertEqual(ids(panel), [store.entries[1].id])
             XCTAssertEqual(panel.frame, frame)
+            XCTAssertEqual(try surface(panel).frame, barFrame)
             panel.dismiss()
             panel.show(on: try XCTUnwrap(NSScreen.main), position: .top)
             XCTAssertEqual(panel.filter, .all, "It always opens on everything.")
@@ -867,18 +884,6 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         }
     }
 
-    func testTheClotheslineCountStaysUnderTheNameFieldWhileItChanges() throws {
-        let store = try store()
-        store.add(Clip(text: "a"))
-        let panel = try panel(store, style: .clothesline)
-        defer { panel.dismiss() }
-        let label = try XCTUnwrap(views(panel).compactMap { ($0 as? ScreenshotClotheslineView)?.countLabel }.first)
-        let move = try XCTUnwrap(panel.contextMenu(for: store.entries[0].id).items.compactMap(\.submenu).first)
-        perform(L10n.text("screenshotShelf.group.new"), in: move)
-        store.add(Clip(text: "b"))
-        XCTAssertTrue(label.isHidden || label.alphaValue == 0, "The new count does not show through the name field.")
-    }
-
     func testNamingAGroupTakesTheCardsAndKeepsKeysToItself() throws {
         for style in ScreenshotShelfStyle.allCases {
             let store = try store()
@@ -904,7 +909,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
             let group = try XCTUnwrap(store.groups.first)
             XCTAssertEqual(group.name, "Replies")
             XCTAssertEqual(store.entries.first?.group, group.id)
-            XCTAssertEqual(panel.filter, style == .clothesline ? .all : .group(group.id), "The clothesline stays on everything.")
+            XCTAssertEqual(panel.filter, .group(group.id))
 
             perform(L10n.text("screenshotShelf.group.rename"), in: panel.groupMenu(for: group.id))
             let rename = try XCTUnwrap(field()?.currentEditor() as? NSTextView)

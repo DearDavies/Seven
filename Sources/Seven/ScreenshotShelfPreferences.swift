@@ -21,7 +21,7 @@ enum ScreenshotShelfStyle: String, CaseIterable, Identifiable {
     var title: String { L10n.text("screenshotShelf.style.\(rawValue)") }
 }
 
-/// What the cards' bar holds: everything, or only the count and the three buttons, with no search or groups.
+/// What the shelf's bar holds: the full toolbar, or the compact controls with no search or groups.
 enum ScreenshotShelfBar: String, CaseIterable, Identifiable {
     case full, compact
 
@@ -103,7 +103,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         }
     }
 
-    /// Only the cards have this bar; the clothesline keeps its tag either way.
+    /// Shared by both styles: compact trims the cards' bar and swaps the clothesline's floating bar for its hanging tag.
     @Published var bar: ScreenshotShelfBar {
         didSet {
             defaults.set(bar.rawValue, forKey: Self.barKey)

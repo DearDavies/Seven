@@ -541,8 +541,6 @@ enum Design {
 
             // Tag with the count and buttons, tied to the line by a string; it starts at the trailing end and slides along
             static let tagWidth: CGFloat = 40
-            /// While a group is being named in it.
-            static let tagNamingWidth: CGFloat = 108
             /// The tag's center from the trailing end of the line.
             static let tagInset: CGFloat = 40
             /// Kept free of cards while the tag is inside it, so none rests behind the tag. With the fade before the tag,
@@ -559,7 +557,7 @@ enum Design {
             static let tagCardFill = (NSColor(srgbRed: 0.984, green: 0.980, blue: 0.969, alpha: 1),
                                       NSColor(srgbRed: 0.173, green: 0.184, blue: 0.212, alpha: 1))
             static let tagCardEdge = (NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.08), NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.10))
-            /// Cards fade out over this length before the tag, and over a shorter one at the leading edge.
+            /// Cards fade out over this length before the tag, and over a shorter one at either open end.
             static let trailingFade: CGFloat = 48
             static let leadingFade: CGFloat = 22
 

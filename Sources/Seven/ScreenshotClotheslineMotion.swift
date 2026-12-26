@@ -36,9 +36,11 @@ struct ScreenshotClotheslineMotion {
 
         var rotation: CGFloat { angle + tilt }
 
+        static let minimumWeight: CGFloat = 0.3
+
         /// Larger cards weigh more, against an ordinary one of 1.
         var weight: CGFloat {
-            min(1.8, max(0.3, size.width * size.height / (Token.pictureWidth * Token.pictureHeight)))
+            min(1.8, max(Self.minimumWeight, size.width * size.height / (Token.pictureWidth * Token.pictureHeight)))
         }
 
         fileprivate mutating func rest(at target: CGFloat, tilt: CGFloat, lift: CGFloat, load: CGFloat) {
@@ -57,12 +59,14 @@ struct ScreenshotClotheslineMotion {
 
     private(set) var pegs: [Peg] = []
     private(set) var scroll: CGFloat = 0
+    /// Whether the hanging tag shares the line (compact clothesline) instead of a floating toolbar above it.
+    var showsTag = false { didSet { if showsTag != oldValue { updateTagZone() } } }
     private(set) var tagAngle: CGFloat = 0
     /// Where the tag hangs, as a part of the line's width; nil is its place at the trailing end on every display.
     private(set) var tagPosition: CGFloat?
     private(set) var isTagHeld = false
     /// Whether cards keep clear of the trailing end for the tag. It changes only once the tag is let go.
-    private(set) var reservesTagZone = true
+    private(set) var reservesTagZone = false
     private(set) var tagDip: CGFloat = 0
     private var tagDipVelocity: CGFloat = 0
     /// The card under the pointer or the keyboard hangs straight and comes a little closer.
@@ -73,8 +77,8 @@ struct ScreenshotClotheslineMotion {
     private(set) var carried: (id: UUID, x: CGFloat)?
     /// Cards dragged elsewhere, which do not weigh on the line meanwhile.
     var unloaded: Set<UUID> = []
-    /// Weight of removed cards, still fading, at their place along the line.
-    private var fadingLoads: [(x: CGFloat, load: CGFloat)] = []
+    /// Weight of removed cards, still fading, at their place along the line, with the peak load they started from.
+    private var fadingLoads: [(x: CGFloat, load: CGFloat, peak: CGFloat)] = []
     /// Reduce Motion places everything at rest at once.
     var isStill = false
     private var scrollTarget: CGFloat = 0
@@ -92,7 +96,7 @@ struct ScreenshotClotheslineMotion {
     var tagCenter: CGFloat { tagPosition.map { min(max(Token.tagInset, $0 * width), lastTagCenter) } ?? lastTagCenter }
 
     private mutating func updateTagZone() {
-        reservesTagZone = tagCenter - Token.tagWidth / 2 >= width - Token.tagZone
+        reservesTagZone = showsTag && tagCenter - Token.tagWidth / 2 >= width - Token.tagZone
         clampScroll()
     }
 
@@ -117,6 +121,7 @@ struct ScreenshotClotheslineMotion {
     /// every point.
     struct LineShape {
         fileprivate var width: CGFloat = 0
+        fileprivate var top = Token.lineTop
         /// Places along the line, as parts of its width, of the cards weighing on it, in order.
         fileprivate var places: [CGFloat] = []
         /// For each count of leading places, the sum of load × place over those cards, and of load × (1 − place) over
@@ -130,7 +135,7 @@ struct ScreenshotClotheslineMotion {
         func y(at x: CGFloat) -> CGFloat {
             guard width > 0 else { return Token.lineTop }
             let part = min(1, max(0, x / width))
-            var y = Token.lineTop + Token.bareSag * 4 * part * (1 - part) + loadedSag(at: part)
+            var y = top + Token.bareSag * 4 * part * (1 - part) + loadedSag(at: part)
             for dip in dips {
                 let distance = (x - dip.x) / Token.dipReach
                 if abs(distance) < 3 { y += dip.dip * exp(-distance * distance) }
@@ -153,26 +158,46 @@ struct ScreenshotClotheslineMotion {
         }
     }
 
-    func lineShape() -> LineShape {
+    func lineShape(below toolbar: CGRect = .zero) -> LineShape {
         var shape = LineShape()
         shape.width = width
         guard width > 0 else { return shape }
-        var loads: [(place: CGFloat, load: CGFloat)] = []
-        func add(_ x: CGFloat, _ load: CGFloat) {
+        var loads: [(place: CGFloat, load: CGFloat, peak: CGFloat)] = []
+        func add(_ x: CGFloat, _ load: CGFloat, _ peak: CGFloat) {
             let place = (x - scroll) / width
             // Cards off the line's ends do not weigh on it.
-            if place > 0, place < 1 { loads.append((place, load)) }
+            if place > 0, place < 1 { loads.append((place, load, peak)) }
         }
-        for peg in pegs { add(peg.x, peg.load) }
-        for fading in fadingLoads { add(fading.x, fading.load) }
+        for peg in pegs { add(peg.x, peg.load, peg.weight) }
+        for fading in fadingLoads { add(fading.x, fading.load, fading.peak) }
         loads.sort { $0.place < $1.place }
         shape.places = loads.map(\.place)
         shape.leading = loads.reduce(into: [0]) { $0.append($0[$0.count - 1] + $1.load * $1.place) }
         var trailing = [CGFloat](repeating: 0, count: loads.count + 1)
         for index in loads.indices.reversed() { trailing[index] = trailing[index + 1] + loads[index].load * (1 - loads[index].place) }
         shape.trailing = trailing
+        // Measure before local tugs and swings. Blend clip clearance smoothly by load progress and horizontal proximity
+        // to the bar span, using one steady corner clearance whether the line fits or scrolls.
+        if !toolbar.isEmpty {
+            let edge = min(shape.y(at: toolbar.minX), shape.y(at: toolbar.maxX))
+            let span = toolbar.insetBy(dx: -Token.pegSize.width / 2, dy: 0)
+            let ramp = Token.pictureWidth / 2
+            var maxPresence: CGFloat = 0
+            for entry in loads where entry.load > 0 {
+                let x = entry.place * width
+                let outside = max(span.minX - x, x - span.maxX, 0)
+                guard outside < ramp else { continue }
+                let spatial = 1 - outside / ramp
+                let loadRatio = min(1, entry.load / max(entry.peak, Peg.minimumWeight))
+                let presence = spatial * spatial * (3 - 2 * spatial) * loadRatio * loadRatio * (3 - 2 * loadRatio)
+                maxPresence = max(maxPresence, presence)
+            }
+            let bare = Design.ScreenshotShelf.barInset - edge
+            let cleared = Design.Space.s + Token.pegRise - edge
+            shape.top += toolbar.maxY + bare + (cleared - bare) * maxPresence
+        }
         shape.dips = pegs.filter { $0.dip != 0 }.map { (screenX(of: $0), $0.dip) }
-        if tagDip != 0 { shape.dips.append((tagCenter, tagDip)) }
+        if showsTag, tagDip != 0 { shape.dips.append((tagCenter, tagDip)) }
         return shape
     }
 
@@ -189,7 +214,7 @@ struct ScreenshotClotheslineMotion {
         let neighbors = pegs.indices.filter { !removed.contains(pegs[$0].id) }.filter { index in
             (index > 0 && removed.contains(pegs[index - 1].id)) || (index + 1 < pegs.count && removed.contains(pegs[index + 1].id))
         }.map { pegs[$0].id }
-        if !isStill { fadingLoads += pegs.filter { removed.contains($0.id) }.map { ($0.x, $0.load) } }
+        if !isStill { fadingLoads += pegs.filter { removed.contains($0.id) }.map { ($0.x, $0.load, $0.weight) } }
         if let carried, removed.contains(carried.id) { self.carried = nil }
         pegs = items.map { item in
             var peg = old[item.id] ?? Peg(id: item.id, size: item.size)
@@ -224,7 +249,7 @@ struct ScreenshotClotheslineMotion {
             let sign: CGFloat = index.isMultiple(of: 2) ? 1 : -1
             pegs[index].angle = sign * Token.swing * (0.3 + 0.35 * abs(pegs[index].lean))
         }
-        tagAngle = Token.swing * 0.3
+        if showsTag { tagAngle = Token.swing * 0.3 }
     }
 
     /// A nudge after copying a card.
@@ -461,23 +486,25 @@ struct ScreenshotClotheslineMotion {
             }
             pegs[index] = peg
         }
-        for _ in 0..<steps {
-            tagVelocity += (-60 * tagAngle - 2 * damping * tagVelocity) * step
-            tagAngle += tagVelocity * step
-            tagDipVelocity += (-420 * (tagDip - (isTagHeld ? Token.tagPull : 0)) - 26 * tagDipVelocity) * step
-            tagDip += tagDipVelocity * step
+        if showsTag {
+            for _ in 0..<steps {
+                tagVelocity += (-60 * tagAngle - 2 * damping * tagVelocity) * step
+                tagAngle += tagVelocity * step
+                tagDipVelocity += (-420 * (tagDip - (isTagHeld ? Token.tagPull : 0)) - 26 * tagDipVelocity) * step
+                tagDip += tagDipVelocity * step
+            }
+            tagAngle = min(Token.maximumSwing, max(-Token.maximumSwing, tagAngle))
+            if isTagHeld {
+                moving = true
+            } else if abs(tagDip) < 0.05, abs(tagDipVelocity) < 1 {
+                tagDip = 0
+                tagDipVelocity = 0
+            } else { moving = true }
+            if abs(tagAngle) < 0.05, abs(tagVelocity) < 0.4 {
+                tagAngle = 0
+                tagVelocity = 0
+            } else { moving = true }
         }
-        tagAngle = min(Token.maximumSwing, max(-Token.maximumSwing, tagAngle))
-        if isTagHeld {
-            moving = true
-        } else if abs(tagDip) < 0.05, abs(tagDipVelocity) < 1 {
-            tagDip = 0
-            tagDipVelocity = 0
-        } else { moving = true }
-        if abs(tagAngle) < 0.05, abs(tagVelocity) < 0.4 {
-            tagAngle = 0
-            tagVelocity = 0
-        } else { moving = true }
         return moving
     }
 
