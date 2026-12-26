@@ -176,15 +176,13 @@ struct ScreenshotClotheslineMotion {
         var trailing = [CGFloat](repeating: 0, count: loads.count + 1)
         for index in loads.indices.reversed() { trailing[index] = trailing[index + 1] + loads[index].load * (1 - loads[index].place) }
         shape.trailing = trailing
-        // Measure before local tugs and swings. Blend clip clearance by both load progress and horizontal proximity to
-        // the bar span so arriving, fading, or scrolling clips never make the line jump in one frame.
+        // Measure before local tugs and swings. Blend clip clearance smoothly by load progress and horizontal proximity
+        // to the bar span, using one steady corner clearance whether the line fits or scrolls.
         if !toolbar.isEmpty {
             let edge = min(shape.y(at: toolbar.minX), shape.y(at: toolbar.maxX))
             let span = toolbar.insetBy(dx: -Token.pegSize.width / 2, dy: 0)
             let ramp = Token.pictureWidth / 2
-            let bare = Design.ScreenshotShelf.barInset - edge
             var maxPresence: CGFloat = 0
-            var clips: [(presence: CGFloat, needed: CGFloat)] = []
             for entry in loads where entry.load > 0 {
                 let x = entry.place * width
                 let outside = max(span.minX - x, x - span.maxX, 0)
@@ -192,21 +190,11 @@ struct ScreenshotClotheslineMotion {
                 let spatial = 1 - outside / ramp
                 let loadRatio = min(1, entry.load / max(entry.peak, Peg.minimumWeight))
                 let presence = spatial * spatial * (3 - 2 * spatial) * loadRatio * loadRatio * (3 - 2 * loadRatio)
-                let clampedX = min(max(x, span.minX), span.maxX)
-                let clipY = shape.y(at: clampedX)
-                // On a scrollable line clips pass directly under the bar corners, so clear the corners steadily without bobbing.
-                let needed = maxScroll > 0
-                    ? Design.Space.s + Token.pegRise - edge
-                    : max(Design.Space.xxs - edge, Design.ScreenshotShelf.barInset + Token.pegRise - clipY)
                 maxPresence = max(maxPresence, presence)
-                clips.append((presence, needed))
             }
-            let floor = bare + (Design.Space.xxs - Design.ScreenshotShelf.barInset) * maxPresence
-            var offset = floor
-            for clip in clips {
-                offset = max(offset, floor + (clip.needed - floor) * clip.presence)
-            }
-            shape.top += toolbar.maxY + offset
+            let bare = Design.ScreenshotShelf.barInset - edge
+            let cleared = Design.Space.s + Token.pegRise - edge
+            shape.top += toolbar.maxY + bare + (cleared - bare) * maxPresence
         }
         shape.dips = pegs.filter { $0.dip != 0 }.map { (screenX(of: $0), $0.dip) }
         if showsTag, tagDip != 0 { shape.dips.append((tagCenter, tagDip)) }
@@ -226,7 +214,7 @@ struct ScreenshotClotheslineMotion {
         let neighbors = pegs.indices.filter { !removed.contains(pegs[$0].id) }.filter { index in
             (index > 0 && removed.contains(pegs[index - 1].id)) || (index + 1 < pegs.count && removed.contains(pegs[index + 1].id))
         }.map { pegs[$0].id }
-        if !isStill { fadingLoads += pegs.filter { removed.contains($0.id) }.map { ($0.x, $0.load, max($0.load, Peg.minimumWeight)) } }
+        if !isStill { fadingLoads += pegs.filter { removed.contains($0.id) }.map { ($0.x, $0.load, $0.weight) } }
         if let carried, removed.contains(carried.id) { self.carried = nil }
         pegs = items.map { item in
             var peg = old[item.id] ?? Peg(id: item.id, size: item.size)

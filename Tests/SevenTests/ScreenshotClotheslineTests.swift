@@ -624,6 +624,31 @@ final class ScreenshotClotheslineTests: XCTestCase {
             XCTAssertLessThan(maxStep, 2.0, "Rope offset should rise smoothly as the last card fades out (barWidth=\(barWidth)).")
             XCTAssertLessThan(lastStep, 0.25, "Dropping the last fading load must not snap the rope (barWidth=\(barWidth)).")
 
+            // R3: deleting an arriving card mid-settle must keep its load ratio continuous.
+            for delaySteps in [3, 6, 9] {
+                var early = ScreenshotClotheslineMotion()
+                early.width = width
+                early.hang([item], arriving: true)
+                for _ in 0..<delaySteps { _ = early.advance(by: 1.0 / 60) }
+                let beforeRemoval = barOffset(early)
+                early.hang([], arriving: false)
+                XCTAssertEqual(abs(barOffset(early) - beforeRemoval), 0, accuracy: 0.01,
+                               "Removing a card before its load settles must not jump the rope (barWidth=\(barWidth), steps=\(delaySteps)).")
+            }
+
+            // R2: crossing from a line that fits (maxScroll == 0) to a scrollable line (maxScroll > 0) must not jump.
+            var full = ScreenshotClotheslineMotion()
+            full.width = width
+            let seven = (0..<7).map { _ in (UUID(), CGSize(width: 158, height: 112)) }
+            full.hang(seven, arriving: false)
+            full.settle()
+            XCTAssertEqual(full.maxScroll, 0)
+            let beforeOverflow = barOffset(full)
+            full.hang(seven + [(UUID(), CGSize(width: 158, height: 112))], arriving: true)
+            XCTAssertGreaterThan(full.maxScroll, 0)
+            XCTAssertEqual(abs(barOffset(full) - beforeOverflow), 0, accuracy: 0.01,
+                           "Crossing from fit to scrollable must not jump the rope (barWidth=\(barWidth)).")
+
             let many = (0..<18).map { _ in (UUID(), CGSize(width: 158, height: 112)) }
             motion.isStill = true
             motion.hang(many, arriving: false)
@@ -667,6 +692,15 @@ final class ScreenshotClotheslineTests: XCTestCase {
             XCTAssertEqual(bar.frame, initialBarFrame, "Searching down to 0 items must not shift the floating bar.")
             XCTAssertEqual(field.convert(field.bounds, to: nil), initialFieldFrame)
         }
+
+        // R1: hiding the count label with a wider pluralized zero string ("0 items" vs "1 item") must not widen the bar.
+        bar.reservedCountText = "1 item"
+        bar.countLabel.stringValue = "1 item"
+        bar.countLabel.isHidden = false
+        let singularLength = bar.fullLineLength
+        bar.countLabel.stringValue = "0 items"
+        bar.countLabel.isHidden = true
+        XCTAssertEqual(bar.fullLineLength, singularLength, accuracy: 0.01)
     }
 
     func testHoldingAPressOnTheFloatingToolbarKeepsMouseEventsWhenDraggingOutside() async throws {

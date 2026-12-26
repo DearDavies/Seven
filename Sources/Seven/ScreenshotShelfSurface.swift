@@ -178,7 +178,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 
     /// The count and the three buttons at the end of a row's line.
     private var controlsWidth: CGFloat {
-        let intrinsic = countLabel.isHidden && !floatsAboveLine ? 0 : ceil(countLabel.intrinsicContentSize.width)
+        let intrinsic = countLabel.isHidden ? 0 : ceil(countLabel.intrinsicContentSize.width)
         let reserved = floatsAboveLine && !(reservedCountText ?? "").isEmpty ? ceil(countSizingLabel.intrinsicContentSize.width) : 0
         let label = max(intrinsic, reserved)
         let count = label > 0 ? label + 2 * Design.Space.xxs + Design.Space.xs : 0

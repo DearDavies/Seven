@@ -376,14 +376,32 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     }
 
     override func sendEvent(_ event: NSEvent) {
+        var startedToolbarPress = false
+        defer {
+            // Native controls such as NSTextView and NSButton finish their tracking loop before sendEvent returns.
+            if startedToolbarPress, toolbarPressWasHardware, (NSEvent.pressedMouseButtons & 1) == 0 {
+                holdsToolbarPointer = false
+                toolbarPressWasHardware = false
+            }
+        }
         if !showingConfirmation, attachedSheet == nil {
             if event.type == .keyDown, routeKey(event) { return }
+            if event.type == .leftMouseUp {
+                holdsToolbarPointer = false
+                toolbarPressWasHardware = false
+            }
             if event.type == .leftMouseDown || event.type == .rightMouseDown {
                 showKeyboardFocus(false)
                 // A gap on the line that the pointer reached before the window let go of it is still outside the shelf.
                 if !contains(convertPoint(toScreen: event.locationInWindow)) {
                     handleOutsideClick()
                     return
+                }
+                if event.type == .leftMouseDown, !event.modifierFlags.contains(.control),
+                   showsFloatingBar, onToolbar(event.locationInWindow) {
+                    holdsToolbarPointer = true
+                    toolbarPressWasHardware = event.timestamp != 0
+                    startedToolbarPress = true
                 }
                 if naming != nil {
                     let hit = contentView?.hitTest(event.locationInWindow)
@@ -408,20 +426,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 trackContextMenu { NSMenu.popUpContextMenu(menu, with: event, for: clothesline ?? surface) }
                 return
             }
-            if event.type == .leftMouseDown, showsFloatingBar, onToolbar(event.locationInWindow) {
-                holdsToolbarPointer = true
-                toolbarPressWasHardware = event.timestamp != 0
-            } else if event.type == .leftMouseUp {
-                holdsToolbarPointer = false
-                toolbarPressWasHardware = false
-            }
         }
         super.sendEvent(event)
-        // Native controls such as NSTextView and NSButton finish their tracking loop before sendEvent returns.
-        if event.type == .leftMouseDown, toolbarPressWasHardware, (NSEvent.pressedMouseButtons & 1) == 0 {
-            holdsToolbarPointer = false
-            toolbarPressWasHardware = false
-        }
     }
 
     func entryID(atWindowPoint point: CGPoint) -> UUID? {
