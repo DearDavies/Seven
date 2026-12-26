@@ -3,10 +3,9 @@ import QuartzCore
 
 /// Shows and animates the hanging cards, with a trailing tag in compact mode. The shelf panel owns the entries, toolbar and actions.
 @MainActor
-final class ScreenshotClotheslineView: NSView, ThemeApplying {
+final class ScreenshotClotheslineView: NSView {
     typealias Token = Design.ScreenshotShelf.Clothesline
 
-    let emptyLabel = NSTextField(labelWithString: "")
     let showsTag: Bool
     var countLabel: NSTextField? { tagView?.countLabel }
     var keepOpenButton: AnimatedSymbolButton? { tagView?.keepOpenButton }
@@ -38,7 +37,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     /// Holds the cards, faded at both ends of the line.
     private let rail = ScreenshotClotheslineRail()
     private let tagView: ScreenshotClotheslineTag?
-    private let emptyBacking = ScreenshotToolbarSurface(cornerRadius: Token.tagRadius)
     private var displayLink: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
     private var lastScroll: CFTimeInterval = -.infinity
@@ -66,9 +64,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         super.init(frame: frameRect)
         motion.showsTag = showsTag
         wantsLayer = true
-        emptyLabel.font = Design.Text.body.nsFont
-        emptyLabel.lineBreakMode = .byTruncatingTail
-        for view in [line, rail, emptyBacking, emptyLabel] { addSubview(view) }
+        for view in [line, rail] { addSubview(view) }
         if let tagView {
             tagView.onGrab = { [weak self] in
                 guard let self else { return }
@@ -94,12 +90,9 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         }
         rail.setAccessibilityElement(true)
         rail.setAccessibilityRole(.list)
-        ThemeManager.shared.register(self)
     }
 
     required init?(coder: NSCoder) { nil }
-
-    func applyTheme(_ palette: ThemePalette) { emptyLabel.textColor = palette.inkSecondary }
 
     // MARK: Measures
 
@@ -119,7 +112,7 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
     /// Shows `entries`, newest first. `opening` starts them swinging; `switching` jumps to the start in place;
     /// `leavesWithoutFall` removes entries that moved to another group without dropping them or resetting scroll.
     func show(_ newEntries: [ScreenshotShelfStore.Entry], opening: Bool = false, switching: Bool = false,
-              leavesWithoutFall: Bool = false, showsEmptyMessage: Bool = true) {
+              leavesWithoutFall: Bool = false) {
         let kept = Set(newEntries.map(\.id))
         motion.width = bounds.width
         if opening || switching { motion.scrollToStart() }
@@ -134,9 +127,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, arriving: !opening && !switching)
         if switching { motion.settle() }
         if opening { motion.swingOnOpening() }
-        let isEmpty = newEntries.isEmpty && showsEmptyMessage
-        emptyLabel.isHidden = !isEmpty
-        emptyBacking.isHidden = !isEmpty
         place()
         wake()
     }
@@ -400,18 +390,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
         place()
     }
 
-    private func placeEmptyMessage(on shape: ScreenshotClotheslineMotion.LineShape) {
-        let center = showsTag ? motion.trailingLimit / 2 : bounds.midX
-        let inset = Design.Space.m
-        let width = min(ceil(emptyLabel.intrinsicContentSize.width), max(0, bounds.width - 4 * inset))
-        var frame = CGRect(x: (center - width / 2).rounded(), y: shape.y(at: center) + Token.cardOffset + Design.Space.s,
-                           width: width, height: ceil(emptyLabel.intrinsicContentSize.height)).insetBy(dx: -inset, dy: -Design.Space.s)
-        // The tag may hang right where the message goes.
-        if let tagView, frame.intersects(tagView.frame) { frame.origin.y = tagView.frame.maxY + Design.Space.s }
-        emptyBacking.frame = frame
-        emptyLabel.frame = frame.insetBy(dx: Design.Space.m, dy: Design.Space.s)
-    }
-
     /// Puts every view where the motion says it is. Only cards near the screen have views and decoded thumbnails.
     private func place() {
         guard bounds.width > 0 else { return }
@@ -452,7 +430,6 @@ final class ScreenshotClotheslineView: NSView, ThemeApplying {
                                            y: (shape.y(at: tagCenter) * scale).rounded() / scale))
             tagView.swing(by: motion.tagAngle)
         }
-        placeEmptyMessage(on: shape)
     }
 
     // MARK: Pointer

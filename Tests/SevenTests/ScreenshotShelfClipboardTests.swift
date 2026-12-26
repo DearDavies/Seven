@@ -686,7 +686,7 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertFalse(try surface(panel).clearButton.isEnabled)
         panel.search("missing")
         XCTAssertTrue(ids(panel).isEmpty)
-        XCTAssertEqual(line.emptyLabel.stringValue, L10n.format("screenshotShelf.search.empty", "missing"))
+        XCTAssertTrue(line.subviews.compactMap { $0 as? NSTextField }.isEmpty, "An empty clothesline shows the bare rope without a text notice.")
         try XCTUnwrap(field.currentEditor() as? NSTextView).doCommand(by: #selector(NSResponder.cancelOperation(_:)))
         XCTAssertTrue(panel.firstResponder === line)
         XCTAssertEqual(ids(panel), store.entries.map(\.id))

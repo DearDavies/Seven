@@ -72,7 +72,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var hasFullBar: Bool { bar == .full }
     private var showsFloatingBar: Bool { clothesline != nil && hasFullBar }
     private let clothesline: ScreenshotClotheslineView?
-    private var emptyLabel: NSTextField { clothesline?.emptyLabel ?? surface.emptyLabel }
+    private var emptyLabel: NSTextField { surface.emptyLabel }
     private var activeCountLabel: NSTextField { clothesline?.countLabel ?? surface.countLabel }
     private var activeKeepOpenButton: AnimatedSymbolButton { clothesline?.keepOpenButton ?? surface.keepOpenButton }
     private var activeClearButton: SymbolButton { clothesline?.clearButton ?? surface.clearButton }
@@ -866,7 +866,6 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             if isVisible, previousFrame != targetFrame { applyFrame(room: travelRoom) }
         }
         if let clothesline {
-            if entries.isEmpty { refreshEmptyMessage() }
             clothesline.show(entries, switching: switching, leavesWithoutFall: movedAway)
             clothesline.setSelection(selection)
             if entries.isEmpty { clotheslineFocus = nil }
@@ -1760,7 +1759,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         clotheslineFocus = nil
         selection = []
         updateCount()
-        clothesline.show([], showsEmptyMessage: false)
+        clothesline.show([])
         let id = presentationID
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
