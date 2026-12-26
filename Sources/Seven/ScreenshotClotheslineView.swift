@@ -30,6 +30,10 @@ final class ScreenshotClotheslineView: NSView {
     private(set) var pegs: [UUID: ScreenshotClotheslinePeg] = [:]
     private var entries: [ScreenshotShelfStore.Entry] = []
     private var falling: [(peg: ScreenshotClotheslinePeg, start: CFTimeInterval, frame: CGRect, angle: CGFloat, turn: CGFloat)] = []
+    /// Cards softly fading out on a group or search switch without dropping like deleted items.
+    private var fadingOut: [(peg: ScreenshotClotheslinePeg, start: CFTimeInterval, angle: CGFloat, startDrop: CGFloat, startAlpha: CGFloat)] = []
+    /// Newly shown cards fading in during a group or search switch.
+    private var fadingIn: [UUID: CFTimeInterval] = [:]
     /// Pegs whose card was let go, still on the line for a moment.
     private var emptyClips: [(clip: ScreenshotClotheslineClip, start: CFTimeInterval)] = []
     private var unclippingID: UUID?
@@ -109,23 +113,49 @@ final class ScreenshotClotheslineView: NSView {
 
     // MARK: Content
 
-    /// Shows `entries`, newest first. `opening` starts them swinging; `switching` jumps to the start in place;
-    /// `leavesWithoutFall` removes entries that moved to another group without dropping them or resetting scroll.
+    /// Shows `entries`, newest first. `opening` starts them swinging; `switching` softly cross-fades and glides the
+    /// rope and cards between groups or search results; `leavesWithoutFall` removes entries moved to another group
+    /// without dropping them or resetting scroll.
     func show(_ newEntries: [ScreenshotShelfStore.Entry], opening: Bool = false, switching: Bool = false,
               leavesWithoutFall: Bool = false) {
+        let previousIDs = Set(entries.map(\.id))
         let kept = Set(newEntries.map(\.id))
         motion.width = bounds.width
-        if opening || switching { motion.scrollToStart() }
+        let animateSwitch = switching && !opening && animates && window != nil
+        if opening || (switching && !animateSwitch) {
+            motion.scrollToStart()
+        } else if animateSwitch {
+            motion.rebaseScrollToStart()
+        }
+        // Any previously fading card that re-enters on a rapid switch or keystroke is cleared immediately.
+        fadingOut.removeAll { item in
+            guard opening || !animates || kept.contains(item.peg.entry.id) else { return false }
+            item.peg.removeFromSuperview()
+            return true
+        }
+        if opening || !animates {
+            fadingIn = [:]
+        } else {
+            fadingIn = fadingIn.filter { kept.contains($0.key) }
+        }
         let leaving = entries.filter { !kept.contains($0.id) }.compactMap { pegs.removeValue(forKey: $0.id) }
-        if opening || switching || leavesWithoutFall || !animates {
+        if animateSwitch {
+            startFadingOut(leaving)
+        } else if opening || switching || leavesWithoutFall || !animates {
             leaving.forEach { $0.removeFromSuperview() }
         } else {
             startFalling(leaving)
         }
         if let hoveredID, !kept.contains(hoveredID) { setHovered(nil) }
         entries = newEntries
-        motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, arriving: !opening && !switching)
-        if switching { motion.settle() }
+        if animateSwitch {
+            let now = CACurrentMediaTime()
+            for entry in newEntries where !previousIDs.contains(entry.id) {
+                fadingIn[entry.id] = now
+            }
+        }
+        motion.hang(newEntries.map { ($0.id, cardSize(for: $0)) }, arriving: !opening && !switching, switching: animateSwitch)
+        if switching && !animateSwitch { motion.settle() }
         if opening { motion.swingOnOpening() }
         place()
         wake()
@@ -274,6 +304,23 @@ final class ScreenshotClotheslineView: NSView {
 
     // MARK: Falling
 
+    private func startFadingOut(_ leaving: [ScreenshotClotheslinePeg]) {
+        let now = CACurrentMediaTime()
+        for peg in leaving {
+            let model = motion.pegs.first(where: { $0.id == peg.entry.id })
+            let angle = model?.rotation ?? 0
+            let startDrop = model?.drop ?? 0
+            let startAlpha = peg.alphaValue
+            peg.hovered = false
+            peg.clipHovered = false
+            peg.selectionOrder = nil
+            peg.selectionActive = false
+            peg.setAccessibilityElement(false)
+            peg.layer?.zPosition = -1
+            fadingOut.append((peg, now, angle, startDrop, startAlpha))
+        }
+    }
+
     private func startFalling(_ leaving: [ScreenshotClotheslinePeg]) {
         let now = CACurrentMediaTime()
         for (index, peg) in leaving.enumerated() {
@@ -314,6 +361,17 @@ final class ScreenshotClotheslineView: NSView {
             item.peg.alphaValue = 1 - eased
             return false
         }
+        fadingOut.removeAll { item in
+            let progress = (now - item.start) / Token.switchFadeOutDuration
+            guard progress < 1 else { item.peg.removeFromSuperview(); return true }
+            guard progress > 0 else { return false }
+            let inv = 1 - CGFloat(progress)
+            let eased = 1 - inv * inv
+            item.peg.swing(by: item.angle, offset: CGVector(dx: 0, dy: item.startDrop - Token.switchLift * 0.5 * eased),
+                           scale: 1 - (1 - Token.switchScale) * eased)
+            item.peg.alphaValue = item.startAlpha * (1 - eased)
+            return false
+        }
         emptyClips.removeAll { item in
             let progress = (now - item.start) / Token.pegFade
             guard progress < 1 else { item.clip.removeFromSuperview(); return true }
@@ -327,6 +385,9 @@ final class ScreenshotClotheslineView: NSView {
     /// Lets the line move until everything is at rest again; at rest nothing runs.
     private func wake() {
         guard animates, window != nil else {
+            fadingOut.forEach { $0.peg.removeFromSuperview() }
+            fadingOut = []
+            fadingIn = [:]
             motion.settle()
             place()
             return
@@ -342,9 +403,9 @@ final class ScreenshotClotheslineView: NSView {
         let now = CACurrentMediaTime()
         let moving = motion.advance(by: now - lastFrame)
         lastFrame = now
-        place()
+        place(at: now)
         advanceFalling(at: now)
-        if !moving, falling.isEmpty, emptyClips.isEmpty { stopFrames() }
+        if !moving, falling.isEmpty, fadingOut.isEmpty, fadingIn.isEmpty, emptyClips.isEmpty { stopFrames() }
     }
 
     private func stopFrames() {
@@ -359,6 +420,9 @@ final class ScreenshotClotheslineView: NSView {
         stopFrames()
         falling.forEach { $0.peg.removeFromSuperview() }
         falling = []
+        fadingOut.forEach { $0.peg.removeFromSuperview() }
+        fadingOut = []
+        fadingIn = [:]
         emptyClips.forEach { $0.clip.removeFromSuperview() }
         emptyClips = []
         pegs.values.forEach { $0.removeFromSuperview() }
@@ -391,8 +455,11 @@ final class ScreenshotClotheslineView: NSView {
     }
 
     /// Puts every view where the motion says it is. Only cards near the screen have views and decoded thumbnails.
-    private func place() {
-        guard bounds.width > 0 else { return }
+    private func place(at now: CFTimeInterval = CACurrentMediaTime()) {
+        guard bounds.width > 0 else {
+            fadingIn = fadingIn.filter { now - $0.value < Token.switchFadeInDuration }
+            return
+        }
         let scale = window?.backingScaleFactor ?? 2
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -404,6 +471,7 @@ final class ScreenshotClotheslineView: NSView {
             let reach = model.size.width / 2 + Token.cardBleed
             guard center + reach > 0, center - reach < bounds.width else {
                 pegs.removeValue(forKey: model.id)?.removeFromSuperview()
+                fadingIn.removeValue(forKey: model.id)
                 continue
             }
             let peg: ScreenshotClotheslinePeg
@@ -420,6 +488,18 @@ final class ScreenshotClotheslineView: NSView {
             if peg.frame.origin != origin { peg.setFrameOrigin(origin) }
             peg.swing(by: model.rotation, offset: CGVector(dx: 0, dy: model.drop), lift: model.lift)
             peg.layer?.zPosition = model.id == motion.carried?.id ? 3 : model.drop != 0 ? 2 : model.id == hoveredID || model.id == focusID ? 1 : 0
+            if let start = fadingIn[model.id] {
+                let progress = (now - start) / Token.switchFadeInDuration
+                if progress >= 1 || !animates {
+                    peg.alphaValue = 1
+                    fadingIn.removeValue(forKey: model.id)
+                } else {
+                    let inv = 1 - CGFloat(max(0, progress))
+                    peg.alphaValue = 1 - inv * inv
+                }
+            } else if peg.alphaValue != 1 {
+                peg.alphaValue = 1
+            }
         }
         line.update { shape.y(at: $0) }
         rail.reservesTagZone = motion.reservesTagZone

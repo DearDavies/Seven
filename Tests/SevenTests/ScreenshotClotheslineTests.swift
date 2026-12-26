@@ -747,6 +747,49 @@ final class ScreenshotClotheslineTests: XCTestCase {
         }
     }
 
+    func testSwitchingGroupsAnimatesRopeAndCardsSmoothlyAndAvoidsDuplicatesOnRapidSwitches() async throws {
+        var motion = line(widths: Array(repeating: 158, count: 14))
+        motion.scroll(by: 400)
+        _ = run(&motion)
+        let keptID = motion.pegs[6].id
+        let keptScreenXBefore = motion.screenX(of: motion.pegs[6])
+        let enteringID = UUID()
+
+        motion.rebaseScrollToStart()
+        XCTAssertEqual(motion.scroll, 0, accuracy: 0.01)
+        motion.hang([(keptID, CGSize(width: 158, height: 112)), (enteringID, CGSize(width: 158, height: 112))],
+                    arriving: false, switching: true)
+        let keptAfter = try XCTUnwrap(motion.pegs.first { $0.id == keptID })
+        let enteringAfter = try XCTUnwrap(motion.pegs.first { $0.id == enteringID })
+        XCTAssertEqual(motion.screenX(of: keptAfter), keptScreenXBefore, accuracy: 0.5,
+                       "Kept cards start gliding from their previous on-screen position.")
+        XCTAssertEqual(enteringAfter.load, 0, accuracy: 0.001, "Entering cards ramp load from 0 so the rope glides.")
+        XCTAssertEqual(enteringAfter.drop, -Token.switchLift, accuracy: 0.01)
+        XCTAssertGreaterThan(run(&motion), 0.1, "Switching motion runs smoothly until settled.")
+        XCTAssertEqual(motion.pegs[0].x, motion.restingCenters[0], accuracy: 0.2)
+
+        // Rapid switch away and back in a real panel must not leave duplicate peg views for a re-entering card.
+        let store = try await makeStore(count: 4)
+        let group = try XCTUnwrap(store.addGroup(named: "One"))
+        let ids = store.entries.map(\.id)
+        XCTAssertTrue(store.move([ids[0]], to: group.id))
+        let panel = makePanel(store: store)
+        defer { panel.dismiss() }
+        let view = try clothesline(in: panel)
+        view.animates = true
+        panel.show(.group(group.id))
+        XCTAssertTrue(view.isMoving, "Switching groups starts the clothesline display link.")
+        panel.show(.all)
+        let pegViews = view.subviews.flatMap(\.subviews).compactMap { $0 as? ScreenshotClotheslinePeg }
+        XCTAssertEqual(Set(pegViews.map(\.entry.id)).count, pegViews.count,
+                       "Rapidly switching back must clear any fading view for a re-entering entry.")
+        // Removing a card while it is still fading in must not leave a stale fade entry keeping the line moving.
+        store.remove([ids[1]])
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while view.isMoving, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(view.isMoving, "Removing a card during switch fade-in must still let the display link stop.")
+    }
+
     func testASideEdgeOpensTheLineAtTheTopAndGivesThePointerTimeToReachIt() async throws {
         let panel = try await makePanel(count: 2)
         panel.dismiss()

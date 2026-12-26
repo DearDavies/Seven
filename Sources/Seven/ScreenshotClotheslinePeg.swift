@@ -122,9 +122,9 @@ final class ScreenshotClotheslinePeg: NSView, ThemeApplying {
 
     /// Turns the whole card around the spot where its peg grips the line, shifts it by `offset`, and brings it closer by
     /// `lift` from 0 to 1.
-    func swing(by degrees: CGFloat, offset: CGVector, lift: CGFloat = 0) {
+    func swing(by degrees: CGFloat, offset: CGVector, lift: CGFloat = 0, scale: CGFloat? = nil) {
         layer?.sublayerTransform = Self.turn(in: self, by: degrees, around: CGPoint(x: bounds.midX, y: -Token.cardOffset), offset: offset,
-                                             scale: 1 + Token.liftScale * lift)
+                                             scale: scale ?? (1 + Token.liftScale * lift))
     }
 
     /// A turn around a point of a flipped view, in the space its layer applies a sublayer transform in.

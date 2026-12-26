@@ -585,6 +585,13 @@ enum Design {
             static let arrivalDrop: CGFloat = 60
             static let arrivalImpulse: CGFloat = 130
             static let releaseImpulse: CGFloat = 50
+            /// Soft transition when switching groups or filtering on the clothesline.
+            static let switchFadeOutDuration: TimeInterval = 0.16
+            static let switchFadeInDuration: TimeInterval = 0.22
+            static let switchLift: CGFloat = 14
+            static let switchScale: CGFloat = 0.94
+            static let switchSwing: CGFloat = 0.35
+            static let switchImpulse: CGFloat = 45
             /// How far the line sags under the tag while it is held, and how much sliding it along swings it.
             static let tagPull: CGFloat = 7
             static let tagSwing: CGFloat = 1.6
