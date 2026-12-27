@@ -789,6 +789,9 @@
 "screenshotShelf.bar" = "Barra de acciones";
 "screenshotShelf.bar.full" = "Completa";
 "screenshotShelf.bar.compact" = "Simple";
+"screenshotShelf.click" = "Clic en una tarjeta";
+"screenshotShelf.click.copy" = "Copiar";
+"screenshotShelf.click.paste" = "Copiar y pegar";
 "screenshotShelf.position" = "Abrir con el puntero";
 "screenshotShelf.position.top" = "Borde superior";
 "screenshotShelf.position.left" = "Borde izquierdo";

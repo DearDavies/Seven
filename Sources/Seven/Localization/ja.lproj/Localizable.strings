@@ -789,6 +789,9 @@
 "screenshotShelf.bar" = "操作バー";
 "screenshotShelf.bar.full" = "フル";
 "screenshotShelf.bar.compact" = "シンプル";
+"screenshotShelf.click" = "カードをクリック";
+"screenshotShelf.click.copy" = "コピー";
+"screenshotShelf.click.paste" = "コピーして貼り付け";
 "screenshotShelf.position" = "マウスでの呼び出し";
 "screenshotShelf.position.top" = "上端";
 "screenshotShelf.position.left" = "左端";

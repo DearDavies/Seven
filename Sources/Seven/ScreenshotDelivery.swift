@@ -339,11 +339,54 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     }
 
     func begin(_ target: ScreenshotDeliveryTarget, from button: NSView) -> ScreenshotDeliveryRequest {
-        cancel()
         let bounds = button.convert(button.bounds, to: nil)
         let origin = button.window?.convertToScreen(bounds) ?? CGRect(origin: NSEvent.mouseLocation, size: .zero)
-        let request = ScreenshotDeliveryRequest(target: target, origin: origin, owner: button.window,
-                                                coordinator: self)
+        return begin(target, near: origin, owner: button.window)
+    }
+
+    /// Pastes what was just copied where the user was typing, without switching apps: into a window of Seven's own when one
+    /// had the keyboard, otherwise into the app in front.
+    func pasteInPlace(into window: NSWindow?, near origin: CGRect, clipboardLease: Int,
+                      application: NSRunningApplication? = NSWorkspace.shared.frontmostApplication,
+                      keyboardReleased: @escaping () -> Bool) {
+        if let window {
+            cancel()
+            pasteLocally(into: window, near: origin, clipboardLease: clipboardLease, keyboardReleased: keyboardReleased)
+        } else if let application, let target = ScreenshotDeliveryTarget(
+            application: application, ownPID: ProcessInfo.processInfo.processIdentifier, ownBundleID: Bundle.main.bundleIdentifier
+        ) {
+            // The cursor is in a window already open, so one the user minimized stays that way.
+            var attempt = self.attempt
+            attempt.findMinimizedWindow = { _, _ in nil }
+            deliver(begin(target, near: origin, owner: nil), clipboardLease: clipboardLease, attempt: attempt,
+                    windowsClosed: keyboardReleased)
+        } else {
+            cancel()
+            showFeedback(L10n.text("capture.deliver.manualPaste"), near: origin)
+        }
+    }
+
+    /// Seven's own windows need no simulated key press, and so no permission.
+    private func pasteLocally(into window: NSWindow, near origin: CGRect, clipboardLease: Int,
+                              keyboardReleased: @escaping () -> Bool) {
+        task = Task { [weak self, weak window, attempt] in
+            let deadline = attempt.now() + attempt.timeout
+            while !(keyboardReleased() && window?.isKeyWindow == true), attempt.now() < deadline, !Task.isCancelled {
+                await attempt.wait()
+            }
+            guard let self, !Task.isCancelled else { return }
+            task = nil
+            if attempt.clipboardCount() != clipboardLease {
+                showFeedback(L10n.text("capture.deliver.clipboardChanged"), near: origin)
+            } else if window?.isKeyWindow != true || !NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) {
+                showFeedback(L10n.text("capture.deliver.manualPaste"), near: origin)
+            }
+        }
+    }
+
+    private func begin(_ target: ScreenshotDeliveryTarget, near origin: CGRect, owner: NSWindow?) -> ScreenshotDeliveryRequest {
+        cancel()
+        let request = ScreenshotDeliveryRequest(target: target, origin: origin, owner: owner, coordinator: self)
         current = request
         let mask: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         let timestamp = NSApp.currentEvent?.timestamp ?? ProcessInfo.processInfo.systemUptime
@@ -378,13 +421,18 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     }
 
     fileprivate func deliver(_ request: ScreenshotDeliveryRequest, clipboardLease: Int, editorWindow: NSWindow?) {
+        deliver(request, clipboardLease: clipboardLease, attempt: attempt) { [weak editorWindow] in
+            editorWindow?.isVisible != true && request.captureWindow?.isVisible != true
+        }
+    }
+
+    private func deliver(_ request: ScreenshotDeliveryRequest, clipboardLease: Int, attempt: ScreenshotPasteAttempt,
+                         windowsClosed: @escaping () -> Bool) {
         guard current === request else { return }
         task?.cancel()
-        let attempt = self.attempt
-        task = Task { [weak self, weak editorWindow] in
-            let result = await attempt.run(target: request.target, clipboardLease: clipboardLease, windowsClosed: {
-                editorWindow?.isVisible != true && request.captureWindow?.isVisible != true
-            }, interrupted: { request.interrupted })
+        task = Task { [weak self] in
+            let result = await attempt.run(target: request.target, clipboardLease: clipboardLease,
+                                           windowsClosed: windowsClosed, interrupted: { request.interrupted })
             guard let self, self.current === request, !Task.isCancelled else { return }
             self.cancel()
             switch result {

@@ -1263,6 +1263,56 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 2)
     }
 
+    func testOnlyAPlainClickPastesAndAKeptOpenShelfStaysWithoutTheKeyboard() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        var copySucceeds = true
+        var copies = 0
+        var pastes = 0
+        let panel = try makePanel(store: store, copy: { _ in copies += 1; return copySucceeds })
+        defer { panel.dismiss() }
+        panel.pastesOnClick = { true }
+        panel.pasteCopied = { _, _ in
+            XCTAssertEqual(copies, pastes + 1, "Copying comes first.")
+            pastes += 1
+        }
+        let screen = try XCTUnwrap(NSScreen.main)
+        for (key, modifiers) in [(UInt16(36), NSEvent.ModifierFlags()), (8, .command)] {
+            panel.show(on: screen, position: .top)
+            try press(key, on: panel, modifiers: modifiers, characters: key == 8 ? "c" : "")
+            XCTAssertEqual(copies, 1)
+            XCTAssertEqual(pastes, 0)
+            copies = 0
+            panel.dismiss()
+        }
+
+        panel.show(on: screen, position: .top)
+        panel.handleClick(on: id, modifiers: .command)
+        XCTAssertEqual(pastes, 0)
+        copySucceeds = false
+        panel.handleClick(on: id, modifiers: [])
+        XCTAssertEqual(pastes, 0, "Nothing new to paste.")
+        XCTAssertTrue(panel.isPresented)
+
+        copySucceeds = true
+        copies = 0
+        panel.toggleKeepOpen()
+        panel.handleClick(on: id, modifiers: [])
+        XCTAssertEqual(pastes, 1)
+        XCTAssertTrue(panel.isPresented)
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertFalse(panel.isKeyWindow)
+        try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay + .milliseconds(200))
+        XCTAssertTrue(panel.isVisible)
+
+        panel.toggleKeepOpen()
+        panel.handleClick(on: id, modifiers: [])
+        XCTAssertEqual(pastes, 2)
+        XCTAssertFalse(panel.isPresented)
+    }
+
     func testReturnAndCommandCCopyTheKeyboardFocusedCard() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         let older = try image()

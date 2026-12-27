@@ -463,6 +463,58 @@ import XCTest
         XCTAssertTrue(state.posts.isEmpty)
     }
 
+    func testPastingInPlaceWaitsForTheKeyboardAndLeavesMinimizedWindowsAlone() async throws {
+        _ = NSApplication.shared
+        let finder = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
+        let state = State()
+        state.frontmost = finder.processIdentifier
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        defer { coordinator.cancel() }
+        var released = false
+        coordinator.pasteInPlace(into: nil, near: .zero, clipboardLease: 4, application: finder, keyboardReleased: { released })
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(state.posts.isEmpty, "The shelf still has the keyboard.")
+        released = true
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(state.posts, [finder.processIdentifier])
+
+        var attempt = state.attempt
+        attempt.focusReady = { _ in false }
+        attempt.timeout = .milliseconds(100)
+        attempt.findMinimizedWindow = { _, _ in XCTFail("Nothing should be restored."); return nil }
+        let unfocused = ScreenshotDeliveryCoordinator(attempt: attempt)
+        defer { unfocused.cancel() }
+        unfocused.pasteInPlace(into: nil, near: .zero, clipboardLease: 4, application: finder, keyboardReleased: { true })
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(state.posts.count, 1)
+    }
+
+    func testPastingInPlaceReachesSevensOwnFocusedTextWithoutAKeyPress() async throws {
+        _ = NSApplication.shared
+        final class Field: NSTextView {
+            var pastes = 0
+            override func paste(_ sender: Any?) { pastes += 1 }
+        }
+        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: [.titled, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let field = Field(frame: CGRect(x: 0, y: 0, width: 80, height: 40))
+        window.contentView = field
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(field)
+        let state = State()
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        defer { coordinator.cancel(); window.close() }
+        coordinator.pasteInPlace(into: window, near: .zero, clipboardLease: 4, keyboardReleased: { true })
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(field.pastes, 1)
+        XCTAssertTrue(state.posts.isEmpty)
+
+        coordinator.pasteInPlace(into: window, near: .zero, clipboardLease: 3, keyboardReleased: { true })
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(field.pastes, 1, "The clipboard holds something else by now.")
+    }
+
     func testEditorDeliveryUsesCopyCompletionOnlyOnce() {
         _ = NSApplication.shared
         let state = State()

@@ -84,6 +84,13 @@ extension AppDelegate {
                     self.screenshotShelfPanel = nil
                 }
             )
+            screenshotShelfPanel?.pastesOnClick = { [weak self] in self?.screenshotShelfPreferences.click == .paste }
+            screenshotShelfPanel?.pasteCopied = { [weak self] window, origin in
+                self?.screenshotDelivery.pasteInPlace(
+                    into: window, near: origin, clipboardLease: NSPasteboard.general.changeCount,
+                    keyboardReleased: { [weak panel = self?.screenshotShelfPanel] in panel?.isKeyWindow != true }
+                )
+            }
             screenshotShelfPanel?.playDeletionSound = { ScreenshotDeletionSound.play() }
             screenshotShelfPanel?.clotheslineTagPosition = screenshotShelfPreferences.clotheslineTagPosition
             screenshotShelfPanel?.order = screenshotShelfPreferences.order

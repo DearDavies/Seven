@@ -29,12 +29,21 @@ enum ScreenshotShelfBar: String, CaseIterable, Identifiable {
     var title: String { L10n.text("screenshotShelf.bar.\(rawValue)") }
 }
 
+/// What a plain click on a card does. The keyboard and the card's menu only ever copy.
+enum ScreenshotShelfClick: String, CaseIterable, Identifiable {
+    case copy, paste
+
+    var id: Self { self }
+    var title: String { L10n.text("screenshotShelf.click.\(rawValue)") }
+}
+
 @MainActor
 final class ScreenshotShelfPreferences: ObservableObject {
     private static let enabledKey = "screenshotShelf.enabled.v1"
     private static let positionKey = "screenshotShelf.position.v1"
     private static let styleKey = "screenshotShelf.style.v1"
     private static let barKey = "screenshotShelf.bar.v1"
+    private static let clickKey = "screenshotShelf.click.v1"
     private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
     private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
     private static let orderKey = "screenshotShelf.order.v1"
@@ -110,6 +119,9 @@ final class ScreenshotShelfPreferences: ObservableObject {
             if bar != oldValue { lookChanged() }
         }
     }
+
+    @Published var click: ScreenshotShelfClick { didSet { defaults.set(click.rawValue, forKey: Self.clickKey) } }
+
     /// Lets the app open the shelf, so the user sees the style or bar they picked.
     var lookChanged: () -> Void = {}
 
@@ -192,6 +204,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
         style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
         bar = defaults.string(forKey: Self.barKey).flatMap(ScreenshotShelfBar.init) ?? .full
+        click = defaults.string(forKey: Self.clickKey).flatMap(ScreenshotShelfClick.init) ?? .copy
         collectsClipboard = defaults.bool(forKey: Self.collectsClipboardKey)
         excludedApps = Set(defaults.stringArray(forKey: Self.excludedAppsKey) ?? [])
         allowedSensitiveApps = Set(defaults.stringArray(forKey: Self.allowedSensitiveAppsKey) ?? [])

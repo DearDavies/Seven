@@ -789,6 +789,9 @@
 "screenshotShelf.bar" = "Action Bar";
 "screenshotShelf.bar.full" = "Full";
 "screenshotShelf.bar.compact" = "Compact";
+"screenshotShelf.click" = "Click a Card";
+"screenshotShelf.click.copy" = "Copy";
+"screenshotShelf.click.paste" = "Copy and Paste";
 "screenshotShelf.position" = "Open with Pointer";
 "screenshotShelf.position.top" = "Top Edge";
 "screenshotShelf.position.left" = "Left Edge";
