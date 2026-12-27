@@ -792,6 +792,7 @@
 "screenshotShelf.click" = "按一下卡片";
 "screenshotShelf.click.copy" = "複製";
 "screenshotShelf.click.paste" = "複製並貼上";
+"screenshotShelf.click.pasteHint" = "按一下後，內容會直接貼到游標所在的位置。";
 "screenshotShelf.position" = "滑鼠喚醒方式";
 "screenshotShelf.position.top" = "頂邊";
 "screenshotShelf.position.left" = "左邊";

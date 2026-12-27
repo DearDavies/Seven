@@ -127,6 +127,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
     private var feedback: Task<Void, Never>?
+    /// While the shelf gives up the keyboard for a paste, which is not the user leaving it.
+    private var yieldsKeyboard = false
     private var copiedIDs: Set<UUID> = []
     let quickLook = ScreenshotShelfQuickLook()
     /// The entry the system's Quick Look panel shows; nil while it is closed.
@@ -354,7 +356,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             }
             return
         }
-        if !blocksPointerDismissal, !isOnPreview { dismiss(restoreFocus: false, animated: true) }
+        if !yieldsKeyboard, !blocksPointerDismissal, !isOnPreview { dismiss(restoreFocus: false, animated: true) }
         // Runs once the next window has the keyboard; none of Seven's does when another app took it.
         DispatchQueue.main.async { [weak self] in
             guard let self, isPresented, !isKeyWindow else { return }
@@ -1664,15 +1666,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func pasteCopy(of id: UUID) {
         let origin = cardView(for: id).map { convertToScreen($0.convert($0.bounds, to: nil)) } ?? targetFrame
         let window = previousKeyWindow.flatMap { $0 !== self && $0.isVisible ? $0 : nil }
-        if keepsOpen {
-            closePreview()
-            // Ordering out is what gives the keyboard back to the app in front; the shelf returns at once without it.
-            orderOut(nil)
-            orderFrontRegardless()
-            window?.makeKey()
-        } else {
-            dismiss(animated: true)
-        }
+        closePreview()
+        // Pasting must not wait for the shelf to close: a click or key press meanwhile would call it off. Ordering out is
+        // what gives the keyboard back to the app in front; the shelf returns at once without it and shows its checkmark.
+        yieldsKeyboard = true
+        orderOut(nil)
+        orderFrontRegardless()
+        yieldsKeyboard = false
+        window?.makeKey()
         pasteCopied(window, origin)
     }
 

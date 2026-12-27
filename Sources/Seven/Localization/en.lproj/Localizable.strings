@@ -792,6 +792,7 @@
 "screenshotShelf.click" = "Click a Card";
 "screenshotShelf.click.copy" = "Copy";
 "screenshotShelf.click.paste" = "Copy and Paste";
+"screenshotShelf.click.pasteHint" = "Clicking a card pastes it right where your cursor is.";
 "screenshotShelf.position" = "Open with Pointer";
 "screenshotShelf.position.top" = "Top Edge";
 "screenshotShelf.position.left" = "Left Edge";

@@ -32,7 +32,8 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfBar.allCases) { bar in Text(bar.title).tag(bar) }
             }
             .disabled(!preferences.isEnabled)
-            SettingsPickerRow(L10n.text("screenshotShelf.click"), selection: clickSelection) {
+            SettingsPickerRow(L10n.text("screenshotShelf.click"), selection: clickSelection,
+                              explanation: preferences.click == .paste ? L10n.text("screenshotShelf.click.pasteHint") : nil) {
                 ForEach(ScreenshotShelfClick.allCases) { click in Text(click.title).tag(click) }
             }
             .disabled(!preferences.isEnabled)
