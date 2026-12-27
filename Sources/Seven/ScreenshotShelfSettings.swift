@@ -91,15 +91,11 @@ struct ScreenshotShelfSettings: View {
         Binding(get: { preferences.activePosition }, set: { preferences.setActivePosition($0) })
     }
 
-    /// Pasting needs Accessibility. The choice stays if the user declines, and works once permission is given.
     private var clickSelection: Binding<ScreenshotShelfClick> {
         Binding(get: { preferences.click }, set: { new in
             preferences.click = new
-            guard new == .paste, !SelectionReader.isAccessibilityTrusted else { return }
             // After the picker's menu has closed.
-            DispatchQueue.main.async {
-                AppAlert.confirmPermission(.accessibility, present: { AppAlert.runModal($0) }, authorize: nil)
-            }
+            DispatchQueue.main.async { preferences.confirmPasteOnClick() }
         })
     }
 

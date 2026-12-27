@@ -1263,6 +1263,22 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 2)
     }
 
+    func testCancellingThePermissionPromptGoesBackToCopying() throws {
+        let name = "ScreenshotShelfTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = ScreenshotShelfStore(directory: try directory())
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        preferences.click = .paste
+        preferences.confirmPasteOnClick(isTrusted: true) { XCTFail("Nothing to ask for."); return false }
+        XCTAssertEqual(preferences.click, .paste)
+        preferences.confirmPasteOnClick(isTrusted: false) { true }
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).click, .paste)
+        preferences.confirmPasteOnClick(isTrusted: false) { false }
+        XCTAssertEqual(preferences.click, .copy)
+        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).click, .copy)
+    }
+
     func testOnlyAPlainClickPastesAndAKeptOpenShelfStaysWithoutTheKeyboard() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         store.enqueue(try image())

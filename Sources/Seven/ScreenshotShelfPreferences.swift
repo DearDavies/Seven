@@ -122,6 +122,14 @@ final class ScreenshotShelfPreferences: ObservableObject {
 
     @Published var click: ScreenshotShelfClick { didSet { defaults.set(click.rawValue, forKey: Self.clickKey) } }
 
+    /// Pasting needs Accessibility: without it the user is asked, and cancelling goes back to copying.
+    func confirmPasteOnClick(isTrusted: Bool = SelectionReader.isAccessibilityTrusted, confirm: @MainActor () -> Bool = {
+        AppAlert.confirmPermission(.accessibility, present: { AppAlert.runModal($0) }, authorize: nil)
+    }) {
+        guard click == .paste, !isTrusted, !confirm() else { return }
+        click = .copy
+    }
+
     /// Lets the app open the shelf, so the user sees the style or bar they picked.
     var lookChanged: () -> Void = {}
 
