@@ -288,6 +288,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 enum SevenApp {
     @MainActor static func main() {
         let arguments = CommandLine.arguments.dropFirst()
+        if arguments.first == OCRWorkerHost.launchArgument {
+            OCRWorkerHost.run(arguments: Array(arguments.dropFirst()))
+        }
         if arguments.first == ScreenshotShareHost.launchArgument {
             ScreenshotShareHost.run(arguments: Array(arguments.dropFirst()))
             return

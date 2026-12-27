@@ -96,7 +96,7 @@ final class ScreenshotTranslationTests: XCTestCase {
     @MainActor
     func testCancelledVisionRecognitionStopsInsteadOfReturningText() async throws {
         let image = try renderedImage(lines: ["Superseded screenshot"], fontSize: 44)
-        let task = Task { try await VisionTextRecognizer().recognizeText(in: image) }
+        let task = Task { try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image) }
         task.cancel()
         do {
             _ = try await task.value
@@ -111,7 +111,7 @@ final class ScreenshotTranslationTests: XCTestCase {
             fontSize: 38
         )
 
-        let result = try await VisionTextRecognizer().recognizeText(in: image)
+        let result = try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image)
 
         XCTAssertTrue(result.text.contains("清晨的风"))
         XCTAssertTrue(result.text.contains("安静街道"))
@@ -126,7 +126,7 @@ final class ScreenshotTranslationTests: XCTestCase {
             fontSize: 34
         )
 
-        let result = try await VisionTextRecognizer().recognizeText(in: image)
+        let result = try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image)
 
         XCTAssertTrue(result.text.contains("A clear interface reduces friction."))
         XCTAssertTrue(result.text.contains("Reliable tools respect your focus."))
@@ -139,7 +139,7 @@ final class ScreenshotTranslationTests: XCTestCase {
             fontSize: 30
         )
 
-        let result = try await VisionTextRecognizer().recognizeText(in: image)
+        let result = try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image)
 
         XCTAssertTrue(result.text.contains("工具"))
         XCTAssertTrue(result.text.contains("Seven keeps context"))
@@ -158,7 +158,7 @@ final class ScreenshotTranslationTests: XCTestCase {
             fontSize: 17
         )
 
-        let result = try await VisionTextRecognizer().recognizeText(in: image)
+        let result = try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image)
 
         XCTAssertTrue(result.text.contains("Small text should remain readable"))
         XCTAssertTrue(result.text.contains("小字号识别"))

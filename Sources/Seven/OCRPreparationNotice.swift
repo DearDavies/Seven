@@ -39,15 +39,15 @@ final class OCRPreparation: Sendable {
         state.withLock { $0.isPending = isPending }
     }
 
-    func track<T>(_ recognize: () throws -> T) rethrows -> T {
+    func track<T>(_ recognize: () async throws -> T) async rethrows -> T {
         let tracked = state.withLock { state in
             if state.isPending { state.active += 1 }
             return state.isPending
         }
-        guard tracked else { return try recognize() }
+        guard tracked else { return try await recognize() }
         update()
         do {
-            let result = try recognize()
+            let result = try await recognize()
             end(succeeded: !Task.isCancelled)
             return result
         } catch {

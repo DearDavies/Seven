@@ -2,7 +2,7 @@
 
 ## 启动与装配
 
-[App.swift](../Sources/Seven/App.swift) 是装配根。正式主包在读取首次使用状态前，将旧偏好域复制到空的新域。随后创建 AppDelegate，装配菜单与快捷键。翻译模型、翻译浮窗、设置与历史窗口控制器均按需延迟创建；设置与历史窗口在关闭后卸载 SwiftUI 视图树并保留窗口复用，暂存架栏收起后释放面板。首次引导与图片、外部命令冷启动的优先级见[设置与服务草稿](modules/设置与服务草稿.md)。
+[App.swift](../Sources/Seven/App.swift) 是装配根。带启动参数的共享面板进程和识别进程在此直接分流。正式主包在读取首次使用状态前，将旧偏好域复制到空的新域。随后创建 AppDelegate，装配菜单与快捷键。翻译模型、翻译浮窗、设置与历史窗口控制器均按需延迟创建；设置与历史窗口在关闭后卸载 SwiftUI 视图树并保留窗口复用，暂存架栏收起后释放面板。首次引导与图片、外部命令冷启动的优先级见[设置与服务草稿](modules/设置与服务草稿.md)。
 
 [ExternalCommand](../Sources/Seven/ExternalCommand.swift) 定义外部动作并独立解析包内注册的 URL scheme。[AppDelegate+ExternalCommands](../Sources/Seven/AppDelegate+ExternalCommands.swift) 在主 actor 将已验证的命令交给现有交互入口。无效 URL 静默忽略，动作和参数的公开约定见 [README](../README.zh-CN.md)。
 
@@ -20,5 +20,7 @@
 ## 线程与任务所有权
 
 [AppDelegate](../Sources/Seven/App.swift) 在主 actor 管理 AppKit 窗口、截取入口和会话所有权；[TranslationModel](../Sources/Seven/TranslationModel.swift) 在主 actor 管理翻译状态、代次及服务任务。两组扩展按职责拆文件，写状态仍通过所属类型的操作入口。
+
+[OCRWorkerClient](../Sources/Seven/OCRWorkerClient.swift) 是使用识别模型的唯一入口，管理识别进程的启动、复用、取消和退出。识别进程由 `App.swift` 按启动参数在读取偏好和创建 `NSApplication` 之前进入 [OCRWorkerHost](../Sources/Seven/OCRWorkerHost.swift)，两端通过一对 socket 通信。
 
 网络请求、系统捕获和识别可能在取消后返回。把结果交给 UI 前核对所属会话或代次。系统窗口与视图操作留在主 actor；系统服务、凭据和网络边界优先复用现有协议，以便测试替换依赖。

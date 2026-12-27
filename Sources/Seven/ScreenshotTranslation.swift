@@ -1,7 +1,6 @@
 import AppKit
 import CoreGraphics
 import Foundation
-import Vision
 
 enum ScreenshotTranslationError: LocalizableIssue, Equatable {
     case permissionDenied
@@ -19,7 +18,7 @@ enum ScreenshotTranslationError: LocalizableIssue, Equatable {
     }
 }
 
-struct OCRTextLine: Equatable, Sendable {
+struct OCRTextLine: Codable, Equatable, Sendable {
     let text: String
     let boundingBox: CGRect
     let confidence: Float
@@ -76,32 +75,16 @@ protocol TextRecognizing: Sendable {
 }
 
 struct VisionTextRecognizer: TextRecognizing {
+    var worker: any OCRPerforming = OCRWorkerClient.shared
+
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = true
-        let worker = Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            let handler = VNImageRequestHandler(cgImage: image)
-            try OCRPreparation.shared.track { try handler.perform([request]) }
-            try Task.checkCancellation()
-            let lines = (request.results ?? []).compactMap { observation -> OCRTextLine? in
-                guard let candidate = observation.topCandidates(1).first else { return nil }
-                return OCRTextLine(
-                    text: candidate.string,
-                    boundingBox: observation.boundingBox,
-                    confidence: candidate.confidence
-                )
-            }
-            let result = OCRTextLayout.text(from: lines)
-            guard !result.isEmpty else { throw ScreenshotTranslationError.noText }
-            let confidence = lines.reduce(0) { $0 + $1.confidence } / Float(lines.count)
-            return RecognizedOCRText(text: result, averageConfidence: confidence)
+        let lines = try await OCRPreparation.shared.track {
+            try await worker.lines(in: image, OCRTextRequest(usesLanguageCorrection: true))
         }
-        // A detached task does not inherit cancellation, so a superseded request must be stopped explicitly.
-        return try await withTaskCancellationHandler { try await worker.value } onCancel: {
-            request.cancel(); worker.cancel()
-        }
+        try Task.checkCancellation()
+        let result = OCRTextLayout.text(from: lines)
+        guard !result.isEmpty else { throw ScreenshotTranslationError.noText }
+        let confidence = lines.reduce(0) { $0 + $1.confidence } / Float(lines.count)
+        return RecognizedOCRText(text: result, averageConfidence: confidence)
     }
 }

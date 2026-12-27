@@ -570,13 +570,10 @@ import UniformTypeIdentifiers
         updatePreviewAnalysis()
         progress.isHidden = false; progress.startAnimation(nil)
         progressKey = nil; updateActions()
-        let waitsForFirstText = !showsOriginal && layoutSource == nil
-            && worker is ScreenshotImageTextRecognizer
         task = Task { [weak self, weak imagePreview] in
             do {
                 await imagePreview?.waitForAnalysisToFinish()
                 try Task.checkCancellation()
-                let graphicsBaseline = waitsForFirstText ? OCRResultPresentation.graphicsFootprint() : nil
                 let result: RecognizedOCRText
                 if let bands = image.screenshotBands, let local = worker as? ScreenshotImageTextRecognizer {
                     result = try await recognitionLog.measure { try await local.recognizeText(in: bands) }
@@ -589,12 +586,6 @@ import UniformTypeIdentifiers
                     // The AI services report their own requests; this log covers on-device recognition.
                     result = usingAI ? try await worker.recognizeText(in: raster)
                         : try await recognitionLog.measure { try await worker.recognizeText(in: raster) }
-                }
-                if let graphicsBaseline {
-                    try Task.checkCancellation()
-                    if self?.window?.isVisible == true {
-                        try await OCRResultPresentation.waitForGraphics(from: graphicsBaseline)
-                    }
                 }
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 let source = LayoutSource(text: result.text, lines: result.lines, isAITranscription: usingAI)

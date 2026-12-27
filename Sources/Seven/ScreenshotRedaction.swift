@@ -48,7 +48,7 @@ struct ScreenshotRedactionRules {
     // Vision can read Base64 letters as their Cyrillic look-alikes. The block still needs matching boundaries.
     private static let privateKeyPayload = expression(#"^\s*[A-Za-z0-9+/АВЕКМНОРСТУХІЈЅаеорсухіјѕ]{12,}={0,2}\s*$"#)
 
-    enum PrivateKeyRow: Equatable, Sendable {
+    enum PrivateKeyRow: Codable, Equatable, Sendable {
         case begin(String), payload, end(String)
     }
 
@@ -183,7 +183,7 @@ struct ScreenshotRedactionRules {
     }
 }
 
-struct ScreenshotRedactionTile {
+struct ScreenshotRedactionTile: Codable, Sendable {
     let columns: Range<Int>
     let rows: Range<Int>
 
@@ -241,14 +241,22 @@ enum ScreenshotRedactionError: Error {
 }
 
 struct ScreenshotRedactionScanner {
-    private struct TileResult: Sendable {
+    struct TileResult: Codable, Sendable {
+        struct KeyRow: Codable, Sendable {
+            let row: ScreenshotRedactionRules.PrivateKeyRow
+            let box: CGRect
+        }
         var boxes: [CGRect] = []
-        var privateKeyRows: [(ScreenshotRedactionRules.PrivateKeyRow, CGRect)] = []
+        var privateKeyRows: [KeyRow] = []
         var fragments: [ScreenshotRedactionFragment] = []
         var lines: [CGRect] = []
     }
 
     @MainActor static func scan(_ image: NSImage) async throws -> [CGRect] {
+        try await scan(image, worker: OCRWorkerClient.shared)
+    }
+
+    @MainActor static func scan(_ image: NSImage, worker: any OCRPerforming) async throws -> [CGRect] {
         guard let source = ScreenshotBandImage.rasterSource(image, minimumPixels: 0) else {
             throw ScreenshotRedactionError.imageUnavailable
         }
@@ -258,15 +266,7 @@ struct ScreenshotRedactionScanner {
             try Task.checkCancellation()
             let bitmap = autoreleasepool { source.bitmap(rows: tile.rows, columns: tile.columns)?.makeImage() }
             guard let bitmap else { throw ScreenshotRedactionError.imageUnavailable }
-            let imageHeight = source.height
-            let worker = Task.detached(priority: .userInitiated) {
-                try await recognize(bitmap, tile: tile, imageHeight: imageHeight)
-            }
-            let found = try await withTaskCancellationHandler {
-                try await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
+            let found = try await recognize(bitmap, tile: tile, imageHeight: source.height, worker: worker)
             try Task.checkCancellation()
             result.boxes.append(contentsOf: found.boxes)
             result.privateKeyRows.append(contentsOf: found.privateKeyRows)
@@ -279,7 +279,7 @@ struct ScreenshotRedactionScanner {
         let cleanup = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let joined = try ScreenshotRedactionFragment.joinedBoxes(collected.fragments, lines: collected.lines)
-            return unique(collected.boxes + privateKeyBoxes(collected.privateKeyRows) + joined).map {
+            return unique(collected.boxes + privateKeyBoxes(collected.privateKeyRows.map { ($0.row, $0.box) }) + joined).map {
                 ScreenshotRedactionTile.documentBox($0, pixels: pixels, points: pointSize)
             }.filter { !$0.isEmpty }
         }
@@ -292,47 +292,44 @@ struct ScreenshotRedactionScanner {
         }
     }
 
-    private static func recognize(_ bitmap: CGImage, tile: ScreenshotRedactionTile, imageHeight: Int) async throws -> TileResult {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.minimumTextHeight = 0.001
-        request.automaticallyDetectsLanguage = true
-        request.usesLanguageCorrection = false
-        return try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            return try autoreleasepool {
-                let handler = VNImageRequestHandler(cgImage: ScreenshotImageTextRecognizer.imageForRecognition(bitmap), orientation: .up)
-                try OCRPreparation.shared.track { try handler.perform([request]) }
-                let rules = ScreenshotRedactionRules()
-                var result = TileResult()
-                for observation in request.results ?? [] {
-                    try Task.checkCancellation()
-                    guard let candidate = observation.topCandidates(1).first,
-                          candidate.confidence >= ScreenshotRedactionRules.minimumOCRConfidence else { continue }
-                    let line = observation.boundingBox
-                    func pixelBox(for range: Range<String.Index>) -> CGRect {
-                        let subBox = (try? candidate.boundingBox(for: range))?.boundingBox
-                        let box = subBox.flatMap { $0.isEmpty || !$0.intersects(line) ? nil : $0 } ?? line
-                        return tile.pixelBox(box, imageHeight: imageHeight)
-                    }
-                    let matches = rules.ranges(in: candidate.string, confidence: candidate.confidence)
-                    result.boxes.append(contentsOf: matches.map { pixelBox(for: $0) })
-                    guard candidate.confidence >= ScreenshotRedactionRules.standardOCRConfidence else { continue }
-                    let pixelLine = tile.pixelBox(line, imageHeight: imageHeight)
-                    result.lines.append(pixelLine)
-                    for (kind, range) in ScreenshotRedactionFragment.ranges(in: candidate.string) {
-                        result.fragments.append(.init(kind: kind, value: String(candidate.string[range]),
-                                                      box: pixelBox(for: range), line: pixelLine))
-                    }
-                    if let row = rules.privateKeyRow(candidate.string) {
-                        result.privateKeyRows.append((row, tile.pixelBox(line, imageHeight: imageHeight)))
-                    }
-                }
-                return result
-            }
-        } onCancel: {
-            request.cancel()
+    private static func recognize(_ bitmap: CGImage, tile: ScreenshotRedactionTile, imageHeight: Int,
+                                  worker: any OCRPerforming) async throws -> TileResult {
+        let operation = OCROperation.redaction(OCRTextRequest(minimumTextHeight: 0.001), tile: tile, imageHeight: imageHeight)
+        let reply = try await OCRPreparation.shared.track {
+            try await worker.perform(operation, on: ScreenshotImageTextRecognizer.imageForRecognition(bitmap))
         }
+        guard case .redaction(let result) = reply else { throw OCRFailure.recognitionFailed }
+        return result
+    }
+
+    /// Runs where the text was recognized, because only Vision's own result can locate part of a line.
+    static func sensitiveContent(in observations: [VNRecognizedTextObservation], tile: ScreenshotRedactionTile,
+                                 imageHeight: Int) -> TileResult {
+        let rules = ScreenshotRedactionRules()
+        var result = TileResult()
+        for observation in observations {
+            guard let candidate = observation.topCandidates(1).first,
+                  candidate.confidence >= ScreenshotRedactionRules.minimumOCRConfidence else { continue }
+            let line = observation.boundingBox
+            func pixelBox(for range: Range<String.Index>) -> CGRect {
+                let subBox = (try? candidate.boundingBox(for: range))?.boundingBox
+                let box = subBox.flatMap { $0.isEmpty || !$0.intersects(line) ? nil : $0 } ?? line
+                return tile.pixelBox(box, imageHeight: imageHeight)
+            }
+            let matches = rules.ranges(in: candidate.string, confidence: candidate.confidence)
+            result.boxes.append(contentsOf: matches.map { pixelBox(for: $0) })
+            guard candidate.confidence >= ScreenshotRedactionRules.standardOCRConfidence else { continue }
+            let pixelLine = tile.pixelBox(line, imageHeight: imageHeight)
+            result.lines.append(pixelLine)
+            for (kind, range) in ScreenshotRedactionFragment.ranges(in: candidate.string) {
+                result.fragments.append(.init(kind: kind, value: String(candidate.string[range]),
+                                              box: pixelBox(for: range), line: pixelLine))
+            }
+            if let row = rules.privateKeyRow(candidate.string) {
+                result.privateKeyRows.append(.init(row: row, box: pixelLine))
+            }
+        }
+        return result
     }
 
     private struct PrivateKeyBlock {

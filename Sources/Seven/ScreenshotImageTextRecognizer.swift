@@ -1,28 +1,23 @@
 import AppKit
-import Vision
-import CoreImage
 import os
 
-/// Screenshot OCR: prioritizes local QR detection; uses Vision accurate mode for text while preserving line boxes for smart layout.
+/// Screenshot OCR: prioritizes local QR detection, then reads text while preserving line boxes for smart layout.
 struct ScreenshotImageTextRecognizer: TextRecognizing {
     private static let diagnostics = Logger(subsystem: "com.crissun.seven", category: "ocr")
     var language: String = LanguageCatalog.automatic
     var prioritizesQRCode = true
     var usesLanguageCorrection = false
     var separatesImageMetadata = false
-    var detectQRCodes: @Sendable (CGImage) -> [String] = { image in
-        let input = CIImage(cgImage: image)
-        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(),
-                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-        return detector?.features(in: input).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
-    }
+    var worker: any OCRPerforming = OCRWorkerClient.shared
+    /// Replaces the worker's QR detection when set.
+    var detectQRCodes: (@Sendable (CGImage) async throws -> [String])?
 
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
         try Task.checkCancellation()
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             if prioritizesQRCode {
-                let codes = autoreleasepool { detectQRCodes(image) }
+                let codes = try await qrCodes(in: image)
                 try Task.checkCancellation()
                 if !codes.isEmpty { return RecognizedOCRText(text: codes.joined(separator: "\n"), averageConfidence: 1) }
             }
@@ -72,12 +67,12 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
             // Each band retains source resolution and overlaps the next. Also try a bounded
             // overview for large codes extending across band boundaries.
             if let overview = bands.scaledRaster(by: min(1, 4_096 / CGFloat(max(bands.width, bands.height)))) {
-                detected = try await scanQRCode(in: overview)
+                detected = try await qrCodes(in: overview)
             }
             for slice in slices {
                 try Task.checkCancellation()
                 guard let bitmap = bands.bitmap(rows: slice)?.makeImage() else { throw OCRFailure.imageUnavailable }
-                for code in try await scanQRCode(in: bitmap) where !detected.contains(code) { detected.append(code) }
+                for code in try await qrCodes(in: bitmap) where !detected.contains(code) { detected.append(code) }
             }
             if !detected.isEmpty {
                 return RecognizedOCRText(text: detected.joined(separator: "\n"), averageConfidence: 1)
@@ -87,10 +82,7 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
         for slice in slices {
             try Task.checkCancellation()
             guard let bitmap = bands.bitmap(rows: slice)?.makeImage() else { throw OCRFailure.imageUnavailable }
-            let task = Task.detached(priority: .userInitiated) { try await recognizeLines(in: bitmap) }
-            observations.append(try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: { task.cancel() })
+            observations.append(try await recognizeLines(in: bitmap))
         }
         try Task.checkCancellation()
         let lines = OCRVerticalTiling.merge(observations, slices: slices, height: bands.height)
@@ -99,47 +91,16 @@ struct ScreenshotImageTextRecognizer: TextRecognizing {
                                  averageConfidence: lines.reduce(0) { $0 + $1.confidence } / Float(lines.count), lines: lines)
     }
 
-    private func scanQRCode(in image: CGImage) async throws -> [String] {
-        let task = Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            return autoreleasepool { detectQRCodes(image) }
-        }
-        return try await withTaskCancellationHandler {
-            let codes = try await task.value
-            try Task.checkCancellation()
-            return codes
-        } onCancel: { task.cancel() }
+    private func qrCodes(in image: CGImage) async throws -> [String] {
+        if let detectQRCodes { return try await detectQRCodes(image) }
+        return try await worker.qrCodes(in: image)
     }
 
     private func recognizeLines(in image: CGImage) async throws -> [OCRTextLine] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.minimumTextHeight = 0.001
-        request.automaticallyDetectsLanguage = language == LanguageCatalog.automatic
-        if language != LanguageCatalog.automatic { request.recognitionLanguages = [language] }
-        request.usesLanguageCorrection = usesLanguageCorrection
-        return try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            let lines = try autoreleasepool {
-                try OCRPreparation.shared.track { try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request]) }
-                return (request.results ?? []).flatMap { observation -> [OCRTextLine] in
-                    guard let candidate = observation.topCandidates(1).first else { return [] }
-                    let original = OCRTextLine(text: candidate.string, boundingBox: observation.boundingBox, confidence: candidate.confidence)
-                    let text = candidate.string
-                    guard separatesImageMetadata, let time = ImageTranslationTextPolicy.relativeTimeRange(in: text),
-                          let bounds = try? candidate.boundingBox(for: time) else { return [original] }
-                    let prefix = text.startIndex..<time.lowerBound
-                    guard let base = try? candidate.boundingBox(for: prefix) else { return [original] }
-                    return [
-                        OCRTextLine(text: String(text[prefix]), boundingBox: base.boundingBox, confidence: candidate.confidence),
-                        OCRTextLine(text: String(text[time]), boundingBox: bounds.boundingBox, confidence: candidate.confidence)
-                    ]
-                }
-            }
-            try Task.checkCancellation()
-            return lines
-        } onCancel: {
-            request.cancel()
+        let options = OCRTextRequest(language: language == LanguageCatalog.automatic ? nil : language,
+                                     minimumTextHeight: 0.001, usesLanguageCorrection: usesLanguageCorrection)
+        return try await OCRPreparation.shared.track {
+            try await worker.lines(in: image, options, separatesImageMetadata: separatesImageMetadata)
         }
     }
 
