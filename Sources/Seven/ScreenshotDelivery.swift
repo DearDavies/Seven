@@ -156,6 +156,8 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     var sendPaste: (pid_t) -> Bool
     var findMinimizedWindow: (pid_t, Duration) async -> ScreenshotRestorableWindow? = { _, _ in nil }
     var restoreWindow: (ScreenshotRestorableWindow) async -> Bool = { _ in false }
+    /// The app key presses go to, which a panel can take without its app coming forward; nil when the system does not say.
+    var keyboardOwner: () async -> pid_t? = { nil }
     var wait: () async -> Void = { try? await Task.sleep(for: .milliseconds(40)) }
     var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
     var timeout: Duration = .seconds(2)
@@ -295,6 +297,17 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
              },
              restoreWindow: { window in
                  await Task.detached(priority: .userInitiated) { restore(window) }.value
+             },
+             keyboardOwner: {
+                 await Task.detached(priority: .userInitiated) {
+                     let system = AXUIElementCreateSystemWide()
+                     AXUIElementSetMessagingTimeout(system, 0.15)
+                     var value: CFTypeRef?
+                     guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value) == .success,
+                           let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+                     var pid: pid_t = 0
+                     return AXUIElementGetPid(unsafeBitCast(value, to: AXUIElement.self), &pid) == .success ? pid : nil
+                 }.value
              })
     }
 }
@@ -358,6 +371,15 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
             // The cursor is in a window already open, so one the user minimized stays that way.
             var attempt = self.attempt
             attempt.findMinimizedWindow = { _, _ in nil }
+            // The app was in front all along, so that says nothing of the keyboard: wait until it has left Seven, and once
+            // more for the app itself to notice.
+            let ownPID = ProcessInfo.processInfo.processIdentifier
+            var settled = false
+            attempt.focusReady = { [focusReady = attempt.focusReady, keyboardOwner = attempt.keyboardOwner] pid in
+                guard await keyboardOwner() != ownPID, await focusReady(pid) else { settled = false; return false }
+                defer { settled = true }
+                return settled
+            }
             deliver(begin(target, near: origin, owner: nil), clipboardLease: clipboardLease, attempt: attempt,
                     windowsClosed: keyboardReleased)
         } else {

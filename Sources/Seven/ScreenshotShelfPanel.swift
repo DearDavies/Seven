@@ -219,7 +219,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         configureContent()
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !yieldsKeyboard }
 
     /// The panel places itself; while it keeps travel room under the menu bar, the system must not push it down.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -1667,14 +1667,28 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let origin = cardView(for: id).map { convertToScreen($0.convert($0.bounds, to: nil)) } ?? targetFrame
         let window = previousKeyWindow.flatMap { $0 !== self && $0.isVisible ? $0 : nil }
         closePreview()
-        // Pasting must not wait for the shelf to close: a click or key press meanwhile would call it off. Ordering out is
-        // what gives the keyboard back to the app in front; the shelf returns at once without it and shows its checkmark.
-        yieldsKeyboard = true
-        orderOut(nil)
-        orderFrontRegardless()
-        yieldsKeyboard = false
-        window?.makeKey()
+        // Pasting must not wait for the shelf to close: a click or key press meanwhile would call it off.
+        releaseKeyboard(to: window)
         pasteCopied(window, origin)
+    }
+
+    /// Gives the keyboard to Seven's own window, or back to the app in front, while the shelf stays on screen. Only ordering
+    /// out the key window returns the keyboard to another app, so an invisible one takes it over and goes in the shelf's place.
+    private func releaseKeyboard(to window: NSWindow?) {
+        guard isKeyWindow else { return }
+        yieldsKeyboard = true
+        defer { yieldsKeyboard = false }
+        if let window { window.makeKey(); return }
+        let relay = ScreenshotShelfKeyboardRelay(contentRect: CGRect(origin: frame.origin, size: CGSize(width: 1, height: 1)),
+                                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        relay.isReleasedWhenClosed = false
+        relay.animationBehavior = .none
+        relay.alphaValue = 0
+        relay.ignoresMouseEvents = true
+        relay.level = level
+        relay.collectionBehavior = collectionBehavior
+        relay.makeKeyAndOrderFront(nil)
+        relay.orderOut(nil)
     }
 
     func clearSelection() {
@@ -1987,4 +2001,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             tile.reset()
         }
     }
+}
+
+/// Holds the keyboard for an instant; see `ScreenshotShelfPanel.releaseKeyboard`.
+private final class ScreenshotShelfKeyboardRelay: NSPanel {
+    override var canBecomeKey: Bool { true }
 }

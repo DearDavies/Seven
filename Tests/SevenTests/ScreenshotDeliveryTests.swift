@@ -468,13 +468,19 @@ import XCTest
         let finder = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
         let state = State()
         state.frontmost = finder.processIdentifier
-        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        var keyboardOwner = ProcessInfo.processInfo.processIdentifier
+        var waiting = state.attempt
+        waiting.keyboardOwner = { keyboardOwner }
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: waiting)
         defer { coordinator.cancel() }
         var released = false
         coordinator.pasteInPlace(into: nil, near: .zero, clipboardLease: 4, application: finder, keyboardReleased: { released })
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(state.posts.isEmpty, "The shelf still has the keyboard.")
         released = true
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(state.posts.isEmpty, "The system has not passed the keyboard on yet.")
+        keyboardOwner = finder.processIdentifier
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(state.posts, [finder.processIdentifier])
 
