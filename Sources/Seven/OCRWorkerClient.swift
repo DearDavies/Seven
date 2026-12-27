@@ -1,5 +1,4 @@
-import CoreGraphics
-import Foundation
+import AppKit
 import os
 
 /// Starts the recognition worker when needed and ends it after a quiet period.
@@ -15,11 +14,35 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
     private var connection: OCRWorkerConnection?
     private var activeRequests = 0
     private var idleTimer: DispatchWorkItem?
+    private let memoryPressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
 
     init(executable: URL?, idleLifetime: TimeInterval = OCRWorkerClient.idleLifetime) {
         self.executable = executable
         self.idleLifetime = idleLifetime
+        memoryPressure.setEventHandler { [weak self] in self?.endIdleWorker() }
+        memoryPressure.activate()
     }
+
+    deinit { memoryPressure.cancel() }
+
+    /// Loads the models while the user is still selecting an area. The very first use is left to the real request,
+    /// because macOS may compile the models for minutes and only that request explains the wait.
+    func prepare() {
+        guard OCRPreparation.shared.isPrepared, let sample = Self.sample else { return }
+        Task.detached(priority: .userInitiated) { _ = try? await self.lines(in: sample, OCRTextRequest(minimumTextHeight: 0.001)) }
+    }
+
+    /// The recognition model only loads for an image that contains text.
+    private static let sample: CGImage? = {
+        guard let context = CGContext(data: nil, width: 320, height: 80, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.setFillColor(.white)
+        context.fill(CGRect(x: 0, y: 0, width: 320, height: 80))
+        context.textPosition = CGPoint(x: 20, y: 28)
+        let font = CTFontCreateUIFontForLanguage(.system, 32, nil) as Any
+        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "Seven 文字", attributes: [.font: font])), context)
+        return context.makeImage()
+    }()
 
     /// Set while a worker is running.
     var workerProcessID: pid_t? { lock.withLock { connection }?.processID }
@@ -63,7 +86,7 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
     }
 
     /// Detaching and counting share one lock, so a new request never reaches a worker that is being closed.
-    private func endIdleWorker() {
+    func endIdleWorker() {
         let idle = lock.withLock { () -> OCRWorkerConnection? in
             guard activeRequests == 0 else { return nil }
             defer { connection = nil }

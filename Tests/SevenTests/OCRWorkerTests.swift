@@ -153,6 +153,21 @@ final class OCRWorkerTests: XCTestCase {
         }
     }
 
+    func testMemoryPressureEndsOnlyAnIdleWorker() async throws {
+        let client = OCRWorkerClient.builtForTesting()
+        _ = try await client.lines(in: image(), options)
+        let worker = try XCTUnwrap(client.workerProcessID)
+        kill(worker, SIGSTOP)
+        let task = Task { [options] in try await client.lines(in: image(), options) }
+        try await Task.sleep(for: .milliseconds(40))
+        client.endIdleWorker()
+        kill(worker, SIGCONT)
+        _ = try await task.value
+        XCTAssertEqual(client.workerProcessID, worker)
+        client.endIdleWorker()
+        try await waitUntil { kill(worker, 0) != 0 }
+    }
+
     func testIdleWorkerExitsAndTheNextRequestStartsAnother() async throws {
         let client = OCRWorkerClient.builtForTesting(idleLifetime: 0.3)
         _ = try await client.lines(in: image(), options)
