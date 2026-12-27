@@ -10,6 +10,7 @@ struct ScreenshotShelfSettings: View {
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
     @State private var trim: Trim?
+    @State private var choosingClick: ScreenshotShelfClick?
 
     /// A limit or lifetime that would remove entries, waiting for the user to agree.
     private struct Trim {
@@ -46,7 +47,11 @@ struct ScreenshotShelfSettings: View {
                 .disabled(!preferences.isEnabled)
         }
         .onChange(of: preferences.activePosition, initial: true) { refreshConflict() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
+        .onAppear { preferences.dropPasteWithoutPermission() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshConflict()
+            preferences.dropPasteWithoutPermission()
+        }
         SettingsGroup(L10n.text("screenshotShelf.capacity")) {
             SettingsPickerRow(L10n.text("screenshotShelf.keptCount"), selection: countSelection,
                               explanation: L10n.format("screenshotShelf.storedCount", Int64(store.keptCount))) {
@@ -92,11 +97,15 @@ struct ScreenshotShelfSettings: View {
         Binding(get: { preferences.activePosition }, set: { preferences.setActivePosition($0) })
     }
 
+    /// Shows the pick while the permission prompt is up, then whatever was saved.
     private var clickSelection: Binding<ScreenshotShelfClick> {
-        Binding(get: { preferences.click }, set: { new in
-            preferences.click = new
+        Binding(get: { choosingClick ?? preferences.click }, set: { new in
+            choosingClick = new
             // After the picker's menu has closed.
-            DispatchQueue.main.async { preferences.confirmPasteOnClick() }
+            DispatchQueue.main.async {
+                preferences.chooseClick(new)
+                choosingClick = nil
+            }
         })
     }
 

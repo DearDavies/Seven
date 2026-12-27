@@ -8,13 +8,12 @@ enum AppAlert {
         return alert.runModal()
     }
 
-    /// Returns whether the user went on to grant the permission rather than cancel.
-    @discardableResult
     static func confirmPermission(
         _ permission: PermissionGuide.Permission,
         present: (NSAlert) -> NSApplication.ModalResponse,
-        authorize: ((PermissionGuide.Permission) -> Void)?
-    ) -> Bool {
+        authorize: ((PermissionGuide.Permission) -> Void)?,
+        onGranted: (() -> Void)? = nil
+    ) {
         let alert = NSAlert()
         let (title, settingsButton) = switch permission {
         case .screenRecording: ("sevenNeedsScreenRecordingPermissionToCapture", "openScreenRecordingSettings")
@@ -25,12 +24,11 @@ enum AppAlert {
         alert.addButton(withTitle: L10n.text("cancel")).keyEquivalent = "\u{1b}"
 
         let previousApplication = authorize == nil ? NSWorkspace.shared.frontmostApplication : nil
-        guard present(alert) == .alertFirstButtonReturn else { return false }
+        guard present(alert) == .alertFirstButtonReturn else { return }
         if let authorize {
             authorize(permission)
         } else {
-            PermissionGuide.shared.authorize(permission, returningTo: previousApplication)
+            PermissionGuide.shared.authorize(permission, returningTo: previousApplication, onGranted: onGranted)
         }
-        return true
     }
 }

@@ -1263,20 +1263,28 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 2)
     }
 
-    func testCancellingThePermissionPromptGoesBackToCopying() throws {
+    func testPastingOnClickIsSavedOnlyOnceThePermissionIsGiven() throws {
         let name = "ScreenshotShelfTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let store = ScreenshotShelfStore(directory: try directory())
         let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
-        preferences.click = .paste
-        preferences.confirmPasteOnClick(isTrusted: true) { XCTFail("Nothing to ask for."); return false }
+        func saved() -> ScreenshotShelfClick { ScreenshotShelfPreferences(store: store, defaults: defaults).click }
+
+        var granted: (() -> Void)?
+        preferences.chooseClick(.paste, isTrusted: false) { granted = $0 }
+        XCTAssertEqual(preferences.click, .copy, "Cancelling, or leaving System Settings without granting, saves nothing.")
+        XCTAssertEqual(saved(), .copy)
+        try XCTUnwrap(granted)()
         XCTAssertEqual(preferences.click, .paste)
-        preferences.confirmPasteOnClick(isTrusted: false) { true }
-        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).click, .paste)
-        preferences.confirmPasteOnClick(isTrusted: false) { false }
-        XCTAssertEqual(preferences.click, .copy)
-        XCTAssertEqual(ScreenshotShelfPreferences(store: store, defaults: defaults).click, .copy)
+        XCTAssertEqual(saved(), .paste)
+
+        preferences.dropPasteWithoutPermission(isTrusted: true)
+        XCTAssertEqual(preferences.click, .paste)
+        preferences.dropPasteWithoutPermission(isTrusted: false)
+        XCTAssertEqual(saved(), .copy)
+        preferences.chooseClick(.paste, isTrusted: true) { _ in XCTFail("Nothing to ask for.") }
+        XCTAssertEqual(saved(), .paste)
     }
 
     func testOnlyAPlainClickPastesAndAKeptOpenShelfStaysWithoutTheKeyboard() async throws {
