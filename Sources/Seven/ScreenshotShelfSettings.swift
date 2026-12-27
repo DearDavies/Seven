@@ -32,7 +32,7 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfBar.allCases) { bar in Text(bar.title).tag(bar) }
             }
             .disabled(!preferences.isEnabled)
-            SettingsPickerRow(L10n.text("screenshotShelf.click"), selection: $preferences.click) {
+            SettingsPickerRow(L10n.text("screenshotShelf.click"), selection: clickSelection) {
                 ForEach(ScreenshotShelfClick.allCases) { click in Text(click.title).tag(click) }
             }
             .disabled(!preferences.isEnabled)
@@ -89,6 +89,18 @@ struct ScreenshotShelfSettings: View {
 
     private var positionSelection: Binding<ScreenshotShelfPosition> {
         Binding(get: { preferences.activePosition }, set: { preferences.setActivePosition($0) })
+    }
+
+    /// Pasting needs Accessibility. The choice stays if the user declines, and works once permission is given.
+    private var clickSelection: Binding<ScreenshotShelfClick> {
+        Binding(get: { preferences.click }, set: { new in
+            preferences.click = new
+            guard new == .paste, !SelectionReader.isAccessibilityTrusted else { return }
+            // After the picker's menu has closed.
+            DispatchQueue.main.async {
+                AppAlert.confirmPermission(.accessibility, present: { AppAlert.runModal($0) }, authorize: nil)
+            }
+        })
     }
 
     /// Raising a limit or lifetime applies at once; one that would remove entries asks first, saying how many.
