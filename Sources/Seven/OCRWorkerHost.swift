@@ -43,6 +43,11 @@ enum OCRWorkerHost {
         guard arguments == [protocolVersion] else { exit(EXIT_FAILURE) }
         signal(SIGPIPE, SIG_IGN)
         let jobs = Jobs()
+        // Each recognition blocks a thread while Vision waits for others. Without a limit, a burst of requests
+        // takes every thread the system allows and none of them can finish.
+        let recognitions = OperationQueue()
+        recognitions.maxConcurrentOperationCount = 2
+        recognitions.qualityOfService = .userInitiated
         let replies = DispatchQueue(label: "com.crissun.seven.ocr-worker.replies", qos: .userInitiated)
         while let message = OCRWorkerChannel.receive(OCRWorkerRequest.self, from: socket) {
             let id = message.id
@@ -53,7 +58,7 @@ enum OCRWorkerHost {
             guard let image = work.image.receive(from: socket) else { break }
             jobs.start(id)
             // This thread keeps reading, so a cancellation reaches a request that is still running.
-            DispatchQueue.global(qos: .userInitiated).async {
+            recognitions.addOperation {
                 let reply = autoreleasepool {
                     try? {
                         try jobs.checkCancellation(id)

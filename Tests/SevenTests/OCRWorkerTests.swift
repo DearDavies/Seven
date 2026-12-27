@@ -117,15 +117,16 @@ final class OCRWorkerTests: XCTestCase {
         XCTAssertEqual(client.workerProcessID, worker)
     }
 
-    func testConcurrentRequestsKeepTheirOwnResults() async throws {
+    /// More requests than the system has worker threads, which once left every recognition waiting for the others.
+    func testBurstOfRequestsFinishesAndKeepsItsOwnResults() async throws {
         try await withThrowingTaskGroup(of: (Int, String).self) { group in
-            for index in 1...6 {
-                let image = try image(lines: ["Request number \(index * 111)"])
+            for index in 1...70 {
+                let image = try image(lines: ["Request number \(index + 100)"])
                 group.addTask { [options] in
                     (index, try await OCRWorkerClient.testing.lines(in: image, options).map(\.text).joined())
                 }
             }
-            for try await (index, text) in group { XCTAssertTrue(text.contains("\(index * 111)"), text) }
+            for try await (index, text) in group { XCTAssertTrue(text.contains("\(index + 100)"), text) }
         }
     }
 
