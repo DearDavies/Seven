@@ -124,19 +124,44 @@ final class OCRWorkerTests: XCTestCase {
     }
 
     /// Nothing resumes the paused worker, so only replacing it can finish the second request.
+    /// Both images fit into the socket's buffer, so the missing confirmation is the only sign that it is stuck.
     func testStuckWorkerIsReplacedAfterACancellation() async throws {
         let client = OCRWorkerClient.builtForTesting(responseLimit: 0.3)
-        let expected = try await client.lines(in: image(), options)
+        let small = try image(width: 600, height: 160)
+        let expected = try await client.lines(in: small, options)
         let stuck = try XCTUnwrap(client.workerProcessID)
         kill(stuck, SIGSTOP)
-        let cancelled = Task { [options] in try await client.lines(in: image(width: 3_840, height: 2_160), options) }
-        try await Task.sleep(for: .milliseconds(40))
-        let waiting = Task { [options] in try await client.lines(in: image(), options) }
+        let cancelled = Task { [options] in try await client.lines(in: small, options) }
+        try await Task.sleep(for: .milliseconds(300))
+        let waiting = Task { [options] in try await client.lines(in: small, options) }
         cancelled.cancel()
         let lines = try await waiting.value
         XCTAssertEqual(lines, expected)
         XCTAssertNotEqual(client.workerProcessID, stuck)
         try await waitUntil { kill(stuck, 0) != 0 }
+    }
+
+    /// The pause outlasts the time allowed for a confirmation while the large image is still on its way.
+    /// Neither cancellation has reached the worker by then, so the third request must keep it.
+    func testCancellationsBehindAnUnfinishedImageKeepTheWorker() async throws {
+        let client = OCRWorkerClient.builtForTesting(responseLimit: 0.5)
+        let large = try image(width: 3_840, height: 2_160), small = try image()
+        let expected = try await client.lines(in: small, options)
+        let worker = try XCTUnwrap(client.workerProcessID)
+        kill(worker, SIGSTOP)
+        let sending = Task { [options] in try await client.lines(in: large, options) }
+        try await Task.sleep(for: .milliseconds(300))
+        let queued = Task { [options] in try await client.lines(in: small, options) }
+        let waiting = Task { [options] in try await client.lines(in: small, options) }
+        try await Task.sleep(for: .milliseconds(100))
+        sending.cancel()
+        queued.cancel()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(client.workerProcessID, worker)
+        kill(worker, SIGCONT)
+        let lines = try await waiting.value
+        XCTAssertEqual(lines, expected)
+        XCTAssertEqual(client.workerProcessID, worker)
     }
 
     func testLoadingModelsDoesNotKeepAStuckWorkerAlive() async throws {

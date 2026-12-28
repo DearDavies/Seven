@@ -129,6 +129,12 @@ private final class OCRWorkerConnection: @unchecked Sendable {
     /// The worker could not start or ended before replying.
     struct Lost: Error {}
 
+    private struct Request {
+        let continuation: CheckedContinuation<OCRReply, any Error>
+        /// The worker knows about this request, or will once the write in progress is done.
+        var isSent = false
+    }
+
     private static let log = Logger(subsystem: "com.crissun.seven", category: "ocr")
     private static let socketBufferBytes: Int32 = 1_024 * 1_024
     /// A worker always keeps reading, so a write without any progress for this long means it is stuck.
@@ -145,7 +151,7 @@ private final class OCRWorkerConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var socket: Int32 = -1
     private var launchedID: pid_t?
-    private var waiting: [UInt32: CheckedContinuation<OCRReply, any Error>] = [:]
+    private var waiting: [UInt32: Request] = [:]
     private var unconfirmedCancellations: Set<UInt32> = []
     private var lastID: UInt32 = 0
     private var lost = false
@@ -176,7 +182,7 @@ private final class OCRWorkerConnection: @unchecked Sendable {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let accepted = lock.withLock {
-                    if !lost { waiting[id] = continuation }
+                    if !lost { waiting[id] = Request(continuation: continuation) }
                     return !lost
                 }
                 guard accepted else {
@@ -251,7 +257,7 @@ private final class OCRWorkerConnection: @unchecked Sendable {
             // Cancelled requests are no longer waiting; their late replies are dropped here.
             let continuation = lock.withLock {
                 unconfirmedCancellations.remove(response.id)
-                return waiting.removeValue(forKey: response.id)
+                return waiting.removeValue(forKey: response.id)?.continuation
             }
             if let reply = response.reply {
                 continuation?.resume(returning: reply)
@@ -267,11 +273,16 @@ private final class OCRWorkerConnection: @unchecked Sendable {
     }
 
     private func send(_ operation: OCROperation, on image: CGImage, id: UInt32) {
-        guard let socket = lock.withLock({ waiting[id] == nil || lost ? nil : socket }) else { return }
         guard let description = OCRWorkerImage(image) else {
-            lock.withLock { waiting.removeValue(forKey: id) }?.resume(throwing: OCRFailure.imageUnavailable)
+            lock.withLock { waiting.removeValue(forKey: id) }?.continuation.resume(throwing: OCRFailure.imageUnavailable)
             return
         }
+        let socket = lock.withLock { () -> Int32? in
+            guard !lost, waiting[id] != nil else { return nil }
+            waiting[id]?.isSent = true
+            return self.socket
+        }
+        guard let socket else { return }
         // After a partial write the worker can no longer find the next message, so this one has to end.
         guard OCRWorkerChannel.send(OCRWorkerRequest(id: id, work: .init(operation: operation, image: description)), to: socket),
               description.send(image, to: socket) else { return end() }
@@ -280,20 +291,23 @@ private final class OCRWorkerConnection: @unchecked Sendable {
     }
 
     private func cancel(_ id: UInt32) {
-        let continuation = lock.withLock {
-            let continuation = waiting.removeValue(forKey: id)
-            if continuation != nil { unconfirmedCancellations.insert(id) }
-            return continuation
-        }
-        guard let continuation else { return }
-        continuation.resume(throwing: CancellationError())
+        guard let request = lock.withLock({ waiting.removeValue(forKey: id) }) else { return }
+        request.continuation.resume(throwing: CancellationError())
+        // `send` skips a request that is no longer waiting, so the worker never hears about this one.
+        guard request.isSent else { return }
         queue.async {
-            guard let socket = self.lock.withLock({ self.lost ? nil : self.socket }) else { return }
-            if !OCRWorkerChannel.send(OCRWorkerRequest(id: id), to: socket) { self.end() }
-        }
-        // Other requests move to a new worker, as after a crash.
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + responseLimit) {
-            if self.lock.withLock({ !self.lost && self.unconfirmedCancellations.contains(id) }) { self.end() }
+            let socket = self.lock.withLock { () -> Int32? in
+                guard !self.lost else { return nil }
+                self.unconfirmedCancellations.insert(id)
+                return self.socket
+            }
+            guard let socket else { return }
+            guard OCRWorkerChannel.send(OCRWorkerRequest(id: id), to: socket) else { return self.end() }
+            // Counted from here, because this message may have waited behind the image of another request.
+            // Requests still waiting then move to a new worker, as after a crash.
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + self.responseLimit) {
+                if self.lock.withLock({ !self.lost && self.unconfirmedCancellations.contains(id) }) { self.end() }
+            }
         }
     }
 
@@ -304,6 +318,6 @@ private final class OCRWorkerConnection: @unchecked Sendable {
             return waiting
         }
         if !interrupted.isEmpty { Self.log.error("ocr_worker_lost waiting=\(interrupted.count, privacy: .public)") }
-        interrupted.values.forEach { $0.resume(throwing: Lost()) }
+        interrupted.values.forEach { $0.continuation.resume(throwing: Lost()) }
     }
 }
