@@ -159,8 +159,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     var animationsEnabled = true
     /// Whether a plain click also pastes what it copied; asked at each click, so a change in Settings applies to an open shelf.
     var pastesOnClick: () -> Bool = { false }
-    /// Pastes what was just copied, once the shelf has let go of the keyboard: into the given window of Seven's own, or the
-    /// app in front. The rect is the card's place on screen.
+    /// Pastes what was just copied, once the shelf has let go of the keyboard: into the given window of Seven's own, or
+    /// wherever the keyboard goes. The rect is the card's place on screen.
     var pasteCopied: (NSWindow?, CGRect) -> Void = { _, _ in }
     /// Played once per deletion that removed anything, however many cards it took.
     var playDeletionSound: () -> Void = {}

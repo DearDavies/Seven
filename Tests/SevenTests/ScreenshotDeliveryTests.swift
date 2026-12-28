@@ -463,36 +463,61 @@ import XCTest
         XCTAssertTrue(state.posts.isEmpty)
     }
 
-    func testPastingInPlaceWaitsForTheKeyboardAndLeavesMinimizedWindowsAlone() async throws {
-        _ = NSApplication.shared
-        let finder = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first)
-        let state = State()
-        state.frontmost = finder.processIdentifier
-        var keyboardOwner = ProcessInfo.processInfo.processIdentifier
-        var waiting = state.attempt
-        waiting.keyboardOwner = { keyboardOwner }
-        let coordinator = ScreenshotDeliveryCoordinator(attempt: waiting)
-        defer { coordinator.cancel() }
-        var released = false
-        coordinator.pasteInPlace(into: nil, near: .zero, clipboardLease: 4, application: finder, keyboardReleased: { released })
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertTrue(state.posts.isEmpty, "The shelf still has the keyboard.")
-        released = true
-        try await Task.sleep(for: .milliseconds(150))
-        XCTAssertTrue(state.posts.isEmpty, "The system has not passed the keyboard on yet.")
-        keyboardOwner = finder.processIdentifier
-        try await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(state.posts, [finder.processIdentifier])
-
+    /// Runs one paste at the cursor; `step` changes the desktop before each wait. 10 is the app in front.
+    private func pasteAtCursor(_ state: State, owner: @escaping () -> pid_t?, released: @escaping () -> Bool = { true },
+                               movedOn: @escaping () -> Bool = { false }, raised: @escaping (pid_t) -> Void = { _ in },
+                               step: @escaping (Int) -> Void = { _ in }) async {
         var attempt = state.attempt
-        attempt.focusReady = { _ in false }
-        attempt.timeout = .milliseconds(100)
+        var passes = 0
+        attempt.keyboardOwner = { owner() }
+        attempt.raiseFocusedWindow = { raised($0) }
         attempt.findMinimizedWindow = { _, _ in XCTFail("Nothing should be restored."); return nil }
-        let unfocused = ScreenshotDeliveryCoordinator(attempt: attempt)
-        defer { unfocused.cancel() }
-        unfocused.pasteInPlace(into: nil, near: .zero, clipboardLease: 4, application: finder, keyboardReleased: { true })
-        try await Task.sleep(for: .milliseconds(250))
-        XCTAssertEqual(state.posts.count, 1)
+        attempt.wait = { passes += 1; step(passes); try? await Task.sleep(for: .milliseconds(2)) }
+        attempt.timeout = .milliseconds(150)
+        await attempt.pasteAtCursor(clipboardLease: 4, keyboardReleased: released, movedOn: movedOn)
+    }
+
+    func testPastingAtTheCursorFollowsTheKeyboardIntoAFloatingWindow() async {
+        let own = ProcessInfo.processInfo.processIdentifier
+        let state = State()
+        state.frontmost = 10
+        var raised: [pid_t] = []
+        await pasteAtCursor(state, owner: { 10 }, raised: { raised.append($0) })
+        XCTAssertEqual(state.posts, [10])
+        XCTAssertEqual(raised, [], "The app in front needs no help.")
+
+        state.posts = []
+        await pasteAtCursor(state, owner: { 20 }, raised: { XCTAssertTrue(state.posts.isEmpty); raised.append($0) })
+        XCTAssertEqual(state.posts, [20], "The cursor is in the panel, not in the app behind it.")
+        XCTAssertEqual(raised, [20])
+
+        state.posts = []
+        var owner = own
+        await pasteAtCursor(state, owner: { owner }, step: { pass in
+            XCTAssertTrue(state.posts.isEmpty)
+            if pass == 3 { owner = 10 }
+        })
+        XCTAssertEqual(state.posts, [10], "Waits until the keyboard has left Seven.")
+
+        state.posts = []
+        await pasteAtCursor(state, owner: { nil })
+        XCTAssertEqual(state.posts, [10], "The app in front when the system does not say.")
+    }
+
+    func testPastingAtTheCursorStopsWhenTheUserMovesOn() async {
+        let state = State()
+        state.frontmost = 10
+        var movedOn = false
+        await pasteAtCursor(state, owner: { 10 }, movedOn: { movedOn }, step: { _ in movedOn = true })
+        await pasteAtCursor(state, owner: { 10 }, step: { _ in state.frontmost = 11 })
+        state.frontmost = 10
+        await pasteAtCursor(state, owner: { 10 }, step: { _ in state.changeCount = 5 })
+        state.changeCount = 4
+        var released = true
+        await pasteAtCursor(state, owner: { 10 }, released: { released }, step: { pass in released = pass > 1 })
+        XCTAssertEqual(state.posts, [], "Seven's own window took the keyboard back.")
+        await pasteAtCursor(state, owner: { ProcessInfo.processInfo.processIdentifier })
+        XCTAssertEqual(state.posts, [])
     }
 
     func testPastingInPlaceReachesSevensOwnFocusedTextWithoutAKeyPress() async throws {
@@ -511,12 +536,12 @@ import XCTest
         let state = State()
         let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
         defer { coordinator.cancel(); window.close() }
-        coordinator.pasteInPlace(into: window, near: .zero, clipboardLease: 4, keyboardReleased: { true })
+        coordinator.pasteInPlace(into: window, near: .zero, clipboardLease: 4)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(field.pastes, 1)
         XCTAssertTrue(state.posts.isEmpty)
 
-        coordinator.pasteInPlace(into: window, near: .zero, clipboardLease: 3, keyboardReleased: { true })
+        coordinator.pasteInPlace(into: window, near: .zero, clipboardLease: 3)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(field.pastes, 1, "The clipboard holds something else by now.")
     }
