@@ -29,7 +29,8 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfStyle.allCases) { style in Text(style.title).tag(style) }
             }
             .disabled(!preferences.isEnabled)
-            SettingsPickerRow(L10n.text("screenshotShelf.bar"), selection: $preferences.bar) {
+            SettingsPickerRow(L10n.text("screenshotShelf.bar"), selection: $preferences.bar,
+                              explanation: L10n.text("screenshotShelf.bar.hint")) {
                 ForEach(ScreenshotShelfBar.allCases) { bar in Text(bar.title).tag(bar) }
             }
             .disabled(!preferences.isEnabled)

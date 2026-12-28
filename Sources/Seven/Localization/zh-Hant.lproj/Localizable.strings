@@ -789,11 +789,12 @@
 "screenshotShelf.bar" = "操作列";
 "screenshotShelf.bar.full" = "完整";
 "screenshotShelf.bar.compact" = "簡潔";
-"screenshotShelf.click" = "按一下卡片";
+"screenshotShelf.bar.hint" = "簡潔模式下不顯示列表與搜尋。";
+"screenshotShelf.click" = "按一下內容";
 "screenshotShelf.click.copy" = "複製";
 "screenshotShelf.click.paste" = "複製並貼上";
 "screenshotShelf.click.pasteHint" = "按一下後，內容會直接貼到游標所在的位置。";
-"screenshotShelf.position" = "滑鼠喚醒方式";
+"screenshotShelf.position" = "螢幕邊緣喚醒";
 "screenshotShelf.position.top" = "頂邊";
 "screenshotShelf.position.left" = "左邊";
 "screenshotShelf.position.right" = "右邊";

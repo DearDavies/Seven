@@ -789,11 +789,12 @@
 "screenshotShelf.bar" = "操作栏";
 "screenshotShelf.bar.full" = "完整";
 "screenshotShelf.bar.compact" = "简洁";
-"screenshotShelf.click" = "单击卡片";
+"screenshotShelf.bar.hint" = "简洁模式下不显示列表与搜索。";
+"screenshotShelf.click" = "单击内容";
 "screenshotShelf.click.copy" = "复制";
 "screenshotShelf.click.paste" = "复制并粘贴";
 "screenshotShelf.click.pasteHint" = "单击后，内容会直接粘贴到光标所在的位置。";
-"screenshotShelf.position" = "鼠标唤醒方式";
+"screenshotShelf.position" = "屏幕边缘唤醒";
 "screenshotShelf.position.top" = "顶边";
 "screenshotShelf.position.left" = "左边";
 "screenshotShelf.position.right" = "右边";
