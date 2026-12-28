@@ -1348,7 +1348,17 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(pastes, 2)
         XCTAssertTrue(panel.isPresented, "The checkmark shows before the shelf closes.")
         XCTAssertFalse(panel.isKeyWindow, "Pasting does not wait for the shelf to close.")
-        panel.handleClick(on: id, modifiers: [])
+        let points = stride(from: 5, to: panel.frame.width, by: 10).flatMap { x in
+            stride(from: 5, to: panel.frame.height, by: 10).map { CGPoint(x: x, y: $0) }
+        }.filter { panel.entryID(atWindowPoint: $0) == id }
+        let point = try XCTUnwrap(points.isEmpty ? nil : points[points.count / 2])
+        // A click count of 1: AppKit gives the panel the keyboard for a separate click, not for the second of a double click.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        XCTAssertFalse(panel.isKeyWindow, "A second click leaves the keyboard where the paste is going.")
         XCTAssertEqual(pastes, 2, "A second click means the same paste.")
         for _ in 0..<60 where panel.isPresented { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertFalse(panel.isPresented)

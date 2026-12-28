@@ -127,7 +127,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
     private var feedback: Task<Void, Never>?
-    /// While the shelf gives up the keyboard for a paste, which is not the user leaving it.
+    /// While the shelf gives up the keyboard for a paste, which is not the user leaving it, or a click must not take it back.
     private var yieldsKeyboard = false
     private var copiedIDs: Set<UUID> = []
     let quickLook = ScreenshotShelfQuickLook()
@@ -440,6 +440,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 trackContextMenu { NSMenu.popUpContextMenu(menu, with: event, for: clothesline ?? surface) }
                 return
             }
+        }
+        // Cards ignore clicks while the checkmark shows, so one then must not take the keyboard from where a paste went.
+        if event.type == .leftMouseDown, feedback != nil, !isKeyWindow, entryID(atWindowPoint: event.locationInWindow) != nil {
+            yieldsKeyboard = true
+            defer { yieldsKeyboard = false }
+            super.sendEvent(event)
+            return
         }
         super.sendEvent(event)
     }
