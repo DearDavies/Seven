@@ -10,6 +10,7 @@ struct ScreenshotShelfSettings: View {
     @State private var deleteFailed = false
     @State private var edgeConflict: String?
     @State private var trim: Trim?
+    @State private var choosingClick: ScreenshotShelfClick?
 
     /// A limit or lifetime that would remove entries, waiting for the user to agree.
     private struct Trim {
@@ -32,6 +33,11 @@ struct ScreenshotShelfSettings: View {
                 ForEach(ScreenshotShelfBar.allCases) { bar in Text(bar.title).tag(bar) }
             }
             .disabled(!preferences.isEnabled)
+            SettingsPickerRow(L10n.text("screenshotShelf.click"), selection: clickSelection,
+                              explanation: preferences.click == .paste ? L10n.text("screenshotShelf.click.pasteHint") : nil) {
+                ForEach(ScreenshotShelfClick.allCases) { click in Text(click.title).tag(click) }
+            }
+            .disabled(!preferences.isEnabled)
             SettingsPickerRow(L10n.text("screenshotShelf.position"), selection: positionSelection, explanation: edgeExplanation) {
                 ForEach(ScreenshotShelfPosition.allCases) { position in Text(position.title).tag(position) }
             }
@@ -41,7 +47,11 @@ struct ScreenshotShelfSettings: View {
                 .disabled(!preferences.isEnabled)
         }
         .onChange(of: preferences.activePosition, initial: true) { refreshConflict() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshConflict() }
+        .onAppear { preferences.dropPasteWithoutPermission() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshConflict()
+            preferences.dropPasteWithoutPermission()
+        }
         SettingsGroup(L10n.text("screenshotShelf.capacity")) {
             SettingsPickerRow(L10n.text("screenshotShelf.keptCount"), selection: countSelection,
                               explanation: L10n.format("screenshotShelf.storedCount", Int64(store.keptCount))) {
@@ -85,6 +95,18 @@ struct ScreenshotShelfSettings: View {
 
     private var positionSelection: Binding<ScreenshotShelfPosition> {
         Binding(get: { preferences.activePosition }, set: { preferences.setActivePosition($0) })
+    }
+
+    /// Shows the pick while the permission prompt is up, then whatever was saved.
+    private var clickSelection: Binding<ScreenshotShelfClick> {
+        Binding(get: { choosingClick ?? preferences.click }, set: { new in
+            choosingClick = new
+            // After the picker's menu has closed.
+            DispatchQueue.main.async {
+                preferences.chooseClick(new)
+                choosingClick = nil
+            }
+        })
     }
 
     /// Raising a limit or lifetime applies at once; one that would remove entries asks first, saying how many.

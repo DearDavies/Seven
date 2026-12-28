@@ -463,6 +463,174 @@ import XCTest
         XCTAssertTrue(state.posts.isEmpty)
     }
 
+    /// Runs one paste at the cursor; `step` changes the desktop before each wait. 10 is the app in front.
+    private func pasteAtCursor(_ state: State, from source: pid_t? = nil, shown: @escaping (pid_t) -> Bool = { _ in true }, owner: @escaping () -> pid_t?, released: @escaping () -> Bool = { true },
+                               movedOn: @escaping () -> Bool = { false }, raised: @escaping (pid_t) -> Void = { _ in },
+                               step: @escaping (Int) -> Void = { _ in }) async {
+        var attempt = state.attempt
+        var passes = 0
+        attempt.keyboardOwner = { owner() }
+        attempt.raiseFocusedWindow = { raised($0) }
+        attempt.showsFocusedWindow = { shown($0) }
+        attempt.findMinimizedWindow = { _, _ in XCTFail("Nothing should be restored."); return nil }
+        attempt.wait = { passes += 1; step(passes); try? await Task.sleep(for: .milliseconds(2)) }
+        attempt.timeout = .milliseconds(150)
+        await attempt.pasteAtCursor(from: source, clipboardLease: 4, keyboardReleased: released, movedOn: movedOn)
+    }
+
+    func testPastingAtTheCursorFollowsTheKeyboardIntoAFloatingWindow() async {
+        let own = ProcessInfo.processInfo.processIdentifier
+        let state = State()
+        state.frontmost = 10
+        var raised: [pid_t] = []
+        await pasteAtCursor(state, owner: { 10 }, raised: { raised.append($0) })
+        XCTAssertEqual(state.posts, [10])
+        XCTAssertEqual(raised, [], "The app in front needs no help.")
+
+        state.posts = []
+        await pasteAtCursor(state, owner: { 20 }, raised: { XCTAssertTrue(state.posts.isEmpty); raised.append($0) })
+        XCTAssertEqual(state.posts, [20], "The cursor is in the panel, not in the app behind it.")
+        XCTAssertEqual(raised, [20])
+
+        state.posts = []
+        var owner = own
+        await pasteAtCursor(state, owner: { owner }, step: { pass in
+            XCTAssertTrue(state.posts.isEmpty)
+            if pass == 3 { owner = 10 }
+        })
+        XCTAssertEqual(state.posts, [10], "Waits until the keyboard has left Seven.")
+
+        state.posts = []
+        await pasteAtCursor(state, owner: { nil })
+        XCTAssertEqual(state.posts, [10], "The app in front when the system does not say.")
+    }
+
+    func testPastingAtTheCursorStopsWhenTheUserMovesOn() async {
+        let state = State()
+        state.frontmost = 10
+        var movedOn = false
+        await pasteAtCursor(state, owner: { 10 }, movedOn: { movedOn }, step: { _ in movedOn = true })
+        await pasteAtCursor(state, owner: { 10 }, step: { _ in state.frontmost = 11 })
+        state.frontmost = 10
+        await pasteAtCursor(state, owner: { 10 }, step: { _ in state.changeCount = 5 })
+        state.changeCount = 4
+        var released = true
+        await pasteAtCursor(state, owner: { 10 }, released: { released }, step: { pass in released = pass > 1 })
+        XCTAssertEqual(state.posts, [], "Seven's own window took the keyboard back.")
+        await pasteAtCursor(state, owner: { ProcessInfo.processInfo.processIdentifier })
+        XCTAssertEqual(state.posts, [])
+    }
+
+    func testPastingReachesOnlyTheWindowThatHadTheKeyboard() async {
+        let state = State()
+        state.frontmost = 10
+        await pasteAtCursor(state, from: 20, owner: { 10 })
+        await pasteAtCursor(state, from: 20, owner: { nil })
+        XCTAssertEqual(state.posts, [], "The panel closed, so nothing goes to the app behind it.")
+        await pasteAtCursor(state, from: 20, shown: { _ in false }, owner: { 20 })
+        XCTAssertEqual(state.posts, [], "The system still names a panel that is gone.")
+        var owner: pid_t? = 10
+        await pasteAtCursor(state, from: 20, owner: { owner }, step: { pass in if pass == 8 { owner = 20 } })
+        XCTAssertEqual(state.posts, [], "A panel opened again is for something else.")
+        await pasteAtCursor(state, from: ProcessInfo.processInfo.processIdentifier, owner: { 10 })
+        XCTAssertEqual(state.posts, [], "Seven's own window had it and is gone.")
+        await pasteAtCursor(state, from: 20, owner: { 20 })
+        await pasteAtCursor(state, from: 10, shown: { _ in XCTFail("The app in front is not looked for."); return false }, owner: { 10 })
+        XCTAssertEqual(state.posts, [20, 10])
+    }
+
+    func testTheKeyboardGoesBackToTheAppInFrontOnlyWhenNobodyHasIt() async {
+        let state = State()
+        state.frontmost = 10
+        var handed: [pid_t] = []
+        func finish(from source: pid_t = 20, shown: @escaping (pid_t) -> Bool = { _ in true }, ownWindow: Bool = false,
+                    permitted: Bool = true, owner: @escaping () -> pid_t?, step: @escaping (Int) -> Void = { _ in }) async -> [pid_t] {
+            handed = []
+            var attempt = state.attempt
+            var passes = 0
+            attempt.hasPermission = { permitted }
+            attempt.keyboardOwner = { owner() }
+            attempt.showsFocusedWindow = { shown($0) }
+            attempt.handKeyboard = { handed.append($0) }
+            attempt.wait = { passes += 1; step(passes); try? await Task.sleep(for: .milliseconds(2)) }
+            attempt.timeout = .milliseconds(200)
+            await attempt.returnKeyboard(from: source, ownWindowHasKeyboard: { ownWindow })
+            return handed
+        }
+        var result = await finish(owner: { nil })
+        XCTAssertEqual(result, [10], "The panel closed and left the keyboard with nobody.")
+        result = await finish(shown: { _ in false }, owner: { 20 })
+        XCTAssertEqual(result, [10], "The system still names a panel that is gone.")
+        var isShown = true
+        result = await finish(shown: { _ in isShown }, owner: { 20 }, step: { pass in if pass == 5 { isShown = false } })
+        XCTAssertEqual(result, [10], "A panel still fading out is given time to close.")
+
+        result = await finish(owner: { 20 })
+        XCTAssertEqual(result, [], "The panel is still open and has it.")
+        result = await finish(owner: { 10 })
+        XCTAssertEqual(result, [], "The app in front has it already.")
+        result = await finish(from: 10, owner: { nil })
+        XCTAssertEqual(result, [], "An app that had it all along needs no help, even when the system does not say.")
+        result = await finish(ownWindow: true, owner: { nil })
+        XCTAssertEqual(result, [], "A window of Seven's own took it.")
+        result = await finish(permitted: false, owner: { nil })
+        XCTAssertEqual(result, [])
+        result = await finish(owner: { nil }, step: { _ in state.frontmost = 11 })
+        XCTAssertEqual(result, [], "The user went to another app.")
+        XCTAssertEqual(state.posts, [])
+    }
+
+    func testANewPasteTakesOverGivingTheKeyboardBack() async throws {
+        _ = NSApplication.shared
+        let state = State()
+        state.frontmost = 10
+        var handed: [pid_t] = []
+        var attempt = state.attempt
+        attempt.keyboardOwner = { nil }
+        attempt.handKeyboard = { handed.append($0) }
+        attempt.wait = { try? await Task.sleep(for: .milliseconds(10)) }
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: attempt)
+        defer { coordinator.cancel() }
+
+        coordinator.returnKeyboard(from: 20)
+        coordinator.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(handed, [], "Whatever called it off decides where the keyboard goes.")
+
+        // With the shelf kept open, the next card can be clicked while nobody has the keyboard, so the system names no one.
+        coordinator.returnKeyboard(from: 20)
+        coordinator.pasteInPlace(into: nil, from: nil, near: .zero, clipboardLease: 4)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(state.posts, [], "The app in front did not have the keyboard.")
+        XCTAssertEqual(handed, [10], "It still gets the keyboard back, once.")
+    }
+
+    func testPastingInPlaceReachesSevensOwnFocusedTextWithoutAKeyPress() async throws {
+        _ = NSApplication.shared
+        final class Field: NSTextView {
+            var pastes = 0
+            override func paste(_ sender: Any?) { pastes += 1 }
+        }
+        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40), styleMask: [.titled, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let field = Field(frame: CGRect(x: 0, y: 0, width: 80, height: 40))
+        window.contentView = field
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(field)
+        let state = State()
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: state.attempt)
+        defer { coordinator.cancel(); window.close() }
+        coordinator.pasteInPlace(into: window, near: .zero, clipboardLease: 4)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(field.pastes, 1)
+        XCTAssertTrue(state.posts.isEmpty)
+
+        coordinator.pasteInPlace(into: window, near: .zero, clipboardLease: 3)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(field.pastes, 1, "The clipboard holds something else by now.")
+    }
+
     func testEditorDeliveryUsesCopyCompletionOnlyOnce() {
         _ = NSApplication.shared
         let state = State()

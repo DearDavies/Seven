@@ -789,6 +789,10 @@
 "screenshotShelf.bar" = "操作栏";
 "screenshotShelf.bar.full" = "完整";
 "screenshotShelf.bar.compact" = "简洁";
+"screenshotShelf.click" = "单击卡片";
+"screenshotShelf.click.copy" = "复制";
+"screenshotShelf.click.paste" = "复制并粘贴";
+"screenshotShelf.click.pasteHint" = "单击后，内容会直接粘贴到光标所在的位置。";
 "screenshotShelf.position" = "鼠标唤醒方式";
 "screenshotShelf.position.top" = "顶边";
 "screenshotShelf.position.left" = "左边";

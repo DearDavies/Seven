@@ -1263,6 +1263,107 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 2)
     }
 
+    func testPastingOnClickIsSavedOnlyOnceThePermissionIsGiven() throws {
+        let name = "ScreenshotShelfTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = ScreenshotShelfStore(directory: try directory())
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        func saved() -> ScreenshotShelfClick { ScreenshotShelfPreferences(store: store, defaults: defaults).click }
+
+        var granted: (() -> Void)?
+        preferences.chooseClick(.paste, isTrusted: false) { granted = $0 }
+        XCTAssertEqual(preferences.click, .copy, "Cancelling, or leaving System Settings without granting, saves nothing.")
+        XCTAssertEqual(saved(), .copy)
+        try XCTUnwrap(granted)()
+        XCTAssertEqual(preferences.click, .paste)
+        XCTAssertEqual(saved(), .paste)
+
+        preferences.dropPasteWithoutPermission(isTrusted: true)
+        XCTAssertEqual(preferences.click, .paste)
+        preferences.dropPasteWithoutPermission(isTrusted: false)
+        XCTAssertEqual(saved(), .copy)
+        preferences.chooseClick(.paste, isTrusted: true) { _ in XCTFail("Nothing to ask for.") }
+        XCTAssertEqual(saved(), .paste)
+
+        // System Settings can stay open, and the permission be given long after the user changed their mind.
+        for changeOfMind in [ScreenshotShelfClick.copy, .paste] {
+            preferences.chooseClick(.paste, isTrusted: false) { granted = $0 }
+            preferences.chooseClick(changeOfMind, isTrusted: false) { _ in }
+            try XCTUnwrap(granted)()
+            XCTAssertEqual(saved(), .copy, "\(changeOfMind) then cancelled")
+        }
+    }
+
+    func testOnlyAPlainClickPastesAndAKeptOpenShelfStaysWithoutTheKeyboard() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        var copySucceeds = true
+        var copies = 0
+        var pastes = 0
+        let panel = try makePanel(store: store, copy: { _ in copies += 1; return copySucceeds })
+        defer { panel.dismiss() }
+        panel.pastesOnClick = { true }
+        panel.pasteCopied = { _, _ in
+            XCTAssertEqual(copies, pastes + 1, "Copying comes first.")
+            pastes += 1
+        }
+        let screen = try XCTUnwrap(NSScreen.main)
+        for (key, modifiers) in [(UInt16(36), NSEvent.ModifierFlags()), (8, .command)] {
+            panel.show(on: screen, position: .top)
+            try press(key, on: panel, modifiers: modifiers, characters: key == 8 ? "c" : "")
+            XCTAssertEqual(copies, 1)
+            XCTAssertEqual(pastes, 0)
+            copies = 0
+            panel.dismiss()
+        }
+
+        panel.show(on: screen, position: .top)
+        panel.handleClick(on: id, modifiers: .command)
+        XCTAssertEqual(pastes, 0)
+        copySucceeds = false
+        panel.handleClick(on: id, modifiers: [])
+        XCTAssertEqual(pastes, 0, "Nothing new to paste.")
+        XCTAssertTrue(panel.isPresented)
+
+        copySucceeds = true
+        copies = 0
+        panel.toggleKeepOpen()
+        panel.handleClick(on: id, modifiers: [])
+        XCTAssertEqual(pastes, 1)
+        XCTAssertTrue(panel.isPresented)
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertFalse(panel.isKeyWindow)
+        try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay + .milliseconds(200))
+        XCTAssertTrue(panel.isVisible)
+
+        panel.toggleKeepOpen()
+        // Clicks are ignored until the checkmark is gone, which a busy Mac can delay.
+        for _ in 0..<60 where pastes == 1 {
+            panel.handleClick(on: id, modifiers: [])
+            if pastes == 1 { try await Task.sleep(for: .milliseconds(50)) }
+        }
+        XCTAssertEqual(pastes, 2)
+        XCTAssertTrue(panel.isPresented, "The checkmark shows before the shelf closes.")
+        XCTAssertFalse(panel.isKeyWindow, "Pasting does not wait for the shelf to close.")
+        let points = stride(from: 5, to: panel.frame.width, by: 10).flatMap { x in
+            stride(from: 5, to: panel.frame.height, by: 10).map { CGPoint(x: x, y: $0) }
+        }.filter { panel.entryID(atWindowPoint: $0) == id }
+        let point = try XCTUnwrap(points.isEmpty ? nil : points[points.count / 2])
+        // A click count of 1: AppKit gives the panel the keyboard for a separate click, not for the second of a double click.
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        }
+        XCTAssertFalse(panel.isKeyWindow, "A second click leaves the keyboard where the paste is going.")
+        XCTAssertEqual(pastes, 2, "A second click means the same paste.")
+        for _ in 0..<60 where panel.isPresented { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(panel.isPresented)
+    }
+
     func testReturnAndCommandCCopyTheKeyboardFocusedCard() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         let older = try image()

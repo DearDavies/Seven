@@ -29,12 +29,21 @@ enum ScreenshotShelfBar: String, CaseIterable, Identifiable {
     var title: String { L10n.text("screenshotShelf.bar.\(rawValue)") }
 }
 
+/// What a plain click on a card does. The keyboard and the card's menu only ever copy.
+enum ScreenshotShelfClick: String, CaseIterable, Identifiable {
+    case copy, paste
+
+    var id: Self { self }
+    var title: String { L10n.text("screenshotShelf.click.\(rawValue)") }
+}
+
 @MainActor
 final class ScreenshotShelfPreferences: ObservableObject {
     private static let enabledKey = "screenshotShelf.enabled.v1"
     private static let positionKey = "screenshotShelf.position.v1"
     private static let styleKey = "screenshotShelf.style.v1"
     private static let barKey = "screenshotShelf.bar.v1"
+    private static let clickKey = "screenshotShelf.click.v1"
     private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
     private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
     private static let orderKey = "screenshotShelf.order.v1"
@@ -110,6 +119,31 @@ final class ScreenshotShelfPreferences: ObservableObject {
             if bar != oldValue { lookChanged() }
         }
     }
+
+    @Published var click: ScreenshotShelfClick { didSet { defaults.set(click.rawValue, forKey: Self.clickKey) } }
+
+    private var clickChoice = 0
+
+    /// Pasting needs Accessibility. Without it nothing is saved until the permission is really given, however the user leaves
+    /// the prompt or System Settings. `ask` takes what to do once it is.
+    func chooseClick(_ new: ScreenshotShelfClick, isTrusted: Bool = SelectionReader.isAccessibilityTrusted,
+                     ask: @MainActor (@escaping () -> Void) -> Void = { granted in
+        AppAlert.confirmPermission(.accessibility, present: { AppAlert.runModal($0) }, authorize: nil, onGranted: granted)
+    }) {
+        // A later pick, or cancelling one, calls off a permission still being waited for.
+        clickChoice += 1
+        guard new == .paste, !isTrusted else { click = new; return }
+        click = .copy
+        ask { [weak self, clickChoice] in
+            if self?.clickChoice == clickChoice { self?.click = .paste }
+        }
+    }
+
+    /// Goes back to copying when the permission was taken away, so Settings shows what a click really does.
+    func dropPasteWithoutPermission(isTrusted: Bool = SelectionReader.isAccessibilityTrusted) {
+        if click == .paste, !isTrusted { click = .copy }
+    }
+
     /// Lets the app open the shelf, so the user sees the style or bar they picked.
     var lookChanged: () -> Void = {}
 
@@ -192,6 +226,7 @@ final class ScreenshotShelfPreferences: ObservableObject {
         position = defaults.string(forKey: Self.positionKey).flatMap(ScreenshotShelfPosition.init) ?? .top
         style = defaults.string(forKey: Self.styleKey).flatMap(ScreenshotShelfStyle.init) ?? .cards
         bar = defaults.string(forKey: Self.barKey).flatMap(ScreenshotShelfBar.init) ?? .full
+        click = defaults.string(forKey: Self.clickKey).flatMap(ScreenshotShelfClick.init) ?? .copy
         collectsClipboard = defaults.bool(forKey: Self.collectsClipboardKey)
         excludedApps = Set(defaults.stringArray(forKey: Self.excludedAppsKey) ?? [])
         allowedSensitiveApps = Set(defaults.stringArray(forKey: Self.allowedSensitiveAppsKey) ?? [])

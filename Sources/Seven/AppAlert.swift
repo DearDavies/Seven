@@ -11,7 +11,8 @@ enum AppAlert {
     static func confirmPermission(
         _ permission: PermissionGuide.Permission,
         present: (NSAlert) -> NSApplication.ModalResponse,
-        authorize: ((PermissionGuide.Permission) -> Void)?
+        authorize: ((PermissionGuide.Permission) -> Void)?,
+        onGranted: (() -> Void)? = nil
     ) {
         let alert = NSAlert()
         let (title, settingsButton) = switch permission {
@@ -27,7 +28,7 @@ enum AppAlert {
         if let authorize {
             authorize(permission)
         } else {
-            PermissionGuide.shared.authorize(permission, returningTo: previousApplication)
+            PermissionGuide.shared.authorize(permission, returningTo: previousApplication, onGranted: onGranted)
         }
     }
 }

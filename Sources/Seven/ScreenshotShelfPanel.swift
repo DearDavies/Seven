@@ -93,6 +93,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var groupObservation: AnyCancellable?
     /// Since when the pointer has asked for the tray to open or close.
     private weak var previousKeyWindow: NSWindow?
+    /// The app that had the keyboard before the shelf took it; nil when the system did not say.
+    private(set) var keyboardSource: pid_t?
+    var keyboardOwner: () -> pid_t? = { nil }
+    /// False while Seven comes forward only to pass the keyboard on to another app.
+    var mayTakeKeyboard: () -> Bool = { true }
     private var edge: ScreenshotShelfPosition = .top
     private var showsKeyboardFocus = false
     private var targetFrame = CGRect.zero
@@ -127,6 +132,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
     private var feedback: Task<Void, Never>?
+    /// While the shelf gives up the keyboard for a paste, which is not the user leaving it, or a click must not take it back.
+    private var yieldsKeyboard = false
     private var copiedIDs: Set<UUID> = []
     let quickLook = ScreenshotShelfQuickLook()
     /// The entry the system's Quick Look panel shows; nil while it is closed.
@@ -155,6 +162,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// Where ⌘V takes contents from.
     var clipboard: NSPasteboard = .general
     var animationsEnabled = true
+    /// Whether a plain click also pastes what it copied; asked at each click, so a change in Settings applies to an open shelf.
+    var pastesOnClick: () -> Bool = { false }
+    /// Pastes what was just copied, once the shelf has let go of the keyboard: into the given window of Seven's own, or
+    /// wherever the keyboard goes. The rect is the card's place on screen.
+    var pasteCopied: (NSWindow?, CGRect) -> Void = { _, _ in }
     /// Played once per deletion that removed anything, however many cards it took.
     var playDeletionSound: () -> Void = {}
     /// Where the clothesline's tag hangs, kept by the owner between openings.
@@ -212,7 +224,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         configureContent()
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !yieldsKeyboard && mayTakeKeyboard() }
 
     /// The panel places itself; while it keeps travel room under the menu bar, the system must not push it down.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -248,7 +260,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         armed = fromEdge && !awaitsPointer
         pointerAtLastArrow = nil
         leftAt = nil
-        if keyWindow !== self { previousKeyWindow = keyWindow }
+        if keyWindow !== self { noteKeyboard(in: keyWindow) }
         // Always opens on everything, whatever was shown last.
         filter = .all
         groups = store.groups
@@ -286,6 +298,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if animate { animateIn(fromOpacity: startOpacity, transform: startTransform) }
         startPointerTracking()
         updateClotheslinePointer()
+    }
+
+    private func noteKeyboard(in window: NSWindow?) {
+        previousKeyWindow = window
+        keyboardSource = window == nil ? keyboardOwner() : ProcessInfo.processInfo.processIdentifier
     }
 
     func dismiss(restoreFocus: Bool = true, animated: Bool = false) {
@@ -349,7 +366,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             }
             return
         }
-        if !blocksPointerDismissal, !isOnPreview { dismiss(restoreFocus: false, animated: true) }
+        if !yieldsKeyboard, !blocksPointerDismissal, !isOnPreview { dismiss(restoreFocus: false, animated: true) }
+        // Runs once the next window has the keyboard; none of Seven's does when another app took it.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, isPresented, !isKeyWindow else { return }
+            previousKeyWindow = NSApp.keyWindow
+        }
     }
 
     /// A click in the Quick Look panel stays with the preview, so it does not mean the user has left the shelf.
@@ -391,6 +413,8 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 toolbarPressWasHardware = false
             }
             if event.type == .leftMouseDown || event.type == .rightMouseDown {
+                // The user may have moved to another window since a kept-open shelf last had the keyboard.
+                if !isKeyWindow, feedback == nil { noteKeyboard(in: NSApp.keyWindow) }
                 showKeyboardFocus(false)
                 // A gap on the line that the pointer reached before the window let go of it is still outside the shelf.
                 if !contains(convertPoint(toScreen: event.locationInWindow)) {
@@ -426,6 +450,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 trackContextMenu { NSMenu.popUpContextMenu(menu, with: event, for: clothesline ?? surface) }
                 return
             }
+        }
+        // Cards ignore clicks while the checkmark shows, so one then must not take the keyboard from where a paste went.
+        if event.type == .leftMouseDown, feedback != nil, !isKeyWindow, entryID(atWindowPoint: event.locationInWindow) != nil {
+            yieldsKeyboard = true
+            defer { yieldsKeyboard = false }
+            super.sendEvent(event)
+            return
         }
         super.sendEvent(event)
     }
@@ -1625,7 +1656,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     // MARK: Multi-selection
 
-    /// Plain clicks copy one card and drop the selection; ⌘ toggles a card, ⇧ extends from the last picked card.
+    /// Plain clicks copy one card, and paste it when set to, and drop the selection; ⌘ toggles a card, ⇧ extends from the last picked card.
     func handleClick(on id: UUID, modifiers: NSEvent.ModifierFlags) {
         guard isPresented, feedback == nil else { return }
         showKeyboardFocus(false)
@@ -1642,9 +1673,39 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         } else {
             clearSelection()
             perform(.copy, for: id)
+            // Feedback shows only for a copy that worked.
+            if feedback != nil, pastesOnClick() { pasteCopy(of: id) }
             return
         }
         refreshSelectionBadges()
+    }
+
+    private func pasteCopy(of id: UUID) {
+        let origin = cardView(for: id).map { convertToScreen($0.convert($0.bounds, to: nil)) } ?? targetFrame
+        let window = previousKeyWindow.flatMap { $0 !== self && $0.isVisible ? $0 : nil }
+        closePreview()
+        // Pasting must not wait for the shelf to close: a click or key press meanwhile would call it off.
+        releaseKeyboard(to: window)
+        pasteCopied(window, origin)
+    }
+
+    /// Gives the keyboard to Seven's own window, or back to the app in front, while the shelf stays on screen. Only ordering
+    /// out the key window returns the keyboard to another app, so an invisible one takes it over and goes in the shelf's place.
+    private func releaseKeyboard(to window: NSWindow?) {
+        guard isKeyWindow else { return }
+        yieldsKeyboard = true
+        defer { yieldsKeyboard = false }
+        if let window { window.makeKey(); return }
+        let relay = ScreenshotShelfKeyboardRelay(contentRect: CGRect(origin: frame.origin, size: CGSize(width: 1, height: 1)),
+                                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        relay.isReleasedWhenClosed = false
+        relay.animationBehavior = .none
+        relay.alphaValue = 0
+        relay.ignoresMouseEvents = true
+        relay.level = level
+        relay.collectionBehavior = collectionBehavior
+        relay.makeKeyAndOrderFront(nil)
+        relay.orderOut(nil)
     }
 
     func clearSelection() {
@@ -1957,4 +2018,9 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             tile.reset()
         }
     }
+}
+
+/// Holds the keyboard for an instant; see `ScreenshotShelfPanel.releaseKeyboard`.
+private final class ScreenshotShelfKeyboardRelay: NSPanel {
+    override var canBecomeKey: Bool { true }
 }

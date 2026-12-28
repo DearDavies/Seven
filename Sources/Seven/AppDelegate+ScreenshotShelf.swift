@@ -81,9 +81,17 @@ extension AppDelegate {
                 didDismiss: { [weak self] in self?.screenshotShelfEdgeWatcher.suppressReopen() },
                 didFinishDismiss: { [weak self] in
                     guard let self, let panel = self.screenshotShelfPanel, !panel.isPresented, !panel.isVisible else { return }
+                    self.screenshotDelivery.returnKeyboard(from: panel.keyboardSource)
                     self.screenshotShelfPanel = nil
                 }
             )
+            screenshotShelfPanel?.keyboardOwner = { ScreenshotPasteAttempt.currentKeyboardOwner() }
+            screenshotShelfPanel?.mayTakeKeyboard = { [weak self] in self?.screenshotDelivery.isPassingKeyboard != true }
+            screenshotShelfPanel?.pastesOnClick = { [weak self] in self?.screenshotShelfPreferences.click == .paste }
+            screenshotShelfPanel?.pasteCopied = { [weak self] window, origin in
+                self?.screenshotDelivery.pasteInPlace(into: window, from: self?.screenshotShelfPanel?.keyboardSource, near: origin,
+                                                      clipboardLease: NSPasteboard.general.changeCount)
+            }
             screenshotShelfPanel?.playDeletionSound = { ScreenshotDeletionSound.play() }
             screenshotShelfPanel?.clotheslineTagPosition = screenshotShelfPreferences.clotheslineTagPosition
             screenshotShelfPanel?.order = screenshotShelfPreferences.order
