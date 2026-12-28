@@ -96,6 +96,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// The app that had the keyboard before the shelf took it; nil when the system did not say.
     private(set) var keyboardSource: pid_t?
     var keyboardOwner: () -> pid_t? = { nil }
+    var frontmostPID: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     /// False while Seven comes forward only to pass the keyboard on to another app.
     var mayTakeKeyboard: () -> Bool = { true }
     private var edge: ScreenshotShelfPosition = .top
@@ -1682,6 +1683,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func pasteCopy(of id: UUID) {
         let origin = cardView(for: id).map { convertToScreen($0.convert($0.bounds, to: nil)) } ?? targetFrame
+        // A pin has nowhere to paste, so what was clicked goes to the app in front and to no panel that takes the keyboard instead.
+        if previousKeyWindow is ScreenshotPinPanel {
+            previousKeyWindow = nil
+            keyboardSource = frontmostPID()
+        }
         let window = previousKeyWindow.flatMap { $0 !== self && $0.isVisible ? $0 : nil }
         closePreview()
         // Pasting must not wait for the shelf to close: a click or key press meanwhile would call it off.
@@ -1704,6 +1710,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         relay.ignoresMouseEvents = true
         relay.level = level
         relay.collectionBehavior = collectionBehavior
+        // Ordering out the key panel makes AppKit pick another non-activating one, and pins are the only ones open beside the shelf.
+        let pins = NSApp.windows.compactMap { $0 as? ScreenshotPinPanel }
+        pins.forEach { $0.yieldsKeyboard = true }
+        defer { pins.forEach { $0.yieldsKeyboard = false } }
         relay.makeKeyAndOrderFront(nil)
         relay.orderOut(nil)
     }

@@ -277,10 +277,12 @@ private extension FrozenSelectionHandle {
     }
 }
 
-private final class ScreenshotPinPanel: NSPanel {
+final class ScreenshotPinPanel: NSPanel {
     var onAnnotate: (() -> Void)?
     var onKey: ((NSEvent)->Bool)?
-    override var canBecomeKey: Bool { true }
+    /// Set while the shelf hands the keyboard to the app in front, which AppKit would otherwise give to a visible pin.
+    var yieldsKeyboard = false
+    override var canBecomeKey: Bool { !yieldsKeyboard }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     override func keyDown(with event: NSEvent) {
         if onKey?(event)==true {return}

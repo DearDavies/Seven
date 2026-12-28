@@ -537,6 +537,9 @@ import XCTest
         await pasteAtCursor(state, from: 20, owner: { 20 })
         await pasteAtCursor(state, from: 10, shown: { _ in XCTFail("The app in front is not looked for."); return false }, owner: { 10 })
         XCTAssertEqual(state.posts, [20, 10])
+        state.posts = []
+        await pasteAtCursor(state, from: 10, owner: { 20 }, raised: { _ in XCTFail("Another app's panel is left alone.") })
+        XCTAssertEqual(state.posts, [], "Meant for the app in front, it does not follow the keyboard into a panel.")
     }
 
     func testTheKeyboardGoesBackToTheAppInFrontOnlyWhenNobodyHasIt() async {
@@ -603,6 +606,11 @@ import XCTest
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(state.posts, [], "The app in front did not have the keyboard.")
         XCTAssertEqual(handed, [10], "It still gets the keyboard back, once.")
+
+        coordinator.returnKeyboard(from: 20)
+        coordinator.pasteInPlace(into: nil, from: 10, near: .zero, clipboardLease: 4)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(state.posts, [10], "A paste that names its app is not held to the one owed the keyboard.")
     }
 
     func testPastingInPlaceReachesSevensOwnFocusedTextWithoutAKeyPress() async throws {

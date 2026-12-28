@@ -1339,12 +1339,12 @@ final class ScreenshotShelfTests: XCTestCase {
         try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay + .milliseconds(200))
         XCTAssertTrue(panel.isVisible)
 
-        panel.toggleKeepOpen()
-        // Clicks are ignored until the checkmark is gone, which a busy Mac can delay.
+        // Clicks are ignored until the checkmark is gone, which a busy Mac can delay; let go sooner, the shelf would close with it.
         for _ in 0..<60 where pastes == 1 {
             panel.handleClick(on: id, modifiers: [])
             if pastes == 1 { try await Task.sleep(for: .milliseconds(50)) }
         }
+        panel.toggleKeepOpen()
         XCTAssertEqual(pastes, 2)
         XCTAssertTrue(panel.isPresented, "The checkmark shows before the shelf closes.")
         XCTAssertFalse(panel.isKeyWindow, "Pasting does not wait for the shelf to close.")
@@ -1362,6 +1362,48 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(pastes, 2, "A second click means the same paste.")
         for _ in 0..<60 where panel.isPresented { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertFalse(panel.isPresented)
+    }
+
+    func testPinnedImagesNeitherTakeNorKeepTheKeyboardFromAPaste() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        let screen = try XCTUnwrap(NSScreen.main)
+        for pinWasClickedLast in [false, true] {
+            let panel = try makePanel(store: store, copy: { _ in true })
+            let controller = ScreenshotPinWindowController(image: NSImage(size: CGSize(width: 100, height: 80)),
+                                                           preferences: ScreenshotPinPreferences())
+            defer { panel.dismiss(); controller.close() }
+            let pin = try XCTUnwrap(controller.window)
+            pin.orderFrontRegardless()
+            if pinWasClickedLast {
+                pin.makeKey()
+                guard NSApp.keyWindow === pin else { throw XCTSkip("This test host cannot hand key focus between windows.") }
+            }
+            panel.keyboardOwner = { 20 }
+            panel.frontmostPID = { 10 }
+            panel.pastesOnClick = { true }
+            var targets: [NSWindow?] = []
+            panel.pasteCopied = { window, _ in targets.append(window) }
+            panel.show(on: screen, position: .top)
+            guard panel.isKeyWindow else { throw XCTSkip("This test host cannot hand key focus between windows.") }
+            // AppKit offers the keyboard to any panel that would take it as soon as the shelf's stand-in goes.
+            var pinWouldTakeKeyboard: [Bool] = []
+            let observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: nil) { _ in
+                MainActor.assumeIsolated { pinWouldTakeKeyboard.append(pin.canBecomeKey) }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            panel.handleClick(on: id, modifiers: [])
+
+            XCTAssertFalse(pinWouldTakeKeyboard.isEmpty)
+            XCTAssertFalse(pinWouldTakeKeyboard.contains(true), "The keyboard is on its way to the app in front.")
+            XCTAssertNil(NSApp.keyWindow)
+            XCTAssertEqual(targets.count, 1)
+            XCTAssertNil(targets.first ?? nil, "A pin takes no paste, so it goes to the app in front.")
+            XCTAssertEqual(panel.keyboardSource, pinWasClickedLast ? 10 : 20, "After a pin only the app in front will do.")
+            XCTAssertTrue(pin.canBecomeKey, "Clicking the pin gives it the keyboard as before.")
+        }
     }
 
     func testReturnAndCommandCCopyTheKeyboardFocusedCard() async throws {
