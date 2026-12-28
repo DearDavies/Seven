@@ -205,11 +205,13 @@ private final class OCRWorkerConnection: @unchecked Sendable {
     /// The worker sees the end of its input and exits. This also interrupts a write to a worker that stopped reading,
     /// so it must not wait for `queue`.
     func end() {
-        lock.withLock {
-            ended = true
+        let isFirst = lock.withLock {
+            defer { ended = true }
             if socket >= 0 { shutdown(socket, SHUT_RDWR) }
+            return !ended
         }
         lose()
+        guard isFirst else { return }
         queue.asyncAfter(deadline: .now() + Self.exitLimit) {
             if self.process.isRunning { kill(self.process.processIdentifier, SIGKILL) }
         }
