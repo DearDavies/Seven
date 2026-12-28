@@ -1364,6 +1364,46 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(panel.isPresented)
     }
 
+    func testPinnedImagesNeitherTakeNorKeepTheKeyboardFromAPaste() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        store.enqueue(try image())
+        await store.waitForWrites()
+        let id = try XCTUnwrap(store.entries.first?.id)
+        let screen = try XCTUnwrap(NSScreen.main)
+        for pinWasClickedLast in [false, true] {
+            let panel = try makePanel(store: store, copy: { _ in true })
+            let controller = ScreenshotPinWindowController(image: NSImage(size: CGSize(width: 100, height: 80)),
+                                                           preferences: ScreenshotPinPreferences())
+            defer { panel.dismiss(); controller.close() }
+            let pin = try XCTUnwrap(controller.window)
+            pin.orderFrontRegardless()
+            if pinWasClickedLast {
+                pin.makeKey()
+                guard NSApp.keyWindow === pin else { throw XCTSkip("This test host cannot hand key focus between windows.") }
+            }
+            panel.keyboardOwner = { 20 }
+            panel.pastesOnClick = { true }
+            var targets: [NSWindow?] = []
+            panel.pasteCopied = { window, _ in targets.append(window) }
+            panel.show(on: screen, position: .top)
+            guard panel.isKeyWindow else { throw XCTSkip("This test host cannot hand key focus between windows.") }
+            // AppKit offers the keyboard to any panel that would take it as soon as the shelf's stand-in goes.
+            var pinWouldTakeKeyboard: [Bool] = []
+            let observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: nil) { _ in
+                MainActor.assumeIsolated { pinWouldTakeKeyboard.append(pin.canBecomeKey) }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            panel.handleClick(on: id, modifiers: [])
+
+            XCTAssertEqual(pinWouldTakeKeyboard, [false], "The keyboard is on its way to the app in front.")
+            XCTAssertNil(NSApp.keyWindow)
+            XCTAssertEqual(targets.count, 1)
+            XCTAssertNil(targets.first ?? nil, "A pin takes no paste, so it goes to the app in front.")
+            XCTAssertEqual(panel.keyboardSource, pinWasClickedLast ? nil : 20)
+            XCTAssertTrue(pin.canBecomeKey, "Clicking the pin gives it the keyboard as before.")
+        }
+    }
+
     func testReturnAndCommandCCopyTheKeyboardFocusedCard() async throws {
         let store = ScreenshotShelfStore(directory: try directory())
         let older = try image()
