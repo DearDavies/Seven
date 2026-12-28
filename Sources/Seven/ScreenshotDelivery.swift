@@ -159,6 +159,9 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     /// The app key presses go to, which a panel can take without its app coming forward; nil when the system does not say.
     var keyboardOwner: () async -> pid_t? = { nil }
     var raiseFocusedWindow: (pid_t) async -> Void = { _ in }
+    /// Whether the window an app names as focused can really be seen: a search bar that closed is still named for a moment.
+    var showsFocusedWindow: (pid_t) async -> Bool = { _ in true }
+    var handKeyboard: (pid_t) async -> Void = { _ in }
     var wait: () async -> Void = { try? await Task.sleep(for: .milliseconds(40)) }
     var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
     var timeout: Duration = .seconds(2)
@@ -211,15 +214,18 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
         return didReachTarget && !interrupted() && target.isAvailable && frontmostPID() == pid ? .manualPaste : .unavailable
     }
 
-    /// Pastes wherever the cursor is, which may be a floating panel over the app in front. Ends without a word when the user
-    /// has moved on: what they copied is still on the clipboard.
-    func pasteAtCursor(clipboardLease: Int, keyboardReleased: () -> Bool, movedOn: () -> Bool) async {
+    /// Pastes where the cursor was before the shelf took the keyboard, which may be a floating panel over the app in front.
+    /// `source` is the app that had it, nil when the system did not say. Ends without a word when that panel has closed or the
+    /// user has moved on: what they copied is still on the clipboard.
+    func pasteAtCursor(from source: pid_t?, clipboardLease: Int, keyboardReleased: () -> Bool, movedOn: () -> Bool) async {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let deadline = now() + timeout
         let front = frontmostPID()
+        guard source != ownPID else { return }
+        var home = source
         var wasReleased = false
-        var owner: pid_t?
         var passes = 0
+        var misses = 0
         func mayPaste() -> Bool {
             !Task.isCancelled && now() < deadline && clipboardCount() == clipboardLease && !movedOn()
                 && frontmostPID() == front && (keyboardReleased() || !wasReleased)
@@ -227,20 +233,108 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
         while mayPaste() {
             if keyboardReleased() {
                 wasReleased = true
-                if let next = await keyboardOwner() ?? front, next != ownPID, await focusReady(next) {
-                    passes = next == owner ? passes + 1 : 1
-                    owner = next
+                let owner = await keyboardOwner() ?? front
+                if home == nil, owner != ownPID { home = owner }
+                var isBack = false
+                if let home, owner == home { isBack = await focusReady(home) }
+                if let home, isBack, home != front { isBack = await showsFocusedWindow(home) }
+                if let home, isBack {
+                    passes += 1
+                    misses = 0
                     guard mayPaste() else { return }
                     // The system names the owner before the app itself has noticed, so one sighting is not enough. A panel of
                     // an app that is not in front may even be left without the keyboard until its window is raised.
-                    if passes == (next == front ? 2 : 3) { _ = sendPaste(next); return }
-                    if passes == 2 { await raiseFocusedWindow(next) }
+                    if passes == (home == front ? 2 : 3) { _ = sendPaste(home); return }
+                    if passes == 2 { await raiseFocusedWindow(home) }
                 } else {
-                    owner = nil
+                    passes = 0
+                    // A panel that closed when it lost the keyboard is not waited for: opened again, it is for something else.
+                    if home != nil, home != front, owner != ownPID { misses += 1 }
+                    if misses == Self.missesUntilGone { return }
                 }
             }
             await wait()
         }
+    }
+
+    private static let missesUntilGone = 4
+
+    /// Gives the keyboard to the app in front when the panel that had it before the shelf has closed, as search bars do once
+    /// the user clicks elsewhere. The system then leaves it with nobody, and clicking in the app does not bring it back.
+    func returnKeyboard(from source: pid_t, ownWindowHasKeyboard: () -> Bool) async {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let deadline = now() + timeout / 2
+        guard let front = frontmostPID(), source != front, source != ownPID, hasPermission() else { return }
+        var misses = 0
+        while !Task.isCancelled, now() < deadline, frontmostPID() == front {
+            let owner = await keyboardOwner()
+            if owner == ownPID || ownWindowHasKeyboard() {
+                misses = 0
+            } else if let owner, owner != source {
+                return
+            } else {
+                var isOpen = false
+                if owner == source { isOpen = await showsFocusedWindow(source) }
+                misses = isOpen ? 0 : misses + 1
+                if misses == Self.missesUntilGone {
+                    guard !Task.isCancelled, frontmostPID() == front, !ownWindowHasKeyboard() else { return }
+                    await handKeyboard(front)
+                    return
+                }
+            }
+            await wait()
+        }
+    }
+
+    /// The app key presses go to right now. Quick enough to ask before the shelf takes the keyboard.
+    nonisolated static func currentKeyboardOwner(timeout: Float = 0.05) -> pid_t? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, timeout)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        var pid: pid_t = 0
+        return AXUIElementGetPid(unsafeBitCast(value, to: AXUIElement.self), &pid) == .success ? pid : nil
+    }
+
+    nonisolated private static func focusedWindow(of pid: pid_t) -> AXUIElement? {
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, 0.15)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let window = unsafeBitCast(value, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(window, 0.15)
+        return window
+    }
+
+    nonisolated private static func focusedWindowIsOnScreen(of pid: pid_t) -> Bool {
+        guard let window = focusedWindow(of: pid) else { return false }
+        var position: CFTypeRef?
+        var size: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
+              let position, CFGetTypeID(position) == AXValueGetTypeID(), let size, CFGetTypeID(size) == AXValueGetTypeID()
+        else { return false }
+        var frame = CGRect.zero
+        guard AXValueGetValue(unsafeBitCast(position, to: AXValue.self), .cgPoint, &frame.origin),
+              AXValueGetValue(unsafeBitCast(size, to: AXValue.self), .cgSize, &frame.size) else { return false }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains { window in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowAlpha as String] as? Double ?? 0 > 0,
+                  let value = window[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: value as CFDictionary) else { return false }
+            return bounds.intersects(frame)
+        }
+    }
+
+    /// Activating an app that is in front already does nothing, so Seven comes forward for a moment and steps back.
+    private static func handKeyboard(to pid: pid_t) async {
+        guard let application = NSRunningApplication(processIdentifier: pid) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        for _ in 0..<15 where !NSApp.isActive { try? await Task.sleep(for: .milliseconds(20)) }
+        guard NSApp.isActive else { return }
+        application.activate(options: [])
     }
 
     nonisolated static func isUsableFocusedWindow(
@@ -332,28 +426,18 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
                  await Task.detached(priority: .userInitiated) { restore(window) }.value
              },
              keyboardOwner: {
-                 await Task.detached(priority: .userInitiated) {
-                     let system = AXUIElementCreateSystemWide()
-                     AXUIElementSetMessagingTimeout(system, 0.15)
-                     var value: CFTypeRef?
-                     guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value) == .success,
-                           let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-                     var pid: pid_t = 0
-                     return AXUIElementGetPid(unsafeBitCast(value, to: AXUIElement.self), &pid) == .success ? pid : nil
-                 }.value
+                 await Task.detached(priority: .userInitiated) { currentKeyboardOwner(timeout: 0.15) }.value
              },
              raiseFocusedWindow: { pid in
                  await Task.detached(priority: .userInitiated) {
-                     let application = AXUIElementCreateApplication(pid)
-                     AXUIElementSetMessagingTimeout(application, 0.15)
-                     var window: CFTypeRef?
-                     guard AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &window) == .success,
-                           let window, CFGetTypeID(window) == AXUIElementGetTypeID() else { return }
-                     let element = unsafeBitCast(window, to: AXUIElement.self)
-                     AXUIElementSetMessagingTimeout(element, 0.15)
-                     _ = AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+                     guard let window = focusedWindow(of: pid) else { return }
+                     _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                  }.value
-             })
+             },
+             showsFocusedWindow: { pid in
+                 await Task.detached(priority: .userInitiated) { focusedWindowIsOnScreen(of: pid) }.value
+             },
+             handKeyboard: { await handKeyboard(to: $0) })
     }
 }
 
@@ -391,15 +475,18 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     private var task: Task<Void, Never>?
     private var listeners: [Any] = []
     private var activation: NSObjectProtocol?
+    private var keyboardReturn: Task<Void, Never>?
+    /// While Seven comes forward only to pass the keyboard on, its shelf must not take it.
+    private(set) var isPassingKeyboard = false
 
     init(attempt: ScreenshotPasteAttempt? = nil) {
         self.attempt = attempt ?? .system
     }
 
     /// Pastes what was just copied where the user was typing, without switching apps: into a window of Seven's own when one
-    /// had the keyboard, otherwise wherever the keyboard goes. Only a missing permission is worth a message; anything else
-    /// shows on the user's own screen, such as no cursor in a text field.
-    func pasteInPlace(into window: NSWindow?, near origin: CGRect, clipboardLease: Int) {
+    /// had the keyboard, otherwise into `source`, the app that had it. Only a missing permission is worth a message; anything
+    /// else shows on the user's own screen, such as no cursor in a text field.
+    func pasteInPlace(into window: NSWindow?, from source: pid_t? = nil, near origin: CGRect, clipboardLease: Int) {
         cancel()
         if let window {
             pasteLocally(into: window, clipboardLease: clipboardLease)
@@ -418,11 +505,28 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
             MainActor.assumeIsolated { movedOn = true }
         }) { listeners.append(clicks) }
         task = Task { [weak self, attempt] in
-            await attempt.pasteAtCursor(clipboardLease: clipboardLease, keyboardReleased: { NSApp.keyWindow == nil },
-                                        movedOn: { movedOn })
+            await attempt.pasteAtCursor(from: source, clipboardLease: clipboardLease,
+                                        keyboardReleased: { NSApp.keyWindow == nil }, movedOn: { movedOn })
             guard let self, !Task.isCancelled else { return }
             task = nil
             removeListeners()
+            returnKeyboard(from: source)
+        }
+    }
+
+    /// Called whenever the shelf lets go of the keyboard; does something only when nobody would have it.
+    func returnKeyboard(from source: pid_t?) {
+        // A paste under way needs the keyboard to stay put, and sees to this once it is done.
+        guard let source, task == nil else { return }
+        keyboardReturn?.cancel()
+        var attempt = attempt
+        attempt.handKeyboard = { [weak self, hand = attempt.handKeyboard] pid in
+            self?.isPassingKeyboard = true
+            await hand(pid)
+            self?.isPassingKeyboard = false
+        }
+        keyboardReturn = Task { [attempt] in
+            await attempt.returnKeyboard(from: source, ownWindowHasKeyboard: { NSApp.keyWindow != nil })
         }
     }
 

@@ -93,6 +93,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private var groupObservation: AnyCancellable?
     /// Since when the pointer has asked for the tray to open or close.
     private weak var previousKeyWindow: NSWindow?
+    /// The app that had the keyboard before the shelf took it; nil when the system did not say.
+    private(set) var keyboardSource: pid_t?
+    var keyboardOwner: () -> pid_t? = { nil }
+    /// False while Seven comes forward only to pass the keyboard on to another app.
+    var mayTakeKeyboard: () -> Bool = { true }
     private var edge: ScreenshotShelfPosition = .top
     private var showsKeyboardFocus = false
     private var targetFrame = CGRect.zero
@@ -219,7 +224,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         configureContent()
     }
 
-    override var canBecomeKey: Bool { !yieldsKeyboard }
+    override var canBecomeKey: Bool { !yieldsKeyboard && mayTakeKeyboard() }
 
     /// The panel places itself; while it keeps travel room under the menu bar, the system must not push it down.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -255,7 +260,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         armed = fromEdge && !awaitsPointer
         pointerAtLastArrow = nil
         leftAt = nil
-        if keyWindow !== self { previousKeyWindow = keyWindow }
+        if keyWindow !== self { noteKeyboard(in: keyWindow) }
         // Always opens on everything, whatever was shown last.
         filter = .all
         groups = store.groups
@@ -293,6 +298,11 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if animate { animateIn(fromOpacity: startOpacity, transform: startTransform) }
         startPointerTracking()
         updateClotheslinePointer()
+    }
+
+    private func noteKeyboard(in window: NSWindow?) {
+        previousKeyWindow = window
+        keyboardSource = window == nil ? keyboardOwner() : ProcessInfo.processInfo.processIdentifier
     }
 
     func dismiss(restoreFocus: Bool = true, animated: Bool = false) {
@@ -404,7 +414,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
             }
             if event.type == .leftMouseDown || event.type == .rightMouseDown {
                 // The user may have moved to another window since a kept-open shelf last had the keyboard.
-                if !isKeyWindow { previousKeyWindow = NSApp.keyWindow }
+                if !isKeyWindow, feedback == nil { noteKeyboard(in: NSApp.keyWindow) }
                 showKeyboardFocus(false)
                 // A gap on the line that the pointer reached before the window let go of it is still outside the shelf.
                 if !contains(convertPoint(toScreen: event.locationInWindow)) {
