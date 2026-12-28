@@ -6,6 +6,8 @@
 
 [ExternalCommand](../Sources/Seven/ExternalCommand.swift) 定义外部动作并独立解析包内注册的 URL scheme。[AppDelegate+ExternalCommands](../Sources/Seven/AppDelegate+ExternalCommands.swift) 在主 actor 将已验证的命令交给现有交互入口。无效 URL 静默忽略，动作和参数的公开约定见 [README](../README.zh-CN.md)。
 
+`Info.plist` 通过 `LSEnvironment` 设置 `MallocSpaceEfficient=1`，使分配器及时把用完的内存还给系统，识别进程和共享面板进程会继承它。它只在经 LaunchServices 打开应用时生效，直接运行可执行文件时须自行设置同名环境变量。该设置没有公开文档，升级系统或 SDK 后须重新实测闲置内存。
+
 启动时后台遍历一次临时目录，仅对符合 Seven 暂存命名规则的条目读取目录属性。截图共享、拖放、录屏交付和录屏工作区沿用各自的过期条件，跳过符号链接和仍在使用的工作区。
 
 ## 共享数据与系统边界
