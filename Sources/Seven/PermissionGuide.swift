@@ -32,6 +32,34 @@ final class PermissionGuide {
         }
     }
 
+    enum ArrowDirection: Equatable {
+        case up, left, right, down
+
+        var symbolName: String {
+            switch self {
+            case .up: "arrowshape.up.fill"
+            case .left: "arrowshape.left.fill"
+            case .right: "arrowshape.right.fill"
+            case .down: "arrowshape.down.fill"
+            }
+        }
+
+        /// Unit offset vector in SwiftUI coordinates (+y is downward).
+        var nudgeVector: CGSize {
+            switch self {
+            case .up: CGSize(width: 0, height: -1)
+            case .left: CGSize(width: -1, height: 0)
+            case .right: CGSize(width: 1, height: 0)
+            case .down: CGSize(width: 0, height: 1)
+            }
+        }
+    }
+
+    struct PanelPlacement: Equatable {
+        let frame: CGRect
+        let arrowDirection: ArrowDirection
+    }
+
     static let shared = PermissionGuide(tracker: SettingsWindowTracker(), openPane: {
         await PermissionSettingsNavigator(workspace: SystemPermissionSettings()).open($0)
     }, isGranted: {
@@ -55,6 +83,7 @@ final class PermissionGuide {
     private var isWaiting = true
     private var openingFailed = false
     private var panelWidth = Design.PermissionGuide.width
+    private var arrowDirection: ArrowDirection = .up
     private var didAttach = false
 
     init(tracker: any PermissionWindowTracking, openPane: @escaping (URL) async -> Bool,
@@ -105,6 +134,7 @@ final class PermissionGuide {
         isWaiting = true
         openingFailed = false
         didAttach = false
+        arrowDirection = .up
         panelWidth = Design.PermissionGuide.width
         showPanel()
         openSettings()
@@ -176,6 +206,7 @@ final class PermissionGuide {
             permission: permission,
             appURL: Bundle.main.bundleURL,
             width: panelWidth,
+            arrowDirection: arrowDirection,
             isWaiting: isWaiting,
             openingFailed: openingFailed,
             isSettingsFrontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.systempreferences",
@@ -226,7 +257,12 @@ final class PermissionGuide {
                              settingsFrame.width - Design.PermissionGuide.sidebarWidth),
                          visible.width - Design.Space.xl)
         rebuildContent()
-        let target = Self.panelFrame(size: panel.frame.size, beside: settingsFrame, in: visible)
+        let placement = Self.panelPlacement(size: panel.frame.size, beside: settingsFrame, in: visible)
+        if arrowDirection != placement.arrowDirection {
+            arrowDirection = placement.arrowDirection
+            rebuildContent()
+        }
+        let target = Self.panelPlacement(size: panel.frame.size, beside: settingsFrame, in: visible).frame
         let shouldAnimate = animate && !didAttach && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         didAttach = true
         if shouldAnimate {
@@ -240,20 +276,29 @@ final class PermissionGuide {
     }
 
     static func panelFrame(size: CGSize, beside settingsFrame: CGRect, in visible: CGRect) -> CGRect {
+        panelPlacement(size: size, beside: settingsFrame, in: visible).frame
+    }
+
+    static func panelPlacement(size: CGSize, beside settingsFrame: CGRect, in visible: CGRect) -> PanelPlacement {
         let gap = Design.Space.s
         let trailingX = min(max(settingsFrame.maxX - size.width, visible.minX), visible.maxX - size.width)
         let centerY = min(max(settingsFrame.midY - size.height / 2, visible.minY), visible.maxY - size.height)
-        let candidates = [
-            CGPoint(x: trailingX, y: settingsFrame.minY - size.height - gap),
-            CGPoint(x: settingsFrame.maxX + gap, y: centerY),
-            CGPoint(x: settingsFrame.minX - size.width - gap, y: centerY),
-            CGPoint(x: trailingX, y: settingsFrame.maxY + gap)
+        let candidates: [(CGPoint, ArrowDirection)] = [
+            (CGPoint(x: trailingX, y: settingsFrame.minY - size.height - gap), .up),
+            (CGPoint(x: settingsFrame.maxX + gap, y: centerY), .left),
+            (CGPoint(x: settingsFrame.minX - size.width - gap, y: centerY), .right),
+            (CGPoint(x: trailingX, y: settingsFrame.maxY + gap), .down)
         ]
-        for origin in candidates {
+        for (origin, direction) in candidates {
             let candidate = CGRect(origin: origin, size: size)
-            if visible.contains(candidate) { return candidate }
+            if visible.contains(candidate) {
+                return PanelPlacement(frame: candidate, arrowDirection: direction)
+            }
         }
-        return CGRect(x: trailingX, y: visible.minY, width: size.width, height: size.height)
+        return PanelPlacement(
+            frame: CGRect(x: trailingX, y: visible.minY, width: size.width, height: size.height),
+            arrowDirection: .up
+        )
     }
 }
 
@@ -378,6 +423,7 @@ private struct PermissionGuideView: View {
     let permission: PermissionGuide.Permission
     let appURL: URL
     let width: CGFloat
+    let arrowDirection: PermissionGuide.ArrowDirection
     let isWaiting: Bool
     let openingFailed: Bool
     let isSettingsFrontmost: Bool
@@ -396,11 +442,16 @@ private struct PermissionGuideView: View {
                     Text(L10n.text("openingSystemSettings"))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Image(systemName: openingFailed ? "exclamationmark.triangle" : "arrowshape.up.fill")
+                    Image(systemName: openingFailed ? "exclamationmark.triangle" : arrowDirection.symbolName)
+                        .font(openingFailed ? Design.PermissionGuide.headingFont : Design.PermissionGuide.arrowFont)
+                        .frame(width: Design.PermissionGuide.arrowFrame, height: Design.PermissionGuide.arrowFrame)
                         .foregroundStyle(.tint)
                         .tint(theme.usesNativeAccent ? nil : theme.swiftUI.accentFill)
                         .symbolEffect(.pulse, isActive: isDragging && !reduceMotion)
-                        .modifier(PermissionGuideWiggle(isActive: !openingFailed && !isDragging && !reduceMotion))
+                        .modifier(PermissionGuideNudge(
+                            direction: arrowDirection,
+                            isActive: !openingFailed && !isDragging && !reduceMotion
+                        ))
                     Text(openingFailed ? L10n.text("couldNotOpenSystemSettingsTryAgain") :
                          L10n.format("permission.dragToAllow", permission.title))
                         .fixedSize(horizontal: false, vertical: true)
@@ -447,20 +498,22 @@ private struct PermissionGuideView: View {
     }
 }
 
-private struct PermissionGuideWiggle: ViewModifier {
+private struct PermissionGuideNudge: ViewModifier {
+    let direction: PermissionGuide.ArrowDirection
     let isActive: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content.symbolEffect(.wiggle, options: .repeating, isActive: isActive)
-        } else if isActive {
-            content.keyframeAnimator(initialValue: 0.0, repeating: true) { image, angle in
-                image.rotationEffect(.degrees(angle))
+        if isActive {
+            content.keyframeAnimator(initialValue: 0.0, repeating: true) { image, progress in
+                image.offset(
+                    x: direction.nudgeVector.width * Design.PermissionGuide.nudgeDistance * progress,
+                    y: direction.nudgeVector.height * Design.PermissionGuide.nudgeDistance * progress
+                )
             } keyframes: { _ in
-                CubicKeyframe(-Design.PermissionGuide.wiggleAngle, duration: Design.PermissionGuide.wiggleStep)
-                CubicKeyframe(Design.PermissionGuide.wiggleAngle, duration: Design.PermissionGuide.wiggleStep * 2)
-                CubicKeyframe(0, duration: Design.PermissionGuide.wiggleStep)
+                SpringKeyframe(1.0, duration: Design.PermissionGuide.nudgeAdvance, spring: .snappy)
+                SpringKeyframe(0.0, duration: Design.PermissionGuide.nudgeReturn, spring: .smooth)
+                LinearKeyframe(0.0, duration: Design.PermissionGuide.nudgePause)
             }
         } else {
             content

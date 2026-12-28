@@ -73,4 +73,57 @@ final class PermissionGuideCompletionTests: XCTestCase {
         guide.refreshPermission()
         XCTAssertEqual(completions, 1)
     }
+
+    func testPanelPlacementPointsArrowTowardSettingsWindowOnEachEdge() {
+        let visible = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let panelSize = CGSize(width: 360, height: 120)
+
+        let below = PermissionGuide.panelPlacement(
+            size: panelSize,
+            beside: CGRect(x: 300, y: 200, width: 600, height: 500),
+            in: visible
+        )
+        XCTAssertEqual(below.arrowDirection, .up)
+        XCTAssertEqual(below.arrowDirection.symbolName, "arrowshape.up.fill")
+        XCTAssertEqual(below.arrowDirection.nudgeVector, CGSize(width: 0, height: -1))
+        XCTAssertLessThan(below.frame.maxY, 200)
+
+        let right = PermissionGuide.panelPlacement(
+            size: panelSize,
+            beside: CGRect(x: 100, y: 20, width: 600, height: 650),
+            in: visible
+        )
+        XCTAssertEqual(right.arrowDirection, .left)
+        XCTAssertEqual(right.arrowDirection.symbolName, "arrowshape.left.fill")
+        XCTAssertEqual(right.arrowDirection.nudgeVector, CGSize(width: -1, height: 0))
+        XCTAssertGreaterThan(right.frame.minX, 700)
+
+        let left = PermissionGuide.panelPlacement(
+            size: panelSize,
+            beside: CGRect(x: 550, y: 20, width: 600, height: 650),
+            in: visible
+        )
+        XCTAssertEqual(left.arrowDirection, .right)
+        XCTAssertEqual(left.arrowDirection.symbolName, "arrowshape.right.fill")
+        XCTAssertEqual(left.arrowDirection.nudgeVector, CGSize(width: 1, height: 0))
+        XCTAssertLessThan(left.frame.maxX, 550)
+
+        let above = PermissionGuide.panelPlacement(
+            size: panelSize,
+            beside: CGRect(x: 200, y: 20, width: 800, height: 500),
+            in: visible
+        )
+        XCTAssertEqual(above.arrowDirection, .down)
+        XCTAssertEqual(above.arrowDirection.symbolName, "arrowshape.down.fill")
+        XCTAssertEqual(above.arrowDirection.nudgeVector, CGSize(width: 0, height: 1))
+        XCTAssertGreaterThan(above.frame.minY, 520)
+
+        let fallbackBottom = PermissionGuide.panelPlacement(
+            size: panelSize,
+            beside: CGRect(x: 100, y: 10, width: 1000, height: 760),
+            in: visible
+        )
+        XCTAssertEqual(fallbackBottom.arrowDirection, .up)
+        XCTAssertEqual(fallbackBottom.frame.minY, visible.minY)
+    }
 }
