@@ -7,6 +7,7 @@ enum ScreenshotTranslationError: LocalizableIssue, Equatable {
     case cancelled
     case captureFailed
     case noText
+    case recognitionFailed
 
     var issue: LocalizedMessage {
         switch self {
@@ -14,6 +15,7 @@ enum ScreenshotTranslationError: LocalizableIssue, Equatable {
         case .cancelled: return .verbatim("已取消截图翻译。")
         case .captureFailed: return .key("couldNotCaptureTheSelectedAreaSelect")
         case .noText: return .key("noTextWasRecognizedInTheSelected")
+        case .recognitionFailed: return .key("textRecognitionFailedSelectTheAreaAgain")
         }
     }
 }
@@ -78,8 +80,13 @@ struct VisionTextRecognizer: TextRecognizing {
     var worker: any OCRPerforming = OCRWorkerClient.shared
 
     func recognizeText(in image: CGImage) async throws -> RecognizedOCRText {
-        let lines = try await OCRPreparation.shared.track {
-            try await worker.lines(in: image, OCRTextRequest(usesLanguageCorrection: true))
+        let lines: [OCRTextLine]
+        do {
+            lines = try await OCRPreparation.shared.track {
+                try await worker.lines(in: image, OCRTextRequest(usesLanguageCorrection: true))
+            }
+        } catch is OCRFailure {
+            throw ScreenshotTranslationError.recognitionFailed
         }
         try Task.checkCancellation()
         let result = OCRTextLayout.text(from: lines)

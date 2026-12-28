@@ -93,6 +93,16 @@ final class ScreenshotTranslationTests: XCTestCase {
         XCTAssertEqual(result, CGRect(x: 799, y: 598, width: 1, height: 2))
     }
 
+    func testLostWorkerIsNotReportedAsAnImageWithoutText() async throws {
+        let recognizer = VisionTextRecognizer(worker: OCRWorkerClient(executable: URL(filePath: "/usr/bin/false")))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        do {
+            _ = try await recognizer.recognizeText(in: XCTUnwrap(context.makeImage()))
+            XCTFail("Recognition needs a worker")
+        } catch { XCTAssertEqual(error as? ScreenshotTranslationError, .recognitionFailed) }
+    }
+
     @MainActor
     func testCancelledVisionRecognitionStopsInsteadOfReturningText() async throws {
         let image = try renderedImage(lines: ["Superseded screenshot"], fontSize: 44)
