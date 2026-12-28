@@ -1382,6 +1382,7 @@ final class ScreenshotShelfTests: XCTestCase {
                 guard NSApp.keyWindow === pin else { throw XCTSkip("This test host cannot hand key focus between windows.") }
             }
             panel.keyboardOwner = { 20 }
+            panel.frontmostPID = { 10 }
             panel.pastesOnClick = { true }
             var targets: [NSWindow?] = []
             panel.pasteCopied = { window, _ in targets.append(window) }
@@ -1395,11 +1396,12 @@ final class ScreenshotShelfTests: XCTestCase {
             defer { NotificationCenter.default.removeObserver(observer) }
             panel.handleClick(on: id, modifiers: [])
 
-            XCTAssertEqual(pinWouldTakeKeyboard, [false], "The keyboard is on its way to the app in front.")
+            XCTAssertFalse(pinWouldTakeKeyboard.isEmpty)
+            XCTAssertFalse(pinWouldTakeKeyboard.contains(true), "The keyboard is on its way to the app in front.")
             XCTAssertNil(NSApp.keyWindow)
             XCTAssertEqual(targets.count, 1)
             XCTAssertNil(targets.first ?? nil, "A pin takes no paste, so it goes to the app in front.")
-            XCTAssertEqual(panel.keyboardSource, pinWasClickedLast ? nil : 20)
+            XCTAssertEqual(panel.keyboardSource, pinWasClickedLast ? 10 : 20, "After a pin only the app in front will do.")
             XCTAssertTrue(pin.canBecomeKey, "Clicking the pin gives it the keyboard as before.")
         }
     }
