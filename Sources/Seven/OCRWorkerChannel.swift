@@ -12,7 +12,7 @@ struct OCRWorkerRequest: Codable {
     var work: Work?
 }
 
-/// Sent by the worker. A missing reply means Vision could not process the image.
+/// Sent by the worker. A missing reply means Vision could not process the image, or confirms a cancellation.
 struct OCRWorkerResponse: Codable {
     let id: UInt32
     let reply: OCRReply?
@@ -20,13 +20,13 @@ struct OCRWorkerResponse: Codable {
 
 /// Blocking, length-prefixed messages over the socket shared by the app and its worker.
 enum OCRWorkerChannel {
-    private static let maximumMessageBytes: UInt32 = 64 * 1_024 * 1_024
+    static let maximumMessageBytes: UInt32 = 64 * 1_024 * 1_024
 
-    static func send<T: Encodable>(_ message: T, to socket: Int32) -> Bool {
+    static func send<T: Encodable>(_ message: T, to socket: Int32, maximumBytes: UInt32 = maximumMessageBytes) -> Bool {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         guard let body = try? encoder.encode(message), let count = UInt32(exactly: body.count),
-              count <= maximumMessageBytes else { return false }
+              count <= maximumBytes else { return false }
         let frame = withUnsafeBytes(of: count) { Data($0) } + body
         return frame.withUnsafeBytes { write($0, to: socket) }
     }

@@ -7,18 +7,23 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
     static let shared = OCRWorkerClient(executable: Bundle.main.executableURL)
     /// Long enough to keep repeated captures fast; a new worker only costs a fraction of a second.
     static let idleLifetime: TimeInterval = 30
+    /// A worker confirms a cancellation at once, even while it recognizes. One that stays silent this long is stuck.
+    static let responseLimit: TimeInterval = 5
 
     private let executable: URL?
     private let idleLifetime: TimeInterval
+    private let responseLimit: TimeInterval
     private let lock = NSLock()
     private var connection: OCRWorkerConnection?
     private var activeRequests = 0
     private var idleTimer: DispatchWorkItem?
     private let memoryPressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
 
-    init(executable: URL?, idleLifetime: TimeInterval = OCRWorkerClient.idleLifetime) {
+    init(executable: URL?, idleLifetime: TimeInterval = OCRWorkerClient.idleLifetime,
+         responseLimit: TimeInterval = OCRWorkerClient.responseLimit) {
         self.executable = executable
         self.idleLifetime = idleLifetime
+        self.responseLimit = responseLimit
         memoryPressure.setEventHandler { [weak self] in self?.endIdleWorker() }
         memoryPressure.activate()
     }
@@ -28,8 +33,21 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
     /// Loads the models while the user is still selecting an area. The very first use is left to the real request,
     /// because macOS may compile the models for minutes and only that request explains the wait.
     func prepare() {
-        guard OCRPreparation.shared.isPrepared, let sample = Self.sample else { return }
-        Task.detached(priority: .userInitiated) { _ = try? await self.lines(in: sample, OCRTextRequest(minimumTextHeight: 0.001)) }
+        if OCRPreparation.shared.isPrepared { loadModels() }
+    }
+
+    /// Not counted as a request: nobody waits for it, so it must not keep a worker from ending when idle.
+    func loadModels() {
+        guard let sample = Self.sample else { return }
+        let connection = lock.withLock {
+            let connection = currentConnection()
+            if activeRequests == 0 { scheduleIdleEnd() }
+            return connection
+        }
+        guard connection.beginLoadingModels() else { return }
+        Task.detached(priority: .userInitiated) {
+            _ = try? await connection.perform(.lines(OCRTextRequest(minimumTextHeight: 0.001), separatesImageMetadata: false), on: sample)
+        }
     }
 
     /// The recognition model only loads for an image that contains text.
@@ -68,21 +86,31 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
             idleTimer?.cancel()
             idleTimer = nil
             activeRequests += 1
-            if let connection, !connection.isLost { return connection }
-            let started = OCRWorkerConnection(executable: executable)
-            connection = started
-            return started
+            return currentConnection()
         }
+    }
+
+    /// Call with `lock` held.
+    private func currentConnection() -> OCRWorkerConnection {
+        if let connection, !connection.isLost { return connection }
+        let started = OCRWorkerConnection(executable: executable, responseLimit: responseLimit)
+        connection = started
+        return started
     }
 
     private func release() {
         lock.withLock {
             activeRequests -= 1
-            guard activeRequests == 0 else { return }
-            let timer = DispatchWorkItem { [weak self] in self?.endIdleWorker() }
-            idleTimer = timer
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + idleLifetime, execute: timer)
+            if activeRequests == 0 { scheduleIdleEnd() }
         }
+    }
+
+    /// Call with `lock` held.
+    private func scheduleIdleEnd() {
+        idleTimer?.cancel()
+        let timer = DispatchWorkItem { [weak self] in self?.endIdleWorker() }
+        idleTimer = timer
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + idleLifetime, execute: timer)
     }
 
     /// Detaching and counting share one lock, so a new request never reaches a worker that is being closed.
@@ -92,7 +120,7 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
             defer { connection = nil }
             return connection
         }
-        idle?.close()
+        idle?.end()
     }
 }
 
@@ -103,23 +131,41 @@ private final class OCRWorkerConnection: @unchecked Sendable {
 
     private static let log = Logger(subsystem: "com.crissun.seven", category: "ocr")
     private static let socketBufferBytes: Int32 = 1_024 * 1_024
+    /// A worker always keeps reading, so a write without any progress for this long means it is stuck.
+    private static let writeLimit = timeval(tv_sec: 20, tv_usec: 0)
+    /// Time to exit after the socket closes, before the worker is killed.
+    private static let exitLimit: TimeInterval = 2
 
     /// Owns launching, writing and closing, so a socket number is never reused while something still writes to it.
     private let queue = DispatchQueue(label: "com.crissun.seven.ocr-worker.requests", qos: .userInitiated)
-    private var socket: Int32 = -1
-
-    private let lock = NSLock()
     private let process = Process()
+    private let responseLimit: TimeInterval
+
+    /// Guards everything below.
+    private let lock = NSLock()
+    private var socket: Int32 = -1
     private var launchedID: pid_t?
     private var waiting: [UInt32: CheckedContinuation<OCRReply, any Error>] = [:]
+    private var unconfirmedCancellations: Set<UInt32> = []
     private var lastID: UInt32 = 0
     private var lost = false
+    private var ended = false
+    private var hasLoadedModels = false
 
     var isLost: Bool { lock.withLock { lost } }
     var processID: pid_t? { lock.withLock { lost ? nil : launchedID } }
 
-    init(executable: URL?) {
+    init(executable: URL?, responseLimit: TimeInterval) {
+        self.responseLimit = responseLimit
         queue.async { self.launch(executable) }
+    }
+
+    /// True once per worker, and only while no text request has loaded the models already.
+    func beginLoadingModels() -> Bool {
+        lock.withLock {
+            defer { hasLoadedModels = true }
+            return !hasLoadedModels
+        }
     }
 
     func perform(_ operation: OCROperation, on image: CGImage) async throws -> OCRReply {
@@ -146,14 +192,22 @@ private final class OCRWorkerConnection: @unchecked Sendable {
         }
     }
 
-    /// The worker sees the end of its input and exits.
-    func close() {
-        queue.async { if self.socket >= 0 { shutdown(self.socket, SHUT_RDWR) } }
+    /// The worker sees the end of its input and exits. This also interrupts a write to a worker that stopped reading,
+    /// so it must not wait for `queue`.
+    func end() {
+        lock.withLock {
+            ended = true
+            if socket >= 0 { shutdown(socket, SHUT_RDWR) }
+        }
+        lose()
+        queue.asyncAfter(deadline: .now() + Self.exitLimit) {
+            if self.process.isRunning { kill(self.process.processIdentifier, SIGKILL) }
+        }
     }
 
     private func launch(_ executable: URL?) {
         var ends: [Int32] = [-1, -1]
-        guard let executable, socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { return lose() }
+        guard let executable, !isLost, socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { return lose() }
         var bufferBytes = Self.socketBufferBytes
         for end in ends {
             // A copy inherited by another child process would hide that one side is gone.
@@ -164,6 +218,8 @@ private final class OCRWorkerConnection: @unchecked Sendable {
         // Writing to a worker that just ended must not terminate the app.
         var enabled: Int32 = 1
         setsockopt(ends[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
+        var writeLimit = Self.writeLimit
+        setsockopt(ends[0], SOL_SOCKET, SO_SNDTIMEO, &writeLimit, socklen_t(MemoryLayout<timeval>.size))
 
         process.executableURL = executable
         process.arguments = [OCRWorkerHost.launchArgument, OCRWorkerHost.protocolVersion]
@@ -178,9 +234,13 @@ private final class OCRWorkerConnection: @unchecked Sendable {
             return lose()
         }
         Darwin.close(ends[1])
-        socket = ends[0]
-        lock.withLock { launchedID = process.processIdentifier }
-        let reader = Thread { [socket] in self.readReplies(from: socket) }
+        let socket = ends[0]
+        lock.withLock {
+            self.socket = socket
+            launchedID = process.processIdentifier
+            if ended { shutdown(socket, SHUT_RDWR) }
+        }
+        let reader = Thread { self.readReplies(from: socket) }
         reader.name = "com.crissun.seven.ocr-worker.replies"
         reader.qualityOfService = .userInitiated
         reader.start()
@@ -189,40 +249,51 @@ private final class OCRWorkerConnection: @unchecked Sendable {
     private func readReplies(from socket: Int32) {
         while let response = OCRWorkerChannel.receive(OCRWorkerResponse.self, from: socket) {
             // Cancelled requests are no longer waiting; their late replies are dropped here.
-            let continuation = lock.withLock { waiting.removeValue(forKey: response.id) }
+            let continuation = lock.withLock {
+                unconfirmedCancellations.remove(response.id)
+                return waiting.removeValue(forKey: response.id)
+            }
             if let reply = response.reply {
                 continuation?.resume(returning: reply)
             } else {
                 continuation?.resume(throwing: OCRFailure.recognitionFailed)
             }
         }
-        lose()
+        end()
         queue.async {
+            self.lock.withLock { self.socket = -1 }
             Darwin.close(socket)
-            self.socket = -1
         }
     }
 
     private func send(_ operation: OCROperation, on image: CGImage, id: UInt32) {
-        guard socket >= 0, lock.withLock({ waiting[id] != nil }) else { return }
+        guard let socket = lock.withLock({ waiting[id] == nil || lost ? nil : socket }) else { return }
         guard let description = OCRWorkerImage(image) else {
             lock.withLock { waiting.removeValue(forKey: id) }?.resume(throwing: OCRFailure.imageUnavailable)
             return
         }
         // After a partial write the worker can no longer find the next message, so this one has to end.
         guard OCRWorkerChannel.send(OCRWorkerRequest(id: id, work: .init(operation: operation, image: description)), to: socket),
-              description.send(image, to: socket) else {
-            shutdown(socket, SHUT_RDWR)
-            return
-        }
+              description.send(image, to: socket) else { return end() }
+        if case .qrCodes = operation { return }
+        lock.withLock { hasLoadedModels = true }
     }
 
     private func cancel(_ id: UInt32) {
-        guard let continuation = lock.withLock({ waiting.removeValue(forKey: id) }) else { return }
+        let continuation = lock.withLock {
+            let continuation = waiting.removeValue(forKey: id)
+            if continuation != nil { unconfirmedCancellations.insert(id) }
+            return continuation
+        }
+        guard let continuation else { return }
         continuation.resume(throwing: CancellationError())
         queue.async {
-            guard self.socket >= 0 else { return }
-            _ = OCRWorkerChannel.send(OCRWorkerRequest(id: id), to: self.socket)
+            guard let socket = self.lock.withLock({ self.lost ? nil : self.socket }) else { return }
+            if !OCRWorkerChannel.send(OCRWorkerRequest(id: id), to: socket) { self.end() }
+        }
+        // Other requests move to a new worker, as after a crash.
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + responseLimit) {
+            if self.lock.withLock({ !self.lost && self.unconfirmedCancellations.contains(id) }) { self.end() }
         }
     }
 

@@ -49,13 +49,17 @@ enum OCRWorkerHost {
         recognitions.maxConcurrentOperationCount = 2
         recognitions.qualityOfService = .userInitiated
         let replies = DispatchQueue(label: "com.crissun.seven.ocr-worker.replies", qos: .userInitiated)
-        while let message = OCRWorkerChannel.receive(OCRWorkerRequest.self, from: socket) {
+        /// Returns false once the app is gone.
+        func handleNextMessage() -> Bool {
+            guard let message = OCRWorkerChannel.receive(OCRWorkerRequest.self, from: socket) else { return false }
             let id = message.id
             guard let work = message.work else {
                 jobs.cancel(id)
-                continue
+                // Answered from here, so the app can tell a worker that still reads from one that is stuck.
+                replies.async { deliver(OCRWorkerResponse(id: id, reply: nil), to: socket) }
+                return true
             }
-            guard let image = work.image.receive(from: socket) else { break }
+            guard let image = work.image.receive(from: socket) else { return false }
             jobs.start(id)
             // This thread keeps reading, so a cancellation reaches a request that is still running.
             recognitions.addOperation {
@@ -66,10 +70,18 @@ enum OCRWorkerHost {
                     }()
                 }
                 jobs.finish(id)
-                replies.async { _ = OCRWorkerChannel.send(OCRWorkerResponse(id: id, reply: reply), to: socket) }
+                replies.async { deliver(OCRWorkerResponse(id: id, reply: reply), to: socket) }
             }
+            return true
         }
+        // This thread never ends, so each message needs its own pool or finished images stay in memory.
+        while autoreleasepool(invoking: handleNextMessage) {}
         // Skip exit handlers: a recognition may still be running on another thread.
         _exit(EXIT_SUCCESS)
+    }
+
+    /// A reply that cannot be sent would leave the app waiting forever. Closing the socket makes it retry or report the failure.
+    static func deliver(_ response: OCRWorkerResponse, to socket: Int32, maximumBytes: UInt32 = OCRWorkerChannel.maximumMessageBytes) {
+        if !OCRWorkerChannel.send(response, to: socket, maximumBytes: maximumBytes) { shutdown(socket, SHUT_RDWR) }
     }
 }

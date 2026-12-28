@@ -6,9 +6,10 @@ extension OCRWorkerClient {
     private final class BundleToken {}
 
     /// The Seven binary built beside the test bundle. The test runner itself cannot act as the worker.
-    static func builtForTesting(idleLifetime: TimeInterval = OCRWorkerClient.idleLifetime) -> OCRWorkerClient {
+    static func builtForTesting(idleLifetime: TimeInterval = OCRWorkerClient.idleLifetime,
+                                responseLimit: TimeInterval = OCRWorkerClient.responseLimit) -> OCRWorkerClient {
         let products = Bundle(for: BundleToken.self).bundleURL.deletingLastPathComponent()
-        return OCRWorkerClient(executable: products.appending(path: "Seven"), idleLifetime: idleLifetime)
+        return OCRWorkerClient(executable: products.appending(path: "Seven"), idleLifetime: idleLifetime, responseLimit: responseLimit)
     }
 
     static let testing = builtForTesting()
@@ -120,6 +121,59 @@ final class OCRWorkerTests: XCTestCase {
         let lines = try await client.lines(in: image(), options)
         XCTAssertEqual(lines, expected)
         XCTAssertEqual(client.workerProcessID, worker)
+    }
+
+    /// Nothing resumes the paused worker, so only replacing it can finish the second request.
+    func testStuckWorkerIsReplacedAfterACancellation() async throws {
+        let client = OCRWorkerClient.builtForTesting(responseLimit: 0.3)
+        let expected = try await client.lines(in: image(), options)
+        let stuck = try XCTUnwrap(client.workerProcessID)
+        kill(stuck, SIGSTOP)
+        let cancelled = Task { [options] in try await client.lines(in: image(width: 3_840, height: 2_160), options) }
+        try await Task.sleep(for: .milliseconds(40))
+        let waiting = Task { [options] in try await client.lines(in: image(), options) }
+        cancelled.cancel()
+        let lines = try await waiting.value
+        XCTAssertEqual(lines, expected)
+        XCTAssertNotEqual(client.workerProcessID, stuck)
+        try await waitUntil { kill(stuck, 0) != 0 }
+    }
+
+    func testLoadingModelsDoesNotKeepAStuckWorkerAlive() async throws {
+        let client = OCRWorkerClient.builtForTesting(idleLifetime: 0.3)
+        client.loadModels()
+        try await waitUntil { client.workerProcessID != nil }
+        let worker = try XCTUnwrap(client.workerProcessID)
+        kill(worker, SIGSTOP)
+        try await waitUntil { kill(worker, 0) != 0 }
+        XCTAssertNil(client.workerProcessID)
+    }
+
+    func testReplyThatCannotBeSentClosesTheSocket() {
+        var ends: [Int32] = [-1, -1]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
+        defer { ends.forEach { close($0) } }
+        OCRWorkerHost.deliver(OCRWorkerResponse(id: 1, reply: .qrCodes(["seven"])), to: ends[0], maximumBytes: 8)
+        XCTAssertNil(OCRWorkerChannel.receive(OCRWorkerResponse.self, from: ends[1]))
+    }
+
+    /// Twelve screenshots of 12 MB each. Kept images would add about 144 MB.
+    func testFinishedImagesDoNotStayInTheWorker() async throws {
+        let client = OCRWorkerClient.builtForTesting()
+        let screenshot = try image(width: 2_048, height: 1_536)
+        func footprint() throws -> Int {
+            var usage = rusage_info_v4()
+            let worker = try XCTUnwrap(client.workerProcessID)
+            let result = withUnsafeMutablePointer(to: &usage) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(worker, RUSAGE_INFO_V4, $0) }
+            }
+            XCTAssertEqual(result, 0)
+            return Int(usage.ri_phys_footprint) / 1_048_576
+        }
+        for _ in 0..<2 { _ = try await client.lines(in: screenshot, options) }
+        let before = try footprint()
+        for _ in 0..<12 { _ = try await client.lines(in: screenshot, options) }
+        XCTAssertLessThan(try footprint() - before, 60)
     }
 
     /// More requests than the system has worker threads, which once left every recognition waiting for the others.
