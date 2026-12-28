@@ -93,10 +93,20 @@ final class ScreenshotTranslationTests: XCTestCase {
         XCTAssertEqual(result, CGRect(x: 799, y: 598, width: 1, height: 2))
     }
 
+    func testLostWorkerIsNotReportedAsAnImageWithoutText() async throws {
+        let recognizer = VisionTextRecognizer(worker: OCRWorkerClient(executable: URL(filePath: "/usr/bin/false")))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        do {
+            _ = try await recognizer.recognizeText(in: XCTUnwrap(context.makeImage()))
+            XCTFail("Recognition needs a worker")
+        } catch { XCTAssertEqual(error as? ScreenshotTranslationError, .recognitionFailed) }
+    }
+
     @MainActor
     func testCancelledVisionRecognitionStopsInsteadOfReturningText() async throws {
         let image = try renderedImage(lines: ["Superseded screenshot"], fontSize: 44)
-        let task = Task { try await VisionTextRecognizer().recognizeText(in: image) }
+        let task = Task { try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image) }
         task.cancel()
         do {
             _ = try await task.value
@@ -111,7 +121,7 @@ final class ScreenshotTranslationTests: XCTestCase {
             fontSize: 38
         )
 
-        let result = try await VisionTextRecognizer().recognizeText(in: image)
+        let result = try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image)
 
         XCTAssertTrue(result.text.contains("清晨的风"))
         XCTAssertTrue(result.text.contains("安静街道"))
@@ -126,7 +136,7 @@ final class ScreenshotTranslationTests: XCTestCase {
             fontSize: 34
         )
 
-        let result = try await VisionTextRecognizer().recognizeText(in: image)
+        let result = try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image)
 
         XCTAssertTrue(result.text.contains("A clear interface reduces friction."))
         XCTAssertTrue(result.text.contains("Reliable tools respect your focus."))
@@ -139,7 +149,7 @@ final class ScreenshotTranslationTests: XCTestCase {
             fontSize: 30
         )
 
-        let result = try await VisionTextRecognizer().recognizeText(in: image)
+        let result = try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image)
 
         XCTAssertTrue(result.text.contains("工具"))
         XCTAssertTrue(result.text.contains("Seven keeps context"))
@@ -158,7 +168,7 @@ final class ScreenshotTranslationTests: XCTestCase {
             fontSize: 17
         )
 
-        let result = try await VisionTextRecognizer().recognizeText(in: image)
+        let result = try await VisionTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: image)
 
         XCTAssertTrue(result.text.contains("Small text should remain readable"))
         XCTAssertTrue(result.text.contains("小字号识别"))

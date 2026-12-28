@@ -119,6 +119,7 @@ final class FrozenScreenshotCaptureCoordinator {
     func start(purpose: FrozenCapturePurpose = .screenshot, usesTextSelectionGuides: Bool = false, completion: @escaping Completion) {
         guard prepareCapture(completion) else { return }
         self.purpose = purpose
+        if purpose == .ocr || purpose == .translation { OCRWorkerClient.shared.prepare() }
         freeze(completion) { coordinator, frames, token in
             guard !frames.isEmpty else {
                 coordinator.finish(.failure(.captureFailed), token: token)

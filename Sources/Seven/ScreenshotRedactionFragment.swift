@@ -1,8 +1,8 @@
 import CoreGraphics
 import Foundation
 
-struct ScreenshotRedactionFragment: Sendable {
-    enum Kind: Equatable, Sendable {
+struct ScreenshotRedactionFragment: Codable, Sendable {
+    enum Kind: Codable, Equatable, Sendable {
         case tokenStart, tokenContinuation, emailStart, emailContinuation
         case assignmentLabel(hasSeparator: Bool), assignmentValue(hasSeparator: Bool)
     }

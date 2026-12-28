@@ -329,7 +329,7 @@ final class ScreenshotPinTests: XCTestCase {
         ].joined(separator:"\n")
         let image = try ScreenshotClipboardPin.textImage(text)
         let cg = try XCTUnwrap(image.cgImage(forProposedRect:nil,context:nil,hints:nil))
-        let recognized = try await ScreenshotImageTextRecognizer().recognizeText(in:cg)
+        let recognized = try await ScreenshotImageTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in:cg)
         XCTAssertTrue(recognized.text.contains("FINAL LINE COMPLETE"), "重新换行后仍须完整绘出最后一行")
     }
     @MainActor func testClosingPinDestroysControllerAndViewAndCannotBeRestored() async throws {

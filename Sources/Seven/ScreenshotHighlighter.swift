@@ -1,5 +1,4 @@
 import AppKit
-import Vision
 
 /// Returns normalized text line bounds within the image; used only by the screenshot highlighter without affecting translation OCR.
 protocol ScreenshotTextLineRecognizing {
@@ -7,20 +6,10 @@ protocol ScreenshotTextLineRecognizing {
 }
 
 struct ScreenshotTextLineRecognizer: ScreenshotTextLineRecognizing {
+    var worker: any OCRPerforming = OCRWorkerClient.shared
+
     func lines(in image: CGImage) async throws -> [CGRect] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.automaticallyDetectsLanguage = true
-        let worker = Task.detached(priority: .userInitiated) {
-            try Task.checkCancellation()
-            try VNImageRequestHandler(cgImage: image).perform([request])
-            try Task.checkCancellation()
-            return (request.results ?? []).map(\.boundingBox)
-        }
-        return try await withTaskCancellationHandler { try await worker.value } onCancel: {
-            request.cancel(); worker.cancel()
-        }
+        try await worker.lineBounds(in: image, OCRTextRequest())
     }
 }
 

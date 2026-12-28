@@ -46,6 +46,7 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         XCTAssertEqual(result.text, "fixture QR")
         defaults.set(false, forKey: OCRPreferences.recognizeQR.rawValue)
         let disabled = ScreenshotImageTextRecognizer(prioritizesQRCode: OCRPreferences.recognizeQR.isEnabled(in: defaults),
+                                                    worker: OCRWorkerClient.testing,
                                                     detectQRCodes: { _ in
             XCTFail("Disabled QR recognition must not start the detector.")
             return ["fixture QR"]
@@ -203,7 +204,7 @@ private actor HeldScreenshotRecognizer: TextRecognizing {
         let image = try fixture()
         var rect = CGRect(origin: .zero, size: image.size)
         let cg = try XCTUnwrap(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
-        let task = Task { try await ScreenshotImageTextRecognizer().recognizeText(in: cg) }
+        let task = Task { try await ScreenshotImageTextRecognizer(worker: OCRWorkerClient.testing).recognizeText(in: cg) }
         task.cancel()
         do {
             _ = try await task.value

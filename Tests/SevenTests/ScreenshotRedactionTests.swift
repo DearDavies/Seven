@@ -305,7 +305,7 @@ final class ScreenshotRedactionTests: XCTestCase {
             return true
         }
 
-        let boxes = try await ScreenshotRedactionScanner.scan(image)
+        let boxes = try await ScreenshotRedactionScanner.scan(image, worker: OCRWorkerClient.testing)
         let box = try XCTUnwrap(boxes.first)
         XCTAssertEqual(boxes.count, 1)
         XCTAssertTrue(box.contains(CGPoint(x: 150, y: 223)))
@@ -330,7 +330,7 @@ final class ScreenshotRedactionTests: XCTestCase {
                 .draw(at: CGPoint(x: 50, y: 51))
             return true
         }
-        let boxes = try await ScreenshotRedactionScanner.scan(image)
+        let boxes = try await ScreenshotRedactionScanner.scan(image, worker: OCRWorkerClient.testing)
         XCTAssertEqual(boxes.count, 2)
         XCTAssertTrue(boxes.contains { $0.contains(CGPoint(x: 350, y: 165)) })
         XCTAssertTrue(boxes.contains { $0.contains(CGPoint(x: 350, y: 128)) })

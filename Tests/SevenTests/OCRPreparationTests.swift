@@ -22,8 +22,8 @@ import XCTest
 
     private func recognize(_ preparation: OCRPreparation, seconds: TimeInterval, fails: Bool = false) async {
         await Task.detached {
-            try? preparation.track {
-                Thread.sleep(forTimeInterval: seconds)
+            try? await preparation.track {
+                try await Task.sleep(for: .seconds(seconds))
                 if fails { throw Failure() }
             }
         }.value

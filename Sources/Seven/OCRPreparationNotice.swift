@@ -11,6 +11,7 @@ final class OCRPreparation: Sendable {
     private struct State {
         /// Off until the app activates it, so tests and tools never open the notice.
         var isPending = false
+        var isActivated = false
         var active = 0
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -36,18 +37,21 @@ final class OCRPreparation: Sendable {
         self.present = present
         self.dismiss = dismiss
         let isPending = defaults.string(forKey: Self.preparedKey) != identity
-        state.withLock { $0.isPending = isPending }
+        state.withLock { $0.isPending = isPending; $0.isActivated = true }
     }
 
-    func track<T>(_ recognize: () throws -> T) rethrows -> T {
+    /// True once this build has recognized text, so loading the models again is quick.
+    var isPrepared: Bool { state.withLock { $0.isActivated && !$0.isPending } }
+
+    func track<T>(_ recognize: () async throws -> T) async rethrows -> T {
         let tracked = state.withLock { state in
             if state.isPending { state.active += 1 }
             return state.isPending
         }
-        guard tracked else { return try recognize() }
+        guard tracked else { return try await recognize() }
         update()
         do {
-            let result = try recognize()
+            let result = try await recognize()
             end(succeeded: !Task.isCancelled)
             return result
         } catch {

@@ -103,6 +103,17 @@ final class RepositoryPolicyLintTests: XCTestCase {
         }
     }
 
+    /// Recognition models stay in memory until their process ends, so only the worker process may load them.
+    func testRecognitionModelsLoadOnlyInTheWorker() throws {
+        let loading = try NSRegularExpression(pattern: #"\bVNImageRequestHandler\b|\bCIDetector\s*\(|\bOCRVision\.perform\b"#)
+        for file in try Self.swiftFiles(in: ["Sources"])
+        where !["OCRVision.swift", "OCRWorkerHost.swift"].contains(file.lastPathComponent) {
+            let code = try Self.layers(file).code
+            XCTAssertNil(loading.firstMatch(in: code, range: NSRange(location: 0, length: (code as NSString).length)),
+                         "\(Self.relative(file)) must recognize through OCRWorkerClient")
+        }
+    }
+
     // MARK: - Diagnostics privacy
 
     /// Metadata keys allowed in the diagnostic log. Every value must be a redacted technical measure:
