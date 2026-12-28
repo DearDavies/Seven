@@ -789,11 +789,11 @@
 "screenshotShelf.bar" = "작업 막대";
 "screenshotShelf.bar.full" = "전체";
 "screenshotShelf.bar.compact" = "간단히";
-"screenshotShelf.click" = "카드 클릭";
+"screenshotShelf.click" = "항목 클릭";
 "screenshotShelf.click.copy" = "복사";
 "screenshotShelf.click.paste" = "복사하고 붙여넣기";
 "screenshotShelf.click.pasteHint" = "클릭하면 커서가 있는 위치에 바로 붙여넣습니다.";
-"screenshotShelf.position" = "마우스 호출 방식";
+"screenshotShelf.position" = "화면 가장자리로 열기";
 "screenshotShelf.position.top" = "위쪽 가장자리";
 "screenshotShelf.position.left" = "왼쪽 가장자리";
 "screenshotShelf.position.right" = "오른쪽 가장자리";

@@ -35,17 +35,21 @@ enum Design {
         static let radius: CGFloat = 18
         static let cardRadius: CGFloat = 16
         static let cardInset: CGFloat = 6
-        static let headerSpacing: CGFloat = 3
+        static let headerSpacing: CGFloat = 8
         static let contentSpacing: CGFloat = 6
         static let cardHeight: CGFloat = 48
         static let iconSize: CGFloat = 32
+        static let arrowFrame: CGFloat = 20
+        static let arrowFont = Font.system(size: 16, weight: .semibold)
         static let headingFont = Font.system(size: 14)
         static let actionFont = Font.system(size: 15, weight: .semibold)
         static let closeFont = Font.system(size: 15, weight: .semibold)
         static let dragLabelFont = Font.system(size: 8, weight: .light)
         static let launchDuration: TimeInterval = 0.72
-        static let wiggleAngle: Double = 12
-        static let wiggleStep: TimeInterval = 0.22
+        static let nudgeDistance: CGFloat = 5
+        static let nudgeAdvance: TimeInterval = 0.24
+        static let nudgeReturn: TimeInterval = 0.30
+        static let nudgePause: TimeInterval = 0.55
     }
 
     // MARK: Typography

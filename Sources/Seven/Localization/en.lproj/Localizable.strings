@@ -789,11 +789,11 @@
 "screenshotShelf.bar" = "Action Bar";
 "screenshotShelf.bar.full" = "Full";
 "screenshotShelf.bar.compact" = "Compact";
-"screenshotShelf.click" = "Click a Card";
+"screenshotShelf.click" = "Click an Item";
 "screenshotShelf.click.copy" = "Copy";
 "screenshotShelf.click.paste" = "Copy and Paste";
 "screenshotShelf.click.pasteHint" = "Clicking a card pastes it right where your cursor is.";
-"screenshotShelf.position" = "Open with Pointer";
+"screenshotShelf.position" = "Open at Screen Edge";
 "screenshotShelf.position.top" = "Top Edge";
 "screenshotShelf.position.left" = "Left Edge";
 "screenshotShelf.position.right" = "Right Edge";
