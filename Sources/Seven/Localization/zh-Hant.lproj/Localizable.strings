@@ -789,7 +789,6 @@
 "screenshotShelf.bar" = "操作列";
 "screenshotShelf.bar.full" = "完整";
 "screenshotShelf.bar.compact" = "簡潔";
-"screenshotShelf.bar.hint" = "簡潔模式下不顯示列表與搜尋。";
 "screenshotShelf.click" = "按一下內容";
 "screenshotShelf.click.copy" = "複製";
 "screenshotShelf.click.paste" = "複製並貼上";

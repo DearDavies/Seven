@@ -789,7 +789,6 @@
 "screenshotShelf.bar" = "작업 막대";
 "screenshotShelf.bar.full" = "전체";
 "screenshotShelf.bar.compact" = "간단히";
-"screenshotShelf.bar.hint" = "간단히 모드에서는 목록과 검색을 표시하지 않습니다.";
 "screenshotShelf.click" = "항목 클릭";
 "screenshotShelf.click.copy" = "복사";
 "screenshotShelf.click.paste" = "복사하고 붙여넣기";

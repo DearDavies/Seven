@@ -789,7 +789,6 @@
 "screenshotShelf.bar" = "Barra de acciones";
 "screenshotShelf.bar.full" = "Completa";
 "screenshotShelf.bar.compact" = "Simple";
-"screenshotShelf.bar.hint" = "El modo Simple oculta las listas y la búsqueda.";
 "screenshotShelf.click" = "Clic en un elemento";
 "screenshotShelf.click.copy" = "Copiar";
 "screenshotShelf.click.paste" = "Copiar y pegar";

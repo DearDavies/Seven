@@ -789,7 +789,6 @@
 "screenshotShelf.bar" = "操作栏";
 "screenshotShelf.bar.full" = "完整";
 "screenshotShelf.bar.compact" = "简洁";
-"screenshotShelf.bar.hint" = "简洁模式下不显示列表与搜索。";
 "screenshotShelf.click" = "单击内容";
 "screenshotShelf.click.copy" = "复制";
 "screenshotShelf.click.paste" = "复制并粘贴";

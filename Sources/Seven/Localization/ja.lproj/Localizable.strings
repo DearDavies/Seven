@@ -789,7 +789,6 @@
 "screenshotShelf.bar" = "操作バー";
 "screenshotShelf.bar.full" = "フル";
 "screenshotShelf.bar.compact" = "シンプル";
-"screenshotShelf.bar.hint" = "シンプルモードではリストと検索を表示しません。";
 "screenshotShelf.click" = "項目をクリック";
 "screenshotShelf.click.copy" = "コピー";
 "screenshotShelf.click.paste" = "コピーして貼り付け";

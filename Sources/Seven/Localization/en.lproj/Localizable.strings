@@ -789,7 +789,6 @@
 "screenshotShelf.bar" = "Action Bar";
 "screenshotShelf.bar.full" = "Full";
 "screenshotShelf.bar.compact" = "Compact";
-"screenshotShelf.bar.hint" = "Compact hides lists and search.";
 "screenshotShelf.click" = "Click an Item";
 "screenshotShelf.click.copy" = "Copy";
 "screenshotShelf.click.paste" = "Copy and Paste";
