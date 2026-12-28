@@ -202,6 +202,18 @@ final class OCRWorkerTests: XCTestCase {
         wait(for: [received], timeout: 5)
     }
 
+    /// Selecting an area may take longer than the rest of the idle period.
+    func testLoadingModelsRestartsTheIdlePeriod() async throws {
+        let client = OCRWorkerClient.builtForTesting(idleLifetime: 1.5)
+        _ = try await client.lines(in: image(), options)
+        let worker = try XCTUnwrap(client.workerProcessID)
+        try await Task.sleep(for: .seconds(0.9))
+        client.loadModels()
+        try await Task.sleep(for: .seconds(0.9))
+        XCTAssertEqual(client.workerProcessID, worker)
+        try await waitUntil { kill(worker, 0) != 0 }
+    }
+
     func testLoadingModelsDoesNotKeepAStuckWorkerAlive() async throws {
         let client = OCRWorkerClient.builtForTesting(idleLifetime: 0.3)
         client.loadModels()

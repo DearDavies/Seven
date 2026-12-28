@@ -40,7 +40,8 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
         if OCRPreparation.shared.isPrepared { loadModels() }
     }
 
-    /// Not counted as a request: nobody waits for it, so it must not keep a worker from ending when idle.
+    /// Not counted as a request: nobody waits for it, so a stuck one must not keep the worker from ending when idle.
+    /// Every call restarts the idle period, so the worker does not end while the user is still selecting.
     func loadModels() {
         guard let sample = Self.sample else { return }
         let connection = lock.withLock {
