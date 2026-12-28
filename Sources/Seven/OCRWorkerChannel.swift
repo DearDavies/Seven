@@ -21,6 +21,8 @@ struct OCRWorkerResponse: Codable {
 /// Blocking, length-prefixed messages over the socket shared by the app and its worker.
 enum OCRWorkerChannel {
     static let maximumMessageBytes: UInt32 = 64 * 1_024 * 1_024
+    /// On a socket with a send timeout, this many timeouts in a row without progress mean the reader has stopped.
+    static let stalledWaits = 20
 
     static func send<T: Encodable>(_ message: T, to socket: Int32, maximumBytes: UInt32 = maximumMessageBytes) -> Bool {
         let encoder = PropertyListEncoder()
@@ -41,10 +43,16 @@ enum OCRWorkerChannel {
     }
 
     static func write(_ bytes: UnsafeRawBufferPointer, to socket: Int32) -> Bool {
-        var sent = 0
+        var sent = 0, waits = 0
         while sent < bytes.count {
             let count = Darwin.write(socket, bytes.baseAddress?.advanced(by: sent), bytes.count - sent)
-            if count > 0 { sent += count } else if count == 0 || errno != EINTR { return false }
+            if count > 0 {
+                sent += count
+                waits = 0
+            } else if count < 0, errno == EAGAIN {
+                waits += 1
+                if waits == stalledWaits { return false }
+            } else if count == 0 || errno != EINTR { return false }
         }
         return true
     }

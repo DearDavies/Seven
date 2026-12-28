@@ -7,9 +7,11 @@ extension OCRWorkerClient {
 
     /// The Seven binary built beside the test bundle. The test runner itself cannot act as the worker.
     static func builtForTesting(idleLifetime: TimeInterval = OCRWorkerClient.idleLifetime,
-                                responseLimit: TimeInterval = OCRWorkerClient.responseLimit) -> OCRWorkerClient {
+                                responseLimit: TimeInterval = OCRWorkerClient.responseLimit,
+                                writeLimit: TimeInterval = OCRWorkerClient.writeLimit) -> OCRWorkerClient {
         let products = Bundle(for: BundleToken.self).bundleURL.deletingLastPathComponent()
-        return OCRWorkerClient(executable: products.appending(path: "Seven"), idleLifetime: idleLifetime, responseLimit: responseLimit)
+        return OCRWorkerClient(executable: products.appending(path: "Seven"), idleLifetime: idleLifetime,
+                               responseLimit: responseLimit, writeLimit: writeLimit)
     }
 
     static let testing = builtForTesting()
@@ -162,6 +164,42 @@ final class OCRWorkerTests: XCTestCase {
         let lines = try await waiting.value
         XCTAssertEqual(lines, expected)
         XCTAssertEqual(client.workerProcessID, worker)
+    }
+
+    /// Nothing is cancelled here. The limit covers the whole wait, not each of the writes that make up an image.
+    func testWorkerThatStopsReadingIsReplaced() async throws {
+        let limit: TimeInterval = 3
+        let client = OCRWorkerClient.builtForTesting(writeLimit: limit)
+        let large = try image(width: 1_400, height: 900)
+        _ = try await client.qrCodes(in: large)
+        let stuck = try XCTUnwrap(client.workerProcessID)
+        kill(stuck, SIGSTOP)
+        let start = ContinuousClock.now
+        _ = try await client.qrCodes(in: large)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2 * limit))
+        XCTAssertNotEqual(client.workerProcessID, stuck)
+        try await waitUntil { kill(stuck, 0) != 0 }
+    }
+
+    /// Each pause is longer than a single wait, yet the reader never stops for the whole limit.
+    func testSlowReaderIsNotTreatedAsStuck() throws {
+        var ends: [Int32] = [-1, -1]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
+        defer { ends.forEach { close($0) } }
+        var writeWait = timeval(tv_sec: 0, tv_usec: 50_000)
+        setsockopt(ends[0], SOL_SOCKET, SO_SNDTIMEO, &writeWait, socklen_t(MemoryLayout<timeval>.size))
+        let pixels = Data(repeating: 7, count: 256 * 1_024), reader = ends[1]
+        let received = expectation(description: "The slow reader gets everything")
+        Thread.detachNewThread {
+            var part = [UInt8](repeating: 0, count: 64 * 1_024)
+            for _ in 0..<4 {
+                Thread.sleep(forTimeInterval: 0.2)
+                guard part.withUnsafeMutableBytes({ OCRWorkerChannel.read(into: $0, from: reader) }) else { return }
+            }
+            received.fulfill()
+        }
+        XCTAssertTrue(pixels.withUnsafeBytes { OCRWorkerChannel.write($0, to: ends[0]) })
+        wait(for: [received], timeout: 5)
     }
 
     func testLoadingModelsDoesNotKeepAStuckWorkerAlive() async throws {

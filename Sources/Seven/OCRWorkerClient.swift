@@ -9,10 +9,13 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
     static let idleLifetime: TimeInterval = 30
     /// A worker confirms a cancellation at once, even while it recognizes. One that stays silent this long is stuck.
     static let responseLimit: TimeInterval = 5
+    /// A worker always keeps reading, so one that takes no more of an image for this long is stuck.
+    static let writeLimit: TimeInterval = 20
 
     private let executable: URL?
     private let idleLifetime: TimeInterval
     private let responseLimit: TimeInterval
+    private let writeLimit: TimeInterval
     private let lock = NSLock()
     private var connection: OCRWorkerConnection?
     private var activeRequests = 0
@@ -20,10 +23,11 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
     private let memoryPressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
 
     init(executable: URL?, idleLifetime: TimeInterval = OCRWorkerClient.idleLifetime,
-         responseLimit: TimeInterval = OCRWorkerClient.responseLimit) {
+         responseLimit: TimeInterval = OCRWorkerClient.responseLimit, writeLimit: TimeInterval = OCRWorkerClient.writeLimit) {
         self.executable = executable
         self.idleLifetime = idleLifetime
         self.responseLimit = responseLimit
+        self.writeLimit = writeLimit
         memoryPressure.setEventHandler { [weak self] in self?.endIdleWorker() }
         memoryPressure.activate()
     }
@@ -93,7 +97,7 @@ final class OCRWorkerClient: OCRPerforming, @unchecked Sendable {
     /// Call with `lock` held.
     private func currentConnection() -> OCRWorkerConnection {
         if let connection, !connection.isLost { return connection }
-        let started = OCRWorkerConnection(executable: executable, responseLimit: responseLimit)
+        let started = OCRWorkerConnection(executable: executable, responseLimit: responseLimit, writeLimit: writeLimit)
         connection = started
         return started
     }
@@ -137,8 +141,6 @@ private final class OCRWorkerConnection: @unchecked Sendable {
 
     private static let log = Logger(subsystem: "com.crissun.seven", category: "ocr")
     private static let socketBufferBytes: Int32 = 1_024 * 1_024
-    /// A worker always keeps reading, so a write without any progress for this long means it is stuck.
-    private static let writeLimit = timeval(tv_sec: 20, tv_usec: 0)
     /// Time to exit after the socket closes, before the worker is killed.
     private static let exitLimit: TimeInterval = 2
 
@@ -146,6 +148,7 @@ private final class OCRWorkerConnection: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.crissun.seven.ocr-worker.requests", qos: .userInitiated)
     private let process = Process()
     private let responseLimit: TimeInterval
+    private let writeLimit: TimeInterval
 
     /// Guards everything below.
     private let lock = NSLock()
@@ -161,8 +164,9 @@ private final class OCRWorkerConnection: @unchecked Sendable {
     var isLost: Bool { lock.withLock { lost } }
     var processID: pid_t? { lock.withLock { lost ? nil : launchedID } }
 
-    init(executable: URL?, responseLimit: TimeInterval) {
+    init(executable: URL?, responseLimit: TimeInterval, writeLimit: TimeInterval) {
         self.responseLimit = responseLimit
+        self.writeLimit = writeLimit
         queue.async { self.launch(executable) }
     }
 
@@ -224,8 +228,9 @@ private final class OCRWorkerConnection: @unchecked Sendable {
         // Writing to a worker that just ended must not terminate the app.
         var enabled: Int32 = 1
         setsockopt(ends[0], SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout<Int32>.size))
-        var writeLimit = Self.writeLimit
-        setsockopt(ends[0], SOL_SOCKET, SO_SNDTIMEO, &writeLimit, socklen_t(MemoryLayout<timeval>.size))
+        let wait = writeLimit / Double(OCRWorkerChannel.stalledWaits)
+        var writeWait = timeval(tv_sec: Int(wait), tv_usec: Int32(wait.truncatingRemainder(dividingBy: 1) * 1_000_000))
+        setsockopt(ends[0], SOL_SOCKET, SO_SNDTIMEO, &writeWait, socklen_t(MemoryLayout<timeval>.size))
 
         process.executableURL = executable
         process.arguments = [OCRWorkerHost.launchArgument, OCRWorkerHost.protocolVersion]
