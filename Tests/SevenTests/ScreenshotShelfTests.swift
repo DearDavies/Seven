@@ -1339,12 +1339,12 @@ final class ScreenshotShelfTests: XCTestCase {
         try await Task.sleep(for: Design.ScreenshotShelf.feedbackDelay + .milliseconds(200))
         XCTAssertTrue(panel.isVisible)
 
-        panel.toggleKeepOpen()
-        // Clicks are ignored until the checkmark is gone, which a busy Mac can delay.
+        // Clicks are ignored until the checkmark is gone, which a busy Mac can delay; let go sooner, the shelf would close with it.
         for _ in 0..<60 where pastes == 1 {
             panel.handleClick(on: id, modifiers: [])
             if pastes == 1 { try await Task.sleep(for: .milliseconds(50)) }
         }
+        panel.toggleKeepOpen()
         XCTAssertEqual(pastes, 2)
         XCTAssertTrue(panel.isPresented, "The checkmark shows before the shelf closes.")
         XCTAssertFalse(panel.isKeyWindow, "Pasting does not wait for the shelf to close.")
