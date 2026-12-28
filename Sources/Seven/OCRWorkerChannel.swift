@@ -151,8 +151,9 @@ struct OCRWorkerImage: Codable {
                 formats.append(Format(space: space, depth: 16, channels: 4, info: alpha | half))
             } else if space.model == .rgb {
                 formats.append(Format(space: space, depth: 8, channels: 4, info: alpha))
-            } else if space.model == .monochrome, !isDeep, alpha == CGImageAlphaInfo.noneSkipLast.rawValue {
-                formats.append(Format(space: space, depth: 8, channels: 1, info: CGImageAlphaInfo.none.rawValue))
+            } else if space.model == .monochrome, alpha == CGImageAlphaInfo.noneSkipLast.rawValue {
+                let order = isDeep ? CGBitmapInfo.byteOrder16Little.rawValue : 0
+                formats.append(Format(space: space, depth: isDeep ? 16 : 8, channels: 1, info: CGImageAlphaInfo.none.rawValue | order))
             }
         }
         if let space = CGColorSpace(name: CGColorSpace.sRGB) { formats.append(Format(space: space, depth: 8, channels: 4, info: alpha)) }

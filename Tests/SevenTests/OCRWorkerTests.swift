@@ -72,8 +72,12 @@ final class OCRWorkerTests: XCTestCase {
     }
 
     func testPixelsAndColorSpaceSurviveTheTransfer() throws {
-        for space in [CGColorSpace.sRGB, CGColorSpace.displayP3] {
-            let source = try image(width: 1_111, height: 1_500, space: space)
+        func deepGray(_ order: CGBitmapInfo) throws -> CGImage {
+            try image(width: 1_111, height: 2_500, space: CGColorSpace.genericGrayGamma2_2, depth: 16, channels: 1,
+                      info: CGImageAlphaInfo.none.rawValue | order.rawValue)
+        }
+        for source in try [image(width: 1_111, height: 1_500), image(width: 1_111, height: 1_500, space: CGColorSpace.displayP3),
+                           deepGray(.byteOrder16Little), deepGray(.byteOrder16Big)] {
             let description = try XCTUnwrap(OCRWorkerImage(source))
             var ends: [Int32] = [-1, -1]
             XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends), 0)
@@ -82,8 +86,9 @@ final class OCRWorkerTests: XCTestCase {
             DispatchQueue.global().async { _ = description.send(source, to: writer) }
             let copy = try XCTUnwrap(description.receive(from: ends[1]))
             XCTAssertEqual(copy.colorSpace, source.colorSpace)
+            XCTAssertEqual(copy.bitsPerComponent, source.bitsPerComponent)
             let original = NSBitmapImageRep(cgImage: source), received = NSBitmapImageRep(cgImage: copy)
-            for (x, y) in [(0, 0), (40, 45), (1_110, 1_499), (555, 1_024)] {
+            for (x, y) in [(0, 0), (40, 45), (1_110, source.height - 1), (555, 1_024)] + (30..<400).map({ ($0, 50) }) {
                 XCTAssertEqual(original.colorAt(x: x, y: y), received.colorAt(x: x, y: y))
             }
         }
