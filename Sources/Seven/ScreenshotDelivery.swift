@@ -331,10 +331,16 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     /// Activating an app that is in front already does nothing, so Seven comes forward for a moment and steps back.
     private static func handKeyboard(to pid: pid_t) async {
         guard let application = NSRunningApplication(processIdentifier: pid) else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        for _ in 0..<15 where !NSApp.isActive { try? await Task.sleep(for: .milliseconds(20)) }
-        guard NSApp.isActive else { return }
-        application.activate(options: [])
+        let open = NSApp.windows.filter(\.isVisible)
+        // Once asked to come forward Seven must step back, so calling off the paste or the shelf does not stop this halfway.
+        await Task {
+            NSApp.activate(ignoringOtherApps: true)
+            for _ in 0..<15 where !NSApp.isActive { try? await Task.sleep(for: .milliseconds(20)) }
+            guard NSApp.isActive else { return }
+            // A window that was open takes the keyboard by itself here; one that was not is where the user went.
+            if let window = NSApp.keyWindow, !open.contains(window) { return }
+            application.activate(options: [])
+        }.value
     }
 
     nonisolated static func isUsableFocusedWindow(
@@ -475,7 +481,7 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     private var task: Task<Void, Never>?
     private var listeners: [Any] = []
     private var activation: NSObjectProtocol?
-    private var keyboardReturn: Task<Void, Never>?
+    private var keyboardReturn: (source: pid_t, task: Task<Void, Never>)?
     /// While Seven comes forward only to pass the keyboard on, its shelf must not take it.
     private(set) var isPassingKeyboard = false
 
@@ -487,6 +493,8 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     /// had the keyboard, otherwise into `source`, the app that had it. Only a missing permission is worth a message; anything
     /// else shows on the user's own screen, such as no cursor in a text field.
     func pasteInPlace(into window: NSWindow?, from source: pid_t? = nil, near origin: CGRect, clipboardLease: Int) {
+        // While the keyboard is still on its way back the system names no owner; it is owed to the same app as before.
+        let source = source ?? keyboardReturn?.source
         cancel()
         if let window {
             pasteLocally(into: window, clipboardLease: clipboardLease)
@@ -518,16 +526,17 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
     func returnKeyboard(from source: pid_t?) {
         // A paste under way needs the keyboard to stay put, and sees to this once it is done.
         guard let source, task == nil else { return }
-        keyboardReturn?.cancel()
+        keyboardReturn?.task.cancel()
         var attempt = attempt
         attempt.handKeyboard = { [weak self, hand = attempt.handKeyboard] pid in
             self?.isPassingKeyboard = true
             await hand(pid)
             self?.isPassingKeyboard = false
         }
-        keyboardReturn = Task { [attempt] in
+        keyboardReturn = (source, Task { [weak self, attempt] in
             await attempt.returnKeyboard(from: source, ownWindowHasKeyboard: { NSApp.keyWindow != nil })
-        }
+            if !Task.isCancelled { self?.keyboardReturn = nil }
+        })
     }
 
     /// Seven's own windows need no simulated key press, and so no permission.
@@ -611,6 +620,8 @@ struct ScreenshotRestorableWindow: Equatable, @unchecked Sendable {
         guard request == nil || current === request else { return }
         task?.cancel()
         task = nil
+        keyboardReturn?.task.cancel()
+        keyboardReturn = nil
         current = nil
         removeListeners()
         feedback?.close()

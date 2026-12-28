@@ -580,6 +580,31 @@ import XCTest
         XCTAssertEqual(state.posts, [])
     }
 
+    func testANewPasteTakesOverGivingTheKeyboardBack() async throws {
+        _ = NSApplication.shared
+        let state = State()
+        state.frontmost = 10
+        var handed: [pid_t] = []
+        var attempt = state.attempt
+        attempt.keyboardOwner = { nil }
+        attempt.handKeyboard = { handed.append($0) }
+        attempt.wait = { try? await Task.sleep(for: .milliseconds(10)) }
+        let coordinator = ScreenshotDeliveryCoordinator(attempt: attempt)
+        defer { coordinator.cancel() }
+
+        coordinator.returnKeyboard(from: 20)
+        coordinator.cancel()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(handed, [], "Whatever called it off decides where the keyboard goes.")
+
+        // With the shelf kept open, the next card can be clicked while nobody has the keyboard, so the system names no one.
+        coordinator.returnKeyboard(from: 20)
+        coordinator.pasteInPlace(into: nil, from: nil, near: .zero, clipboardLease: 4)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(state.posts, [], "The app in front did not have the keyboard.")
+        XCTAssertEqual(handed, [10], "It still gets the keyboard back, once.")
+    }
+
     func testPastingInPlaceReachesSevensOwnFocusedTextWithoutAKeyPress() async throws {
         _ = NSApplication.shared
         final class Field: NSTextView {
