@@ -122,15 +122,21 @@ final class ScreenshotShelfPreferences: ObservableObject {
 
     @Published var click: ScreenshotShelfClick { didSet { defaults.set(click.rawValue, forKey: Self.clickKey) } }
 
+    private var clickChoice = 0
+
     /// Pasting needs Accessibility. Without it nothing is saved until the permission is really given, however the user leaves
     /// the prompt or System Settings. `ask` takes what to do once it is.
     func chooseClick(_ new: ScreenshotShelfClick, isTrusted: Bool = SelectionReader.isAccessibilityTrusted,
                      ask: @MainActor (@escaping () -> Void) -> Void = { granted in
         AppAlert.confirmPermission(.accessibility, present: { AppAlert.runModal($0) }, authorize: nil, onGranted: granted)
     }) {
+        // A later pick, or cancelling one, calls off a permission still being waited for.
+        clickChoice += 1
         guard new == .paste, !isTrusted else { click = new; return }
         click = .copy
-        ask { [weak self] in self?.click = .paste }
+        ask { [weak self, clickChoice] in
+            if self?.clickChoice == clickChoice { self?.click = .paste }
+        }
     }
 
     /// Goes back to copying when the permission was taken away, so Settings shows what a click really does.

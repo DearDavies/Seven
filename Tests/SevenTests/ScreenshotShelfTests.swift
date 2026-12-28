@@ -1285,6 +1285,14 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(saved(), .copy)
         preferences.chooseClick(.paste, isTrusted: true) { _ in XCTFail("Nothing to ask for.") }
         XCTAssertEqual(saved(), .paste)
+
+        // System Settings can stay open, and the permission be given long after the user changed their mind.
+        for changeOfMind in [ScreenshotShelfClick.copy, .paste] {
+            preferences.chooseClick(.paste, isTrusted: false) { granted = $0 }
+            preferences.chooseClick(changeOfMind, isTrusted: false) { _ in }
+            try XCTUnwrap(granted)()
+            XCTAssertEqual(saved(), .copy, "\(changeOfMind) then cancelled")
+        }
     }
 
     func testOnlyAPlainClickPastesAndAKeptOpenShelfStaysWithoutTheKeyboard() async throws {
