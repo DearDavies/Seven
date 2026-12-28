@@ -469,11 +469,14 @@ import XCTest
                                step: @escaping (Int) -> Void = { _ in }) async {
         var attempt = state.attempt
         var passes = 0
+        // Time moves only with each pass, so a slow machine cannot use up the limit early.
+        var clock = ContinuousClock.now
+        attempt.now = { clock }
         attempt.keyboardOwner = { owner() }
         attempt.raiseFocusedWindow = { raised($0) }
         attempt.showsFocusedWindow = { shown($0) }
         attempt.findMinimizedWindow = { _, _ in XCTFail("Nothing should be restored."); return nil }
-        attempt.wait = { passes += 1; step(passes); try? await Task.sleep(for: .milliseconds(2)) }
+        attempt.wait = { passes += 1; step(passes); clock += .milliseconds(2); await Task.yield() }
         attempt.timeout = .milliseconds(150)
         await attempt.pasteAtCursor(from: source, clipboardLease: 4, keyboardReleased: released, movedOn: movedOn)
     }
@@ -551,11 +554,14 @@ import XCTest
             handed = []
             var attempt = state.attempt
             var passes = 0
+            // Time moves only with each pass, so a slow machine cannot use up the limit early.
+            var clock = ContinuousClock.now
+            attempt.now = { clock }
             attempt.hasPermission = { permitted }
             attempt.keyboardOwner = { owner() }
             attempt.showsFocusedWindow = { shown($0) }
             attempt.handKeyboard = { handed.append($0) }
-            attempt.wait = { passes += 1; step(passes); try? await Task.sleep(for: .milliseconds(2)) }
+            attempt.wait = { passes += 1; step(passes); clock += .milliseconds(2); await Task.yield() }
             attempt.timeout = .milliseconds(200)
             await attempt.returnKeyboard(from: source, ownWindowHasKeyboard: { ownWindow })
             return handed
