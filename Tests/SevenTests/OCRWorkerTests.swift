@@ -125,8 +125,7 @@ final class OCRWorkerTests: XCTestCase {
         XCTAssertEqual(client.workerProcessID, worker)
     }
 
-    /// Nothing resumes the paused worker, so only replacing it can finish the second request.
-    /// Both images fit into the socket's buffer, so the missing confirmation is the only sign that it is stuck.
+    /// Nothing resumes the paused worker, so the next request can only finish in another one.
     func testStuckWorkerIsReplacedAfterACancellation() async throws {
         let client = OCRWorkerClient.builtForTesting(responseLimit: 0.3)
         let small = try image(width: 600, height: 160)
@@ -134,36 +133,43 @@ final class OCRWorkerTests: XCTestCase {
         let stuck = try XCTUnwrap(client.workerProcessID)
         kill(stuck, SIGSTOP)
         let cancelled = Task { [options] in try await client.lines(in: small, options) }
-        try await Task.sleep(for: .milliseconds(300))
-        let waiting = Task { [options] in try await client.lines(in: small, options) }
+        try await Task.sleep(for: .milliseconds(200))
         cancelled.cancel()
-        let lines = try await waiting.value
+        try await Task.sleep(for: .milliseconds(500))
+        let lines = try await client.lines(in: small, options)
         XCTAssertEqual(lines, expected)
         XCTAssertNotEqual(client.workerProcessID, stuck)
         try await waitUntil { kill(stuck, 0) != 0 }
     }
 
-    /// The pause outlasts the time allowed for a confirmation while the large image is still on its way.
-    /// Neither cancellation has reached the worker by then, so the third request must keep it.
-    func testCancellationsBehindAnUnfinishedImageKeepTheWorker() async throws {
-        let client = OCRWorkerClient.builtForTesting(responseLimit: 0.5)
-        let large = try image(width: 3_840, height: 2_160), small = try image()
-        let expected = try await client.lines(in: small, options)
-        let worker = try XCTUnwrap(client.workerProcessID)
-        kill(worker, SIGSTOP)
-        let sending = Task { [options] in try await client.lines(in: large, options) }
-        try await Task.sleep(for: .milliseconds(300))
-        let queued = Task { [options] in try await client.lines(in: small, options) }
-        let waiting = Task { [options] in try await client.lines(in: small, options) }
-        try await Task.sleep(for: .milliseconds(100))
-        sending.cancel()
-        queued.cancel()
-        try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(client.workerProcessID, worker)
-        kill(worker, SIGCONT)
-        let lines = try await waiting.value
-        XCTAssertEqual(lines, expected)
-        XCTAssertEqual(client.workerProcessID, worker)
+    /// The worker is only slow. The small images wait in the socket's buffer, the large one is still being written.
+    func testLateConfirmationDoesNotDisturbOtherRequests() async throws {
+        let small = try image(width: 600, height: 160), large = try image(width: 3_840, height: 2_160)
+        for kept in [small, large] {
+            let client = OCRWorkerClient.builtForTesting(responseLimit: 0.3)
+            let expected = try await client.lines(in: kept, options)
+            let slow = try XCTUnwrap(client.workerProcessID)
+            kill(slow, SIGSTOP)
+            let unrelated = Task { [options] in try await client.lines(in: kept, options) }
+            try await Task.sleep(for: .milliseconds(200))
+            let cancelled = Task { [options] in try await client.lines(in: small, options) }
+            try await Task.sleep(for: .milliseconds(200))
+            cancelled.cancel()
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertEqual(client.workerProcessID, slow)
+            // Moves on to another worker while the slow one keeps its request.
+            _ = try await client.lines(in: small, options)
+            let replacement = try XCTUnwrap(client.workerProcessID)
+            XCTAssertNotEqual(replacement, slow)
+            XCTAssertEqual(kill(slow, 0), 0)
+            kill(slow, SIGCONT)
+            // With the replacement paused, the result can only come from the slow worker.
+            kill(replacement, SIGSTOP)
+            let lines = try await unrelated.value
+            XCTAssertEqual(lines, expected)
+            try await waitUntil { kill(slow, 0) != 0 }
+            kill(replacement, SIGKILL)
+        }
     }
 
     /// Nothing is cancelled here. The limit covers the whole wait, not each of the writes that make up an image.
