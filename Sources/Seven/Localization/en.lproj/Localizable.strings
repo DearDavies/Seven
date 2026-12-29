@@ -807,6 +807,7 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Show in Finder";
 "screenshotShelf.clearContext" = "Clear Shelf…";
+"screenshotShelf.resetSize" = "Restore Default Size";
 "screenshotShelf.capacity" = "Capacity";
 "screenshotShelf.keptCount" = "Items to Keep";
 "screenshotShelf.keepOpen" = "Keep Open";

@@ -44,6 +44,16 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     }
 
     private let countSizingLabel = NSTextField(labelWithString: "")
+    private var fullCountText = ""
+    private var compactCountText = ""
+
+    /// Sets the localized count text and a digits-only fallback for narrow side columns where the full text clips.
+    func setCountText(_ full: String, compact: String) {
+        fullCountText = full
+        compactCountText = compact
+        countLabel.stringValue = full
+        needsLayout = true
+    }
 
     static var floatingHeight: CGFloat {
         let shelf = Design.ScreenshotShelf.self
@@ -60,6 +70,35 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     private let fade = CAGradientLayer()
     /// Called whenever the card row moves.
     var onScroll: () -> Void = {}
+    /// Current standard card size; defaults to `Design.ScreenshotShelf.cardSize` and scales when dragged.
+    var cardSize = Design.ScreenshotShelf.cardSize {
+        didSet {
+            guard cardSize != oldValue else { return }
+            scroll.cardSize = cardSize
+            needsLayout = true
+        }
+    }
+    /// Whether the main-axis edges can be dragged to show more or fewer cards.
+    var allowsCountResizing = false {
+        didSet {
+            guard allowsCountResizing != oldValue else { return }
+            updateTrackingAreas()
+            if !allowsCountResizing && !allowsCardResizing { clearResizeCursor() }
+        }
+    }
+    /// Whether the inward cross-axis edge can be dragged to scale the cards themselves.
+    var allowsCardResizing = false {
+        didSet {
+            guard allowsCardResizing != oldValue else { return }
+            updateTrackingAreas()
+            if !allowsCountResizing && !allowsCardResizing { clearResizeCursor() }
+        }
+    }
+    /// Active edge while a resize drag is underway, so leaving the narrow edge strip keeps the resize cursor.
+    var activeResizeEdge: ScreenshotShelfGeometry.ResizeEdge?
+    var isResizing: Bool { activeResizeEdge != nil }
+    private var pointerTrackingArea: NSTrackingArea?
+    private var hoveredResizeEdge: ScreenshotShelfGeometry.ResizeEdge?
     /// Lays the cards out top to bottom for a side edge.
     var isVertical: Bool { edge.isVertical }
     /// The screen edge the bar belongs to.
@@ -69,6 +108,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
             scroll.isVertical = isVertical
             tray.isVertical = isVertical
             topDivider.isHidden = !hasTopLine
+            updateTrackingAreas()
             needsLayout = true
         }
     }
@@ -134,6 +174,111 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         return super.hitTest(point)
     }
 
+    func resizeTargets() -> [ScreenshotShelfGeometry.ResizeTarget] {
+        guard (allowsCountResizing || allowsCardResizing), !floatsAboveLine else { return [] }
+        let shelf = Design.ScreenshotShelf.self
+        return ScreenshotShelfGeometry.resizeTargets(
+            barRect: barRect,
+            position: edge,
+            allowsCountResize: allowsCountResizing,
+            allowsCardResize: allowsCardResizing,
+            outerInset: shelf.resizeOuterInset,
+            horizontalInnerInset: shelf.resizeInnerInset,
+            verticalInnerInset: shelf.resizeVerticalInnerInset
+        )
+    }
+
+    func resizeTarget(at point: CGPoint) -> ScreenshotShelfGeometry.ResizeTarget? {
+        resizeTargets().first { $0.rect.contains(point) }
+    }
+
+    func resizeCursor(for edge: ScreenshotShelfGeometry.ResizeEdge) -> NSCursor {
+        edge.isHorizontal ? ScreenshotEditCursor.horizontal.cursor : ScreenshotEditCursor.vertical.cursor
+    }
+
+    func clearResizeCursor() {
+        guard hoveredResizeEdge != nil || activeResizeEdge != nil else { return }
+        hoveredResizeEdge = nil
+        activeResizeEdge = nil
+        NSCursor.arrow.set()
+    }
+
+    /// Updates the pointer cursor across the whole bar so leaving an edge strip immediately restores the arrow over buttons and cards.
+    func updatePointerCursor(atWindowPoint windowPoint: CGPoint) {
+        if let active = activeResizeEdge {
+            resizeCursor(for: active).set()
+            return
+        }
+        let local = convert(windowPoint, from: nil)
+        if let target = resizeTarget(at: local) {
+            hoveredResizeEdge = target.edge
+            resizeCursor(for: target.edge).set()
+            return
+        }
+        let wasHoveringEdge = hoveredResizeEdge != nil
+        hoveredResizeEdge = nil
+        if isOverTextInput(at: local) {
+            if wasHoveringEdge { NSCursor.arrow.set() }
+            return
+        }
+        NSCursor.arrow.set()
+    }
+
+    private func isOverTextInput(at localPoint: CGPoint) -> Bool {
+        if let searchField, !searchField.isHidden, convert(searchField.bounds, from: searchField).contains(localPoint) {
+            return true
+        }
+        guard let hit = hitTest(convert(localPoint, to: superview)) else { return false }
+        return hit is NSTextView || hit is ScreenshotShelfNameField || hit is NSSearchField
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerTrackingArea { removeTrackingArea(pointerTrackingArea) }
+        pointerTrackingArea = nil
+        guard !floatsAboveLine, allowsCountResizing || allowsCardResizing else { return }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect],
+            owner: self
+        )
+        addTrackingArea(area)
+        pointerTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if event.trackingArea === pointerTrackingArea {
+            updatePointerCursor(atWindowPoint: event.locationInWindow)
+            return
+        }
+        super.mouseEntered(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if allowsCountResizing || allowsCardResizing {
+            updatePointerCursor(atWindowPoint: event.locationInWindow)
+            return
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if event.trackingArea === pointerTrackingArea {
+            hoveredResizeEdge = nil
+            if !isResizing { NSCursor.arrow.set() }
+            return
+        }
+        super.mouseExited(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if event.trackingArea === pointerTrackingArea {
+            updatePointerCursor(atWindowPoint: event.locationInWindow)
+            return
+        }
+        super.cursorUpdate(with: event)
+    }
+
     // MARK: Lines
 
     /// Where the groups are, in the view's coordinates.
@@ -169,8 +314,30 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         let shelf = Design.ScreenshotShelf.self
         let gutter = shelf.shadowGutter
         let fixed = gutter.top + gutter.bottom + topHeight + Self.lineHeight
-        let stride = shelf.cardSize.height + shelf.cardSpacing
+        let stride = cardSize.height + shelf.cardSpacing
         return max(1, Int(floor((length - fixed + shelf.cardSpacing) / stride)))
+    }
+
+    /// Fixed width along a horizontal bar outside the cards themselves, including shadow gutters and controls.
+    private var horizontalFixedWidth: CGFloat {
+        let shelf = Design.ScreenshotShelf.self
+        let gutter = shelf.shadowGutter
+        let controls = showsTray ? 0 : controlColumnLength
+        return gutter.left + gutter.right + 2 * shelf.barInset + controls
+    }
+
+    /// The most whole cards a horizontal bar of `length` points holds, including its insets, controls and shadow gutters.
+    func cardsFitting(rowLength length: CGFloat) -> Int {
+        let shelf = Design.ScreenshotShelf.self
+        let stride = cardSize.width + shelf.cardSpacing
+        return max(1, Int(floor((length - horizontalFixedWidth + shelf.cardSpacing) / stride)))
+    }
+
+    /// The fewest whole cards whose horizontal bar is at least `length` points wide.
+    func cardsCovering(rowLength length: CGFloat) -> Int {
+        let shelf = Design.ScreenshotShelf.self
+        let stride = cardSize.width + shelf.cardSpacing
+        return max(1, Int(ceil((length - horizontalFixedWidth + shelf.cardSpacing) / stride)))
     }
 
     /// Window size for `count` cards, at most `limit` of them in view, or for the empty message when `count` is zero.
@@ -182,18 +349,18 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         let width: CGFloat
         let height: CGFloat
         if isVertical {
-            let cards = count == 0 ? shelf.cardSize.height : visible * shelf.cardSize.height + (visible - 1) * shelf.cardSpacing
-            width = 2 * shelf.barInset + shelf.cardSize.width
+            let cards = count == 0 ? cardSize.height : visible * cardSize.height + (visible - 1) * shelf.cardSpacing
+            width = 2 * shelf.barInset + cardSize.width
             height = topHeight + cards + Self.lineHeight
         } else {
             let cards = count == 0 ? ceil(emptyLabel.intrinsicContentSize.width)
-                : visible * shelf.cardSize.width + (visible - 1) * shelf.cardSpacing
+                : visible * cardSize.width + (visible - 1) * shelf.cardSpacing
             if showsTray {
                 width = shelf.barInset + cards + shelf.barInset
-                height = shelf.barInset + shelf.cardSize.height + Self.lineHeight
+                height = shelf.barInset + cardSize.height + Self.lineHeight
             } else {
                 width = shelf.barInset + cards + controlColumnLength + shelf.barInset
-                height = 2 * shelf.barInset + shelf.cardSize.height
+                height = 2 * shelf.barInset + cardSize.height
             }
         }
         return CGSize(width: ceil(width + gutter.left + gutter.right), height: ceil(height + gutter.top + gutter.bottom))
@@ -204,17 +371,23 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         if isVertical { layoutColumn() } else if showsTray { layoutRow() } else { layoutCompactRow() }
         for button in [backButton, forwardButton, upButton, downButton] { button.isHidden = true }
         needsDisplay = true
-        if !floatsAboveLine { updateScrollAffordances() }
+        if !floatsAboveLine {
+            scroll.clampOffset()
+            updateScrollAffordances()
+        }
     }
 
     /// The line of buttons along the bar's bottom edge: Clear at the trailing end, then Keep Open and Settings.
     private func bottomLine() -> CGRect {
         let shelf = Design.ScreenshotShelf.self
         let bar = barRect
-        let button = Design.ScreenshotEditor.toolbarButtonSize
-        let line = CGRect(x: bar.minX + shelf.lineInset, y: bar.maxY - shelf.lineEdgeInset - button,
-                          width: max(0, bar.width - 2 * shelf.lineInset), height: button)
-        clearButton.frame = CGRect(x: line.maxX - button, y: line.minY, width: button, height: button)
+        let defaultButton = Design.ScreenshotEditor.toolbarButtonSize
+        let lineWidth = max(0, bar.width - 2 * shelf.lineInset)
+        let button = isVertical && lineWidth < 130 ? max(Design.Icon.action + 8, defaultButton - 4) : defaultButton
+        let line = CGRect(x: bar.minX + shelf.lineInset, y: bar.maxY - shelf.lineEdgeInset - defaultButton,
+                          width: lineWidth, height: defaultButton)
+        let buttonY = line.minY + ((defaultButton - button) / 2).rounded()
+        clearButton.frame = CGRect(x: line.maxX - button, y: buttonY, width: button, height: button)
         keepOpenButton.frame = clearButton.frame.offsetBy(dx: -button, dy: 0)
         settingsButton.frame = keepOpenButton.frame.offsetBy(dx: -button, dy: 0)
         divider.frame = CGRect(x: bar.minX + shelf.barInset, y: line.minY - shelf.lineGap - hairline,
@@ -224,6 +397,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 
     /// Cards across the top; along the bottom line the groups lead and the count, Keep Open and Clear trail.
     private func layoutRow() {
+        if !fullCountText.isEmpty, countLabel.stringValue != fullCountText { countLabel.stringValue = fullCountText }
         let shelf = Design.ScreenshotShelf.self
         let bar = barRect
         let line = bottomLine()
@@ -246,7 +420,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         emptyLabel.frame = CGRect(x: row.minX, y: row.midY - label / 2, width: row.width, height: label)
         let page = backButton.fittingSize
         let wellMid = row.minY + shelf.ringRoom + shelf.wellInset
-            + (shelf.cardSize.height - shelf.wellInset - shelf.captionHeight) / 2
+            + (cardSize.height - shelf.wellInset - shelf.captionHeight) / 2
         backButton.frame = CGRect(x: row.minX + shelf.pageButtonMargin, y: wellMid - page.height / 2, width: page.width, height: page.height)
         forwardButton.frame = CGRect(x: row.maxX - shelf.pageButtonMargin - page.width, y: backButton.frame.minY,
                                      width: page.width, height: page.height)
@@ -262,16 +436,20 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
     /// Cards leading; after a card-high divider, Keep Open, Clear and Settings stack down from the thumbnails' top edge,
     /// and the count sits on the cards' caption line.
     private func layoutCompactRow() {
+        if !fullCountText.isEmpty, countLabel.stringValue != fullCountText { countLabel.stringValue = fullCountText }
         let shelf = Design.ScreenshotShelf.self
-        let bar = barRect, button = Design.ScreenshotEditor.toolbarButtonSize
+        let bar = barRect, defaultButton = Design.ScreenshotEditor.toolbarButtonSize
         let card = CGRect(x: bar.minX + shelf.barInset, y: bar.minY + shelf.barInset,
-                          width: shelf.cardSize.width, height: shelf.cardSize.height)
-        let well = ScreenshotShelfTile.wellRect(in: CGRect(origin: .zero, size: shelf.cardSize))
+                          width: cardSize.width, height: cardSize.height)
+        let well = ScreenshotShelfTile.wellRect(in: CGRect(origin: .zero, size: cardSize))
         let width = controlColumnLength - 2 * shelf.barInset - 1
         let column = CGRect(x: bar.maxX - shelf.barInset - width, y: card.minY, width: width, height: card.height)
-        // The glyph, not the button's hit area, lines up with the top of the thumbnails.
+        // Tighten the stacked buttons slightly on very short cards so they stay clear of the caption count.
+        let defaultGlyphInset = (defaultButton - Design.Icon.action) / 2
+        let button = min(defaultButton, max(Design.Icon.action + 2, floor((well.height + defaultGlyphInset) / 3)))
         let glyphInset = (button - Design.Icon.action) / 2
-        keepOpenButton.frame = CGRect(x: column.midX - button / 2, y: card.minY + well.minY - glyphInset, width: button, height: button)
+        let topY = card.minY + max(0, well.minY - glyphInset)
+        keepOpenButton.frame = CGRect(x: column.midX - button / 2, y: topY, width: button, height: button)
         clearButton.frame = keepOpenButton.frame.offsetBy(dx: 0, dy: button)
         settingsButton.frame = clearButton.frame.offsetBy(dx: 0, dy: button)
         let countHeight = ceil(countLabel.intrinsicContentSize.height)
@@ -288,7 +466,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         emptyLabel.frame = CGRect(x: row.minX, y: row.midY - label / 2, width: row.width, height: label)
         let page = backButton.fittingSize
         let wellMid = row.minY + shelf.ringRoom + shelf.wellInset
-            + (shelf.cardSize.height - shelf.wellInset - shelf.captionHeight) / 2
+            + (cardSize.height - shelf.wellInset - shelf.captionHeight) / 2
         backButton.frame = CGRect(x: row.minX + shelf.pageButtonMargin, y: wellMid - page.height / 2, width: page.width, height: page.height)
         forwardButton.frame = CGRect(x: row.maxX - shelf.pageButtonMargin - page.width, y: backButton.frame.minY,
                                      width: page.width, height: page.height)
@@ -305,10 +483,18 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
         topDivider.frame = CGRect(x: divider.frame.minX, y: top.maxY + shelf.lineGap, width: divider.frame.width, height: hairline)
         let countHeight = ceil(countLabel.intrinsicContentSize.height)
         countLabel.alignment = .left
-        // The count lines up with the groups' names above.
-        let lead = ScreenshotShelfTray.Token.tabPadding
+        // The count lines up with the groups' names above, falling back to digits alone when a narrow column would clip.
+        let available = max(0, settingsButton.frame.minX - Design.Space.xs - line.minX)
+        if !fullCountText.isEmpty {
+            let fullWidth = ceil(NSAttributedString(string: fullCountText, attributes: [.font: Design.Text.noteDigits.nsFont]).size().width)
+                + 2 * Design.Space.xxs
+            let displayed = !compactCountText.isEmpty && fullWidth > available ? compactCountText : fullCountText
+            if countLabel.stringValue != displayed { countLabel.stringValue = displayed }
+        }
+        let displayedWidth = ceil(countLabel.intrinsicContentSize.width) + 2 * Design.Space.xxs
+        let lead = min(ScreenshotShelfTray.Token.tabPadding, max(0, available - displayedWidth))
         countLabel.frame = CGRect(x: line.minX + lead, y: (line.midY - countHeight / 2).rounded(),
-                                  width: max(0, settingsButton.frame.minX - Design.Space.xs - line.minX - lead), height: countHeight)
+                                  width: max(0, available - lead), height: countHeight)
         let inset = shelf.barInset - shelf.ringRoom
         let cardsTop = hasTopLine ? topDivider.frame.maxY + shelf.lineGap - shelf.ringRoom : bar.minY + inset
         let column = CGRect(x: bar.minX + inset, y: cardsTop, width: max(0, bar.width - 2 * inset),
@@ -413,6 +599,7 @@ final class ScreenshotShelfSurface: ThemedDrawingView {
 @MainActor
 final class ScreenshotShelfScrollView: NSScrollView {
     var onScroll: () -> Void = {}
+    var cardSize = Design.ScreenshotShelf.cardSize
     /// A side-edge column scrolls up and down; a row scrolls sideways.
     var isVertical = false {
         didSet {
@@ -468,7 +655,7 @@ final class ScreenshotShelfScrollView: NSScrollView {
     /// Moves by the cards that fit in view, keeping one card of overlap for context.
     func page(by direction: Int) {
         let shelf = Design.ScreenshotShelf.self
-        let card = isVertical ? shelf.cardSize.height : shelf.cardSize.width
+        let card = isVertical ? cardSize.height : cardSize.width
         let stride = card + shelf.cardSpacing
         let length = isVertical ? contentView.bounds.height : contentView.bounds.width
         let cards = max(1, floor(length / stride) - 1)
@@ -476,6 +663,15 @@ final class ScreenshotShelfScrollView: NSScrollView {
     }
 
     func nudge(by distance: CGFloat) { scroll(toOffset: offset + distance, animated: false) }
+
+    /// Pulls the scrolled viewport back inside `0...maxOffset` after the bar widens or lengthens.
+    func clampOffset() {
+        let clamped = min(max(0, offset), maxOffset)
+        guard abs(clamped - offset) > 0.5 else { return }
+        let target = isVertical ? CGPoint(x: contentView.bounds.minX, y: clamped) : CGPoint(x: clamped, y: contentView.bounds.minY)
+        contentView.setBoundsOrigin(target)
+        reflectScrolledClipView(contentView)
+    }
 
     private func scroll(toOffset value: CGFloat, animated: Bool) {
         let clamped = min(max(0, value), maxOffset)

@@ -807,6 +807,7 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Finder에서 보기";
 "screenshotShelf.clearContext" = "임시 보관함 비우기…";
+"screenshotShelf.resetSize" = "기본 크기로 복원";
 "screenshotShelf.capacity" = "용량";
 "screenshotShelf.keptCount" = "보관 개수";
 "screenshotShelf.keepOpen" = "열어 두기";

@@ -78,7 +78,7 @@ final class ScreenshotShelfCardSlide {
         }
         picture.frame = frame
         let middle = collection.convert(CGPoint(x: frame.midX, y: frame.midY), from: surface)
-        let card = surface.isVertical ? Token.cardSize.height : Token.cardSize.width
+        let card = surface.isVertical ? surface.cardSize.height : surface.cardSize.width
         let along = surface.isVertical ? middle.y : middle.x
         return Int(floor((along - Token.ringRoom + Token.cardSpacing / 2) / (card + Token.cardSpacing)))
     }

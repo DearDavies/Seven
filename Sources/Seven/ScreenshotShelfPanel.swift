@@ -46,6 +46,19 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         let group: UUID?
     }
 
+    private struct ResizeSession {
+        enum Mode {
+            case count(startFrame: CGRect, startCount: Int, minCards: Int, maxCards: Int, minLength: CGFloat, maxLength: CGFloat)
+            case cardScale(startCardSize: CGSize, startFrame: CGRect, minWidth: CGFloat, maxWidth: CGFloat)
+        }
+
+        let edge: ScreenshotShelfGeometry.ResizeEdge
+        let startPoint: CGPoint
+        let mode: Mode
+        let isHardware: Bool
+        var didDrag = false
+    }
+
     private let store: ScreenshotShelfStore
     private let copyImage: (NSImage) -> Bool
     private let copyFiles: ([ScreenshotShelfStore.Entry]) -> Bool
@@ -154,9 +167,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// Keeps the floating clothesline toolbar receiving mouse events while a press started inside it is held.
     private var holdsToolbarPointer = false
     private var toolbarPressWasHardware = false
+    private var resizeSession: ResizeSession?
     private var blocksPointerDismissal: Bool {
         keepsOpen || menuDepth > 0 || showingConfirmation || !activeDrags.isEmpty || attachedSheet != nil || sharing != nil || slidingID != nil || naming != nil
-            || holdsToolbarPointer || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true || searchField?.isEditing == true
+            || resizeSession != nil || holdsToolbarPointer || clothesline?.isTagPressed == true || clothesline?.isCardSliding == true || searchField?.isEditing == true
     }
 
     var pointerLocation: () -> CGPoint = { NSEvent.mouseLocation }
@@ -179,6 +193,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// The order entries were put in by hand, shared by both styles and kept by the owner between openings.
     var order: [UUID] = []
     var didReorder: ([UUID]) -> Void = { _ in }
+    /// Preferred visible card count per orientation (`isVertical`), kept by the owner between openings; nil uses the default.
+    var visibleCardsLimit: (Bool) -> Int? = { _ in nil }
+    var didChangeVisibleCardsLimit: (Bool, Int?) -> Void = { _, _ in }
+    /// Preferred card width per orientation (`isVertical`), kept by the owner between openings; nil uses the default.
+    var cardWidthLimit: (Bool) -> CGFloat? = { _ in nil }
+    var didChangeCardWidthLimit: (Bool, CGFloat?) -> Void = { _, _ in }
     private var slidingID: UUID?
 
     init(store: ScreenshotShelfStore, style: ScreenshotShelfStyle = .cards, bar: ScreenshotShelfBar = .full, copyImage: ((NSImage) -> Bool)? = nil,
@@ -221,6 +241,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
+        acceptsMouseMovedEvents = clothesline == nil
         delegate = self
         configureContent()
     }
@@ -253,6 +274,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         keepsOpen = false
         holdsToolbarPointer = false
         toolbarPressWasHardware = false
+        cancelResize()
         selection = []
         selectionAnchor = nil
         anchorScreen = screen
@@ -269,6 +291,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         entries = visible(store.entries)
         refreshGroups()
         updateCount()
+        if clothesline == nil { applyCardSize(resolvedCardSize(on: screen)) }
         updatePlacement()
         if let clothesline {
             clothesline.animates = animate
@@ -329,6 +352,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         keepsOpen = false
         holdsToolbarPointer = false
         toolbarPressWasHardware = false
+        cancelResize()
         selection = []
         selectionAnchor = nil
         observation = nil
@@ -407,7 +431,20 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 toolbarPressWasHardware = false
             }
         }
+        if resizeSession != nil {
+            if event.type == .leftMouseDragged {
+                updateResize(toScreenPoint: screenPoint(for: event))
+                return
+            }
+            if event.type == .leftMouseUp {
+                endResize()
+                return
+            }
+        }
         if !showingConfirmation, attachedSheet == nil {
+            if event.type == .mouseMoved, clothesline == nil {
+                surface.updatePointerCursor(atWindowPoint: event.locationInWindow)
+            }
             if event.type == .keyDown, routeKey(event) { return }
             if event.type == .leftMouseUp {
                 holdsToolbarPointer = false
@@ -437,6 +474,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 if let searchField, searchField.isEditing,
                    contentView?.hitTest(event.locationInWindow)?.isDescendant(of: searchField) != true {
                     makeFirstResponder(clothesline ?? collection)
+                }
+                if event.type == .leftMouseDown, !event.modifierFlags.contains(.control),
+                   clothesline == nil, naming == nil, feedback == nil, activeDrags.isEmpty, slidingID == nil,
+                   let target = resizeTarget(atWindowPoint: event.locationInWindow) {
+                    beginResize(target: target, atScreenPoint: screenPoint(for: event),
+                                isHardware: event.timestamp != 0)
+                    return
                 }
             }
             if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
@@ -599,7 +643,98 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         }
     }
 
-    private func updatePlacement() {
+    private var edgeGap: CGFloat {
+        let gutter = Design.ScreenshotShelf.shadowGutter
+        let facing: CGFloat = switch edge {
+        case .left: gutter.left
+        case .right: gutter.right
+        case .top, .manual: gutter.top
+        }
+        return max(0, Design.ScreenshotShelf.edgeGap - facing)
+    }
+
+    private func maximumFittingCards(on screen: NSScreen) -> Int {
+        if edge.isVertical {
+            let room = ScreenshotShelfGeometry.sideColumnRoom(screen: screen.frame, visible: screen.visibleFrame,
+                                                              safeTop: screen.safeAreaInsets.top, edgeGap: edgeGap)
+            return surface.cardsFitting(columnLength: room)
+        }
+        return surface.cardsFitting(rowLength: screen.visibleFrame.width)
+    }
+
+    private func minimumCards(on screen: NSScreen, maxFitting: Int) -> Int {
+        guard !edge.isVertical, hasFullBar else { return 1 }
+        return min(maxFitting, surface.cardsCovering(rowLength: Design.ScreenshotShelf.minimumFullRowWidth))
+    }
+
+    private func panelSize(forLimit limit: Int, fixedToLimit: Bool) -> CGSize {
+        let count = totalCount == 0 ? 0 : (fixedToLimit ? max(totalCount, limit) : totalCount)
+        var size = surface.windowSize(cardCount: count, limit: limit)
+        if !edge.isVertical {
+            // A short row still leaves its groups room, up to the length of a full one.
+            let longest = surface.windowSize(cardCount: limit, limit: limit).width
+            size.width = max(size.width, min(ceil(surface.fullLineLength), longest))
+        }
+        return size
+    }
+
+    private func panelLength(forLimit limit: Int, fixedToLimit: Bool) -> CGFloat {
+        let size = panelSize(forLimit: limit, fixedToLimit: fixedToLimit)
+        return edge.isVertical ? size.height : size.width
+    }
+
+    private func resizeBounds(on screen: NSScreen) -> (minCards: Int, maxCards: Int, minLength: CGFloat, maxLength: CGFloat)? {
+        guard clothesline == nil, totalCount > 0 else { return nil }
+        let maxFitting = maximumFittingCards(on: screen)
+        let minCards = minimumCards(on: screen, maxFitting: maxFitting)
+        let maxCards = maxFitting
+        guard minCards < maxCards else { return nil }
+        let minLength = panelLength(forLimit: minCards, fixedToLimit: true)
+        let maxLength = panelLength(forLimit: maxCards, fixedToLimit: true)
+        guard maxLength > minLength + 1 else { return nil }
+        return (minCards, maxCards, minLength, maxLength)
+    }
+
+    private func maximumCardWidth(on screen: NSScreen) -> CGFloat {
+        let shelf = Design.ScreenshotShelf.self
+        let gutter = shelf.shadowGutter
+        let ratio = shelf.cardSize.width / shelf.cardSize.height
+        let screenCap: CGFloat
+        if edge.isVertical {
+            let maxWidth = screen.visibleFrame.width - 2 * edgeGap - gutter.left - gutter.right - 2 * shelf.barInset
+            let columnRoom = ScreenshotShelfGeometry.sideColumnRoom(screen: screen.frame, visible: screen.visibleFrame,
+                                                                    safeTop: screen.safeAreaInsets.top, edgeGap: edgeGap)
+            let verticalFixed = gutter.top + gutter.bottom + (hasFullBar ? ScreenshotShelfSurface.lineHeight : shelf.barInset)
+                + ScreenshotShelfSurface.lineHeight
+            let maxHeight = columnRoom - verticalFixed
+            screenCap = min(maxWidth, maxHeight * ratio)
+        } else {
+            let rowRoom = ScreenshotShelfGeometry.sideColumnRoom(screen: screen.frame, visible: screen.visibleFrame,
+                                                                 safeTop: screen.safeAreaInsets.top, edgeGap: edgeGap)
+            let verticalFixed = gutter.top + gutter.bottom
+                + (hasFullBar ? shelf.barInset + ScreenshotShelfSurface.lineHeight : 2 * shelf.barInset)
+            let maxHeight = rowRoom - verticalFixed
+            let maxWidth = screen.visibleFrame.width - gutter.left - gutter.right - 2 * shelf.barInset
+            screenCap = min(maxWidth, maxHeight * ratio)
+        }
+        return max(shelf.minimumCardWidth, min(shelf.maximumCardWidth, screenCap))
+    }
+
+    private func resolvedCardSize(on screen: NSScreen) -> CGSize {
+        let preferred = cardWidthLimit(edge.isVertical) ?? Design.ScreenshotShelf.cardSize.width
+        return ScreenshotShelfGeometry.cardSize(forWidth: preferred, maxWidth: maximumCardWidth(on: screen))
+    }
+
+    private func applyCardSize(_ newSize: CGSize) {
+        guard clothesline == nil else { return }
+        if surface.cardSize != newSize { surface.cardSize = newSize }
+        if layout.itemSize != newSize {
+            layout.itemSize = newSize
+            layout.invalidateLayout()
+        }
+    }
+
+    private func updatePlacement(updatingResizeFlags: Bool = true) {
         guard let screen = anchorScreen else { return }
         if clothesline != nil {
             // The line spans the desktop; only its band counts as the shelf, not the room cards fall through below it.
@@ -612,29 +747,251 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                                                                entryPoint: edgeEntryPoint)
             return
         }
-        let gutter = Design.ScreenshotShelf.shadowGutter
-        let facing: CGFloat = switch edge {
-        case .left: gutter.left
-        case .right: gutter.right
-        case .top, .manual: gutter.top
-        }
-        let gap = max(0, Design.ScreenshotShelf.edgeGap - facing)
-        var limit = Design.ScreenshotShelf.visibleCards
-        if edge.isVertical {
-            let room = ScreenshotShelfGeometry.sideColumnRoom(screen: screen.frame, visible: screen.visibleFrame,
-                                                              safeTop: screen.safeAreaInsets.top, edgeGap: gap)
-            limit = min(limit, surface.cardsFitting(columnLength: room))
-        }
-        var size = surface.windowSize(cardCount: totalCount, limit: limit)
-        if !edge.isVertical {
-            // A short row still leaves its groups room, up to the length of a full one.
-            let longest = surface.windowSize(cardCount: limit, limit: limit).width
-            size.width = max(size.width, min(ceil(surface.fullLineLength), longest))
-        }
+        let maxFitting = maximumFittingCards(on: screen)
+        let customLimit = visibleCardsLimit(edge.isVertical)
+        let preferred = customLimit ?? Design.ScreenshotShelf.visibleCards
+        let floorCards = minimumCards(on: screen, maxFitting: maxFitting)
+        let limit = max(floorCards, min(preferred, maxFitting))
+        let size = panelSize(forLimit: limit, fixedToLimit: customLimit != nil)
         targetFrame = ScreenshotShelfGeometry.panelFrame(for: edge, screen: screen.frame, visible: screen.visibleFrame,
-                                                          safeTop: screen.safeAreaInsets.top, size: size, edgeGap: gap)
+                                                          safeTop: screen.safeAreaInsets.top, size: size, edgeGap: edgeGap)
         safeFrame = ScreenshotShelfGeometry.safeHoverFrame(panel: targetFrame, screen: screen.frame, edge: edge,
                                                            entryPoint: edgeEntryPoint)
+        if updatingResizeFlags {
+            surface.allowsCountResizing = resizeBounds(on: screen) != nil
+            surface.allowsCardResizing = totalCount > 0
+        }
+    }
+
+    // MARK: Edge resizing
+
+    private func screenPoint(for event: NSEvent) -> CGPoint {
+        event.timestamp != 0 ? pointerLocation() : convertPoint(toScreen: event.locationInWindow)
+    }
+
+    func resizeTarget(atWindowPoint point: CGPoint) -> ScreenshotShelfGeometry.ResizeTarget? {
+        guard clothesline == nil, surface.allowsCountResizing || surface.allowsCardResizing else { return nil }
+        return surface.resizeTarget(at: surface.convert(point, from: nil))
+    }
+
+    func resizeEdge(atWindowPoint point: CGPoint) -> ScreenshotShelfGeometry.ResizeEdge? {
+        resizeTarget(atWindowPoint: point)?.edge
+    }
+
+    func beginResize(target: ScreenshotShelfGeometry.ResizeTarget, atScreenPoint point: CGPoint, isHardware: Bool = false) {
+        guard isPresented, clothesline == nil, let screen = anchorScreen else { return }
+        let mode: ResizeSession.Mode
+        switch target.kind {
+        case .count:
+            guard let bounds = resizeBounds(on: screen) else { return }
+            let startLength = edge.isVertical ? targetFrame.height : targetFrame.width
+            let startCount = (bounds.minCards...bounds.maxCards).min { first, second in
+                abs(panelLength(forLimit: first, fixedToLimit: true) - startLength)
+                    < abs(panelLength(forLimit: second, fixedToLimit: true) - startLength)
+            } ?? bounds.minCards
+            mode = .count(
+                startFrame: targetFrame,
+                startCount: startCount,
+                minCards: bounds.minCards,
+                maxCards: bounds.maxCards,
+                minLength: min(bounds.minLength, startLength),
+                maxLength: max(bounds.maxLength, startLength)
+            )
+        case .cardScale:
+            guard totalCount > 0 else { return }
+            mode = .cardScale(
+                startCardSize: surface.cardSize,
+                startFrame: targetFrame,
+                minWidth: Design.ScreenshotShelf.minimumCardWidth,
+                maxWidth: maximumCardWidth(on: screen)
+            )
+        }
+        if travelRoom != 0 {
+            restDrawer()
+            applyFrame(room: 0)
+        }
+        closePreview()
+        hoverResume?.cancel()
+        hoverResume = nil
+        hoverSuspended = true
+        for tile in visibleTiles { tile.hoverSuppressed = true }
+        resizeSession = ResizeSession(edge: target.edge, startPoint: point, mode: mode, isHardware: isHardware)
+        surface.activeResizeEdge = target.edge
+        surface.resizeCursor(for: target.edge).set()
+        leftAt = nil
+    }
+
+    func updateResize(toScreenPoint point: CGPoint) {
+        guard var session = resizeSession, let screen = anchorScreen else { return }
+        surface.resizeCursor(for: session.edge).set()
+        switch session.mode {
+        case .count(let startFrame, _, _, _, let minLength, let maxLength):
+            let startLength = edge.isVertical ? startFrame.height : startFrame.width
+            let newLength = ScreenshotShelfGeometry.resizedLength(
+                startLength: startLength,
+                edge: session.edge,
+                startPoint: session.startPoint,
+                currentPoint: point,
+                minLength: minLength,
+                maxLength: maxLength
+            )
+            if abs(newLength - startLength) >= 0.5 {
+                session.didDrag = true
+            }
+            resizeSession = session
+            let size = edge.isVertical
+                ? CGSize(width: startFrame.width, height: newLength.rounded())
+                : CGSize(width: newLength.rounded(), height: startFrame.height)
+            targetFrame = ScreenshotShelfGeometry.panelFrame(for: edge, screen: screen.frame, visible: screen.visibleFrame,
+                                                              safeTop: screen.safeAreaInsets.top, size: size, edgeGap: edgeGap)
+            safeFrame = ScreenshotShelfGeometry.safeHoverFrame(panel: targetFrame, screen: screen.frame, edge: edge,
+                                                               entryPoint: edgeEntryPoint)
+            applyFrame(room: 0)
+        case .cardScale(let startCardSize, let startFrame, let minWidth, let maxWidth):
+            let newCardSize = ScreenshotShelfGeometry.scaledCardSize(
+                startSize: startCardSize,
+                edge: session.edge,
+                startPoint: session.startPoint,
+                currentPoint: point,
+                minWidth: minWidth,
+                maxWidth: maxWidth
+            )
+            if newCardSize != startCardSize {
+                session.didDrag = true
+            }
+            resizeSession = session
+            guard newCardSize != surface.cardSize else { return }
+            let growing = newCardSize.width > surface.cardSize.width || newCardSize.height > surface.cardSize.height
+            surface.cardSize = newCardSize
+            if !growing { applyCardSize(newCardSize) }
+            // Keep the orthogonal axis steady while dragging so cards do not jump horizontally or teleport on screen-edge wrap.
+            let single = surface.windowSize(cardCount: 1, limit: 1)
+            let dragSize: CGSize
+            if edge.isVertical {
+                let room = ScreenshotShelfGeometry.sideColumnRoom(screen: screen.frame, visible: screen.visibleFrame,
+                                                                  safeTop: screen.safeAreaInsets.top, edgeGap: edgeGap)
+                dragSize = CGSize(width: single.width, height: min(room, max(startFrame.height, single.height)))
+            } else {
+                dragSize = CGSize(width: min(screen.visibleFrame.width, max(startFrame.width, single.width)),
+                                  height: single.height)
+            }
+            targetFrame = ScreenshotShelfGeometry.panelFrame(for: edge, screen: screen.frame, visible: screen.visibleFrame,
+                                                              safeTop: screen.safeAreaInsets.top, size: dragSize, edgeGap: edgeGap)
+            safeFrame = ScreenshotShelfGeometry.safeHoverFrame(panel: targetFrame, screen: screen.frame, edge: edge,
+                                                               entryPoint: edgeEntryPoint)
+            applyFrame(room: 0, display: false)
+            if growing {
+                surface.layoutSubtreeIfNeeded()
+                applyCardSize(newCardSize)
+            }
+            refreshTextCardThumbnails()
+            if isVisible { displayIfNeeded() }
+        }
+    }
+
+    func endResize() {
+        guard let session = resizeSession else { return }
+        resizeSession = nil
+        surface.activeResizeEdge = nil
+        leftAt = nil
+        if session.didDrag {
+            switch session.mode {
+            case .count(_, let startCount, let minCards, let maxCards, _, _):
+                let currentLength = edge.isVertical ? targetFrame.height : targetFrame.width
+                let snapped = (minCards...maxCards).min { first, second in
+                    abs(panelLength(forLimit: first, fixedToLimit: true) - currentLength)
+                        < abs(panelLength(forLimit: second, fixedToLimit: true) - currentLength)
+                } ?? minCards
+                if snapped != startCount {
+                    let stored: Int? = snapped == Design.ScreenshotShelf.visibleCards && totalCount >= Design.ScreenshotShelf.visibleCards
+                        ? nil : snapped
+                    didChangeVisibleCardsLimit(edge.isVertical, stored)
+                }
+            case .cardScale(let startCardSize, _, _, _):
+                if surface.cardSize != startCardSize {
+                    let stored: CGFloat? = abs(surface.cardSize.width - Design.ScreenshotShelf.cardSize.width) < 0.5
+                        ? nil : surface.cardSize.width
+                    didChangeCardWidthLimit(edge.isVertical, stored)
+                }
+                refreshTextCardThumbnails()
+            }
+        }
+        // Reconcile placement even if nothing was dragged, in case entries or groups changed while the edge was held.
+        animateToUpdatedPlacement()
+        resumeHover()
+        surface.updatePointerCursor(atWindowPoint: convertPoint(fromScreen: pointerLocation()))
+    }
+
+    private var hasCustomSize: Bool {
+        if let width = cardWidthLimit(edge.isVertical),
+           abs(width - Design.ScreenshotShelf.cardSize.width) >= 0.5 {
+            return true
+        }
+        if let count = visibleCardsLimit(edge.isVertical) {
+            return count != Design.ScreenshotShelf.visibleCards || totalCount < Design.ScreenshotShelf.visibleCards
+        }
+        return false
+    }
+
+    /// Restores both the default card count and card size for the current orientation from the context menu.
+    @objc func resetSize() {
+        guard isPresented, clothesline == nil, hasCustomSize else { return }
+        if travelRoom != 0 {
+            restDrawer()
+            applyFrame(room: 0)
+        }
+        didChangeVisibleCardsLimit(edge.isVertical, nil)
+        didChangeCardWidthLimit(edge.isVertical, nil)
+        applyCardSize(Design.ScreenshotShelf.cardSize)
+        animateToUpdatedPlacement()
+        refreshTextCardThumbnails()
+    }
+
+    /// Re-renders visible text and link cards at the current card size so wrapping fits the new well cleanly.
+    private func refreshTextCardThumbnails() {
+        guard clothesline == nil else { return }
+        let paper = ScreenshotShelfPaper.Layout.card(surface.cardSize)
+        for case let card as ScreenshotShelfCard in collection.visibleItems() {
+            guard let path = collection.indexPath(for: card), let entry = entry(at: path.item), entry.isText else { continue }
+            card.tile?.image = store.thumbnail(for: entry, paper: paper)
+        }
+    }
+
+    private func animateToUpdatedPlacement() {
+        let previous = targetFrame
+        updatePlacement()
+        guard targetFrame != previous else { return }
+        let animate = isVisible && animationsEnabled && !Design.Motion.reduced
+        guard animate else {
+            applyFrame(room: 0)
+            return
+        }
+        travelRoom = 0
+        let destination = ScreenshotShelfGeometry.travelFrame(panel: targetFrame, edge: edge, room: 0,
+                                                              screen: anchorScreen?.frame ?? targetFrame)
+        let id = presentationID
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Design.Motion.standard
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            animator().setFrame(destination.frame, display: true)
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isPresented, self.presentationID == id, self.resizeSession == nil else { return }
+                self.surface.frame = destination.bar
+                self.layout.invalidateLayout()
+                self.surface.updateScrollAffordances()
+            }
+        }
+    }
+
+    private func cancelResize() {
+        guard resizeSession != nil || surface.isResizing else {
+            surface.clearResizeCursor()
+            return
+        }
+        resizeSession = nil
+        surface.clearResizeCursor()
+        if hoverSuspended { resumeHover() }
     }
 
     // MARK: Opening and closing motion
@@ -653,13 +1010,14 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     /// Sizes the window to the target frame plus `room` on the edge side, keeping the bar where the target frame puts it,
     /// so a bar moving toward its edge is never cut off by the window frame. At rest the room is zero.
-    private func applyFrame(room: CGFloat) {
+    private func applyFrame(room: CGFloat, display: Bool? = nil) {
+        let shouldDisplay = display ?? isVisible
         if let clothesline {
             // The line comes out from under the menu bar and is cut off there, so it needs no room above it.
             let height = min(ScreenshotClotheslineView.windowHeight(width: targetFrame.width, showsToolbar: showsFloatingBar),
                              targetFrame.maxY - (anchorScreen?.frame.minY ?? targetFrame.minY))
             let frame = CGRect(x: targetFrame.minX, y: targetFrame.maxY - height, width: targetFrame.width, height: height)
-            setFrame(frame, display: isVisible)
+            setFrame(frame, display: shouldDisplay)
             clothesline.frame = CGRect(origin: .zero, size: frame.size)
             if showsFloatingBar { layoutFloatingBar() } else { clothesline.toolbarRect = .zero }
             return
@@ -667,7 +1025,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         travelRoom = room
         let travel = ScreenshotShelfGeometry.travelFrame(panel: targetFrame, edge: edge, room: room,
                                                          screen: anchorScreen?.frame ?? targetFrame)
-        setFrame(travel.frame, display: isVisible)
+        setFrame(travel.frame, display: shouldDisplay)
         surface.frame = travel.bar
     }
 
@@ -826,7 +1184,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     /// Lets clicks through the empty parts of the window around the bar.
     func updatePassThrough() {
         guard isPresented, clothesline == nil else { return }
+        if let session = resizeSession, session.isHardware, (NSEvent.pressedMouseButtons & 1) == 0 {
+            endResize()
+        }
         let pointer = pointerLocation()
+        if !surface.isResizing, !contains(pointer) {
+            surface.clearResizeCursor()
+        }
         let passesThrough = !contains(pointer) && frame.contains(pointer) && !blocksPointerDismissal
         if ignoresMouseEvents != passesThrough { ignoresMouseEvents = passesThrough }
     }
@@ -892,7 +1256,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         selection.removeAll { !present.contains($0) }
         if let anchor = selectionAnchor, !present.contains(anchor) { selectionAnchor = nil }
         updateCount()
-        if isPresented, countChanged {
+        if isPresented, countChanged, resizeSession == nil {
             let previousFrame = targetFrame
             updatePlacement()
             if isVisible, previousFrame != targetFrame { applyFrame(room: travelRoom) }
@@ -922,7 +1286,12 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     private func updateCount() {
         let count = entries.count
         let spoken = filter.title(in: groups) + " · " + L10n.format("screenshotShelf.itemCount", Int64(count))
-        activeCountLabel.stringValue = L10n.format("screenshotShelf.entryCount", Int64(count))
+        let formatted = L10n.format("screenshotShelf.entryCount", Int64(count))
+        if clothesline == nil {
+            surface.setCountText(formatted, compact: "\(count)")
+        } else {
+            activeCountLabel.stringValue = formatted
+        }
         activeCountLabel.toolTip = spoken
         activeCountLabel.setAccessibilityLabel(spoken)
         activeCountLabel.isHidden = count == 0
@@ -1040,7 +1409,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         if isPresented, filter.smartRule(in: groups) != rule { reload(store.entries, switching: true) }
         refreshGroups()
         updateCount()
-        guard isPresented, clothesline == nil else { return }
+        guard isPresented, clothesline == nil, resizeSession == nil else { return }
         let previousFrame = targetFrame
         updatePlacement()
         if isVisible, previousFrame != targetFrame { applyFrame(room: travelRoom) }
@@ -1336,6 +1705,10 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
                 addActions(group, for: entry, to: menu)
             }
         } else {
+            if clothesline == nil {
+                menu.addItem(resetSizeItem())
+                menu.addItem(.separator())
+            }
             menu.addItem(clearItem())
         }
         return menu
@@ -1373,6 +1746,13 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
         guard let id = item.representedObject as? UUID, let url = store.text(for: id).flatMap(URL.init(string:)) else { NSSound.beep(); return }
         if !keepsOpen { dismiss(restoreFocus: false, animated: true) }
         openLink(url)
+    }
+
+    private func resetSizeItem() -> NSMenuItem {
+        let item = NSMenuItem(title: L10n.text("screenshotShelf.resetSize"), action: #selector(resetSize), keyEquivalent: "")
+        item.target = self
+        item.isEnabled = hasCustomSize
+        return item
     }
 
     private func clearItem() -> NSMenuItem {
@@ -1643,6 +2023,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func resumeHover() {
         hoverResume = nil
+        guard resizeSession == nil else { return }
         hoverSuspended = false
         let pointer = mouseLocationOutsideOfEventStream
         for tile in visibleTiles {
@@ -1964,7 +2345,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
 
     private func thumbnail(for id: UUID) -> NSImage? {
         guard let entry = entries.first(where: { $0.id == id }) else { return nil }
-        return store.thumbnail(for: entry, paper: clothesline == nil ? .card : .hanging)
+        return store.thumbnail(for: entry, paper: clothesline == nil ? .card(surface.cardSize) : .hanging)
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
@@ -2013,7 +2394,7 @@ final class ScreenshotShelfPanel: NSPanel, NSWindowDelegate, NSCollectionViewDat
     func collectionView(_ collectionView: NSCollectionView, willDisplay item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
         guard let card = item as? ScreenshotShelfCard, let entry = entry(at: indexPath.item) else { return }
         if entry.isText {
-            card.tile?.image = store.thumbnail(for: entry)
+            card.tile?.image = store.thumbnail(for: entry, paper: .card(surface.cardSize))
         } else if !card.loadThumbnail() {
             Task { [weak card, store] in
                 if let restored = await store.restoreThumbnail(for: entry) { card?.loadRestoredThumbnail(restored) }

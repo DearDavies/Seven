@@ -46,6 +46,10 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let clickKey = "screenshotShelf.click.v1"
     private static let clotheslinePositionKey = "screenshotShelf.clotheslinePosition.v1"
     private static let clotheslineTagPositionKey = "screenshotShelf.clotheslineTagPosition.v1"
+    private static let horizontalVisibleCardsKey = "screenshotShelf.horizontalVisibleCards.v1"
+    private static let verticalVisibleCardsKey = "screenshotShelf.verticalVisibleCards.v1"
+    private static let horizontalCardWidthKey = "screenshotShelf.horizontalCardWidth.v1"
+    private static let verticalCardWidthKey = "screenshotShelf.verticalCardWidth.v1"
     private static let orderKey = "screenshotShelf.order.v1"
     private static let retentionKey = "screenshotShelf.retentionDays.v1"
     private static let countKey = "screenshotShelf.keptCount.v2"
@@ -151,6 +155,53 @@ final class ScreenshotShelfPreferences: ObservableObject {
     var clotheslineTagPosition: CGFloat? {
         get { (defaults.object(forKey: Self.clotheslineTagPositionKey) as? Double).flatMap { (0...1).contains($0) ? CGFloat($0) : nil } }
         set { defaults.set(newValue.map(Double.init), forKey: Self.clotheslineTagPositionKey) }
+    }
+
+    /// Preferred visible card count for the top (and manual) card bar; nil uses `Design.ScreenshotShelf.visibleCards`.
+    var horizontalVisibleCards: Int? {
+        get { Self.storedVisibleCards(forKey: Self.horizontalVisibleCardsKey, in: defaults) }
+        set { Self.storeVisibleCards(newValue, forKey: Self.horizontalVisibleCardsKey, in: defaults) }
+    }
+
+    /// Preferred visible card count for the left and right card columns; nil uses `Design.ScreenshotShelf.visibleCards`.
+    var verticalVisibleCards: Int? {
+        get { Self.storedVisibleCards(forKey: Self.verticalVisibleCardsKey, in: defaults) }
+        set { Self.storeVisibleCards(newValue, forKey: Self.verticalVisibleCardsKey, in: defaults) }
+    }
+
+    /// Preferred card width for the top (and manual) bar; nil uses `Design.ScreenshotShelf.cardSize.width`.
+    var horizontalCardWidth: CGFloat? {
+        get { Self.storedCardWidth(forKey: Self.horizontalCardWidthKey, in: defaults) }
+        set { Self.storeCardWidth(newValue, forKey: Self.horizontalCardWidthKey, in: defaults) }
+    }
+
+    /// Preferred card width for the left and right columns; nil uses `Design.ScreenshotShelf.cardSize.width`.
+    var verticalCardWidth: CGFloat? {
+        get { Self.storedCardWidth(forKey: Self.verticalCardWidthKey, in: defaults) }
+        set { Self.storeCardWidth(newValue, forKey: Self.verticalCardWidthKey, in: defaults) }
+    }
+
+    private static func storedVisibleCards(forKey key: String, in defaults: UserDefaults) -> Int? {
+        guard let value = defaults.object(forKey: key) as? Int, value >= 1 else { return nil }
+        return value
+    }
+
+    private static func storeVisibleCards(_ value: Int?, forKey key: String, in defaults: UserDefaults) {
+        if let value, value >= 1 { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+
+    private static func storedCardWidth(forKey key: String, in defaults: UserDefaults) -> CGFloat? {
+        guard let value = defaults.object(forKey: key) as? Double, value.isFinite, value > 0 else { return nil }
+        return ScreenshotShelfGeometry.cardSize(forWidth: CGFloat(value)).width
+    }
+
+    private static func storeCardWidth(_ value: CGFloat?, forKey key: String, in defaults: UserDefaults) {
+        if let value, value.isFinite, value > 0 {
+            let clamped = ScreenshotShelfGeometry.cardSize(forWidth: value).width
+            defaults.set(Double(clamped), forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// Entries as last arranged by hand, in either style; see `ScreenshotShelfPanel.arrange`.

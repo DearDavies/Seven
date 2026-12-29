@@ -807,6 +807,7 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "在访达中显示";
 "screenshotShelf.clearContext" = "清空暂存架…";
+"screenshotShelf.resetSize" = "恢复默认尺寸";
 "screenshotShelf.capacity" = "容量";
 "screenshotShelf.keptCount" = "保留条数";
 "screenshotShelf.keepOpen" = "保持展开";

@@ -807,6 +807,7 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Mostrar en el Finder";
 "screenshotShelf.clearContext" = "Vaciar la bandeja temporal…";
+"screenshotShelf.resetSize" = "Restaurar tamaño predeterminado";
 "screenshotShelf.capacity" = "Capacidad";
 "screenshotShelf.keptCount" = "Elementos que conservar";
 "screenshotShelf.keepOpen" = "Mantener abierto";

@@ -807,6 +807,7 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "在 Finder 中顯示";
 "screenshotShelf.clearContext" = "清空暫存架…";
+"screenshotShelf.resetSize" = "回復預設尺寸";
 "screenshotShelf.capacity" = "容量";
 "screenshotShelf.keptCount" = "保留則數";
 "screenshotShelf.keepOpen" = "保持展開";
