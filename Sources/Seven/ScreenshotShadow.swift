@@ -52,7 +52,7 @@ final class ScreenshotShadowPreferences {
         silhouette.draw(in:rect,from:.zero,operation:.destinationOut,fraction:1,respectFlipped:true,hints:nil)
         context.endTransparencyLayer()
     }
-    /// Export adds only outer padding while leaving original pixels untouched; not used for copy/save of floating pins.
+    /// Export adds outer shadow padding while keeping opaque pixels unchanged; not used for copy/save of floating pins.
     static func image(_ source:NSImage,style:ScreenshotShadowStyle)->NSImage {
         guard style.effective, source.size.width > 0, source.size.height > 0 else { return source }
         if let bands = source.screenshotBands { return bandImage(bands, style: style).makeImage() }
@@ -61,10 +61,10 @@ final class ScreenshotShadowPreferences {
         let px=Int(ceil(style.inset*sx)),py=Int(ceil(style.inset*sy)),width=original.width+px*2,height=original.height+py*2
         guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:ScreenshotColorSpace.output(for:original),bitmapInfo: .init(alpha: .premultipliedLast)) else{return source}
         let rect=CGRect(x:px,y:py,width:original.width,height:original.height)
+        // Normal source-over with CoreGraphics shadow preserves opaque body pixels verbatim while keeping
+        // the shadow intact inside transparent rounded corners instead of clipping it to a rectangle.
         context.saveGState();context.setShadow(offset:CGSize(width:Design.ScreenshotShadow.offset.width*sx,height:Design.ScreenshotShadow.offset.height*sy),blur:Design.ScreenshotShadow.blur*max(sx,sy),color:style.color.cgColor)
         context.draw(original,in:rect);context.restoreGState()
-        // Composite the body back on top so the shadow does not darken transparent pixels.
-        context.saveGState();context.clip(to:rect);context.setBlendMode(.copy);context.draw(original,in:rect);context.restoreGState()
         guard let output=context.makeImage() else{return source}
         let rep=NSBitmapImageRep(cgImage:output),size=CGSize(width:CGFloat(width)/sx,height:CGFloat(height)/sy)
         rep.size=size;let image=NSImage(size:size);image.addRepresentation(rep);return image
@@ -88,11 +88,6 @@ final class ScreenshotShadowPreferences {
             let rect = CGRect(x: px, y: py + original.height - end, width: original.width, height: end - top)
             context.saveGState()
             context.setShadow(offset: offset, blur: blur, color: shadowColor)
-            context.draw(bitmap, in: rect)
-            context.restoreGState()
-            context.saveGState()
-            context.clip(to: rect)
-            context.setBlendMode(.copy)
             context.draw(bitmap, in: rect)
             context.restoreGState()
         }

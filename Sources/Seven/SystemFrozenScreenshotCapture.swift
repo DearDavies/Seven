@@ -20,6 +20,20 @@ struct SystemFrozenScreenshotCapture: FrozenScreenshotCapturing {
         }
     }
 
+    /// Explicitly keeps window shadows enabled; `SCStreamConfiguration.ignoreShadowsSingleWindow` defaults to true
+    /// and causes `SCScreenshotManager.captureImage` to strip window shadows even on display filters.
+    static func makeConfiguration(width: Int, height: Int) -> SCStreamConfiguration {
+        let configuration = SCStreamConfiguration()
+        configuration.width = width
+        configuration.height = height
+        configuration.captureResolution = .best
+        configuration.showsCursor = false
+        configuration.capturesAudio = false
+        configuration.ignoreShadowsDisplay = false
+        configuration.ignoreShadowsSingleWindow = false
+        return configuration
+    }
+
     func freezeScreens() async throws -> [FrozenScreenshotFrame] {
         let started = ProcessInfo.processInfo.systemUptime
         let screens = try NSScreen.screens.map(Screen.init)
@@ -38,12 +52,7 @@ struct SystemFrozenScreenshotCapture: FrozenScreenshotCapturing {
                 group.addTask { @MainActor in
                     try Task.checkCancellation()
                     let filter = SCContentFilter(display: display, excludingWindows: [])
-                    let configuration = SCStreamConfiguration()
-                    configuration.width = screen.width
-                    configuration.height = screen.height
-                    configuration.captureResolution = .best
-                    configuration.showsCursor = false
-                    configuration.capturesAudio = false
+                    let configuration = Self.makeConfiguration(width: screen.width, height: screen.height)
                     let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
                     try Task.checkCancellation()
                     return (index, FrozenScreenshotFrame(screenFrame: screen.frame, image: image))
