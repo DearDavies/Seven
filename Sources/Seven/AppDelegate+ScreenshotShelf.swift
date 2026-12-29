@@ -97,6 +97,22 @@ extension AppDelegate {
             screenshotShelfPanel?.order = screenshotShelfPreferences.order
             screenshotShelfPanel?.didReorder = { [weak self] in self?.screenshotShelfPreferences.order = $0 }
             screenshotShelfPanel?.didMoveClotheslineTag = { [weak self] in self?.screenshotShelfPreferences.clotheslineTagPosition = $0 }
+            screenshotShelfPanel?.visibleCardsLimit = { [weak self] isVertical in
+                guard let preferences = self?.screenshotShelfPreferences else { return nil }
+                return isVertical ? preferences.verticalVisibleCards : preferences.horizontalVisibleCards
+            }
+            screenshotShelfPanel?.didChangeVisibleCardsLimit = { [weak self] isVertical, count in
+                guard let preferences = self?.screenshotShelfPreferences else { return }
+                if isVertical { preferences.verticalVisibleCards = count } else { preferences.horizontalVisibleCards = count }
+            }
+            screenshotShelfPanel?.cardWidthLimit = { [weak self] isVertical in
+                guard let preferences = self?.screenshotShelfPreferences else { return nil }
+                return isVertical ? preferences.verticalCardWidth : preferences.horizontalCardWidth
+            }
+            screenshotShelfPanel?.didChangeCardWidthLimit = { [weak self] isVertical, width in
+                guard let preferences = self?.screenshotShelfPreferences else { return }
+                if isVertical { preferences.verticalCardWidth = width } else { preferences.horizontalCardWidth = width }
+            }
         }
         screenshotShelfPanel?.show(on: screen, position: screenshotShelfPreferences.activePosition, fromEdge: fromEdge)
     }

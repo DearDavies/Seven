@@ -212,7 +212,7 @@ final class ScreenshotShelfTests: XCTestCase {
             XCTAssertEqual(Int(pixels[row * 30 * 4 + 7 * 4]), row % 256, accuracy: 1, "row \(row)")
         }
         let thumbnail = try XCTUnwrap(NSImage(contentsOf: store.thumbnailURL(for: entry)).flatMap(ScreenshotSaving.cgImage))
-        XCTAssertEqual(thumbnail.height, 384)
+        XCTAssertEqual(thumbnail.height, 512)
     }
 
     func testLongScreenshotOverAnyLimitIsSkippedAndClearStopsStreaming() async throws {
@@ -953,7 +953,7 @@ final class ScreenshotShelfTests: XCTestCase {
         let restored = await store.restoreThumbnail(for: entry)
         XCTAssertEqual(restored, store.thumbnailURL(for: entry))
         let thumbnail = try XCTUnwrap(NSImage(contentsOf: try XCTUnwrap(restored)).flatMap(ScreenshotSaving.cgImage))
-        XCTAssertEqual(max(thumbnail.width, thumbnail.height), 384)
+        XCTAssertEqual(max(thumbnail.width, thumbnail.height), 512)
         XCTAssertTrue(store.delete(entry.id))
         let afterDelete = await store.restoreThumbnail(for: entry)
         XCTAssertNil(afterDelete, "A deleted entry has nothing to draw from.")
@@ -1221,7 +1221,8 @@ final class ScreenshotShelfTests: XCTestCase {
         waitOutside(from: 2)
         panel.endDrag(accepted: false)
         XCTAssertFalse(FileManager.default.fileExists(atPath: export.stagedFile.fileSystemPath))
-        panel.contextMenu(for: nil).performActionForItem(at: 0)
+        let clearMenu = panel.contextMenu(for: nil)
+        clearMenu.performActionForItem(at: clearMenu.numberOfItems - 1)
         let sheet = try XCTUnwrap(panel.attachedSheet)
         waitOutside(from: 4)
         panel.endSheet(sheet, returnCode: .cancel)
@@ -1515,13 +1516,14 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 1)
         XCTAssertFalse(store.entries.contains { $0.id == id })
 
-        panel.contextMenu(for: nil).performActionForItem(at: 0)
+        let clearMenu = panel.contextMenu(for: nil)
+        clearMenu.performActionForItem(at: clearMenu.numberOfItems - 1)
         let sheet = try XCTUnwrap(panel.attachedSheet)
         XCTAssertEqual(store.entries.count, 1)
         panel.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         await Task.yield()
         XCTAssertTrue(store.entries.isEmpty)
-        XCTAssertFalse(try XCTUnwrap(panel.contextMenu(for: nil).items.first).isEnabled)
+        XCTAssertFalse(try XCTUnwrap(panel.contextMenu(for: nil).items.last).isEnabled)
     }
 
     func testDeletionsUndoOneAtATimeInTheirOldPlacesAndNotAfterRelaunchOrClearing() async throws {
@@ -1902,11 +1904,12 @@ final class ScreenshotShelfTests: XCTestCase {
         panel.sendEvent(event)
     }
 
-    private func makePanel(store: ScreenshotShelfStore? = nil, copy: ((NSImage) -> Bool)? = nil,
+    private func makePanel(store: ScreenshotShelfStore? = nil, style: ScreenshotShelfStyle = .cards,
+                           bar: ScreenshotShelfBar = .full, copy: ((NSImage) -> Bool)? = nil,
                            didDismiss: @escaping () -> Void = {}) throws -> ScreenshotShelfPanel {
         _ = NSApplication.shared
         let store = try store ?? ScreenshotShelfStore(directory: directory())
-        let panel = ScreenshotShelfPanel(store: store, copyImage: copy, pinImage: { _ in }, didDismiss: didDismiss)
+        let panel = ScreenshotShelfPanel(store: store, style: style, bar: bar, copyImage: copy, pinImage: { _ in }, didDismiss: didDismiss)
         panel.animationsEnabled = false
         return panel
     }
@@ -2277,8 +2280,453 @@ final class ScreenshotShelfTests: XCTestCase {
         XCTAssertFalse(scroll.hasVerticalScroller)
     }
 
-    private func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+    func testResizeEdgeGeometryAndCenteredLengthMath() {
+        let bar = CGRect(x: 10, y: 6, width: 600, height: 140)
+        let topTargets = ScreenshotShelfGeometry.resizeTargets(
+            barRect: bar, position: .top, allowsCountResize: true, allowsCardResize: true,
+            outerInset: 6, horizontalInnerInset: 5, verticalInnerInset: 3
+        )
+        XCTAssertEqual(topTargets.map(\.edge), [.left, .right, .bottom])
+        XCTAssertEqual(topTargets.map(\.kind), [.count, .count, .cardScale])
+        XCTAssertTrue(topTargets[0].rect.contains(CGPoint(x: 6, y: 70)))
+        XCTAssertTrue(topTargets[0].rect.contains(CGPoint(x: 14, y: 70)))
+        XCTAssertFalse(topTargets[0].rect.contains(CGPoint(x: 20, y: 70)))
+        XCTAssertTrue(topTargets[1].rect.contains(CGPoint(x: 614, y: 70)))
+        XCTAssertTrue(topTargets[2].rect.contains(CGPoint(x: 300, y: 150)))
+        XCTAssertFalse(topTargets[2].rect.contains(CGPoint(x: 300, y: 70)))
+
+        let leftTargets = ScreenshotShelfGeometry.resizeTargets(
+            barRect: bar, position: .left, allowsCountResize: true, allowsCardResize: true,
+            outerInset: 6, horizontalInnerInset: 5, verticalInnerInset: 3
+        )
+        XCTAssertEqual(leftTargets.map(\.edge), [.top, .bottom, .right])
+        XCTAssertEqual(leftTargets.map(\.kind), [.count, .count, .cardScale])
+
+        let rightTargets = ScreenshotShelfGeometry.resizeTargets(
+            barRect: bar, position: .right, allowsCountResize: true, allowsCardResize: true,
+            outerInset: 6, horizontalInnerInset: 5, verticalInnerInset: 3
+        )
+        XCTAssertEqual(rightTargets.map(\.edge), [.top, .bottom, .left])
+        XCTAssertEqual(rightTargets.map(\.kind), [.count, .count, .cardScale])
+
+        XCTAssertEqual(ScreenshotShelfGeometry.resizedLength(startLength: 600, edge: .right,
+                                                             startPoint: CGPoint(x: 800, y: 500),
+                                                             currentPoint: CGPoint(x: 850, y: 500),
+                                                             minLength: 400, maxLength: 1000), 700)
+        XCTAssertEqual(ScreenshotShelfGeometry.resizedLength(startLength: 600, edge: .left,
+                                                             startPoint: CGPoint(x: 200, y: 500),
+                                                             currentPoint: CGPoint(x: 150, y: 500),
+                                                             minLength: 400, maxLength: 1000), 700)
+        XCTAssertEqual(ScreenshotShelfGeometry.resizedLength(startLength: 600, edge: .top,
+                                                             startPoint: CGPoint(x: 50, y: 700),
+                                                             currentPoint: CGPoint(x: 50, y: 740),
+                                                             minLength: 200, maxLength: 900), 680)
+        XCTAssertEqual(ScreenshotShelfGeometry.resizedLength(startLength: 600, edge: .bottom,
+                                                             startPoint: CGPoint(x: 50, y: 100),
+                                                             currentPoint: CGPoint(x: 50, y: 60),
+                                                             minLength: 200, maxLength: 900), 680)
+        XCTAssertEqual(ScreenshotShelfGeometry.resizedLength(startLength: 600, edge: .right,
+                                                             startPoint: CGPoint(x: 800, y: 500),
+                                                             currentPoint: CGPoint(x: 200, y: 500),
+                                                             minLength: 400, maxLength: 1000), 400)
+        XCTAssertEqual(ScreenshotShelfGeometry.resizedLength(startLength: 600, edge: .right,
+                                                             startPoint: CGPoint(x: 800, y: 500),
+                                                             currentPoint: CGPoint(x: 1400, y: 500),
+                                                             minLength: 400, maxLength: 1000), 1000)
+
+        let base = Design.ScreenshotShelf.cardSize
+        XCTAssertEqual(ScreenshotShelfGeometry.cardSize(forWidth: base.width), base)
+        let grown = ScreenshotShelfGeometry.scaledCardSize(startSize: base, edge: .bottom,
+                                                           startPoint: CGPoint(x: 500, y: 700),
+                                                           currentPoint: CGPoint(x: 500, y: 660))
+        XCTAssertEqual(grown.height, base.height + 40, accuracy: 1)
+        XCTAssertGreaterThan(grown.width, base.width)
+        let sideGrown = ScreenshotShelfGeometry.scaledCardSize(startSize: base, edge: .right,
+                                                               startPoint: CGPoint(x: 200, y: 400),
+                                                               currentPoint: CGPoint(x: 244, y: 400))
+        XCTAssertEqual(sideGrown.width, base.width + 44)
+        let clampedSmall = ScreenshotShelfGeometry.scaledCardSize(startSize: base, edge: .left,
+                                                                  startPoint: CGPoint(x: 900, y: 400),
+                                                                  currentPoint: CGPoint(x: 1200, y: 400))
+        XCTAssertEqual(clampedSmall.width, Design.ScreenshotShelf.minimumCardWidth)
+        let clampedLarge = ScreenshotShelfGeometry.scaledCardSize(startSize: base, edge: .left,
+                                                                  startPoint: CGPoint(x: 900, y: 400),
+                                                                  currentPoint: CGPoint(x: 500, y: 400))
+        XCTAssertEqual(clampedLarge.width, Design.ScreenshotShelf.maximumCardWidth)
+    }
+
+    func testVisibleCardsPreferencesPersistSeparatelyForHorizontalAndVertical() throws {
+        let defaults = try XCTUnwrap(isolatedDefaults())
+        let store = ScreenshotShelfStore(directory: try directory())
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        XCTAssertNil(preferences.horizontalVisibleCards)
+        XCTAssertNil(preferences.verticalVisibleCards)
+        XCTAssertNil(preferences.horizontalCardWidth)
+        XCTAssertNil(preferences.verticalCardWidth)
+
+        preferences.horizontalVisibleCards = 8
+        preferences.verticalVisibleCards = 4
+        preferences.horizontalCardWidth = 210
+        preferences.verticalCardWidth = 144
+        let reloaded = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        XCTAssertEqual(reloaded.horizontalVisibleCards, 8)
+        XCTAssertEqual(reloaded.verticalVisibleCards, 4)
+        XCTAssertEqual(reloaded.horizontalCardWidth, 210)
+        XCTAssertEqual(reloaded.verticalCardWidth, 144)
+
+        reloaded.horizontalVisibleCards = nil
+        reloaded.verticalVisibleCards = 0
+        reloaded.horizontalCardWidth = nil
+        reloaded.verticalCardWidth = 0
+        let cleared = ScreenshotShelfPreferences(store: store, defaults: defaults)
+        XCTAssertNil(cleared.horizontalVisibleCards)
+        XCTAssertNil(cleared.verticalVisibleCards)
+        XCTAssertNil(cleared.horizontalCardWidth)
+        XCTAssertNil(cleared.verticalCardWidth)
+    }
+
+    func testHorizontalShelfEdgeResizeSnapsToWholeCardsBlocksDismissalAndResetsOnDoubleClick() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for _ in 0..<12 {
+            store.enqueue(try image())
+            await store.waitForWrites()
+        }
+        var horizontalLimit: Int?
+        var verticalLimit: Int?
+        let panel = try makePanel(store: store)
+        panel.visibleCardsLimit = { isVertical in isVertical ? verticalLimit : horizontalLimit }
+        panel.didChangeVisibleCardsLimit = { isVertical, count in
+            if isVertical { verticalLimit = count } else { horizontalLimit = count }
+        }
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .top)
+
+        let defaultWidth = panel.frame.width
+        let defaultMidX = panel.frame.midX
+        let gutter = Design.ScreenshotShelf.shadowGutter
+        let rightEdgeWindowPoint = CGPoint(x: panel.frame.width - gutter.right, y: panel.frame.height / 2)
+        let leftEdgeWindowPoint = CGPoint(x: gutter.left, y: panel.frame.height / 2)
+        let rightTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: rightEdgeWindowPoint))
+        XCTAssertEqual(rightTarget.edge, .right)
+        XCTAssertEqual(rightTarget.kind, .count)
+        XCTAssertEqual(panel.resizeEdge(atWindowPoint: leftEdgeWindowPoint), .left)
+        XCTAssertNil(panel.resizeEdge(atWindowPoint: CGPoint(x: panel.frame.width / 2, y: panel.frame.height / 2)))
+
+        // Shrink by roughly 1.8 cards from the right edge so the snap lands cleanly two cards narrower.
+        let stride = Design.ScreenshotShelf.cardSize.width + Design.ScreenshotShelf.cardSpacing
+        let startScreen = panel.convertPoint(toScreen: rightEdgeWindowPoint)
+        panel.beginResize(target: rightTarget, atScreenPoint: startScreen)
+        panel.updateResize(toScreenPoint: CGPoint(x: startScreen.x - stride * 0.9, y: startScreen.y))
+        let midDragWidth = panel.frame.width
+        XCTAssertLessThan(midDragWidth, defaultWidth)
+        XCTAssertEqual(panel.frame.midX, defaultMidX, accuracy: 1, "Resizing keeps the top bar centered.")
+
+        // Moving the pointer far outside during a drag must not auto-dismiss the shelf.
+        panel.pointerLocation = { CGPoint(x: screen.frame.minX - 200, y: screen.frame.minY - 200) }
+        let startTime = ContinuousClock.Instant.now
+        panel.updatePointerDismissal(at: startTime)
+        panel.updatePointerDismissal(at: startTime.advanced(by: .seconds(2)))
+        XCTAssertTrue(panel.isPresented)
+
+        panel.endResize()
+        let saved = try XCTUnwrap(horizontalLimit)
+        XCTAssertLessThan(saved, Design.ScreenshotShelf.visibleCards)
+        XCTAssertGreaterThanOrEqual(saved, 3)
+        XCTAssertNil(verticalLimit, "Resizing the top bar leaves the side column preference untouched.")
+        let expectedWidth = defaultWidth - CGFloat(Design.ScreenshotShelf.visibleCards - saved) * stride
+        XCTAssertEqual(panel.frame.width, expectedWidth, accuracy: 1, "Releasing snaps to whole cards.")
+
+        // Dragging way inward clamps at the full-bar minimum (3 cards at default card width).
+        let clampedPoint = CGPoint(x: panel.frame.width - gutter.right, y: panel.frame.height / 2)
+        let clampedTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: clampedPoint))
+        let clampedStart = panel.convertPoint(toScreen: clampedPoint)
+        panel.beginResize(target: clampedTarget, atScreenPoint: clampedStart)
+        panel.updateResize(toScreenPoint: CGPoint(x: clampedStart.x - 1000, y: clampedStart.y))
+        panel.endResize()
+        XCTAssertEqual(horizontalLimit, 3)
+
+        // Restoring default size from the blank-area context menu resets the top bar back to its default width.
+        let blankMenu = panel.contextMenu(for: nil)
+        let resetIndex = try XCTUnwrap(blankMenu.items.firstIndex { $0.title == L10n.text("screenshotShelf.resetSize") })
+        XCTAssertTrue(blankMenu.items[resetIndex].isEnabled)
+        blankMenu.performActionForItem(at: resetIndex)
+        XCTAssertNil(horizontalLimit)
+        XCTAssertEqual(panel.frame.width, defaultWidth, accuracy: 1)
+        let afterReset = panel.contextMenu(for: nil)
+        XCTAssertFalse(try XCTUnwrap(afterReset.items.first { $0.title == L10n.text("screenshotShelf.resetSize") }).isEnabled)
+    }
+
+    func testCountResizeCanExceedCurrentEntryCountAndKeepsChosenSize() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for index in 0..<3 {
+            XCTAssertTrue(store.add(ScreenshotShelfClip(text: "Short item \(index)")))
+        }
+        var horizontalCount: Int?
+        let panel = try makePanel(store: store, bar: .compact)
+        panel.visibleCardsLimit = { $0 ? nil : horizontalCount }
+        panel.didChangeVisibleCardsLimit = { isVertical, count in
+            if !isVertical { horizontalCount = count }
+        }
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .top)
+
+        let threeCardWidth = panel.frame.width
+        let gutter = Design.ScreenshotShelf.shadowGutter
+        let rightPoint = CGPoint(x: panel.frame.width - gutter.right, y: panel.frame.height / 2)
+        let target = try XCTUnwrap(panel.resizeTarget(atWindowPoint: rightPoint))
+        let start = panel.convertPoint(toScreen: rightPoint)
+        panel.beginResize(target: target, atScreenPoint: start)
+        panel.updateResize(toScreenPoint: CGPoint(x: start.x + 2000, y: start.y))
+        panel.endResize()
+
+        let widened = try XCTUnwrap(horizontalCount)
+        XCTAssertGreaterThan(widened, 3, "Users can widen the shelf beyond current entry count up to screen capacity.")
+        XCTAssertGreaterThan(panel.frame.width, threeCardWidth, "Custom width stays put instead of snapping back to 3 entries.")
+    }
+
+    func testVerticalAndCompactShelfResizeToOneCardAndOversizedSavedLimitClampsWithoutOverwriting() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for _ in 0..<10 {
+            store.enqueue(try image())
+            await store.waitForWrites()
+        }
+        var horizontalLimit: Int? = 50
+        var verticalLimit: Int? = 50
+        var writes = 0
+        let panel = try makePanel(store: store, bar: .compact)
+        panel.visibleCardsLimit = { isVertical in isVertical ? verticalLimit : horizontalLimit }
+        panel.didChangeVisibleCardsLimit = { isVertical, count in
+            writes += 1
+            if isVertical { verticalLimit = count } else { horizontalLimit = count }
+        }
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+
+        // Oversized saved limits clamp to the screen without overwriting the stored value.
+        panel.show(on: screen, position: .top)
+        XCTAssertLessThanOrEqual(panel.frame.width, screen.visibleFrame.width)
+        XCTAssertEqual(writes, 0)
+        XCTAssertEqual(horizontalLimit, 50)
+
+        // Compact horizontal bar can shrink all the way down to 1 card.
+        let gutter = Design.ScreenshotShelf.shadowGutter
+        let rightWindowPoint = CGPoint(x: panel.frame.width - gutter.right, y: panel.frame.height / 2)
+        let rightTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: rightWindowPoint))
+        let rightPoint = panel.convertPoint(toScreen: rightWindowPoint)
+        panel.beginResize(target: rightTarget, atScreenPoint: rightPoint)
+        panel.updateResize(toScreenPoint: CGPoint(x: rightPoint.x - 2000, y: rightPoint.y))
+        panel.endResize()
+        XCTAssertEqual(horizontalLimit, 1)
+        XCTAssertEqual(verticalLimit, 50)
+
+        // Side column drags via its top/bottom edges and stores its own vertical preference down to 1 card.
+        panel.dismiss()
+        panel.show(on: screen, position: .right)
+        XCTAssertLessThanOrEqual(panel.frame.height, screen.visibleFrame.height)
+        XCTAssertEqual(verticalLimit, 50, "Showing on a side edge clamps without overwriting the saved limit.")
+        let topEdgePoint = CGPoint(x: panel.frame.width / 2, y: panel.frame.height - gutter.top)
+        let topTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: topEdgePoint))
+        XCTAssertEqual(topTarget.edge, .top)
+        XCTAssertEqual(topTarget.kind, .count)
+        let startTop = panel.convertPoint(toScreen: topEdgePoint)
+        panel.beginResize(target: topTarget, atScreenPoint: startTop)
+        panel.updateResize(toScreenPoint: CGPoint(x: startTop.x, y: startTop.y - 2000))
+        panel.endResize()
+        XCTAssertEqual(verticalLimit, 1)
+        XCTAssertEqual(horizontalLimit, 1)
+
+        // Clothesline mode never exposes standard-card resize edges.
+        let linePanel = try makePanel(store: store, style: .clothesline)
+        defer { linePanel.dismiss() }
+        linePanel.show(on: screen, position: .top)
+        XCTAssertNil(linePanel.resizeTarget(atWindowPoint: CGPoint(x: gutter.left, y: linePanel.frame.height / 2)))
+    }
+
+    func testCardScaleEdgeDragReflowsTextCardsPersistsSeparatelyAndResetsIndependently() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for index in 0..<8 {
+            XCTAssertTrue(store.add(ScreenshotShelfClip(text: "Sample line \(index) with enough words to wrap differently when the card grows larger.")))
+        }
+        var horizontalCount: Int? = 4
+        var verticalCount: Int?
+        var horizontalWidth: CGFloat?
+        var verticalWidth: CGFloat?
+        let panel = try makePanel(store: store)
+        panel.visibleCardsLimit = { $0 ? verticalCount : horizontalCount }
+        panel.didChangeVisibleCardsLimit = { isVertical, count in
+            if isVertical { verticalCount = count } else { horizontalCount = count }
+        }
+        panel.cardWidthLimit = { $0 ? verticalWidth : horizontalWidth }
+        panel.didChangeCardWidthLimit = { isVertical, width in
+            if isVertical { verticalWidth = width } else { horizontalWidth = width }
+        }
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .top)
+
+        let gutter = Design.ScreenshotShelf.shadowGutter
+        let initialHeight = panel.frame.height
+        let initialTile = try XCTUnwrap(tile(for: 0, in: panel))
+        let initialPaperWidth = try XCTUnwrap(initialTile.image?.size.width)
+        XCTAssertEqual(initialPaperWidth, Design.ScreenshotShelf.cardSize.width - 2 * Design.ScreenshotShelf.wellInset, accuracy: 0.5)
+
+        // Dragging the bottom edge of the top bar scales cards proportionally, keeps width steady, and reflows text live.
+        let initialWidth = panel.frame.width
+        let bottomEdgePoint = CGPoint(x: panel.frame.width / 2, y: gutter.bottom)
+        let bottomTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: bottomEdgePoint))
+        XCTAssertEqual(bottomTarget.edge, .bottom)
+        XCTAssertEqual(bottomTarget.kind, .cardScale)
+        let startBottom = panel.convertPoint(toScreen: bottomEdgePoint)
+        panel.beginResize(target: bottomTarget, atScreenPoint: startBottom)
+        panel.updateResize(toScreenPoint: CGPoint(x: startBottom.x, y: startBottom.y - 38))
+        XCTAssertGreaterThan(panel.frame.height, initialHeight + 30)
+        XCTAssertEqual(panel.frame.width, initialWidth, accuracy: 1, "Width stays steady while dragging the bottom edge.")
+        let liveTile = try XCTUnwrap(tile(for: 0, in: panel))
+        XCTAssertGreaterThan(try XCTUnwrap(liveTile.image?.size.width), initialPaperWidth + 30,
+                             "Text cards reflow live during drag so the font never zooms up and snaps back.")
+        panel.endResize()
+
+        let savedTopWidth = try XCTUnwrap(horizontalWidth)
+        XCTAssertGreaterThan(savedTopWidth, Design.ScreenshotShelf.cardSize.width)
+        XCTAssertNil(verticalWidth, "Scaling cards on the top bar does not alter the side column's card size.")
+        XCTAssertEqual(horizontalCount, 4, "Scaling cards leaves the saved card count intact.")
+        let resizedTile = try XCTUnwrap(tile(for: 0, in: panel))
+        let resizedPaperWidth = try XCTUnwrap(resizedTile.image?.size.width)
+        XCTAssertEqual(resizedPaperWidth, savedTopWidth - 2 * Design.ScreenshotShelf.wellInset, accuracy: 1,
+                       "Text cards re-render to fill the new card area after release.")
+
+        // Restoring default size from the blank-area context menu resets both card size and count for this orientation.
+        let blankMenu = panel.contextMenu(for: nil)
+        let resetIndex = try XCTUnwrap(blankMenu.items.firstIndex { $0.title == L10n.text("screenshotShelf.resetSize") })
+        XCTAssertTrue(blankMenu.items[resetIndex].isEnabled)
+        blankMenu.performActionForItem(at: resetIndex)
+        XCTAssertNil(horizontalWidth)
+        XCTAssertNil(horizontalCount)
+        XCTAssertEqual(panel.frame.height, initialHeight, accuracy: 1)
+
+        // Clothesline blank-area menu does not offer standard-card size reset.
+        let linePanel = try makePanel(store: store, style: .clothesline)
+        defer { linePanel.dismiss() }
+        linePanel.show(on: screen, position: .top)
+        XCTAssertFalse(linePanel.contextMenu(for: nil).items.contains { $0.title == L10n.text("screenshotShelf.resetSize") })
+
+        // On the left side, only the inward right edge scales cards and persists separately.
+        panel.dismiss()
+        panel.show(on: screen, position: .left)
+        let leftSideOuter = CGPoint(x: gutter.left, y: panel.frame.height / 2)
+        XCTAssertNil(panel.resizeTarget(atWindowPoint: leftSideOuter))
+        let leftSideInner = CGPoint(x: panel.frame.width - gutter.right, y: panel.frame.height / 2)
+        let innerTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: leftSideInner))
+        XCTAssertEqual(innerTarget.edge, .right)
+        XCTAssertEqual(innerTarget.kind, .cardScale)
+        let startInner = panel.convertPoint(toScreen: leftSideInner)
+        panel.beginResize(target: innerTarget, atScreenPoint: startInner)
+        panel.updateResize(toScreenPoint: CGPoint(x: startInner.x + 50, y: startInner.y))
+        panel.endResize()
+        XCTAssertEqual(try XCTUnwrap(verticalWidth), Design.ScreenshotShelf.cardSize.width + 50, accuracy: 1)
+        XCTAssertNil(horizontalWidth)
+    }
+
+    func testResizeReviewEdgeCasesNoOpPressDefaultReturnHoverSuppressionAndNarrowCountFallback() async throws {
+        let store = ScreenshotShelfStore(directory: try directory())
+        for index in 0..<12 {
+            XCTAssertTrue(store.add(ScreenshotShelfClip(text: "Item \(index) " + String(repeating: "word ", count: 160))))
+        }
+        var horizontalCount: Int?
+        var horizontalWidth: CGFloat?
+        var verticalWidth: CGFloat?
+        var countWrites = 0
+        var widthWrites = 0
+        let panel = try makePanel(store: store)
+        panel.visibleCardsLimit = { $0 ? nil : horizontalCount }
+        panel.didChangeVisibleCardsLimit = { isVertical, count in
+            if !isVertical { countWrites += 1; horizontalCount = count }
+        }
+        panel.cardWidthLimit = { $0 ? verticalWidth : horizontalWidth }
+        panel.didChangeCardWidthLimit = { isVertical, width in
+            if isVertical { verticalWidth = width } else { widthWrites += 1; horizontalWidth = width }
+        }
+        defer { panel.dismiss() }
+        let screen = try XCTUnwrap(NSScreen.main)
+        panel.show(on: screen, position: .top)
+
+        let gutter = Design.ScreenshotShelf.shadowGutter
+        // P3 #5: moving parallel to the edge without changing length/size must not write preferences.
+        let rightPoint = CGPoint(x: panel.frame.width - gutter.right, y: panel.frame.height / 2)
+        let rightTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: rightPoint))
+        let rightStart = panel.convertPoint(toScreen: rightPoint)
+        panel.beginResize(target: rightTarget, atScreenPoint: rightStart)
+        panel.updateResize(toScreenPoint: CGPoint(x: rightStart.x, y: rightStart.y + 8))
+        panel.endResize()
+        XCTAssertEqual(countWrites, 0)
+        XCTAssertNil(horizontalCount)
+
+        // P3 #1: dragging card width away and back to default 156 clears preference so Restore Default Size disables.
+        let bottomPoint = CGPoint(x: panel.frame.width / 2, y: gutter.bottom)
+        let bottomTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: bottomPoint))
+        let bottomStart = panel.convertPoint(toScreen: bottomPoint)
+        panel.beginResize(target: bottomTarget, atScreenPoint: bottomStart)
+        panel.updateResize(toScreenPoint: CGPoint(x: bottomStart.x, y: bottomStart.y - 40))
+        panel.endResize()
+        XCTAssertNotNil(horizontalWidth)
+        XCTAssertTrue(try XCTUnwrap(panel.contextMenu(for: nil).items.first { $0.title == L10n.text("screenshotShelf.resetSize") }).isEnabled)
+
+        let backBottom = CGPoint(x: panel.frame.width / 2, y: gutter.bottom)
+        let backTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: backBottom))
+        let backStart = panel.convertPoint(toScreen: backBottom)
+        panel.beginResize(target: backTarget, atScreenPoint: backStart)
+        panel.updateResize(toScreenPoint: CGPoint(x: backStart.x, y: backStart.y + 40))
+        panel.endResize()
+        XCTAssertNil(horizontalWidth)
+        XCTAssertFalse(try XCTUnwrap(panel.contextMenu(for: nil).items.first { $0.title == L10n.text("screenshotShelf.resetSize") }).isEnabled)
+
+        // P3 #2: scroll-triggered hover resume timer must not re-enable hover while a resize drag is active.
+        let scroll = try XCTUnwrap(screenshotDescendants(of: try XCTUnwrap(panel.contentView))
+            .compactMap { $0 as? ScreenshotShelfScrollView }.first)
+        let dragPoint = CGPoint(x: panel.frame.width - gutter.right, y: panel.frame.height / 2)
+        let dragTarget = try XCTUnwrap(panel.resizeTarget(atWindowPoint: dragPoint))
+        let dragStart = panel.convertPoint(toScreen: dragPoint)
+        panel.beginResize(target: dragTarget, atScreenPoint: dragStart)
+        scroll.onScroll()
+        try await Task.sleep(for: .milliseconds(220))
+        let cardTile = try XCTUnwrap(tile(for: 0, in: panel))
+        XCTAssertTrue(cardTile.hoverSuppressed, "Hover remains suppressed across scroll timer ticks during resize.")
+        panel.endResize()
+        XCTAssertFalse(cardTile.hoverSuppressed)
+
+        // P3 #6: holding an edge without dragging still reconciles placement after an entry arrives mid-hold.
+        let smallStore = ScreenshotShelfStore(directory: try directory())
+        XCTAssertTrue(smallStore.add(ScreenshotShelfClip(text: "First")))
+        let smallPanel = try makePanel(store: smallStore, bar: .compact)
+        defer { smallPanel.dismiss() }
+        smallPanel.show(on: screen, position: .top)
+        let widthBeforeAdd = smallPanel.frame.width
+        let holdPoint = CGPoint(x: smallPanel.frame.width - gutter.right, y: smallPanel.frame.height / 2)
+        let holdTarget = try XCTUnwrap(smallPanel.resizeTarget(atWindowPoint: holdPoint))
+        smallPanel.beginResize(target: holdTarget, atScreenPoint: smallPanel.convertPoint(toScreen: holdPoint))
+        XCTAssertTrue(smallStore.add(ScreenshotShelfClip(text: "Second")))
+        XCTAssertEqual(smallPanel.frame.width, widthBeforeAdd, accuracy: 0.5)
+        smallPanel.endResize()
+        XCTAssertGreaterThan(smallPanel.frame.width, widthBeforeAdd, "Placement catches up after releasing an unmoved hold.")
+
+        // P3 #4: narrow side column falls back to digits-only count when the full localized string would clip.
+        let surface = ScreenshotShelfSurface()
+        surface.edge = .left
+        surface.cardSize = ScreenshotShelfGeometry.cardSize(forWidth: Design.ScreenshotShelf.minimumCardWidth)
+        surface.setCountText("128 items", compact: "128")
+        surface.frame = CGRect(origin: .zero, size: surface.windowSize(cardCount: 3, limit: 3))
+        surface.layoutSubtreeIfNeeded()
+        XCTAssertEqual(surface.countLabel.stringValue, "128")
+        surface.cardSize = Design.ScreenshotShelf.cardSize
+        surface.frame = CGRect(origin: .zero, size: surface.windowSize(cardCount: 3, limit: 3))
+        surface.layoutSubtreeIfNeeded()
+        XCTAssertEqual(surface.countLabel.stringValue, "128 items")
+    }
+
+    private func mouse(_ type: NSEvent.EventType, at point: CGPoint, clickCount: Int = 1) throws -> NSEvent {
         try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0, windowNumber: 0,
-                                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+                                         context: nil, eventNumber: 0, clickCount: clickCount, pressure: 1))
     }
 }

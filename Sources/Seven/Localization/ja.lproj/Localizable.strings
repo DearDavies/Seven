@@ -807,6 +807,7 @@
 "screenshotShelf.recognize" = "OCR";
 "screenshotShelf.reveal" = "Finderに表示";
 "screenshotShelf.clearContext" = "一時保管棚を消去…";
+"screenshotShelf.resetSize" = "デフォルトのサイズに戻す";
 "screenshotShelf.capacity" = "容量";
 "screenshotShelf.keptCount" = "保存件数";
 "screenshotShelf.keepOpen" = "開いたままにする";

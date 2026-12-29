@@ -316,6 +316,9 @@ enum Design {
         static let barInset: CGFloat = 10
         static let barRadius = cardRadius + barInset
         static let cardSize = CGSize(width: 156, height: 118)
+        /// Bounds for user-resized standard cards; height keeps the default card's aspect ratio.
+        static let minimumCardWidth: CGFloat = 112
+        static let maximumCardWidth: CGFloat = 320
         /// Gap between the card edge and the picture well; the well's radius stays concentric with the card.
         static let wellInset: CGFloat = 4
         static let captionHeight: CGFloat = 22
@@ -327,6 +330,12 @@ enum Design {
         static let ringWidth: CGFloat = 2
         static let hairline: CGFloat = 0.5
         static let visibleCards = 6
+        /// Minimum width of a full horizontal bar so search, groups and trailing controls stay clear of each other.
+        static let minimumFullRowWidth: CGFloat = 420
+        /// Invisible edge strips used to drag the shelf longer or shorter without overlapping cards or buttons.
+        static let resizeOuterInset: CGFloat = 6
+        static let resizeInnerInset: CGFloat = 5
+        static let resizeVerticalInnerInset: CGFloat = 2
         /// Window gutters that hold the toolbar shadow (offset downward, so the lower gutter is deeper).
         static let shadowGutter = NSEdgeInsets(top: 6, left: 10, bottom: 13, right: 10)
         /// Visible gap between the bar and the menu bar or Dock.

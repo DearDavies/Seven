@@ -7,22 +7,24 @@ enum ScreenshotShelfPaper {
     typealias Token = Design.ScreenshotShelf.Paper
     typealias Note = Design.ScreenshotShelf.Note
 
-    enum Layout {
+    enum Layout: Equatable {
         /// Fills a standard card's well; the card has its own caption.
-        case card
+        case card(CGSize)
         /// Hangs on the clothesline, with its age along the bottom.
         case hanging
 
+        static var card: Layout { .card(Design.ScreenshotShelf.cardSize) }
+
         @MainActor var size: CGSize {
             switch self {
-            case .card: ScreenshotShelfTile.wellRect(in: CGRect(origin: .zero, size: Design.ScreenshotShelf.cardSize)).size
+            case .card(let cardSize): ScreenshotShelfTile.wellRect(in: CGRect(origin: .zero, size: cardSize)).size
             case .hanging: Token.hangingSize
             }
         }
     }
 
-    /// More than any card can show, so a long line costs nothing.
-    private static let shownLength = 400
+    /// Enough characters to fill the largest resizable card so truncation uses an ellipsis rather than stopping early.
+    private static let shownLength = 1200
 
     static func image(for entry: ScreenshotShelfStore.Entry, layout: Layout) -> NSImage {
         let body = body(of: entry)

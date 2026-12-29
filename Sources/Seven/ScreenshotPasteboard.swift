@@ -18,7 +18,8 @@ enum ScreenshotPNGFile {
 final class ScreenshotClipboardBacking: @unchecked Sendable {
     static let defaultCompactionDelay: Duration = .zero
     /// Matches the shelf card thumbnail, so a banded encode can hand the shelf its preview without decoding the PNG again.
-    static let thumbnailSide = 384
+    /// Longer side of the shelf's cached thumbnail in pixels.
+    static let thumbnailSide = 512
 
     /// Band sources are only accepted when their drawing is safe off the main actor (`rendersOffMainActor`).
     private enum Source {
