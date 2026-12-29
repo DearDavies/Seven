@@ -294,4 +294,73 @@ extension ScreenshotSharingTests {
         let saved=try XCTUnwrap(NSBitmapImageRep(data:try XCTUnwrap(pin.pngData())))
         XCTAssertEqual(saved.pixelsWide,plain.pixelsWide);XCTAssertEqual(saved.pixelsHigh,plain.pixelsHigh)
     }
+
+    func testExportShadowFollowsRoundedCornersForBitmapAndBandedImages() throws {
+        let size = NSSize(width: 120, height: 120)
+        let rounded = ScreenshotEditorRenderer.image(
+            base: try solidImage(size: size, scale: 2),
+            strokes: [],
+            cornerRadiusPixels: 24
+        )
+        let style = ScreenshotShadowStyle(enabled: true, opacity: 0.5, rgb: 0)
+        let insetPx = Int(ceil(style.inset * 2))
+
+        // Bitmap path
+        let bitmapOutput = ScreenshotShadowRendering.image(rounded, style: style)
+        let bitmap = try XCTUnwrap(ScreenshotSaving.bitmap(bitmapOutput))
+        // Inside the outer bounding rect of the rounded image, just outside the top-left and bottom-left rounded corner arcs.
+        for (x, y, label) in [
+            (insetPx + 3, insetPx + 3, "bitmap top-left corner"),
+            (insetPx + 3, insetPx + 240 - 4, "bitmap bottom-left corner"),
+            (insetPx + 240 - 4, insetPx + 3, "bitmap top-right corner"),
+            (insetPx + 240 - 4, insetPx + 240 - 4, "bitmap bottom-right corner")
+        ] {
+            let color = try XCTUnwrap(bitmap.colorAt(x: x, y: y))
+            XCTAssertGreaterThan(color.alphaComponent, 0.01, "\(label) should keep shadow instead of cutting to a rectangle")
+        }
+        let body = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB))
+        XCTAssertEqual(body.redComponent, 1, accuracy: 0.02)
+        XCTAssertEqual(body.alphaComponent, 1, accuracy: 0.01)
+
+        // Banded path (long screenshots / streaming export)
+        let bandedBase = try solidImage(size: size, scale: 2)
+        let bandedInput = try XCTUnwrap(ScreenshotEditorRenderer.bandImage(
+            base: bandedBase,
+            strokes: [],
+            effects: ScreenshotEditorEffects(base: bandedBase),
+            effectOrigin: .zero,
+            cornerRadiusPixels: 24,
+            forceBands: true
+        ))
+        let bandedOutput = ScreenshotShadowRendering.image(bandedInput, style: style)
+        let bands = try XCTUnwrap(bandedOutput.screenshotBands)
+        let flattened = try XCTUnwrap(bands.bitmap(rows: 0..<bands.height)?.makeImage())
+        let bandedBitmap = NSBitmapImageRep(cgImage: flattened)
+        for (x, y, label) in [
+            (insetPx + 3, insetPx + 3, "banded top-left corner"),
+            (insetPx + 3, insetPx + 240 - 4, "banded bottom-left corner"),
+            (insetPx + 240 - 4, insetPx + 3, "banded top-right corner"),
+            (insetPx + 240 - 4, insetPx + 240 - 4, "banded bottom-right corner")
+        ] {
+            let color = try XCTUnwrap(bandedBitmap.colorAt(x: x, y: y))
+            XCTAssertGreaterThan(color.alphaComponent, 0.01, "\(label) should keep shadow instead of cutting to a rectangle")
+        }
+    }
+
+    private func solidImage(size: NSSize, scale: Int) throws -> NSImage {
+        let w = Int(size.width) * scale, h = Int(size.height) * scale
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: ScreenshotColorSpace.sRGB,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1).cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        let cg = try XCTUnwrap(context.makeImage())
+        let rep = NSBitmapImageRep(cgImage: cg)
+        rep.size = size
+        let image = NSImage(size: size)
+        image.addRepresentation(rep)
+        return image
+    }
 }

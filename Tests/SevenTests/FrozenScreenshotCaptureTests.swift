@@ -1198,4 +1198,14 @@ extension FrozenScreenshotCaptureTests {
         XCTAssertFalse(path.contains(CGPoint(x: 100, y: 90), using: .evenOdd))
         XCTAssertTrue(path.contains(CGPoint(x: 2, y: 2), using: .evenOdd))
     }
+
+    func testFrozenDisplayCaptureConfigurationPreservesNativeWindowShadows() {
+        let configuration = SystemFrozenScreenshotCapture.makeConfiguration(width: 2560, height: 1440)
+        XCTAssertFalse(configuration.ignoreShadowsDisplay)
+        XCTAssertFalse(configuration.ignoreShadowsSingleWindow)
+        XCTAssertFalse(configuration.showsCursor)
+        XCTAssertFalse(configuration.capturesAudio)
+        XCTAssertEqual(configuration.width, 2560)
+        XCTAssertEqual(configuration.height, 1440)
+    }
 }
