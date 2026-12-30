@@ -223,6 +223,31 @@ enum PanelKeyboardRouter {
     }
 }
 
+enum ServiceCardMode: String, CaseIterable, Equatable, Sendable {
+    /// Expands and requests translation automatically on every new translation round.
+    case normal
+    /// Remembers whether the card was left expanded or collapsed; collapsed cards skip automatic requests.
+    case rememberFold
+    /// Starts each new translation round collapsed without requesting; expanding triggers a single request for that round.
+    case alwaysFold
+
+    var title: String {
+        switch self {
+        case .normal: return L10n.text("serviceCardMode.normal")
+        case .rememberFold: return L10n.text("serviceCardMode.rememberFold")
+        case .alwaysFold: return L10n.text("serviceCardMode.alwaysFold")
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .normal: return L10n.text("serviceCardMode.normal.menuTitle")
+        case .rememberFold: return L10n.text("serviceCardMode.rememberFold.menuTitle")
+        case .alwaysFold: return L10n.text("serviceCardMode.alwaysFold.menuTitle")
+        }
+    }
+}
+
 enum ServiceResultPresentationPolicy {
     static func visibleExpanded(
         persistedExpanded: Bool,

@@ -175,6 +175,28 @@ final class SettingsStore {
     func setServiceExpanded(_ expanded: Bool, provider: TranslationProviderID) {
         defaults.set(expanded, forKey: "serviceExpanded.\(provider.rawValue).v1")
     }
+    func hasSavedServiceCardMode(_ provider: TranslationProviderID) -> Bool {
+        guard let raw = defaults.string(forKey: "serviceCardMode.\(provider.rawValue).v1") else { return false }
+        return ServiceCardMode(rawValue: raw) != nil
+    }
+    func serviceCardMode(_ provider: TranslationProviderID) -> ServiceCardMode {
+        if let raw = defaults.string(forKey: "serviceCardMode.\(provider.rawValue).v1"),
+           let mode = ServiceCardMode(rawValue: raw) {
+            return mode
+        }
+        // Migrate services explicitly collapsed in older versions so paid services do not start auto-requesting after upgrade.
+        if let legacyExpanded = defaults.object(forKey: "serviceExpanded.\(provider.rawValue).v1") as? Bool,
+           !legacyExpanded {
+            return .rememberFold
+        }
+        return .normal
+    }
+    func setServiceCardMode(_ mode: ServiceCardMode, provider: TranslationProviderID) {
+        defaults.set(mode.rawValue, forKey: "serviceCardMode.\(provider.rawValue).v1")
+    }
+    func removeServiceCardMode(_ provider: TranslationProviderID) {
+        defaults.removeObject(forKey: "serviceCardMode.\(provider.rawValue).v1")
+    }
     var rendersCustomResultsAsMarkdown: Bool {
         get { defaults.object(forKey: "rendersCustomResultsAsMarkdown.v1") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "rendersCustomResultsAsMarkdown.v1") }

@@ -1534,6 +1534,7 @@ final class TranslationModelTests: XCTestCase {
             credentials: MemoryCredentials(),
             settings: settings
         )
+        model.setServiceCardMode(.youdao, mode: .rememberFold)
         model.updateInput("Hello")
 
         model.updateInput("第一次")
@@ -1562,6 +1563,287 @@ final class TranslationModelTests: XCTestCase {
         XCTAssertTrue(settings.isServiceExpanded(.youdao))
         let attemptsAfterExpansion = await youdao.attempts
         XCTAssertEqual(attemptsAfterExpansion, 2)
+    }
+
+    func testNormalModeReexpandsOnNextTranslationAfterManualCollapse() async throws {
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(modelDefaultsWithoutOnlineServices(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "appleTranslationEnabled")
+        defaults.set(false, forKey: "customServiceEnabled")
+        defaults.set(true, forKey: "youdaoEnabled")
+        let settings = SettingsStore(defaults: defaults)
+        let youdao = CountingOnlineService(response: "有道结果")
+        let model = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            youdaoService: youdao,
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+
+        XCTAssertEqual(model.serviceCardMode(.youdao), .normal)
+        model.updateInput("First")
+        model.translate()
+        try await waitUntilIdle(model)
+        let firstAttempts = await youdao.attempts
+        XCTAssertEqual(firstAttempts, 1)
+
+        // Manually collapsing in normal mode folds only the current round.
+        model.setServiceExpanded(.youdao, expanded: false)
+        XCTAssertFalse(model.isServiceExpanded(.youdao))
+
+        model.updateInput("Second")
+        model.translate()
+        try await waitUntilIdle(model)
+
+        XCTAssertTrue(model.isServiceExpanded(.youdao))
+        XCTAssertEqual(model.serviceResults.first?.text, "有道结果")
+        let secondAttempts = await youdao.attempts
+        XCTAssertEqual(secondAttempts, 2)
+    }
+
+    func testAlwaysFoldSkipsAutomaticTranslationAndCollapsesAgainOnNextRound() async throws {
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(modelDefaultsWithoutOnlineServices(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "appleTranslationEnabled")
+        defaults.set(false, forKey: "customServiceEnabled")
+        defaults.set(true, forKey: "youdaoEnabled")
+        defaults.set(true, forKey: "googleEnabled")
+        let settings = SettingsStore(defaults: defaults)
+        let youdao = CountingOnlineService(response: "有道结果")
+        let google = CountingOnlineService(response: "Google 结果")
+        let model = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+        model.setServiceCardMode(.youdao, mode: .alwaysFold)
+
+        model.updateInput("Hello")
+        model.translate()
+        try await waitUntilIdle(model)
+
+        XCTAssertFalse(model.isServiceExpanded(.youdao))
+        XCTAssertEqual(model.serviceResults.first(where: { $0.id == .youdao })?.phase, .skipped)
+        XCTAssertEqual(model.serviceResults.first(where: { $0.id == .google })?.text, "Google 结果")
+        let skippedAttempts = await youdao.attempts
+        XCTAssertEqual(skippedAttempts, 0)
+
+        // Expanding triggers a single on-demand request and keeps the result while the round remains active.
+        model.setServiceExpanded(.youdao, expanded: true)
+        try await waitUntilIdle(model)
+        XCTAssertTrue(model.isServiceExpanded(.youdao))
+        XCTAssertEqual(model.serviceResults.first(where: { $0.id == .youdao })?.text, "有道结果")
+        let onDemandAttempts = await youdao.attempts
+        XCTAssertEqual(onDemandAttempts, 1)
+
+        // Starting a new translation round folds the service back without sending a request.
+        model.updateInput("World")
+        model.translate()
+        try await waitUntilIdle(model)
+        XCTAssertFalse(model.isServiceExpanded(.youdao))
+        XCTAssertEqual(model.serviceResults.first(where: { $0.id == .youdao })?.phase, .skipped)
+        let afterNextRoundAttempts = await youdao.attempts
+        XCTAssertEqual(afterNextRoundAttempts, 1)
+
+        // Restarting after an on-demand expansion restores the service collapsed.
+        model.setServiceExpanded(.youdao, expanded: true)
+        try await waitUntilIdle(model)
+        let restarted = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+        XCTAssertEqual(restarted.serviceCardMode(.youdao), .alwaysFold)
+        XCTAssertFalse(restarted.isServiceExpanded(.youdao))
+    }
+
+    func testLegacyCollapsedServiceMigratesToRememberFoldWhileOthersDefaultToNormal() async throws {
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(modelDefaultsWithoutOnlineServices(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "appleTranslationEnabled")
+        defaults.set(false, forKey: "customServiceEnabled")
+        defaults.set(true, forKey: "youdaoEnabled")
+        defaults.set(true, forKey: "googleEnabled")
+        let settings = SettingsStore(defaults: defaults)
+        // Simulate legacy persistence: no card mode saved yet, Youdao explicitly collapsed, Google left expanded.
+        settings.setServiceExpanded(false, provider: .youdao)
+        settings.setServiceExpanded(true, provider: .google)
+
+        let youdao = CountingOnlineService(response: "有道结果")
+        let google = CountingOnlineService(response: "Google 结果")
+        let model = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+
+        XCTAssertEqual(model.serviceCardMode(.youdao), .rememberFold)
+        XCTAssertTrue(settings.hasSavedServiceCardMode(.youdao), "迁移出的模式应立即落盘")
+        XCTAssertFalse(model.isServiceExpanded(.youdao))
+        XCTAssertEqual(model.serviceCardMode(.google), .normal)
+        XCTAssertTrue(model.isServiceExpanded(.google))
+
+        model.updateInput("Hello")
+        model.translate()
+        try await waitUntilIdle(model)
+
+        let youdaoAttempts = await youdao.attempts
+        let googleAttempts = await google.attempts
+        XCTAssertEqual(youdaoAttempts, 0)
+        XCTAssertEqual(googleAttempts, 1)
+
+        // Expanding once and restarting must keep the migrated service in rememberFold rather than reverting to normal.
+        model.setServiceExpanded(.youdao, expanded: true)
+        try await waitUntilIdle(model)
+        let restartedAfterExpand = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+        XCTAssertEqual(restartedAfterExpand.serviceCardMode(.youdao), .rememberFold)
+        XCTAssertTrue(restartedAfterExpand.isServiceExpanded(.youdao))
+
+        restartedAfterExpand.setServiceExpanded(.youdao, expanded: false)
+        let restartedAfterCollapse = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+        XCTAssertEqual(restartedAfterCollapse.serviceCardMode(.youdao), .rememberFold)
+        XCTAssertFalse(restartedAfterCollapse.isServiceExpanded(.youdao))
+    }
+
+    func testDeletingServiceRemovesPersistedCardModeAndAddingDefaultsToNormal() throws {
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(modelDefaultsWithoutOnlineServices(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+        let model = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+
+        let id = model.addService(.openAI)
+        XCTAssertEqual(model.serviceCardMode(id), .normal)
+        model.setServiceCardMode(id, mode: .alwaysFold)
+        XCTAssertEqual(settings.serviceCardMode(id), .alwaysFold)
+
+        try model.deleteService(id)
+        XCTAssertEqual(settings.serviceCardMode(id), .normal)
+    }
+
+    func testServiceCardModeMenuUpdatesModeAndOnlyExposesModeButtonWhileCollapsed() throws {
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(modelDefaultsWithoutOnlineServices(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+        let model = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+        let card = AppKitServiceCardView(model: model, provider: .youdao)
+        let idleResult = TranslationServiceResult(
+            id: .youdao, title: "有道翻译", subtitle: "", isTranslation: true,
+            phase: .idle, text: "", dictionaryEntry: nil, errorMessage: nil
+        )
+        card.apply(idleResult, hasCurrentResult: false, suppressBody: false, animated: false)
+
+        let menu = card.makeModeMenu()
+        let modeItems = menu.items.filter { $0.representedObject != nil }
+        XCTAssertEqual(modeItems.count, ServiceCardMode.allCases.count)
+        XCTAssertEqual(modeItems[0].state, .on)
+        XCTAssertEqual(modeItems[2].state, .off)
+
+        let alwaysFoldItem = modeItems[2]
+        _ = alwaysFoldItem.target?.perform(alwaysFoldItem.action, with: alwaysFoldItem)
+        XCTAssertEqual(model.serviceCardMode(.youdao), .alwaysFold)
+        XCTAssertEqual(settings.serviceCardMode(.youdao), .alwaysFold)
+
+        let updatedMenu = card.makeModeMenu()
+        let updatedModeItems = updatedMenu.items.filter { $0.representedObject != nil }
+        XCTAssertEqual(updatedModeItems[2].state, .on)
+
+        // Expanded card hides the mode button completely.
+        model.setServiceCardMode(.youdao, mode: .normal)
+        model.updateInput("Hello")
+        model.setServiceExpanded(.youdao, expanded: true)
+        let successResult = TranslationServiceResult(
+            id: .youdao, title: "有道翻译", subtitle: "", isTranslation: true,
+            phase: .success, text: "你好", dictionaryEntry: nil, errorMessage: nil
+        )
+        card.apply(successResult, hasCurrentResult: true, suppressBody: false, animated: false)
+        let modeButtons = allButtons(in: card).filter { $0.action == NSSelectorFromString("showModeMenu") }
+        let modeButton = try XCTUnwrap(modeButtons.first)
+        XCTAssertTrue(modeButton.isHidden)
+        XCTAssertFalse(modeButton.isEnabled)
+        XCTAssertEqual(modeButton.alphaValue, 0)
+
+        // Clicking a visible disabled button (such as unavailable speech on an expanded card) must stay on that button instead of collapsing the card.
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 140))
+        host.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+            card.topAnchor.constraint(equalTo: host.topAnchor)
+        ])
+        host.layoutSubtreeIfNeeded()
+        let speechButton = try XCTUnwrap(allButtons(in: card).first { $0.action == NSSelectorFromString("toggleSpeech") })
+        speechButton.isEnabled = false
+        XCTAssertFalse(speechButton.isHidden)
+        XCTAssertEqual(speechButton.alphaValue, 1)
+        let speechPointInHost = host.convert(NSPoint(x: speechButton.bounds.midX, y: speechButton.bounds.midY), from: speechButton)
+        let hitView = host.hitTest(speechPointInHost)
+        XCTAssertTrue(hitView === speechButton || hitView?.isDescendant(of: speechButton) == true, "展开态置灰的可见朗读按钮不应把点击穿透给卡片头部")
+
+        // Collapsed card re-enables the mode button (even when input is empty), hidden visually until hovered.
+        model.clear()
+        card.apply(idleResult, hasCurrentResult: false, suppressBody: false, animated: false)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertFalse(modeButton.isHidden)
+        XCTAssertTrue(modeButton.isEnabled)
+        XCTAssertEqual(modeButton.alphaValue, 0)
+
+        // Hovering the header reveals the mode button; child SymbolButton mouseExited forwarding must not flicker it off.
+        card.setHeaderHoveredForTesting(true)
+        XCTAssertEqual(modeButton.alphaValue, 1)
+        let modePointInHost = host.convert(NSPoint(x: modeButton.bounds.midX, y: modeButton.bounds.midY), from: modeButton)
+        XCTAssertTrue(host.hitTest(modePointInHost) === modeButton, "折叠态悬停后模式按钮应能命中点击")
+        let childExit = try XCTUnwrap(NSEvent.enterExitEvent(
+            with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+        modeButton.mouseExited(with: childExit)
+        XCTAssertEqual(modeButton.alphaValue, 1, "子按钮转发的 mouseExited 不应导致卡片头部悬停闪烁消失")
+    }
+
+    private func allButtons(in root: NSView) -> [NSButton] {
+        var found: [NSButton] = []
+        if let button = root as? NSButton { found.append(button) }
+        for child in root.subviews { found.append(contentsOf: allButtons(in: child)) }
+        return found
     }
 }
 

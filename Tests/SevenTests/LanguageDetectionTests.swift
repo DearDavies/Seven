@@ -602,4 +602,44 @@ final class LanguageDetectionModelTests: XCTestCase {
         XCTAssertEqual(model.detectedSource, "en", "旧原文的识别结果不能套到新原文上")
         XCTAssertTrue(model.serviceResults.isEmpty, "原文已改，不应按旧识别结果自动开始翻译")
     }
+
+    /// Expanding an always-fold card or collapsing a normal card while awaiting online language detection must not be overwritten once detection completes.
+    func testCardExpansionChangesDuringOnlineDetectionArePreserved() async throws {
+        let googleDetector = MockDetector(.success("en"), held: true)
+        let youdao = CountingOnline()
+        let googleService = CountingOnline()
+        defaults.set(true, forKey: "youdaoEnabled")
+        defaults.set(true, forKey: "googleEnabled")
+        defaults.set(LanguageDetectionMode.google.rawValue, forKey: LanguageDetectionMode.storageKey)
+        let model = TranslationModel(
+            service: UnusedTranslation(),
+            dictionaryService: EmptyDictionary(),
+            youdaoService: youdao,
+            googleService: googleService,
+            credentials: NoCredentialStore(),
+            settings: SettingsStore(defaults: defaults),
+            languageDetectors: [.google: googleDetector, .baidu: MockDetector(.success("en")), .youdao: MockDetector(.success("en"))],
+            languageDetectionDelay: .zero
+        )
+        model.setServiceCardMode(.youdao, mode: .alwaysFold)
+        model.setServiceCardMode(.google, mode: .normal)
+
+        model.updateInput(swahili)
+        model.translate()
+        for _ in 0..<100 where await googleDetector.calls < 1 { try await Task.sleep(for: .milliseconds(5)) }
+
+        // User expands alwaysFold Youdao and collapses normal Google while detection is still pending.
+        model.setServiceExpanded(.youdao, expanded: true)
+        model.setServiceExpanded(.google, expanded: false)
+
+        await googleDetector.release()
+        try await waitUntilIdle(model)
+
+        let youdaoCount = await youdao.requests.count
+        let googleCount = await googleService.requests.count
+        XCTAssertEqual(youdaoCount, 1, "检测等待期间点开的总是折叠卡片应在检测完成后正常请求")
+        XCTAssertEqual(googleCount, 0, "检测等待期间手动收起的普通模式卡片应在检测完成后保持跳过")
+        XCTAssertEqual(model.serviceResults.first { $0.id == .youdao }?.phase, .success)
+        XCTAssertEqual(model.serviceResults.first { $0.id == .google }?.phase, .skipped)
+    }
 }

@@ -87,6 +87,7 @@ final class TranslationModel: ObservableObject {
     @Published var maximumWindowHeightRatio: Double
     @Published var panelScreenHeight: CGFloat = 900
     @Published var expandedProviders = Set(TranslationProviderID.allCases)
+    @Published var serviceCardModes: [TranslationProviderID: ServiceCardMode] = [:]
     @Published var appleTranslationRequest: AppleTranslationRequest?
     let speech: SpeechController
     internal let service: TranslationServing
@@ -163,8 +164,24 @@ final class TranslationModel: ObservableObject {
         self.youdaoShowsExamples = settings.youdaoShowsExamples
         self.inputMaximumHeight = settings.inputMaximumHeight
         self.maximumWindowHeightRatio = settings.maximumWindowHeightRatio
+        var modes: [TranslationProviderID: ServiceCardMode] = [:]
+        for item in serviceInstances {
+            let mode = settings.serviceCardMode(item.id)
+            if mode == .rememberFold, !settings.hasSavedServiceCardMode(item.id) {
+                // Persist migrated mode immediately so expanding once and restarting does not revert the service to normal.
+                settings.setServiceCardMode(.rememberFold, provider: item.id)
+            }
+            modes[item.id] = mode
+        }
+        self.serviceCardModes = modes
         self.expandedProviders = Set(
-            serviceInstances.map(\.id).filter { settings.isServiceExpanded($0) }
+            serviceInstances.map(\.id).filter { id in
+                switch modes[id] ?? .normal {
+                case .normal: return true
+                case .rememberFold: return settings.isServiceExpanded(id)
+                case .alwaysFold: return false
+                }
+            }
         )
     }
 

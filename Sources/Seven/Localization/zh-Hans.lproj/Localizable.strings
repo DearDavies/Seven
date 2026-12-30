@@ -1022,3 +1022,11 @@
 "shortcut.example.functionKey" = "F1–F12（笔记本可配 fn）";
 "shortcut.example.doubleTap" = "双击修饰键";
 "shortcut.doubleTapAccessibilityRequired" = "使用双击修饰键需要开启辅助功能权限";
+"serviceCardMode" = "卡片模式";
+"serviceCardModeTooltip" = "卡片模式：%1$@";
+"serviceCardMode.normal" = "普通模式";
+"serviceCardMode.normal.menuTitle" = "普通模式（每次都翻译）";
+"serviceCardMode.rememberFold" = "记住折叠状态";
+"serviceCardMode.rememberFold.menuTitle" = "记住折叠状态（折叠时不翻译）";
+"serviceCardMode.alwaysFold" = "总是折叠";
+"serviceCardMode.alwaysFold.menuTitle" = "总是折叠（点开时翻译一次）";

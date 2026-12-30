@@ -152,7 +152,7 @@ extension TranslationModel {
             retryAfterDetection = []
             // Reset first so cancel() at the start of translate() does not record detection as a cancelled translation.
             isLoading = false
-            translate()
+            translate(applyCardModes: false)
         } else {
             let providers = retryAfterDetection
             retryAfterDetection = []

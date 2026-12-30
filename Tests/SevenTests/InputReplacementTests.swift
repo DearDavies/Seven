@@ -212,8 +212,9 @@ final class InputReplacementTests: XCTestCase {
     func testPausedServicesAreNotEnabledByReplacement() throws {
         let (model, defaults, suite) = try fixtures(service: ReplacementService())
         defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceCardMode(.google, mode: .rememberFold)
+        model.setServiceCardMode(.youdao, mode: .alwaysFold)
         model.setServiceExpanded(.google, expanded: false)
-        model.setServiceExpanded(.youdao, expanded: false)
         XCTAssertThrowsError(try model.beginInputReplacement("hello"))
         XCTAssertFalse(model.isServiceExpanded(.google)); XCTAssertFalse(model.isServiceExpanded(.youdao))
     }

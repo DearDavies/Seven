@@ -1022,3 +1022,11 @@
 "shortcut.example.functionKey" = "F1–F12（ノートでは fn と併用）";
 "shortcut.example.doubleTap" = "修飾キーを 2 回押し";
 "shortcut.doubleTapAccessibilityRequired" = "修飾キーの 2 回押しを使うにはアクセシビリティの許可が必要です。";
+"serviceCardMode" = "カードモード";
+"serviceCardModeTooltip" = "カードモード：%1$@";
+"serviceCardMode.normal" = "通常モード";
+"serviceCardMode.normal.menuTitle" = "通常モード（毎回翻訳）";
+"serviceCardMode.rememberFold" = "折りたたみ状態を記憶";
+"serviceCardMode.rememberFold.menuTitle" = "折りたたみ状態を記憶（閉じた時はスキップ）";
+"serviceCardMode.alwaysFold" = "常に折りたたむ";
+"serviceCardMode.alwaysFold.menuTitle" = "常に折りたたむ（開いた時だけ翻訳）";

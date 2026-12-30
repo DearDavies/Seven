@@ -7,6 +7,59 @@ extension TranslationModel {
         expandedProviders.contains(provider)
     }
 
+    func serviceCardMode(_ provider: TranslationProviderID) -> ServiceCardMode {
+        serviceCardModes[provider] ?? settings.serviceCardMode(provider)
+    }
+
+    func shouldAutoTranslate(_ provider: TranslationProviderID) -> Bool {
+        switch serviceCardMode(provider) {
+        case .normal: return true
+        case .rememberFold: return isServiceExpanded(provider)
+        case .alwaysFold: return false
+        }
+    }
+
+    func setServiceCardMode(_ provider: TranslationProviderID, mode: ServiceCardMode) {
+        let changed = serviceCardMode(provider) != mode
+        serviceCardModes[provider] = mode
+        settings.setServiceCardMode(mode, provider: provider)
+        switch mode {
+        case .normal:
+            // Clear any legacy collapsed flag so restarts remain consistent while keeping the current round's state untouched.
+            settings.setServiceExpanded(true, provider: provider)
+        case .rememberFold:
+            settings.setServiceExpanded(isServiceExpanded(provider), provider: provider)
+        case .alwaysFold:
+            if expandedProviders.remove(provider) != nil, speech.isActive(.result(of: provider)) {
+                speech.stop()
+            }
+        }
+        if !changed { objectWillChange.send() }
+    }
+
+    internal func applyCardModesForNewRound() {
+        for item in serviceInstances {
+            switch serviceCardMode(item.id) {
+            case .normal:
+                expandedProviders.insert(item.id)
+            case .rememberFold:
+                break
+            case .alwaysFold:
+                if expandedProviders.remove(item.id) != nil, speech.isActive(.result(of: item.id)) {
+                    speech.stop()
+                }
+            }
+        }
+    }
+
+    internal func collapseAlwaysFoldServices() {
+        for item in serviceInstances where serviceCardMode(item.id) == .alwaysFold {
+            if expandedProviders.remove(item.id) != nil, speech.isActive(.result(of: item.id)) {
+                speech.stop()
+            }
+        }
+    }
+
     func refreshServicePresentation() {
         let presentation = Dictionary(uniqueKeysWithValues: visibleServices().map { ($0.id, $0) })
         serviceResults = serviceResults.map { result in
@@ -63,10 +116,12 @@ extension TranslationModel {
         }
         if hasInputText {
             for provider in added {
-                // Keep collapsed cards paused without sending requests (which may consume paid quota), matching normal translation behavior.
-                if isServiceExpanded(provider) {
+                // Keep paused cards collapsed without sending requests (which may consume paid quota), matching normal translation behavior.
+                if shouldAutoTranslate(provider) {
+                    expandedProviders.insert(provider)
                     retryResult(provider)
                 } else if let index = resultIndex(provider) {
+                    expandedProviders.remove(provider)
                     serviceResults[index].phase = .skipped
                     serviceResults[index].issue = Self.pausedServiceIssue
                 }
@@ -88,7 +143,9 @@ extension TranslationModel {
                 // Collapsing a card hides its speech button, so stop any active speech playback as well.
                 if speech.isActive(.result(of: provider)) { speech.stop() }
             }
-            settings.setServiceExpanded(expanded, provider: provider)
+            if serviceCardMode(provider) == .rememberFold {
+                settings.setServiceExpanded(expanded, provider: provider)
+            }
         }
 
         guard expanded else { return }
