@@ -11,7 +11,7 @@ final class AppKitTitlebarControls: NSView {
     private let model: TranslationModel
     private let pinButton = AnimatedSymbolButton(symbol: "pin", label: L10n.text("pinWindowP"))
     private let historyButton = SymbolButton(symbol: "clock.arrow.circlepath", label: L10n.text("history.title"))
-    private let screenshotButton = SymbolButton(symbol: "viewfinder", label: L10n.text("translateScreenshot"))
+    private let screenshotButton = SymbolButton(symbol: Design.Icon.translateScreenshot, label: L10n.text("translateScreenshot"))
     private let settingsButton = SymbolButton(symbol: "slider.horizontal.3", label: L10n.text("translationServiceSettings"))
     private var lastPinned: Bool?
     private var cancellable: AnyCancellable?
@@ -30,7 +30,7 @@ final class AppKitTitlebarControls: NSView {
         addSubview(stack)
 
         // Glyphs vary in width (pin is narrow, history is wide); size buttons by ink width so visible gaps stay uniform.
-        let symbols = [["pin", "pin.fill"], ["clock.arrow.circlepath"], ["viewfinder"], ["slider.horizontal.3"]]
+        let symbols = [["pin", "pin.fill"], ["clock.arrow.circlepath"], [Design.Icon.translateScreenshot], ["slider.horizontal.3"]]
         for (button, names) in zip(buttons, symbols) {
             let inkWidth = names.compactMap {
                 Design.Icon.symbol($0)?.withSymbolConfiguration(.init(pointSize: Design.Icon.action, weight: .regular))

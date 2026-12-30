@@ -1003,6 +1003,8 @@ enum Design {
         /// Custom symbols bundled with Seven (`Resources/Symbols.xcassets`, compiled into the app by actool during packaging).
         /// Swap languages: right-over-left harpoons (⇌).
         static let swapLanguages = "seven.swap"
+        /// Screenshot translation: viewfinder corners framing an uppercase A.
+        static let translateScreenshot = "seven.translate.screenshot"
 
         /// Fallback system symbols used when custom symbols are unavailable (e.g. running tests without packaging).
         static let screenshotFocus = "squareshape.on.pattern.diagonalline"
@@ -1012,7 +1014,10 @@ enum Design {
         static let screenshotDrag = "ScreenshotDragHandle"
         /// `translate` first ships in macOS 14.4; earlier macOS 14 releases show the closest older symbol.
         private static let customFallbacks = [
-            swapLanguages: "arrow.left.arrow.right", screenshotFocus: "square.on.square", "translate": "character.bubble"
+            swapLanguages: "arrow.left.arrow.right",
+            translateScreenshot: "viewfinder",
+            screenshotFocus: "square.on.square",
+            "translate": "character.bubble"
         ]
 
         /// Resolves a symbol by name: checks system SF Symbols first, then Seven's bundled custom symbols, and finally falls back to a system symbol.
