@@ -22,6 +22,7 @@ extension TranslationModel {
         detectedSource = detectedLanguage(for: text)
         let requestLanguages = beginRequestLanguages(for: text)
         let requestTarget = requestLanguages.target
+        applyCardModesForNewRound()
 
         let id = UUID()
         var results: [TranslationServiceResult] = []

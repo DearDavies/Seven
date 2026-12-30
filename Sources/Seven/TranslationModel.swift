@@ -87,6 +87,7 @@ final class TranslationModel: ObservableObject {
     @Published var maximumWindowHeightRatio: Double
     @Published var panelScreenHeight: CGFloat = 900
     @Published var expandedProviders = Set(TranslationProviderID.allCases)
+    @Published var serviceCardModes: [TranslationProviderID: ServiceCardMode] = [:]
     @Published var appleTranslationRequest: AppleTranslationRequest?
     let speech: SpeechController
     internal let service: TranslationServing
@@ -163,8 +164,16 @@ final class TranslationModel: ObservableObject {
         self.youdaoShowsExamples = settings.youdaoShowsExamples
         self.inputMaximumHeight = settings.inputMaximumHeight
         self.maximumWindowHeightRatio = settings.maximumWindowHeightRatio
+        let modes = Dictionary(uniqueKeysWithValues: serviceInstances.map { ($0.id, settings.serviceCardMode($0.id)) })
+        self.serviceCardModes = modes
         self.expandedProviders = Set(
-            serviceInstances.map(\.id).filter { settings.isServiceExpanded($0) }
+            serviceInstances.map(\.id).filter { id in
+                switch modes[id] ?? .normal {
+                case .normal: return true
+                case .rememberFold: return settings.isServiceExpanded(id)
+                case .alwaysFold: return false
+                }
+            }
         )
     }
 

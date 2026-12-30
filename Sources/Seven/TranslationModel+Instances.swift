@@ -10,7 +10,9 @@ extension TranslationModel {
         while names.contains(name) { name = "\(provider.title) \(number)"; number += 1 }
         let item = ServiceInstance(provider: provider, name: name)
         serviceInstances.append(item)
+        serviceCardModes[item.id] = .normal
         expandedProviders.insert(item.id)
+        settings.setServiceCardMode(.normal, provider: item.id)
         settings.setServiceExpanded(true, provider: item.id)
         persistInstances()
         return item.id
@@ -66,6 +68,8 @@ extension TranslationModel {
             try credentials.save("", account: item.configuration.credentialAccount)
         }
         serviceTasks[id]?.cancel(); serviceTasks[id] = nil
+        serviceCardModes.removeValue(forKey: id)
+        settings.removeServiceCardMode(id)
         expandedProviders.remove(id)
         settings.removeServiceExpanded(id)
         serviceInstances.removeAll { $0.id == id }

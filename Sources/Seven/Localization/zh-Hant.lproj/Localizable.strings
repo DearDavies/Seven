@@ -1022,3 +1022,11 @@
 "shortcut.example.functionKey" = "F1–F12（筆電可配 fn）";
 "shortcut.example.doubleTap" = "連按兩下修飾鍵";
 "shortcut.doubleTapAccessibilityRequired" = "使用連按兩下修飾鍵需要開啟輔助使用權限";
+"serviceCardMode" = "卡片模式";
+"serviceCardModeTooltip" = "卡片模式：%1$@";
+"serviceCardMode.normal" = "一般模式";
+"serviceCardMode.normal.menuTitle" = "一般模式（每次都翻譯）";
+"serviceCardMode.rememberFold" = "記住摺疊狀態";
+"serviceCardMode.rememberFold.menuTitle" = "記住摺疊狀態（摺疊時不翻譯）";
+"serviceCardMode.alwaysFold" = "總是摺疊";
+"serviceCardMode.alwaysFold.menuTitle" = "總是摺疊（點開時翻譯一次）";

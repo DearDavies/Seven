@@ -1022,3 +1022,11 @@
 "shortcut.example.functionKey" = "F1–F12 (노트북은 fn 함께 사용)";
 "shortcut.example.doubleTap" = "보조 키 두 번 누르기";
 "shortcut.doubleTapAccessibilityRequired" = "보조 키 두 번 누르기 단축키를 사용하려면 손쉬운 사용 권한이 필요합니다.";
+"serviceCardMode" = "카드 모드";
+"serviceCardModeTooltip" = "카드 모드: %1$@";
+"serviceCardMode.normal" = "일반 모드";
+"serviceCardMode.normal.menuTitle" = "일반 모드(매번 번역)";
+"serviceCardMode.rememberFold" = "접힘 상태 기억";
+"serviceCardMode.rememberFold.menuTitle" = "접힘 상태 기억(접혀 있으면 건너뜀)";
+"serviceCardMode.alwaysFold" = "항상 접기";
+"serviceCardMode.alwaysFold.menuTitle" = "항상 접기(펼칠 때 한 번 번역)";

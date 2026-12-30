@@ -1022,3 +1022,11 @@
 "shortcut.example.functionKey" = "F1–F12 (usa fn en portátiles)";
 "shortcut.example.doubleTap" = "Doble pulsación";
 "shortcut.doubleTapAccessibilityRequired" = "Se necesita permiso de accesibilidad para usar atajos de doble pulsación de tecla modificadora.";
+"serviceCardMode" = "Modo de tarjeta";
+"serviceCardModeTooltip" = "Modo de tarjeta: %1$@";
+"serviceCardMode.normal" = "Normal";
+"serviceCardMode.normal.menuTitle" = "Normal (traducir siempre)";
+"serviceCardMode.rememberFold" = "Recordar estado contraído";
+"serviceCardMode.rememberFold.menuTitle" = "Recordar estado contraído (omitir si está contraída)";
+"serviceCardMode.alwaysFold" = "Siempre contraída";
+"serviceCardMode.alwaysFold.menuTitle" = "Siempre contraída (traducir una vez al abrir)";

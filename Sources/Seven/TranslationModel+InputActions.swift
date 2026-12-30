@@ -9,7 +9,7 @@ extension TranslationModel {
         guard text.count <= 20_000 else { throw InputReplacementError.tooLong }
         prepareSelectedText(text)
         let available = visibleServices()
-        guard let placeholder = available.first(where: { $0.isTranslation && instance($0.id)?.mode == .translate && isServiceExpanded($0.id) }) else {
+        guard let placeholder = available.first(where: { $0.isTranslation && instance($0.id)?.mode == .translate && shouldAutoTranslate($0.id) }) else {
             throw InputReplacementError.noService
         }
         serviceResults = [placeholder]
@@ -31,6 +31,7 @@ extension TranslationModel {
         dismissScreenshotRecognition()
         speech.stop()
         cancel()
+        collapseAlwaysFoldServices()
         historyRound = nil
         serviceResults = []
         issue = nil
@@ -49,6 +50,7 @@ extension TranslationModel {
         dismissScreenshotRecognition()
         speech.stop()
         cancel()
+        collapseAlwaysFoldServices()
         input = ""
         historyRound = nil
         issue = nil
@@ -87,6 +89,7 @@ extension TranslationModel {
         endHiddenExternalSession()
         speech.stop()
         cancel()
+        collapseAlwaysFoldServices()
         input = value
         historyRound = nil
         serviceResults = []

@@ -442,6 +442,7 @@ final class LanguageBarModelTests: XCTestCase {
             youdaoService: RecordingOnlineService(response: "有道结果"), googleService: google,
             credentials: NoCredentials(), settings: SettingsStore(defaults: defaults)
         )
+        model.setServiceCardMode(.google, mode: .rememberFold)
         model.setServiceExpanded(.google, expanded: false)
         model.updateInput("Hello")
         model.translate()

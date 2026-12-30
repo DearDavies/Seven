@@ -1022,3 +1022,11 @@
 "shortcut.example.functionKey" = "F1–F12 (use fn on laptops)";
 "shortcut.example.doubleTap" = "Double Tap";
 "shortcut.doubleTapAccessibilityRequired" = "Accessibility permission is required to use double-tap modifier shortcuts.";
+"serviceCardMode" = "Card Mode";
+"serviceCardModeTooltip" = "Card Mode: %1$@";
+"serviceCardMode.normal" = "Normal";
+"serviceCardMode.normal.menuTitle" = "Normal (Translate Every Time)";
+"serviceCardMode.rememberFold" = "Remember Fold State";
+"serviceCardMode.rememberFold.menuTitle" = "Remember Fold State (Skip When Folded)";
+"serviceCardMode.alwaysFold" = "Always Fold";
+"serviceCardMode.alwaysFold.menuTitle" = "Always Fold (Translate Once on Open)";
