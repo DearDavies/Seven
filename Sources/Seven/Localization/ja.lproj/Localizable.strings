@@ -204,7 +204,7 @@
 "ellipticalSpotlight" = "楕円の強調枠";
 "enable" = "%1$@ を有効にする";
 "enableAServiceInTranslationMode" = "翻訳モードのサービスを有効にしてください";
-"enableAndExpandAServiceInTranslation" = "翻訳モードのサービスを有効にし、展開してください。";
+"enableAndExpandAServiceInTranslation" = "翻訳モードのサービスを有効にしてください。";
 "enabledServicesAppearInResultsDragTo" = "有効にしたサービスを結果に表示します。ドラッグして順序を変更できます。";
 "english" = "英語";
 "englishAccent" = "英語のアクセント";
@@ -1030,3 +1030,6 @@
 "serviceCardMode.rememberFold.menuTitle" = "折りたたみ状態を記憶（閉じた時はスキップ）";
 "serviceCardMode.alwaysFold" = "常に折りたたむ";
 "serviceCardMode.alwaysFold.menuTitle" = "常に折りたたむ（開いた時だけ翻訳）";
+"inputReplacement.selectedServiceUnavailable" = "選択中の「翻訳して置換」サービスは無効または利用できません。翻訳設定で別のサービスを選択してください。";
+"inputReplacement.selectedServiceUnavailableShort" = "選択中のサービスを利用できません";
+"inputReplacement.serviceUnavailableLabel" = "%1$@（利用不可）";

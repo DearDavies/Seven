@@ -88,6 +88,7 @@ final class TranslationModel: ObservableObject {
     @Published var panelScreenHeight: CGFloat = 900
     @Published var expandedProviders = Set(TranslationProviderID.allCases)
     @Published var serviceCardModes: [TranslationProviderID: ServiceCardMode] = [:]
+    @Published var inputReplacementService: TranslationProviderID?
     @Published var appleTranslationRequest: AppleTranslationRequest?
     let speech: SpeechController
     internal let service: TranslationServing
@@ -174,6 +175,7 @@ final class TranslationModel: ObservableObject {
             modes[item.id] = mode
         }
         self.serviceCardModes = modes
+        self.inputReplacementService = settings.inputReplacementService
         self.expandedProviders = Set(
             serviceInstances.map(\.id).filter { id in
                 switch modes[id] ?? .normal {

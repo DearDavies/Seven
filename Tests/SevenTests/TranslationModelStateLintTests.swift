@@ -11,7 +11,7 @@ final class TranslationModelStateLintTests: XCTestCase {
         "primaryLanguage", "commonLanguages", "secondaryLanguage", "resolvedTarget",
         "isTestingConfiguration", "configurationTestMessage", "configurationTestSucceeded",
         "inputMaximumHeight", "maximumWindowHeightRatio", "panelScreenHeight",
-        "expandedProviders", "serviceCardModes", "appleTranslationRequest",
+        "expandedProviders", "serviceCardModes", "inputReplacementService", "appleTranslationRequest",
         // Mutable caches, detection state, and task handles from formerly private storage; excludes read-only injected dependencies and constants.
         "confirmedDetection", "localDetectionCache", "detectionTask", "detectingText", "isDetectingOnline",
         "translateAfterDetection", "retryAfterDetection", "serviceTasks",

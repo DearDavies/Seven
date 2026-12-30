@@ -204,7 +204,7 @@
 "ellipticalSpotlight" = "Resaltado elíptico";
 "enable" = "Activar %1$@";
 "enableAServiceInTranslationMode" = "Activa un servicio en modo de traducción";
-"enableAndExpandAServiceInTranslation" = "Activa y expande un servicio en modo de traducción.";
+"enableAndExpandAServiceInTranslation" = "Activa primero un servicio en modo de traducción.";
 "enabledServicesAppearInResultsDragTo" = "Los servicios activos se muestran en los resultados. Arrastra para reordenarlos.";
 "english" = "Inglés";
 "englishAccent" = "Acento del inglés";
@@ -1030,3 +1030,6 @@
 "serviceCardMode.rememberFold.menuTitle" = "Recordar estado contraído (omitir si está contraída)";
 "serviceCardMode.alwaysFold" = "Siempre contraída";
 "serviceCardMode.alwaysFold.menuTitle" = "Siempre contraída (traducir una vez al abrir)";
+"inputReplacement.selectedServiceUnavailable" = "El servicio seleccionado para Traducir y reemplazar está desactivado o no disponible. Elige otro en los ajustes de traducción.";
+"inputReplacement.selectedServiceUnavailableShort" = "Servicio seleccionado no disponible";
+"inputReplacement.serviceUnavailableLabel" = "%1$@ (no disponible)";

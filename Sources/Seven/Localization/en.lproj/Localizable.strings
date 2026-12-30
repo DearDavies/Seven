@@ -204,7 +204,7 @@
 "ellipticalSpotlight" = "Elliptical Spotlight";
 "enable" = "Enable %1$@";
 "enableAServiceInTranslationMode" = "Enable a service in Translation mode";
-"enableAndExpandAServiceInTranslation" = "Enable and expand a service in Translation mode first.";
+"enableAndExpandAServiceInTranslation" = "Enable a service in Translation mode first.";
 "enabledServicesAppearInResultsDragTo" = "Enabled services appear in results. Drag to reorder.";
 "english" = "English";
 "englishAccent" = "English Accent";
@@ -1030,3 +1030,6 @@
 "serviceCardMode.rememberFold.menuTitle" = "Remember Fold State (Skip When Folded)";
 "serviceCardMode.alwaysFold" = "Always Fold";
 "serviceCardMode.alwaysFold.menuTitle" = "Always Fold (Translate Once on Open)";
+"inputReplacement.selectedServiceUnavailable" = "The selected Translate and Replace service is disabled or unavailable. Choose another service in Translation Settings.";
+"inputReplacement.selectedServiceUnavailableShort" = "Selected service unavailable";
+"inputReplacement.serviceUnavailableLabel" = "%1$@ (Unavailable)";

@@ -204,7 +204,7 @@
 "ellipticalSpotlight" = "타원형 강조";
 "enable" = "%1$@ 활성화";
 "enableAServiceInTranslationMode" = "번역 모드의 서비스를 활성화하세요";
-"enableAndExpandAServiceInTranslation" = "번역 모드의 서비스를 활성화하고 펼치세요.";
+"enableAndExpandAServiceInTranslation" = "번역 모드의 서비스를 활성화하세요.";
 "enabledServicesAppearInResultsDragTo" = "활성화한 서비스가 결과에 표시됩니다. 드래그하여 순서를 바꾸세요.";
 "english" = "영어";
 "englishAccent" = "영어 억양";
@@ -1030,3 +1030,6 @@
 "serviceCardMode.rememberFold.menuTitle" = "접힘 상태 기억(접혀 있으면 건너뜀)";
 "serviceCardMode.alwaysFold" = "항상 접기";
 "serviceCardMode.alwaysFold.menuTitle" = "항상 접기(펼칠 때 한 번 번역)";
+"inputReplacement.selectedServiceUnavailable" = "선택한 '번역하여 바꾸기' 서비스가 비활성화되었거나 사용할 수 없습니다. 번역 설정에서 다른 서비스를 선택하세요.";
+"inputReplacement.selectedServiceUnavailableShort" = "선택한 서비스를 사용할 수 없음";
+"inputReplacement.serviceUnavailableLabel" = "%1$@ (사용 불가)";

@@ -209,14 +209,98 @@ final class InputReplacementTests: XCTestCase {
         XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
     }
 
-    func testPausedServicesAreNotEnabledByReplacement() throws {
-        let (model, defaults, suite) = try fixtures(service: ReplacementService())
+    func testInputReplacementIgnoresFloatingPanelFoldStateWithoutChangingSettings() async throws {
+        let google = ReplacementService(), youdao = ReplacementService()
+        let (model, defaults, suite) = try fixtures(service: google, second: youdao)
         defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceEnabled(.youdao, enabled: true)
         model.setServiceCardMode(.google, mode: .rememberFold)
         model.setServiceCardMode(.youdao, mode: .alwaysFold)
         model.setServiceExpanded(.google, expanded: false)
-        XCTAssertThrowsError(try model.beginInputReplacement("hello"))
-        XCTAssertFalse(model.isServiceExpanded(.google)); XCTAssertFalse(model.isServiceExpanded(.youdao))
+        let before = defaults.dictionaryRepresentation()
+
+        XCTAssertEqual(try model.beginInputReplacement("hello"), .youdao)
+        try await settle { !model.isLoading }
+        XCTAssertEqual(model.serviceResults.first?.text, "你好")
+        XCTAssertFalse(model.isServiceExpanded(.google))
+        XCTAssertFalse(model.isServiceExpanded(.youdao))
+        XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
+    }
+
+    func testInputReplacementUsesSelectedServiceAndFollowsOrderWhenReset() async throws {
+        let google = ReplacementService(), youdao = ReplacementService()
+        let (model, defaults, suite) = try fixtures(service: google, second: youdao)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceEnabled(.youdao, enabled: true)
+
+        model.setInputReplacementService(.google)
+        XCTAssertEqual(try model.beginInputReplacement("hello"), .google)
+        try await settle { !model.isLoading }
+        let googleCalls = await google.calls, youdaoCalls = await youdao.calls
+        XCTAssertEqual(googleCalls, 1)
+        XCTAssertEqual(youdaoCalls, 0)
+
+        // Persists across model recreation (as used by InputReplacementCoordinator).
+        let restarted = TranslationModel(
+            dictionaryService: ReplacementDictionary(),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: ReplacementCredentials(),
+            settings: SettingsStore(defaults: defaults)
+        )
+        XCTAssertEqual(restarted.inputReplacementService, .google)
+        XCTAssertEqual(try restarted.beginInputReplacement("hello"), .google)
+        try await settle { !restarted.isLoading }
+
+        // Switching back to "Use First Service in List" follows configured service order.
+        restarted.setInputReplacementService(nil)
+        XCTAssertEqual(try restarted.beginInputReplacement("hello"), .youdao)
+        try await settle { !restarted.isLoading }
+    }
+
+    func testInputReplacementAllowsExplicitCustomPromptServiceWhileDefaultSkipsIt() throws {
+        let (model, defaults, suite) = try fixtures(service: ReplacementService())
+        defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceEnabled(.youdao, enabled: true)
+
+        model.setInputReplacementService(.google)
+        model.setServiceEnabled(.google, enabled: false)
+        XCTAssertThrowsError(try model.beginInputReplacement("hello")) {
+            XCTAssertEqual($0 as? InputReplacementError, .selectedServiceUnavailable)
+        }
+
+        // Custom-prompt AI service is eligible for explicit selection, while "Use First Service in List" still prefers Translation-mode services.
+        let aiID = model.addService(.openAI)
+        if var ai = model.instance(aiID) {
+            ai.mode = .custom
+            ai.prompt = "Polish: {{text}}"
+            model.updateService(ai)
+        }
+        model.moveServices(from: IndexSet(integer: model.serviceInstances.count - 1), to: 0)
+        XCTAssertTrue(model.inputReplacementServiceCandidates.contains { $0.id == aiID })
+
+        model.setInputReplacementService(nil)
+        XCTAssertEqual(try model.beginInputReplacement("hello"), .youdao)
+
+        model.setInputReplacementService(aiID)
+        XCTAssertEqual(try model.beginInputReplacement("hello"), aiID)
+
+        try model.deleteService(aiID)
+        XCTAssertNil(model.inputReplacementService)
+        XCTAssertNil(SettingsStore(defaults: defaults).inputReplacementService)
+    }
+
+    func testInputReplacementCandidatesExcludeDictionaryAndDisabledServices() throws {
+        let (model, defaults, suite) = try fixtures(service: ReplacementService())
+        defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceEnabled(.ecdict, enabled: true)
+        model.setServiceEnabled(.youdao, enabled: true)
+        model.setServiceEnabled(.google, enabled: false)
+
+        let ids = model.inputReplacementServiceCandidates.map(\.id)
+        XCTAssertFalse(ids.contains(.ecdict))
+        XCTAssertFalse(ids.contains(.google))
+        XCTAssertTrue(ids.contains(.youdao))
     }
 
     func testHUDClosesAsSoonAsVerifiedWriteCompletes() async throws {
@@ -786,4 +870,72 @@ final class InputReplacementTests: XCTestCase {
         await service.finish()
     }
 
+    func testCoordinatorWritesTrimmedCustomPromptResult() async throws {
+        let suite = "ReplacementTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(isolatedDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsStore(defaults: defaults)
+        settings.languageDetectionMode = .system
+        let credentials = StaticKeyCredentials(key: "sk-test")
+        let aiService = CustomPromptReplacementService(response: "\n  润色后的句子  \n\n")
+        let model = TranslationModel(
+            service: aiService,
+            dictionaryService: ReplacementDictionary(),
+            youdaoService: ReplacementService(),
+            googleService: ReplacementService(),
+            credentials: credentials,
+            settings: settings
+        )
+        let aiID = model.addService(.openAI)
+        if var ai = model.instance(aiID) {
+            ai.mode = .custom
+            ai.prompt = "Polish: {{text}}"
+            model.updateService(ai)
+        }
+        model.setInputReplacementService(aiID)
+
+        let target = try ReplacementTargetStub()
+        let hud = InputReplacementHUD()
+        let coordinator = InputReplacementCoordinator(capture: { _ in target }, hud: hud, makeModel: { model })
+        defer { coordinator.cancel() }
+        coordinator.start(pid: 1)
+        try await settle { !coordinator.isRunning }
+
+        XCTAssertEqual(target.writes, ["润色后的句子"])
+        XCTAssertFalse(hud.panel.isVisible)
+        let receivedPrompts = await aiService.prompts
+        XCTAssertEqual(receivedPrompts, ["Polish: {{text}}"])
+    }
+
+    func testSelectedServiceUnavailableUsesShortHUDReasonAcrossLocalizations() {
+        let presentation = InputReplacementFailurePresentation(error: InputReplacementError.selectedServiceUnavailable)
+        XCTAssertNotEqual(presentation.reason, presentation.detail)
+        let maxTextWidth = Design.ReplacementHUD.maximumWidth - Design.Space.m * 2 - Design.ReplacementHUD.orbSize - Design.Space.s * 2
+        for language in InterfaceLanguage.allCases where language != .system {
+            L10n.$languageOverride.withValue(language) {
+                let width = (presentation.reason as NSString).size(withAttributes: [.font: Design.Text.body.nsFont]).width
+                XCTAssertLessThanOrEqual(width, maxTextWidth, "\(language.rawValue): \(presentation.reason) (\(width)pt)")
+            }
+        }
+    }
+}
+
+private struct StaticKeyCredentials: CredentialStoring {
+    let key: String
+    func save(_ value: String, account: String) throws {}
+    func read(account: String) throws -> String { key }
+}
+
+private actor CustomPromptReplacementService: TranslationServing {
+    let response: String
+    private(set) var prompts: [String] = []
+    init(response: String) { self.response = response }
+    func translateStream(
+        _ request: TranslationRequest,
+        onUpdate: @escaping @Sendable (String) async -> Void
+    ) async throws -> String {
+        prompts.append(request.configuration.prompt)
+        await onUpdate(response)
+        return response
+    }
 }

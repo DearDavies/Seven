@@ -3,14 +3,46 @@ import AppKit
 extension TranslationModel {
     // MARK: Input Preparation & UI Actions
 
-    /// An isolated in-place replacement session queries a single enabled, non-paused translation service without modifying service toggles.
+    private static var supportsAppleTranslationOnOS: Bool {
+        if #available(macOS 15.0, *) { return true }
+        return false
+    }
+
+    func isEligibleForInputReplacement(_ item: ServiceInstance) -> Bool {
+        item.enabled
+            && item.provider != .dictionary
+            && (item.provider != .apple || Self.supportsAppleTranslationOnOS)
+    }
+
+    /// Enabled text services eligible for explicit in-place replacement selection, in configured service order.
+    var inputReplacementServiceCandidates: [ServiceInstance] {
+        serviceInstances.filter(isEligibleForInputReplacement)
+    }
+
+    func setInputReplacementService(_ provider: TranslationProviderID?) {
+        guard inputReplacementService != provider else { return }
+        inputReplacementService = provider
+        settings.inputReplacementService = provider
+    }
+
+    /// An isolated in-place replacement session queries a single enabled text service without modifying service toggles or card fold states.
+    /// Explicit selection also allows custom-prompt services; "Use First Service in List" stays limited to translation-mode services.
     func beginInputReplacement(_ text: String) throws -> TranslationProviderID {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw InputReplacementError.empty }
         guard text.count <= 20_000 else { throw InputReplacementError.tooLong }
         prepareSelectedText(text)
         let available = visibleServices()
-        guard let placeholder = available.first(where: { $0.isTranslation && instance($0.id)?.mode == .translate && shouldAutoTranslate($0.id) }) else {
-            throw InputReplacementError.noService
+        let placeholder: TranslationServiceResult
+        if let selectedID = inputReplacementService {
+            guard let found = available.first(where: { $0.id == selectedID && $0.isTranslation }) else {
+                throw InputReplacementError.selectedServiceUnavailable
+            }
+            placeholder = found
+        } else {
+            guard let first = available.first(where: { $0.isTranslation && instance($0.id)?.mode == .translate }) else {
+                throw InputReplacementError.noService
+            }
+            placeholder = first
         }
         serviceResults = [placeholder]
         retryResult(placeholder.id)

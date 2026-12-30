@@ -204,7 +204,7 @@
 "ellipticalSpotlight" = "橢圓聚焦";
 "enable" = "啟用%1$@";
 "enableAServiceInTranslationMode" = "請啟用翻譯模式的服務";
-"enableAndExpandAServiceInTranslation" = "請先啟用並展開一個處於翻譯模式的翻譯服務。";
+"enableAndExpandAServiceInTranslation" = "請先啟用一個處於翻譯模式的翻譯服務。";
 "enabledServicesAppearInResultsDragTo" = "勾選的服務會出現在翻譯結果中，可拖曳排序";
 "english" = "英語";
 "englishAccent" = "英語口音";
@@ -1030,3 +1030,6 @@
 "serviceCardMode.rememberFold.menuTitle" = "記住摺疊狀態（摺疊時不翻譯）";
 "serviceCardMode.alwaysFold" = "總是摺疊";
 "serviceCardMode.alwaysFold.menuTitle" = "總是摺疊（點開時翻譯一次）";
+"inputReplacement.selectedServiceUnavailable" = "所選的「翻譯並替換」服務已停用或無法使用，請在翻譯設定中重新選擇。";
+"inputReplacement.selectedServiceUnavailableShort" = "所選服務無法使用";
+"inputReplacement.serviceUnavailableLabel" = "%1$@（無法使用）";

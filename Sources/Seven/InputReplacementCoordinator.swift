@@ -193,7 +193,12 @@ final class InputReplacementCoordinator {
     private func consume(id: UUID) {
         guard jobID == id, !writing, let model, let result = model.serviceResults.first else { return }
         guard !result.phase.isRunning, result.phase != .idle else { return }
-        guard result.phase == .success, !result.text.isEmpty, let target else {
+        let rawTranslated = result.text
+        // Custom-prompt results preserve raw whitespace for panel card copy; trim surrounding blank lines only before in-place writeback.
+        let translated = model.instance(result.id)?.mode == .custom
+            ? rawTranslated.trimmingCharacters(in: .whitespacesAndNewlines)
+            : rawTranslated
+        guard result.phase == .success, !translated.isEmpty, let target else {
             fail(detail: result.issue ?? .key("translationDidNotFinishTheOriginalText"))
             return
         }
@@ -201,7 +206,6 @@ final class InputReplacementCoordinator {
         hud.prepareForWrite()
         timeout?.cancel(); timeout = nil
         resultObserver = nil
-        let translated = result.text
         writeTask = Task { [weak self] in
             guard let self else { return }
             do {
