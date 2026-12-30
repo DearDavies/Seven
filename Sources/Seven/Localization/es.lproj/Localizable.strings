@@ -1031,4 +1031,5 @@
 "serviceCardMode.alwaysFold" = "Siempre contraída";
 "serviceCardMode.alwaysFold.menuTitle" = "Siempre contraída (traducir una vez al abrir)";
 "inputReplacement.selectedServiceUnavailable" = "El servicio seleccionado para Traducir y reemplazar está desactivado o no disponible. Elige otro en los ajustes de traducción.";
+"inputReplacement.selectedServiceUnavailableShort" = "Servicio seleccionado no disponible";
 "inputReplacement.serviceUnavailableLabel" = "%1$@ (no disponible)";

@@ -1031,4 +1031,5 @@
 "serviceCardMode.alwaysFold" = "常に折りたたむ";
 "serviceCardMode.alwaysFold.menuTitle" = "常に折りたたむ（開いた時だけ翻訳）";
 "inputReplacement.selectedServiceUnavailable" = "選択中の「翻訳して置換」サービスは無効または利用できません。翻訳設定で別のサービスを選択してください。";
+"inputReplacement.selectedServiceUnavailableShort" = "選択中のサービスを利用できません";
 "inputReplacement.serviceUnavailableLabel" = "%1$@（利用不可）";

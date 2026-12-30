@@ -1031,4 +1031,5 @@
 "serviceCardMode.alwaysFold" = "總是摺疊";
 "serviceCardMode.alwaysFold.menuTitle" = "總是摺疊（點開時翻譯一次）";
 "inputReplacement.selectedServiceUnavailable" = "所選的「翻譯並替換」服務已停用或無法使用，請在翻譯設定中重新選擇。";
+"inputReplacement.selectedServiceUnavailableShort" = "所選服務無法使用";
 "inputReplacement.serviceUnavailableLabel" = "%1$@（無法使用）";

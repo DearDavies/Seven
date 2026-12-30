@@ -1031,4 +1031,5 @@
 "serviceCardMode.alwaysFold" = "总是折叠";
 "serviceCardMode.alwaysFold.menuTitle" = "总是折叠（点开时翻译一次）";
 "inputReplacement.selectedServiceUnavailable" = "所选的「翻译并替换」服务已停用或不可用，请在翻译设置中重新选择。";
+"inputReplacement.selectedServiceUnavailableShort" = "所选服务不可用";
 "inputReplacement.serviceUnavailableLabel" = "%1$@（不可用）";
