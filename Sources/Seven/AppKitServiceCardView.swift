@@ -417,15 +417,21 @@ private final class ServiceHeaderClickView: FlippedView {
         super.updateTrackingAreas()
         if let hoverArea { removeTrackingArea(hoverArea) }
         var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]
+        var inside = false
         if let window {
             let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            if bounds.contains(point) {
+            inside = bounds.contains(point)
+            if inside {
                 options.insert(.assumeInside)
             }
         }
         let area = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
         addTrackingArea(area)
         hoverArea = area
+        if window != nil, inside != isHovered {
+            isHovered = inside
+            onHoverChange?(inside)
+        }
     }
 
     override func viewDidMoveToWindow() {
@@ -453,7 +459,9 @@ private final class ServiceHeaderClickView: FlippedView {
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        if let button = hit as? NSButton, button.isEnabled, !button.isHidden, button.alphaValue > 0.01 { return button }
+        // Only invisible buttons (such as collapsed speech/copy buttons or unhovered mode button) pass clicks through to toggle the card;
+        // visible disabled buttons (such as unavailable speech on an expanded card) still absorb clicks.
+        if let button = hit as? NSButton, !button.isHidden, button.alphaValue > 0.01 { return button }
         return acceptsClick && bounds.contains(point) ? self : nil
     }
 
@@ -462,7 +470,7 @@ private final class ServiceHeaderClickView: FlippedView {
         guard acceptsClick else { return }
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point) else { return }
-        if let button = hitTest(point) as? NSButton, button.isEnabled, !button.isHidden, button.alphaValue > 0.01 { return }
+        if let button = hitTest(point) as? NSButton, !button.isHidden, button.alphaValue > 0.01 { return }
         onClick?()
     }
 }

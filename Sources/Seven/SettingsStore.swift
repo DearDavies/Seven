@@ -175,6 +175,10 @@ final class SettingsStore {
     func setServiceExpanded(_ expanded: Bool, provider: TranslationProviderID) {
         defaults.set(expanded, forKey: "serviceExpanded.\(provider.rawValue).v1")
     }
+    func hasSavedServiceCardMode(_ provider: TranslationProviderID) -> Bool {
+        guard let raw = defaults.string(forKey: "serviceCardMode.\(provider.rawValue).v1") else { return false }
+        return ServiceCardMode(rawValue: raw) != nil
+    }
     func serviceCardMode(_ provider: TranslationProviderID) -> ServiceCardMode {
         if let raw = defaults.string(forKey: "serviceCardMode.\(provider.rawValue).v1"),
            let mode = ServiceCardMode(rawValue: raw) {

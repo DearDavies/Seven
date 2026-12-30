@@ -164,7 +164,15 @@ final class TranslationModel: ObservableObject {
         self.youdaoShowsExamples = settings.youdaoShowsExamples
         self.inputMaximumHeight = settings.inputMaximumHeight
         self.maximumWindowHeightRatio = settings.maximumWindowHeightRatio
-        let modes = Dictionary(uniqueKeysWithValues: serviceInstances.map { ($0.id, settings.serviceCardMode($0.id)) })
+        var modes: [TranslationProviderID: ServiceCardMode] = [:]
+        for item in serviceInstances {
+            let mode = settings.serviceCardMode(item.id)
+            if mode == .rememberFold, !settings.hasSavedServiceCardMode(item.id) {
+                // Persist migrated mode immediately so expanding once and restarting does not revert the service to normal.
+                settings.setServiceCardMode(.rememberFold, provider: item.id)
+            }
+            modes[item.id] = mode
+        }
         self.serviceCardModes = modes
         self.expandedProviders = Set(
             serviceInstances.map(\.id).filter { id in

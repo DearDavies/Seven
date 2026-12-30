@@ -4,6 +4,10 @@ extension TranslationModel {
     // MARK: Translation Request & Result Lifecycle
 
     func translate() {
+        translate(applyCardModes: true)
+    }
+
+    internal func translate(applyCardModes: Bool) {
         let originalText = input
         let text = originalText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -11,6 +15,10 @@ extension TranslationModel {
         speech.stop()
         cancel()
         historyRound = nil
+        if applyCardModes {
+            // Apply per-service fold modes once when the user initiates a round so expand/collapse actions during online detection are preserved.
+            applyCardModesForNewRound()
+        }
         if needsOnlineDetection(for: text) {
             // Wait for detection to finish before translating; avoid duplicate requests when online detection is already running for the same text.
             translateAfterDetection = true
@@ -22,7 +30,6 @@ extension TranslationModel {
         detectedSource = detectedLanguage(for: text)
         let requestLanguages = beginRequestLanguages(for: text)
         let requestTarget = requestLanguages.target
-        applyCardModesForNewRound()
 
         let id = UUID()
         var results: [TranslationServiceResult] = []

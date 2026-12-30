@@ -1691,6 +1691,7 @@ final class TranslationModelTests: XCTestCase {
         )
 
         XCTAssertEqual(model.serviceCardMode(.youdao), .rememberFold)
+        XCTAssertTrue(settings.hasSavedServiceCardMode(.youdao), "迁移出的模式应立即落盘")
         XCTAssertFalse(model.isServiceExpanded(.youdao))
         XCTAssertEqual(model.serviceCardMode(.google), .normal)
         XCTAssertTrue(model.isServiceExpanded(.google))
@@ -1703,6 +1704,32 @@ final class TranslationModelTests: XCTestCase {
         let googleAttempts = await google.attempts
         XCTAssertEqual(youdaoAttempts, 0)
         XCTAssertEqual(googleAttempts, 1)
+
+        // Expanding once and restarting must keep the migrated service in rememberFold rather than reverting to normal.
+        model.setServiceExpanded(.youdao, expanded: true)
+        try await waitUntilIdle(model)
+        let restartedAfterExpand = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+        XCTAssertEqual(restartedAfterExpand.serviceCardMode(.youdao), .rememberFold)
+        XCTAssertTrue(restartedAfterExpand.isServiceExpanded(.youdao))
+
+        restartedAfterExpand.setServiceExpanded(.youdao, expanded: false)
+        let restartedAfterCollapse = TranslationModel(
+            service: ImmediateService(response: "unused"),
+            dictionaryService: ImmediateDictionaryService(entry: nil),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: MemoryCredentials(),
+            settings: settings
+        )
+        XCTAssertEqual(restartedAfterCollapse.serviceCardMode(.youdao), .rememberFold)
+        XCTAssertFalse(restartedAfterCollapse.isServiceExpanded(.youdao))
     }
 
     func testDeletingServiceRemovesPersistedCardModeAndAddingDefaultsToNormal() throws {
@@ -1774,9 +1801,27 @@ final class TranslationModelTests: XCTestCase {
         XCTAssertFalse(modeButton.isEnabled)
         XCTAssertEqual(modeButton.alphaValue, 0)
 
+        // Clicking a visible disabled button (such as unavailable speech on an expanded card) must stay on that button instead of collapsing the card.
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 140))
+        host.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            card.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+            card.topAnchor.constraint(equalTo: host.topAnchor)
+        ])
+        host.layoutSubtreeIfNeeded()
+        let speechButton = try XCTUnwrap(allButtons(in: card).first { $0.action == NSSelectorFromString("toggleSpeech") })
+        speechButton.isEnabled = false
+        XCTAssertFalse(speechButton.isHidden)
+        XCTAssertEqual(speechButton.alphaValue, 1)
+        let speechPointInHost = host.convert(NSPoint(x: speechButton.bounds.midX, y: speechButton.bounds.midY), from: speechButton)
+        let hitView = host.hitTest(speechPointInHost)
+        XCTAssertTrue(hitView === speechButton || hitView?.isDescendant(of: speechButton) == true, "展开态置灰的可见朗读按钮不应把点击穿透给卡片头部")
+
         // Collapsed card re-enables the mode button (even when input is empty), hidden visually until hovered.
         model.clear()
         card.apply(idleResult, hasCurrentResult: false, suppressBody: false, animated: false)
+        host.layoutSubtreeIfNeeded()
         XCTAssertFalse(modeButton.isHidden)
         XCTAssertTrue(modeButton.isEnabled)
         XCTAssertEqual(modeButton.alphaValue, 0)
@@ -1784,6 +1829,8 @@ final class TranslationModelTests: XCTestCase {
         // Hovering the header reveals the mode button; child SymbolButton mouseExited forwarding must not flicker it off.
         card.setHeaderHoveredForTesting(true)
         XCTAssertEqual(modeButton.alphaValue, 1)
+        let modePointInHost = host.convert(NSPoint(x: modeButton.bounds.midX, y: modeButton.bounds.midY), from: modeButton)
+        XCTAssertTrue(host.hitTest(modePointInHost) === modeButton, "折叠态悬停后模式按钮应能命中点击")
         let childExit = try XCTUnwrap(NSEvent.enterExitEvent(
             with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
