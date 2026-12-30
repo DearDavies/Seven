@@ -70,6 +70,10 @@ extension TranslationModel {
         serviceTasks[id]?.cancel(); serviceTasks[id] = nil
         serviceCardModes.removeValue(forKey: id)
         settings.removeServiceCardMode(id)
+        if inputReplacementService == id {
+            inputReplacementService = nil
+            settings.inputReplacementService = nil
+        }
         expandedProviders.remove(id)
         settings.removeServiceExpanded(id)
         serviceInstances.removeAll { $0.id == id }

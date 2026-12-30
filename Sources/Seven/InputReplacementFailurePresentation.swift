@@ -18,6 +18,7 @@ struct InputReplacementFailurePresentation {
                 reasonMessage = .key("inputLocationOrTextChanged")
             case .tooLong: reasonMessage = .key("sourceTextExceeds20000Characters")
             case .noService: reasonMessage = .key("enableAServiceInTranslationMode")
+            case .selectedServiceUnavailable: reasonMessage = .key("inputReplacement.selectedServiceUnavailable")
             case .timedOut: reasonMessage = .key("translationTimedOut")
             case .failed: reasonMessage = .key("checkTheReplacement")
             }

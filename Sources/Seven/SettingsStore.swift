@@ -197,6 +197,19 @@ final class SettingsStore {
     func removeServiceCardMode(_ provider: TranslationProviderID) {
         defaults.removeObject(forKey: "serviceCardMode.\(provider.rawValue).v1")
     }
+    var inputReplacementService: TranslationProviderID? {
+        get {
+            guard let raw = defaults.string(forKey: "inputReplacementService.v1"), !raw.isEmpty else { return nil }
+            return TranslationProviderID(rawValue: raw)
+        }
+        set {
+            if let newValue {
+                defaults.set(newValue.rawValue, forKey: "inputReplacementService.v1")
+            } else {
+                defaults.removeObject(forKey: "inputReplacementService.v1")
+            }
+        }
+    }
     var rendersCustomResultsAsMarkdown: Bool {
         get { defaults.object(forKey: "rendersCustomResultsAsMarkdown.v1") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "rendersCustomResultsAsMarkdown.v1") }

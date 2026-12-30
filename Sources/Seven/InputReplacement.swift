@@ -53,7 +53,7 @@ struct InputReplacementSnapshot: Equatable {
 }
 
 enum InputReplacementError: Error, Equatable, LocalizableIssue {
-    case unreadable, focusUnavailable, readOnly, focusChanged, controlChanged, contentChanged, selectionChanged, selectionUnavailable, empty, tooLong, failed, noService, timedOut
+    case unreadable, focusUnavailable, readOnly, focusChanged, controlChanged, contentChanged, selectionChanged, selectionUnavailable, empty, tooLong, failed, noService, selectedServiceUnavailable, timedOut
     var issue: LocalizedMessage {
         switch self {
         case .unreadable, .focusUnavailable: return .key("couldNotReliablyReadTheCurrentField")
@@ -67,6 +67,7 @@ enum InputReplacementError: Error, Equatable, LocalizableIssue {
         case .tooLong: return .key("youCanTranslateUpTo20000")
         case .failed: return .key("couldNotVerifyTheReplacementCheckThe")
         case .noService: return .key("enableAndExpandAServiceInTranslation")
+        case .selectedServiceUnavailable: return .key("inputReplacement.selectedServiceUnavailable")
         case .timedOut: return .key("translationTimedOutTryAgainLater")
         }
     }

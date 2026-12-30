@@ -30,6 +30,18 @@ extension SettingsView {
             if let selectionBubblePreferences {
                 SelectionBubbleSettingsSection(preferences: selectionBubblePreferences)
             }
+            SettingsGroup(StatusCommand.replace.title) {
+                SettingsServiceMenuRow(title: L10n.text("imageTranslation.translationService")) {
+                    SettingsServiceMenu(
+                        title: L10n.text("imageTranslation.translationService"),
+                        selection: Binding(
+                            get: { model.inputReplacementService },
+                            set: { model.setInputReplacementService($0) }
+                        ),
+                        items: inputReplacementServiceMenuItems
+                    )
+                }
+            }
             SettingsGroup(L10n.text("automaticTargetLanguage")) {
                 SettingsPickerRow(L10n.text("detectionMethod"), selection: $model.languageDetectionMode) {
                     ForEach(LanguageDetectionMode.allCases) { Text($0.title).tag($0) }
@@ -84,6 +96,29 @@ extension SettingsView {
             }
         }
     }
+    private var inputReplacementServiceMenuItems: [SettingsServiceMenuItem<TranslationProviderID?>] {
+        var items: [SettingsServiceMenuItem<TranslationProviderID?>] = [
+            .option(nil, L10n.text("imageTranslation.firstService"))
+        ]
+        let candidates = model.inputReplacementServiceCandidates
+        let unavailableSelection: TranslationProviderID? = {
+            guard let selected = model.inputReplacementService,
+                  !candidates.contains(where: { $0.id == selected }) else { return nil }
+            return selected
+        }()
+        if !candidates.isEmpty || unavailableSelection != nil {
+            items.append(.separator)
+        }
+        for service in candidates {
+            items.append(.option(service.id, service.displayName))
+        }
+        if let unavailableSelection {
+            let name = model.instance(unavailableSelection)?.displayName ?? L10n.text("service")
+            items.append(.option(unavailableSelection, L10n.format("inputReplacement.serviceUnavailableLabel", name)))
+        }
+        return items
+    }
+
     private var approximateInputLineCount: Int {
         Self.approximateInputLineCount(maximumHeight: model.inputMaximumHeight, fontSize: CGFloat(contentFontSize.points))
     }

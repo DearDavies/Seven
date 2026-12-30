@@ -209,14 +209,98 @@ final class InputReplacementTests: XCTestCase {
         XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
     }
 
-    func testPausedServicesAreNotEnabledByReplacement() throws {
-        let (model, defaults, suite) = try fixtures(service: ReplacementService())
+    func testInputReplacementIgnoresFloatingPanelFoldStateWithoutChangingSettings() async throws {
+        let google = ReplacementService(), youdao = ReplacementService()
+        let (model, defaults, suite) = try fixtures(service: google, second: youdao)
         defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceEnabled(.youdao, enabled: true)
         model.setServiceCardMode(.google, mode: .rememberFold)
         model.setServiceCardMode(.youdao, mode: .alwaysFold)
         model.setServiceExpanded(.google, expanded: false)
-        XCTAssertThrowsError(try model.beginInputReplacement("hello"))
-        XCTAssertFalse(model.isServiceExpanded(.google)); XCTAssertFalse(model.isServiceExpanded(.youdao))
+        let before = defaults.dictionaryRepresentation()
+
+        XCTAssertEqual(try model.beginInputReplacement("hello"), .youdao)
+        try await settle { !model.isLoading }
+        XCTAssertEqual(model.serviceResults.first?.text, "你好")
+        XCTAssertFalse(model.isServiceExpanded(.google))
+        XCTAssertFalse(model.isServiceExpanded(.youdao))
+        XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
+    }
+
+    func testInputReplacementUsesSelectedServiceAndFollowsOrderWhenReset() async throws {
+        let google = ReplacementService(), youdao = ReplacementService()
+        let (model, defaults, suite) = try fixtures(service: google, second: youdao)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceEnabled(.youdao, enabled: true)
+
+        model.setInputReplacementService(.google)
+        XCTAssertEqual(try model.beginInputReplacement("hello"), .google)
+        try await settle { !model.isLoading }
+        let googleCalls = await google.calls, youdaoCalls = await youdao.calls
+        XCTAssertEqual(googleCalls, 1)
+        XCTAssertEqual(youdaoCalls, 0)
+
+        // Persists across model recreation (as used by InputReplacementCoordinator).
+        let restarted = TranslationModel(
+            dictionaryService: ReplacementDictionary(),
+            youdaoService: youdao,
+            googleService: google,
+            credentials: ReplacementCredentials(),
+            settings: SettingsStore(defaults: defaults)
+        )
+        XCTAssertEqual(restarted.inputReplacementService, .google)
+        XCTAssertEqual(try restarted.beginInputReplacement("hello"), .google)
+        try await settle { !restarted.isLoading }
+
+        // Switching back to "Use First Service in List" follows configured service order.
+        restarted.setInputReplacementService(nil)
+        XCTAssertEqual(try restarted.beginInputReplacement("hello"), .youdao)
+        try await settle { !restarted.isLoading }
+    }
+
+    func testInputReplacementAllowsExplicitCustomPromptServiceWhileDefaultSkipsIt() throws {
+        let (model, defaults, suite) = try fixtures(service: ReplacementService())
+        defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceEnabled(.youdao, enabled: true)
+
+        model.setInputReplacementService(.google)
+        model.setServiceEnabled(.google, enabled: false)
+        XCTAssertThrowsError(try model.beginInputReplacement("hello")) {
+            XCTAssertEqual($0 as? InputReplacementError, .selectedServiceUnavailable)
+        }
+
+        // Custom-prompt AI service is eligible for explicit selection, while "Use First Service in List" still prefers Translation-mode services.
+        let aiID = model.addService(.openAI)
+        if var ai = model.instance(aiID) {
+            ai.mode = .custom
+            ai.prompt = "Polish: {{text}}"
+            model.updateService(ai)
+        }
+        model.moveServices(from: IndexSet(integer: model.serviceInstances.count - 1), to: 0)
+        XCTAssertTrue(model.inputReplacementServiceCandidates.contains { $0.id == aiID })
+
+        model.setInputReplacementService(nil)
+        XCTAssertEqual(try model.beginInputReplacement("hello"), .youdao)
+
+        model.setInputReplacementService(aiID)
+        XCTAssertEqual(try model.beginInputReplacement("hello"), aiID)
+
+        try model.deleteService(aiID)
+        XCTAssertNil(model.inputReplacementService)
+        XCTAssertNil(SettingsStore(defaults: defaults).inputReplacementService)
+    }
+
+    func testInputReplacementCandidatesExcludeDictionaryAndDisabledServices() throws {
+        let (model, defaults, suite) = try fixtures(service: ReplacementService())
+        defer { defaults.removePersistentDomain(forName: suite) }
+        model.setServiceEnabled(.ecdict, enabled: true)
+        model.setServiceEnabled(.youdao, enabled: true)
+        model.setServiceEnabled(.google, enabled: false)
+
+        let ids = model.inputReplacementServiceCandidates.map(\.id)
+        XCTAssertFalse(ids.contains(.ecdict))
+        XCTAssertFalse(ids.contains(.google))
+        XCTAssertTrue(ids.contains(.youdao))
     }
 
     func testHUDClosesAsSoonAsVerifiedWriteCompletes() async throws {
