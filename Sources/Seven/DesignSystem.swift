@@ -304,7 +304,7 @@ enum Design {
     enum ScreenshotShadow {
         static let blur:CGFloat=12
         static let offset=NSSize(width:0,height:-3)
-        static let inset:CGFloat=39
+        static let inset:CGFloat=20
         static let defaultOpacity:Double=0.25
         static func color(rgb:Int,alpha:Double)->NSColor {NSColor(srgbRed:Double((rgb>>16)&255)/255,green:Double((rgb>>8)&255)/255,blue:Double(rgb&255)/255,alpha:alpha)}
     }
