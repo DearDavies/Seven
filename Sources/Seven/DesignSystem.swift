@@ -304,7 +304,7 @@ enum Design {
     enum ScreenshotShadow {
         static let blur:CGFloat=12
         static let offset=NSSize(width:0,height:-3)
-        static let inset:CGFloat=39
+        static let inset:CGFloat=20
         static let defaultOpacity:Double=0.25
         static func color(rgb:Int,alpha:Double)->NSColor {NSColor(srgbRed:Double((rgb>>16)&255)/255,green:Double((rgb>>8)&255)/255,blue:Double(rgb&255)/255,alpha:alpha)}
     }
@@ -636,6 +636,9 @@ enum Design {
         static let closeBorderWidth: CGFloat = 1
         static let closeFill = NSColor(srgbRed: 0.16, green: 0.16, blue: 0.16, alpha: 1)
         static let closeInset: CGFloat = 4
+        static let checkerboardTileSize: CGFloat = 8
+        static let checkerboardLight = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        static let checkerboardDark = NSColor(srgbRed: 0.78, green: 0.78, blue: 0.80, alpha: 1)
         static let textWidth: CGFloat = 480
         static let textInset: CGFloat = 20
     }

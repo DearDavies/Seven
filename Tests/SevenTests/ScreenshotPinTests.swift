@@ -551,4 +551,65 @@ final class ScreenshotPinTests: XCTestCase {
         XCTAssertEqual(board.changeCount, initialChange, "A failed text copy must not put the whole image on the pasteboard.")
         XCTAssertNil(board.data(forType: .png))
     }
+
+    @MainActor func testPinDisplaysCheckerboardBehindTransparentPixelsWithoutChangingExport() throws {
+        let size = NSSize(width: 64, height: 64)
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let cgContext = try XCTUnwrap(CGContext(
+            data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 0,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        cgContext.clear(CGRect(origin: .zero, size: size))
+        cgContext.setFillColor(CGColor(srgbRed: 0, green: 0.4, blue: 0.8, alpha: 1))
+        cgContext.fill(CGRect(x: 16, y: 16, width: 32, height: 32))
+        let source = NSImage(cgImage: try XCTUnwrap(cgContext.makeImage()), size: size)
+
+        let controller = ScreenshotPinWindowController(image: source, preferences: .init(allowsTextSelection: false))
+        defer { controller.close() }
+        let view = try XCTUnwrap(controller.window?.contentView as? ScreenshotPinnedImageView)
+
+        func snapshot() throws -> NSBitmapImageRep {
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            return bitmap
+        }
+
+        func color(in bitmap: NSBitmapImageRep, at point: CGPoint) throws -> NSColor {
+            let scaleX = CGFloat(bitmap.pixelsWide) / view.bounds.width
+            let scaleY = CGFloat(bitmap.pixelsHigh) / view.bounds.height
+            let px = Int((point.x * scaleX).rounded())
+            let py = Int(((view.bounds.height - point.y) * scaleY).rounded())
+            return try XCTUnwrap(bitmap.colorAt(x: px, y: py)?.usingColorSpace(.sRGB))
+        }
+
+        let rendered = try snapshot()
+        let lightTile = try color(in: rendered, at: CGPoint(x: view.imageRect.minX + 2, y: view.imageRect.maxY - 2))
+        let darkTile = try color(in: rendered, at: CGPoint(x: view.imageRect.minX + 10, y: view.imageRect.maxY - 2))
+        let opaquePixel = try color(in: rendered, at: CGPoint(x: view.imageRect.minX + 24, y: view.imageRect.maxY - 24))
+        let outerMargin = try color(in: rendered, at: CGPoint(x: 1, y: view.bounds.height - 1))
+
+        XCTAssertEqual(lightTile.alphaComponent, 1, accuracy: 0.02)
+        XCTAssertEqual(darkTile.alphaComponent, 1, accuracy: 0.02)
+        XCTAssertGreaterThan(lightTile.redComponent - darkTile.redComponent, 0.15, "Transparent area shows alternating checkerboard tiles.")
+        XCTAssertEqual(opaquePixel.blueComponent, 0.8, accuracy: 0.03)
+        XCTAssertEqual(outerMargin.alphaComponent, 0, accuracy: 0.01, "Outer resize margin remains clear.")
+
+        // Exported PNG keeps original transparent pixels rather than baking the checkerboard.
+        let exported = try XCTUnwrap(controller.pngData().flatMap { NSBitmapImageRep(data: $0) })
+        let exportedMargin = try XCTUnwrap(exported.colorAt(x: 2, y: 2)?.usingColorSpace(.sRGB))
+        XCTAssertEqual(exportedMargin.alphaComponent, 0, accuracy: 0.01)
+
+        // Lowering display opacity fades opaque pixels uniformly without checkerboard bleeding through.
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -10, wheel2: 0, wheel3: 0))
+        wheel.flags = .maskAlternate
+        view.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        XCTAssertLessThan(view.displayOpacity, 1)
+        let faded = try snapshot()
+        let opaqueOnLight = try color(in: faded, at: CGPoint(x: view.imageRect.minX + 18, y: view.imageRect.maxY - 18))
+        let opaqueOnDark = try color(in: faded, at: CGPoint(x: view.imageRect.minX + 26, y: view.imageRect.maxY - 18))
+        XCTAssertEqual(opaqueOnLight.alphaComponent, view.displayOpacity, accuracy: 0.03)
+        XCTAssertEqual(opaqueOnLight.redComponent, opaqueOnDark.redComponent, accuracy: 0.02)
+        XCTAssertEqual(opaqueOnLight.greenComponent, opaqueOnDark.greenComponent, accuracy: 0.02)
+        XCTAssertEqual(opaqueOnLight.blueComponent, opaqueOnDark.blueComponent, accuracy: 0.02)
+    }
 }

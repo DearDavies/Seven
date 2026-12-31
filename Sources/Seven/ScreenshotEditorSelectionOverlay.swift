@@ -33,6 +33,10 @@ import AppKit
         canvas.onRegionDragBegan = { [weak self] event in self?.beginMovingRegion(event) }
         canvas.onRegionDragged = { [weak self] event in self?.mouseDragged(with: event) }
         canvas.onRegionDragEnded = { [weak self] event in self?.mouseUp(with: event) }
+        canvas.overlayCursor = { [weak self] point in
+            guard let self else { return nil }
+            return self.pointerCursor(at: self.convert(point, from: self.canvas))
+        }
         let chrome = ScreenshotEditorSelectionChrome()
         chrome.frame = bounds; chrome.autoresizingMask = [.width, .height]
         chrome.selection = selection
@@ -75,20 +79,37 @@ import AppKit
         case .topLeft, .bottomRight: return ScreenshotEditCursor.diagonalDown.cursor
         }
     }
+    private func pointerCursor(at point: CGPoint) -> NSCursor? {
+        if let handle = selectedHandle(at: point) { return resizeCursor(handle) }
+        if onBorder(point) { return .openHand }
+        return nil
+    }
+    private func updatePointerCursor(at point: CGPoint) {
+        if let cursor = pointerCursor(at: point) {
+            cursor.set()
+        } else if !selection.contains(point) || canvas.isPlacingAnnotation {
+            NSCursor.arrow.set()
+        } else {
+            canvas.setPointer(at: canvas.convert(point, from: self))
+        }
+    }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let pointerTracking { removeTrackingArea(pointerTracking) }
-        let tracking = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        let tracking = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(tracking); pointerTracking = tracking
     }
     override func mouseMoved(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if !selection.contains(point) { NSCursor.arrow.set() }
+        updatePointerCursor(at: convert(event.locationInWindow, from: nil))
     }
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }
+    override func cursorUpdate(with event: NSEvent) {
+        updatePointerCursor(at: convert(event.locationInWindow, from: nil))
+    }
     override func resetCursorRects() {
         let t = Design.ScreenshotEditor.handleSize
+        let border = t / 2
         // Register native arrow cursor rects for the surrounding backdrop rather than relying solely on mouseMoved to override the previous hand cursor.
         let outside = [
             CGRect(x: bounds.minX, y: bounds.minY, width: selection.minX - bounds.minX, height: bounds.height),
@@ -97,10 +118,20 @@ import AppKit
             CGRect(x: selection.minX, y: selection.maxY, width: selection.width, height: bounds.maxY - selection.maxY)
         ]
         for rect in outside where !rect.isEmpty { addCursorRect(rect.intersection(bounds), cursor: .arrow) }
-        for strip in [CGRect(x: selection.minX, y: selection.minY, width: selection.width, height: t), CGRect(x: selection.minX, y: selection.maxY-t, width: selection.width, height: t), CGRect(x: selection.minX, y: selection.minY, width: t, height: selection.height), CGRect(x: selection.maxX-t, y: selection.minY, width: t, height: selection.height)] { addCursorRect(strip, cursor: .openHand) }
+        let outer = selection.insetBy(dx: -border, dy: -border)
+        for strip in [
+            CGRect(x: outer.minX, y: outer.minY, width: outer.width, height: t),
+            CGRect(x: outer.minX, y: outer.maxY - t, width: outer.width, height: t),
+            CGRect(x: outer.minX, y: outer.minY, width: t, height: outer.height),
+            CGRect(x: outer.maxX - t, y: outer.minY, width: t, height: outer.height)
+        ] {
+            let clipped = strip.intersection(bounds)
+            if !clipped.isEmpty { addCursorRect(clipped, cursor: .openHand) }
+        }
         for handle in FrozenSelectionHandle.allCases {
             let point = handle.point(in: selection)
-            addCursorRect(CGRect(x: point.x-t, y: point.y-t, width: t*2, height: t*2).intersection(selection), cursor: resizeCursor(handle))
+            let rect = CGRect(x: point.x - t, y: point.y - t, width: t * 2, height: t * 2).intersection(bounds)
+            if !rect.isEmpty { addCursorRect(rect, cursor: resizeCursor(handle)) }
         }
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -141,14 +172,13 @@ import AppKit
             changed = ScreenshotSelectionSizing.dragged(initial, handle: .topRight, to: point, ratio: aspectRatio, context: context)
         } else { return }
         replaceSelection(changed)
-        if !selection.contains(point) { NSCursor.arrow.set() }
+        if handle == nil, !moving, !selection.contains(point) { NSCursor.arrow.set() }
     }
     override func mouseUp(with event: NSEvent) {
         let endedDrag = isDraggingSelection
         handle = nil; moving = false; creating = false
         if endedDrag { onSelectionDragEnded?() }
-        let point = convert(event.locationInWindow, from: nil)
-        if selection.contains(point) { NSCursor.openHand.set() } else { NSCursor.arrow.set() }
+        updatePointerCursor(at: convert(event.locationInWindow, from: nil))
     }
     func refreshCornerAppearance() { chrome?.cornerRadii = canvas.outputCornerRadii; refreshBackdropMask() }
     var pixelSize: CGSize { ScreenshotSelectionSizing.pixelSize(selection, context: context) }

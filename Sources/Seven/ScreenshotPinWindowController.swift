@@ -189,6 +189,7 @@ private extension FrozenSelectionHandle {
         panel.setFrame(frame,display:false)
         if let shadow=panel.contentView as? ScreenshotPinShadowView {
             shadow.image=image;shadow.imageRect=body.offsetBy(dx:-frame.minX,dy:-frame.minY)
+            shadow.fillsBody = true
             shadow.style=view.shadowStyle;shadow.needsDisplay=true
         }
         if panel.parent !== window {window.addChildWindow(panel,ordered:.below)}
@@ -573,18 +574,55 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
+    private static func drawCheckerboard(in rect: CGRect, dirtyRect: CGRect, context: CGContext) {
+        let visible = rect.intersection(dirtyRect)
+        guard !visible.isEmpty else { return }
+        let tile = Design.ScreenshotPin.checkerboardTileSize
+        context.saveGState()
+        context.clip(to: visible)
+        context.setFillColor(Design.ScreenshotPin.checkerboardLight.cgColor)
+        context.fill(visible)
+        context.setFillColor(Design.ScreenshotPin.checkerboardDark.cgColor)
+        let firstCol = max(0, Int(floor((visible.minX - rect.minX) / tile)))
+        let lastCol = Int(ceil((visible.maxX - rect.minX) / tile)) - 1
+        let firstRow = max(0, Int(floor((rect.maxY - visible.maxY) / tile)))
+        let lastRow = Int(ceil((rect.maxY - visible.minY) / tile)) - 1
+        if firstCol <= lastCol, firstRow <= lastRow {
+            for row in firstRow...lastRow {
+                let y = rect.maxY - CGFloat(row + 1) * tile
+                for col in firstCol...lastCol where (row + col) % 2 == 1 {
+                    let x = rect.minX + CGFloat(col) * tile
+                    context.fill(CGRect(x: x, y: y, width: tile, height: tile))
+                }
+            }
+        }
+        context.restoreGState()
+    }
     override func draw(_ dirtyRect: NSRect) {
         ThemePalette.clear.setFill();dirtyRect.fill(using:.copy)
-        guard !isEditing else{return}
+        guard !isEditing, let image else { return }
         NSGraphicsContext.saveGraphicsState()
-        if let source = image?.screenshotBands, let context = NSGraphicsContext.current?.cgContext {
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        if let context = NSGraphicsContext.current?.cgContext {
             context.saveGState()
-            context.setAlpha(displayOpacity)
-            context.interpolationQuality = .high
-            source.draw(in: context, rect: imageRect)
+            let needsLayer = displayOpacity < 1
+            if needsLayer {
+                context.setAlpha(displayOpacity)
+                context.beginTransparencyLayer(in: imageRect, auxiliaryInfo: nil)
+            }
+            let alignedChecker = backingAlignedRect(imageRect, options: [.alignMinXInward, .alignMinYInward, .alignMaxXInward, .alignMaxYInward])
+            Self.drawCheckerboard(in: alignedChecker.isEmpty ? imageRect : alignedChecker, dirtyRect: dirtyRect, context: context)
+            if let source = image.screenshotBands {
+                context.interpolationQuality = .high
+                source.draw(in: context, rect: imageRect)
+            } else {
+                image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
+            }
+            if needsLayer {
+                context.endTransparencyLayer()
+            }
             context.restoreGState()
-        } else { image?.draw(in:imageRect,from:.zero,operation:.sourceOver,fraction:displayOpacity,respectFlipped:true,hints:[.interpolation:NSImageInterpolation.high]) }
-        NSGraphicsContext.restoreGraphicsState()
+        }
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()

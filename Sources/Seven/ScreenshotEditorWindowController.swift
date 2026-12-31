@@ -1888,7 +1888,11 @@ enum ScreenshotShelfExportAction {
     private func highlighterLine(at point: CGPoint) -> CGRect? {
         highlighterManualHeight ? nil : ScreenshotHighlighter.line(at: point, in: textLines ?? [], size: bounds.size)
     }
-    private func setPointer(at point: CGPoint) {
+    func setPointer(at point: CGPoint) {
+        if let cursor = overlayCursor?(point) {
+            cursor.set()
+            return
+        }
         if let translationLayout {
             let hit = translationLayout.hit(translationPixelPoint(point, layout: translationLayout))
             (hit == nil ? NSCursor.arrow : NSCursor.iBeam).set()
@@ -1950,9 +1954,11 @@ enum ScreenshotShelfExportAction {
     private var textResizeBaseline: ScreenshotEditorStroke?
     private var resizingTextLeft = false
     private var resizingWhileEditing = false
+    var isPlacingAnnotation: Bool { placingAnnotation }
     var onRegionDragBegan: ((NSEvent) -> Void)?
     var onRegionDragged: ((NSEvent) -> Void)?
     var onRegionDragEnded: ((NSEvent) -> Void)?
+    var overlayCursor: ((CGPoint) -> NSCursor?)?
     private var draggingRegion = false
     init(image:NSImage, lineRecognizer: ScreenshotTextLineRecognizing = ScreenshotTextLineRecognizer()) {
         self.lineRecognizer = lineRecognizer
@@ -2287,7 +2293,7 @@ enum ScreenshotShelfExportAction {
             lastEmptyClick = click
         }
         emptyClickDown = nil
-        if draggingRegion { draggingRegion = false; onRegionDragEnded?(event); editCursor(at: convert(event.locationInWindow, from: nil)).cursor.set(); return }
+        if draggingRegion { draggingRegion = false; onRegionDragEnded?(event); setPointer(at: convert(event.locationInWindow, from: nil)); return }
         if textView != nil || placingAnnotation { return }
         if let stroke = document.preview, stroke.tool == .text, baseline == nil {
             if dragged { beginTextEditing(stroke) }
@@ -2298,7 +2304,7 @@ enum ScreenshotShelfExportAction {
             document.commit(stroke)
             selected = stroke.tool == .pencil && baseline == nil ? nil : stroke.id
         } else { document.preview = nil }
-        baseline=nil;resizeHandle=nil;synchronizeTextChrome();editCursor(at: convert(event.locationInWindow, from: nil)).cursor.set();needsDisplay=true;onChange?()
+        baseline=nil;resizeHandle=nil;synchronizeTextChrome();setPointer(at: convert(event.locationInWindow, from: nil));needsDisplay=true;onChange?()
     }
     private func handles(_ stroke: ScreenshotEditorStroke)->[CGPoint] {
         if stroke.tool == .line || stroke.tool == .arrow {
@@ -2448,7 +2454,10 @@ enum ScreenshotShelfExportAction {
         addTrackingArea(tracking); pointerTracking = tracking
     }
     override func mouseEntered(with event: NSEvent) { setPointer(at: convert(event.locationInWindow, from: nil)) }
-    override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseExited(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        (overlayCursor?(point) ?? .arrow).set()
+    }
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if placingAnnotation { updateAnnotationPreview(at: point) }

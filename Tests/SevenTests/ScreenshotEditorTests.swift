@@ -78,6 +78,67 @@ import XCTest
         XCTAssertEqual(canvas.document.visible.first.map { $0.start.x + overlay.selection.minX }, 50)
     }
 
+    @MainActor func testSelectionHandleHoverUsesResizeCursorEvenWhenCanvasTracksMouseMoved() throws {
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 300, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let cg = try XCTUnwrap(rep.cgImage)
+        let selection = CGRect(x: 50, y: 40, width: 140, height: 100)
+        let context = FrozenSelectionContext(screenFrame: CGRect(x: 0, y: 0, width: 400, height: 300), localSelection: selection, image: cg)
+        let canvas = ScreenshotEditorCanvas(image: try XCTUnwrap(context.croppedImage(in: selection)))
+        let overlay = ScreenshotEditorSelectionOverlay(context: context, canvas: canvas)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = overlay
+
+        func moveEvent(at point: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(
+                with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+            ))
+        }
+
+        // Inner half of right handle: both overlay and canvas tracking areas receive mouseMoved.
+        let innerRightHandle = CGPoint(x: selection.maxX - 2, y: selection.midY)
+        let innerEvent = try moveEvent(at: innerRightHandle)
+        overlay.mouseMoved(with: innerEvent)
+        canvas.mouseMoved(with: innerEvent)
+        XCTAssertEqual(NSCursor.current, ScreenshotEditCursor.horizontal.cursor)
+
+        // Outer half of right handle: still inside handle hit zone, outside selection.
+        let outerRightHandle = CGPoint(x: selection.maxX + 3, y: selection.midY)
+        let outerEvent = try moveEvent(at: outerRightHandle)
+        canvas.mouseExited(with: outerEvent)
+        overlay.mouseMoved(with: outerEvent)
+        XCTAssertEqual(NSCursor.current, ScreenshotEditCursor.horizontal.cursor)
+
+        // Top handle inner half.
+        let topHandle = CGPoint(x: selection.midX, y: selection.maxY - 2)
+        let topEvent = try moveEvent(at: topHandle)
+        overlay.mouseMoved(with: topEvent)
+        canvas.mouseMoved(with: topEvent)
+        XCTAssertEqual(NSCursor.current, ScreenshotEditCursor.vertical.cursor)
+
+        // Border away from the eight handles still shows openHand for moving the selection.
+        let borderPoint = CGPoint(x: selection.midX + 30, y: selection.maxY - 1)
+        let borderEvent = try moveEvent(at: borderPoint)
+        overlay.mouseMoved(with: borderEvent)
+        canvas.mouseMoved(with: borderEvent)
+        XCTAssertEqual(NSCursor.current, .openHand)
+
+        // While placing a dot/number annotation preview inside the selection, hovering keeps the arrow cursor.
+        canvas.tool = .text
+        canvas.marker = .dot
+        let anchorPoint = CGPoint(x: selection.midX, y: selection.midY)
+        let downEvent = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: anchorPoint, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ))
+        canvas.mouseDown(with: downEvent)
+        XCTAssertTrue(canvas.isPlacingAnnotation)
+        let previewMove = try moveEvent(at: CGPoint(x: selection.midX + 10, y: selection.midY))
+        overlay.mouseMoved(with: previewMove)
+        canvas.mouseMoved(with: previewMove)
+        XCTAssertEqual(NSCursor.current, .arrow)
+    }
+
     func testRetinaExportKeepsPixelContentAtOriginalPositions() throws {
         let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 20, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         rep.size = NSSize(width: 20, height: 10)

@@ -155,6 +155,90 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         XCTAssertTrue(store.entries.isEmpty, "A password field taking the keyboard while the copy settles keeps it out.")
     }
 
+    func testCopyRightBeforeAppDeactivatesAttributesToDepartingApp() async throws {
+        let store = try store(), board = pasteboard()
+        let preferences = ScreenshotShelfPreferences(store: store, defaults: try defaults())
+        preferences.collectsClipboard = true
+        let sketch = ScreenshotShelfClipboard.Source(name: "Sketch", bundle: "com.bohemiancoding.sketch3")
+        let pixpin = ScreenshotShelfClipboard.Source(name: "PixPin", bundle: "com.depthpicture.PixPin")
+        let secretApp = ScreenshotShelfClipboard.Source(name: "Vault", bundle: "com.example.vault")
+        preferences.exclude(["com.example.vault"])
+
+        var current = sketch
+        let monitor = ScreenshotShelfClipboardMonitor(pasteboard: board, workspaceNotificationCenter: NotificationCenter())
+        monitor.frontmostApplication = { current }
+        monitor.isTypingPassword = { false }
+        monitor.accessIsBlocked = { false }
+        monitor.start(preferences: preferences)
+        defer { monitor.stop() }
+
+        // Matches PixPin's real sequence: activate -> copy -> immediately return focus to Sketch before the 0.3s poll.
+        current = pixpin
+        monitor.applicationDidActivate(pixpin)
+        monitor.applicationDidDeactivate(sketch)
+        copy("from-pixpin-1", to: board)
+        current = sketch
+        monitor.applicationDidActivate(sketch)
+        monitor.applicationDidDeactivate(pixpin)
+        await until { store.entries.count == 1 }
+        XCTAssertEqual(store.entries.first?.source, "PixPin")
+        XCTAssertEqual(store.entries.first?.sourceBundle, "com.depthpicture.PixPin")
+
+        // Reverse notification order: didDeactivate arrives before didActivate.
+        current = pixpin
+        monitor.applicationDidActivate(pixpin)
+        copy("from-pixpin-2", to: board)
+        current = sketch
+        monitor.applicationDidDeactivate(pixpin)
+        monitor.applicationDidActivate(sketch)
+        await until { store.entries.count == 2 }
+        XCTAssertEqual(store.entries.first?.source, "PixPin")
+        XCTAssertEqual(store.entries.first?.sourceBundle, "com.depthpicture.PixPin")
+
+        // An excluded app that copies and hides immediately still stays out before the next app takes focus.
+        current = secretApp
+        monitor.applicationDidActivate(secretApp)
+        copy("secret-token", to: board)
+        current = sketch
+        monitor.applicationDidActivate(sketch)
+        monitor.applicationDidDeactivate(secretApp)
+        await pause()
+        XCTAssertEqual(store.entries.count, 2, "Excluded app returning focus immediately must still be skipped.")
+
+        // Delayed fill (>80ms after clearContents + app switch) keeps the departing app's source on retry.
+        current = pixpin
+        monitor.applicationDidActivate(pixpin)
+        board.clearContents()
+        current = sketch
+        monitor.applicationDidActivate(sketch)
+        monitor.applicationDidDeactivate(pixpin)
+        try? await Task.sleep(for: .milliseconds(160))
+        board.setString("delayed-from-pixpin", forType: .string)
+        await until { store.entries.count == 3 }
+        XCTAssertEqual(store.entries.first?.source, "PixPin")
+        XCTAssertEqual(store.entries.first?.sourceBundle, "com.depthpicture.PixPin")
+
+        // Delayed fill from an excluded departing app is still excluded on retry.
+        current = secretApp
+        monitor.applicationDidActivate(secretApp)
+        board.clearContents()
+        current = sketch
+        monitor.applicationDidActivate(sketch)
+        monitor.applicationDidDeactivate(secretApp)
+        try? await Task.sleep(for: .milliseconds(160))
+        board.setString("delayed-secret", forType: .string)
+        await pause()
+        XCTAssertEqual(store.entries.count, 3, "Delayed fill from an excluded departing app must stay out.")
+
+        // If a delayed activation notification arrives after switching into an excluded app that already copied, skip it.
+        current = secretApp
+        copy("copied-in-excluded-after-switch", to: board)
+        monitor.applicationDidActivate(secretApp)
+        monitor.applicationDidDeactivate(sketch)
+        await pause()
+        XCTAssertEqual(store.entries.count, 3, "A copy made after switching into an excluded app must not bypass exclusion.")
+    }
+
     private final class Provider: NSObject, NSPasteboardItemDataProvider {
         var wasAsked = false
         func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
