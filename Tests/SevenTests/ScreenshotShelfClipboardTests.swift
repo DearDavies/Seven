@@ -204,6 +204,39 @@ final class ScreenshotShelfClipboardTests: XCTestCase {
         monitor.applicationDidDeactivate(secretApp)
         await pause()
         XCTAssertEqual(store.entries.count, 2, "Excluded app returning focus immediately must still be skipped.")
+
+        // Delayed fill (>80ms after clearContents + app switch) keeps the departing app's source on retry.
+        current = pixpin
+        monitor.applicationDidActivate(pixpin)
+        board.clearContents()
+        current = sketch
+        monitor.applicationDidActivate(sketch)
+        monitor.applicationDidDeactivate(pixpin)
+        try? await Task.sleep(for: .milliseconds(160))
+        board.setString("delayed-from-pixpin", forType: .string)
+        await until { store.entries.count == 3 }
+        XCTAssertEqual(store.entries.first?.source, "PixPin")
+        XCTAssertEqual(store.entries.first?.sourceBundle, "com.depthpicture.PixPin")
+
+        // Delayed fill from an excluded departing app is still excluded on retry.
+        current = secretApp
+        monitor.applicationDidActivate(secretApp)
+        board.clearContents()
+        current = sketch
+        monitor.applicationDidActivate(sketch)
+        monitor.applicationDidDeactivate(secretApp)
+        try? await Task.sleep(for: .milliseconds(160))
+        board.setString("delayed-secret", forType: .string)
+        await pause()
+        XCTAssertEqual(store.entries.count, 3, "Delayed fill from an excluded departing app must stay out.")
+
+        // If a delayed activation notification arrives after switching into an excluded app that already copied, skip it.
+        current = secretApp
+        copy("copied-in-excluded-after-switch", to: board)
+        monitor.applicationDidActivate(secretApp)
+        monitor.applicationDidDeactivate(sketch)
+        await pause()
+        XCTAssertEqual(store.entries.count, 3, "A copy made after switching into an excluded app must not bypass exclusion.")
     }
 
     private final class Provider: NSObject, NSPasteboardItemDataProvider {

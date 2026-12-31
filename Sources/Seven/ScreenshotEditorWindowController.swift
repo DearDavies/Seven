@@ -1954,6 +1954,7 @@ enum ScreenshotShelfExportAction {
     private var textResizeBaseline: ScreenshotEditorStroke?
     private var resizingTextLeft = false
     private var resizingWhileEditing = false
+    var isPlacingAnnotation: Bool { placingAnnotation }
     var onRegionDragBegan: ((NSEvent) -> Void)?
     var onRegionDragged: ((NSEvent) -> Void)?
     var onRegionDragEnded: ((NSEvent) -> Void)?

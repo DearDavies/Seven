@@ -87,7 +87,7 @@ import AppKit
     private func updatePointerCursor(at point: CGPoint) {
         if let cursor = pointerCursor(at: point) {
             cursor.set()
-        } else if !selection.contains(point) {
+        } else if !selection.contains(point) || canvas.isPlacingAnnotation {
             NSCursor.arrow.set()
         } else {
             canvas.setPointer(at: canvas.convert(point, from: self))

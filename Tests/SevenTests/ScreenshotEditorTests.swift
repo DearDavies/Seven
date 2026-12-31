@@ -122,6 +122,21 @@ import XCTest
         overlay.mouseMoved(with: borderEvent)
         canvas.mouseMoved(with: borderEvent)
         XCTAssertEqual(NSCursor.current, .openHand)
+
+        // While placing a dot/number annotation preview inside the selection, hovering keeps the arrow cursor.
+        canvas.tool = .text
+        canvas.marker = .dot
+        let anchorPoint = CGPoint(x: selection.midX, y: selection.midY)
+        let downEvent = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: anchorPoint, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+        ))
+        canvas.mouseDown(with: downEvent)
+        XCTAssertTrue(canvas.isPlacingAnnotation)
+        let previewMove = try moveEvent(at: CGPoint(x: selection.midX + 10, y: selection.midY))
+        overlay.mouseMoved(with: previewMove)
+        canvas.mouseMoved(with: previewMove)
+        XCTAssertEqual(NSCursor.current, .arrow)
     }
 
     func testRetinaExportKeepsPixelContentAtOriginalPositions() throws {

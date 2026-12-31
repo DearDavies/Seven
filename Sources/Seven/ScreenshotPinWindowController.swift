@@ -610,7 +610,8 @@ final class ScreenshotPinnedImageView: ThemedDrawingView, NSMenuDelegate, ImageA
                 context.setAlpha(displayOpacity)
                 context.beginTransparencyLayer(in: imageRect, auxiliaryInfo: nil)
             }
-            Self.drawCheckerboard(in: imageRect, dirtyRect: dirtyRect, context: context)
+            let alignedChecker = backingAlignedRect(imageRect, options: [.alignMinXInward, .alignMinYInward, .alignMaxXInward, .alignMaxYInward])
+            Self.drawCheckerboard(in: alignedChecker.isEmpty ? imageRect : alignedChecker, dirtyRect: dirtyRect, context: context)
             if let source = image.screenshotBands {
                 context.interpolationQuality = .high
                 source.draw(in: context, rect: imageRect)
