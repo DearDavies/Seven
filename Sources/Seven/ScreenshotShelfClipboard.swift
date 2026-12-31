@@ -151,6 +151,7 @@ final class ScreenshotShelfClipboardMonitor {
     private static let settling: Duration = .milliseconds(80)
 
     private let pasteboard: NSPasteboard
+    private let workspaceNotificationCenter: NotificationCenter
     private weak var store: ScreenshotShelfStore?
     private weak var preferences: ScreenshotShelfPreferences?
     private var timer: Timer?
@@ -162,6 +163,8 @@ final class ScreenshotShelfClipboardMonitor {
     /// that the empty clipboard counts as read.
     private static let emptyReadLimit = 10
     private var observation: AnyCancellable?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var activeSource = ScreenshotShelfClipboard.Source()
 
     var frontmostApplication: () -> ScreenshotShelfClipboard.Source = {
         let app = NSWorkspace.shared.frontmostApplication
@@ -171,9 +174,15 @@ final class ScreenshotShelfClipboardMonitor {
     var isTypingPassword: () -> Bool = { IsSecureEventInputEnabled() }
     var accessIsBlocked: () -> Bool
 
-    init(pasteboard: NSPasteboard = .general) {
+    init(pasteboard: NSPasteboard = .general,
+         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter) {
         self.pasteboard = pasteboard
+        self.workspaceNotificationCenter = workspaceNotificationCenter
         accessIsBlocked = { Self.accessIsBlocked(to: pasteboard) }
+    }
+
+    deinit {
+        workspaceObservers.forEach(workspaceNotificationCenter.removeObserver)
     }
 
     var isRunning: Bool { timer != nil }
@@ -203,19 +212,64 @@ final class ScreenshotShelfClipboardMonitor {
         timer = nil
         reading?.cancel()
         reading = nil
+        let center = workspaceNotificationCenter
+        workspaceObservers.forEach(center.removeObserver)
+        workspaceObservers.removeAll()
         guard running else { return }
         // What was copied before stays out.
         handled = pasteboard.changeCount
+        activeSource = frontmostApplication()
+        workspaceObservers = [
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                    self?.applicationDidActivate(.init(name: app?.localizedName, bundle: app?.bundleIdentifier))
+                }
+            },
+            center.addObserver(forName: NSWorkspace.didDeactivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated {
+                    let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                    self?.applicationDidDeactivate(.init(name: app?.localizedName, bundle: app?.bundleIdentifier))
+                }
+            }
+        ]
         let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
         timer.tolerance = Self.interval / 5
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
-    private func check() {
+    func applicationDidActivate(_ next: ScreenshotShelfClipboard.Source) {
+        guard isRunning else { return }
+        let previous = activeSource
+        if next.bundle != nil || next.name != nil { activeSource = next }
+        if previous.bundle != nil || previous.name != nil {
+            check(preferredSource: previous)
+        } else {
+            check()
+        }
+    }
+
+    func applicationDidDeactivate(_ departing: ScreenshotShelfClipboard.Source) {
+        guard isRunning else { return }
+        if departing.bundle != nil || departing.name != nil {
+            check(preferredSource: departing)
+        } else {
+            check()
+        }
+    }
+
+    private func check(preferredSource: ScreenshotShelfClipboard.Source? = nil) {
         guard reading == nil, pasteboard.changeCount != handled, !ClipboardOwnership.isBorrowed(pasteboard) else { return }
         let count = pasteboard.changeCount
-        let source = frontmostApplication()
+        let source: ScreenshotShelfClipboard.Source
+        if let preferredSource {
+            source = preferredSource
+        } else {
+            let current = frontmostApplication()
+            activeSource = current
+            source = current
+        }
         let wasTypingPassword = isTypingPassword()
         reading = Task { [weak self] in
             try? await Task.sleep(for: Self.settling)
