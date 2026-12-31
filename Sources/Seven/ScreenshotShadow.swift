@@ -52,6 +52,19 @@ final class ScreenshotShadowPreferences {
         silhouette.draw(in:rect,from:.zero,operation:.destinationOut,fraction:1,respectFlipped:true,hints:nil)
         context.endTransparencyLayer()
     }
+    /// Draws the shadow around a solid rectangular pin body whose transparent image pixels show a checkerboard backing.
+    static func drawRect(_ rect: CGRect, style: ScreenshotShadowStyle) {
+        guard style.effective, !rect.isEmpty, let context = NSGraphicsContext.current?.cgContext else { return }
+        NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        style.native?.set()
+        Design.ScreenshotPin.checkerboardLight.setFill()
+        rect.fill()
+        context.setShadow(offset: .zero, blur: 0, color: nil)
+        context.setBlendMode(.clear)
+        context.fill(rect)
+        context.endTransparencyLayer()
+    }
     /// Export adds outer shadow padding while keeping opaque pixels unchanged; not used for copy/save of floating pins.
     static func image(_ source:NSImage,style:ScreenshotShadowStyle)->NSImage {
         guard style.effective, source.size.width > 0, source.size.height > 0 else { return source }
@@ -100,10 +113,15 @@ final class ScreenshotPinShadowView:NSView {
     var image:NSImage?
     var imageRect=CGRect.zero
     var radius:CGFloat=0
+    var fillsBody = false
     var style=ScreenshotShadowStyle(enabled:false,opacity:0,rgb:0)
     override func hitTest(_ point:NSPoint)->NSView? {nil}
     override func draw(_ dirtyRect:NSRect) {
         ThemePalette.clear.setFill();dirtyRect.fill(using:.copy)
-        if let image {ScreenshotShadowRendering.draw(image,in:imageRect,bounds:bounds,radius:radius,style:style)}
+        if fillsBody {
+            ScreenshotShadowRendering.drawRect(imageRect, style: style)
+        } else if let image {
+            ScreenshotShadowRendering.draw(image,in:imageRect,bounds:bounds,radius:radius,style:style)
+        }
     }
 }

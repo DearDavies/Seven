@@ -636,6 +636,9 @@ enum Design {
         static let closeBorderWidth: CGFloat = 1
         static let closeFill = NSColor(srgbRed: 0.16, green: 0.16, blue: 0.16, alpha: 1)
         static let closeInset: CGFloat = 4
+        static let checkerboardTileSize: CGFloat = 8
+        static let checkerboardLight = NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        static let checkerboardDark = NSColor(srgbRed: 0.78, green: 0.78, blue: 0.80, alpha: 1)
         static let textWidth: CGFloat = 480
         static let textInset: CGFloat = 20
     }
