@@ -211,6 +211,7 @@ enum Design {
         /// Preserves the 4pt top inset of grouped Form.
         static let formTopMarginAdjustment = -Space.l
         static let providerGridWidth: CGFloat = 320
+        static let configurationSheetWidth: CGFloat = 420
         static let secondaryListWidth: CGFloat = 220
         static let secondaryRowHeight: CGFloat = 32
         static let listActionSize: CGFloat = 48

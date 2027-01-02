@@ -319,6 +319,15 @@ struct SettingsView: View {
         .environment(\.locale, L10n.locale)
     }
 
+    func refreshImportedServiceDrafts() {
+        if selectedService.flatMap({ model.instance($0) }) == nil {
+            selectedService = model.serviceInstances.first?.id
+        }
+        prepareServiceDraft()
+        let store = OCRAIServiceStore.shared
+        ocrDraft.load(store.services.first { $0.id == ocrDraft.selected }, from: store)
+    }
+
     private func requestSettingsDeparture(_ action: @escaping () -> Void) {
         if selection == .ocrService { ocrDraft.requestDeparture(action) }
         else { serviceEditor.requestDeparture(action) }

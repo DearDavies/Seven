@@ -51,8 +51,8 @@ final class ScreenshotShelfPreferences: ObservableObject {
     private static let horizontalCardWidthKey = "screenshotShelf.horizontalCardWidth.v1"
     private static let verticalCardWidthKey = "screenshotShelf.verticalCardWidth.v1"
     private static let orderKey = "screenshotShelf.order.v1"
-    private static let retentionKey = "screenshotShelf.retentionDays.v1"
-    private static let countKey = "screenshotShelf.keptCount.v2"
+    static let retentionKey = "screenshotShelf.retentionDays.v1"
+    static let countKey = "screenshotShelf.keptCount.v2"
     /// Version 0.21 kept screenshots by count and recordings by size. Neither carries over: the default is above any count it
     /// allowed, though recordings it kept by size may take the total past it.
     private static let screenshotCountKey = "screenshotShelf.retainedCount.v1"
@@ -283,13 +283,17 @@ final class ScreenshotShelfPreferences: ObservableObject {
         allowedSensitiveApps = Set(defaults.stringArray(forKey: Self.allowedSensitiveAppsKey) ?? [])
         let count = Self.storedCount(defaults)
         retainedCount = count ?? ScreenshotShelfStore.Limits.defaultCount
-        retentionDays = (defaults.object(forKey: Self.retentionKey) as? Int).flatMap { Self.retentionOptions.contains($0) ? $0 : nil } ?? 0
+        retentionDays = Self.storedRetentionDays(defaults)
         refreshActivePosition()
         store.setAcceptingWrites(isEnabled)
         // Only a saved choice overrides the store's own limit, so a store built with a custom limit keeps it.
         if let count { store.setCountLimit(count) }
         for key in [Self.screenshotCountKey, Self.recordingBytesKey] { defaults.removeObject(forKey: key) }
         applyRetention()
+    }
+
+    static func storedRetentionDays(_ defaults: UserDefaults) -> Int {
+        (defaults.object(forKey: retentionKey) as? Int).flatMap { retentionOptions.contains($0) ? $0 : nil } ?? 0
     }
 
     /// The saved limits, for building the store: it trims while loading, before these preferences exist.

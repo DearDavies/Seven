@@ -98,8 +98,17 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
     init(defaults: UserDefaults, credentials: any CredentialStoring) {
         self.defaults = defaults
         self.credentials = credentials
-        library = defaults.data(forKey: Self.storageKey)
+        library = Self.loadLibrary(from: defaults)
+    }
+
+    private static func loadLibrary(from defaults: UserDefaults) -> Library {
+        defaults.data(forKey: storageKey)
             .flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library()
+    }
+
+    func reloadImportedServices() {
+        library = Self.loadLibrary(from: defaults)
+        savedChanges.send()
     }
 
     func credential(for service: OCRAIServiceDefinition) throws -> String {

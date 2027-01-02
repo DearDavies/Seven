@@ -94,7 +94,7 @@ extension TranslationModel {
     /// Syncs the displayed results list after enabling, disabling, or renaming services in Settings:
     /// removes disabled services and cancels their requests; adds newly enabled ones and queries only them if source text exists; leaves others unchanged.
     /// When no results exist yet, the list is generated live from settings by `displayedServiceResults`, so nothing needs updating.
-    internal func serviceListDidChange() {
+    internal func serviceListDidChange(requestAddedServices: Bool = true) {
         guard !serviceResults.isEmpty else { return }
         let wanted = visibleServices(keepingAppleResult: hasCurrentResult(.appleTranslation))
         let wantedIDs = Set(wanted.map(\.id))
@@ -114,7 +114,7 @@ extension TranslationModel {
             current.subtitle = placeholder.subtitle
             return current
         }
-        if hasInputText {
+        if requestAddedServices && hasInputText {
             for provider in added {
                 // Keep paused cards collapsed without sending requests (which may consume paid quota), matching normal translation behavior.
                 if shouldAutoTranslate(provider) {

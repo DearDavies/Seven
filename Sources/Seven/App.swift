@@ -298,6 +298,10 @@ enum SevenApp {
         let defaults = UserDefaults.standard
         let bundleIdentifier = Bundle.main.bundleIdentifier
         PreferencesDomainMigration.migrateIfNeeded(bundleIdentifier: bundleIdentifier, defaults: defaults)
+        ConfigurationBackupService.recoverInterruptedImportOnLaunch(
+            defaults: defaults,
+            bundleIdentifier: bundleIdentifier
+        )
         if CommandLine.arguments.contains("--check-credential-access") {
             do {
                 let store = CredentialStoreFactory.make()
