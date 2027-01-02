@@ -5,6 +5,26 @@ import SwiftUI
 final class SettingsCloseConfirmingWindow: NSWindow {
     var permitsClose: (() -> Bool)?
     var onClose: (() -> Void)?
+    private var pinsContentSizeLimits = false
+
+    /// `NSHostingView` resets the window's content size limits on every constraint update, even with empty
+    /// `sizingOptions`. Later writes are ignored so the limits set here stay in effect.
+    func pinContentSizeLimits(minimum: NSSize, maximum: NSSize) {
+        pinsContentSizeLimits = false
+        contentMinSize = minimum
+        contentMaxSize = maximum
+        pinsContentSizeLimits = true
+    }
+
+    override var contentMinSize: NSSize {
+        get { super.contentMinSize }
+        set { if !pinsContentSizeLimits { super.contentMinSize = newValue } }
+    }
+
+    override var contentMaxSize: NSSize {
+        get { super.contentMaxSize }
+        set { if !pinsContentSizeLimits { super.contentMaxSize = newValue } }
+    }
 
     override func performClose(_ sender: Any?) {
         guard permitsClose?() ?? true else { return }

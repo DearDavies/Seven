@@ -51,8 +51,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             window.titlebarAppearsTransparent = true
             window.toolbarStyle = .unified
             window.isReleasedWhenClosed = false
-            window.contentMinSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.minimumHeight)
-            window.contentMaxSize = NSSize(width: Design.Settings.windowWidth, height: Design.Settings.maximumHeight)
+            window.pinContentSizeLimits(
+                minimum: NSSize(width: Design.Settings.windowWidth, height: Design.Settings.minimumHeight),
+                maximum: NSSize(width: Design.Settings.windowWidth, height: .greatestFiniteMagnitude)
+            )
             window.setFrameAutosaveName("SevenSettingsWindowV2")
             let host = ChromeHostingView(content: SettingsView(
                 model: model,
