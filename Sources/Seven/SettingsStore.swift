@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 protocol CredentialStoring: Sendable {
     func read(account: String) throws -> String
@@ -11,49 +10,6 @@ extension CredentialStoring {
     func requiresServiceDeletionConfirmation(account: String) -> Bool {
         do { return !(try read(account: account)).isEmpty }
         catch { return true }
-    }
-}
-
-struct KeychainStore: CredentialStoring {
-    let service = "com.crissun.seven.api-key"
-    private func base(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
-    }
-
-    func read(account: String) throws -> String {
-        var query = base(account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return "" }
-        guard status == errSecSuccess, let data = result as? Data,
-              let value = String(data: data, encoding: .utf8) else { throw keychainError(status) }
-        return value
-    }
-
-    func save(_ value: String, account: String) throws {
-        let query = base(account)
-        if value.isEmpty {
-            let status = SecItemDelete(query as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw keychainError(status) }
-            return
-        }
-        let attributes = [kSecValueData as String: Data(value.utf8)]
-        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = query
-            item[kSecValueData as String] = Data(value.utf8)
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            status = SecItemAdd(item as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw keychainError(status) }
-    }
-
-    private func keychainError(_ status: OSStatus) -> TranslationError {
-        .configuration(.verbatim("无法读写钥匙串（\(status)）。请解锁钥匙串并允许 Seven 访问后重试。"))
     }
 }
 
