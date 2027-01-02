@@ -174,7 +174,8 @@ private let sevenHotKeyHandler: EventHandlerUPP = { _, event, userData in
     guard status == noErr, identifier.id == manager.identifierID else {
         return OSStatus(eventNotHandledErr)
     }
-    Task { @MainActor in manager.fire() }
+    // A task would wait for a modal window opened from another task, and run the shortcut only after that window closes.
+    RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { manager.fire() } }
     return noErr
 }
 
@@ -211,6 +212,8 @@ final class HotKeyManager: ObservableObject {
     var allowsDoubleTap: Bool { scope == .global }
     var hasAccessibilityPermission: Bool { isAccessibilityTrusted() }
     var onHotKey: (() -> Void)?
+    /// Checked on every press; the press is ignored while it returns false.
+    var canFire: (() -> Bool)?
     /// Keeps the localized message for the conflicting action; settings rows resolve display names when rendering errors.
     var conflictingAction: ((KeyboardShortcut) -> LocalizedMessage?)?
 
@@ -376,6 +379,7 @@ final class HotKeyManager: ObservableObject {
         if !shortcut.isDoubleTap {
             doubleTapMonitor.resetState()
         }
+        guard canFire?() != false else { return }
         onHotKey?()
     }
 

@@ -235,7 +235,7 @@ private struct SaveLocationRows: View {
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
         if !folder.isEmpty { panel.directoryURL = URL(filePath: folder, directoryHint: .isDirectory) }
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard AppAlert.runModal(panel) == .OK, let url = panel.url else { return false }
         folder = url.fileSystemPath
         return true
     }

@@ -287,8 +287,8 @@ struct HistoryView: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = L10n.format(collection.exportNameKey, format.fileExtension)
         panel.allowedContentTypes = format == .json ? [.json] : [UTType(filenameExtension: "md") ?? .plainText]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        export(collection, to: url, format: format) { $0.runModal() }
+        guard AppAlert.runModal(panel) == .OK, let url = panel.url else { return }
+        export(collection, to: url, format: format) { AppAlert.runModal($0) }
     }
 
     // Presentation is injectable so failure feedback can be tested without a modal panel.
