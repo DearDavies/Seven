@@ -275,10 +275,6 @@ final class PermissionGuide {
         }
     }
 
-    static func panelFrame(size: CGSize, beside settingsFrame: CGRect, in visible: CGRect) -> CGRect {
-        panelPlacement(size: size, beside: settingsFrame, in: visible).frame
-    }
-
     static func panelPlacement(size: CGSize, beside settingsFrame: CGRect, in visible: CGRect) -> PanelPlacement {
         let gap = Design.Space.s
         let trailingX = min(max(settingsFrame.maxX - size.width, visible.minX), visible.maxX - size.width)
