@@ -319,6 +319,31 @@ extension SettingsServiceDraftTests {
         XCTAssertTrue(window.contentView === host)
     }
 
+    func testSettingsWindowKeepsFixedWidthAndMinimumHeightAfterContentUpdates() async throws {
+        _ = NSApplication.shared
+        let (model, _, _, _, _) = try fixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let controller = try settingsWindow(for: model, in: directory)
+        let window = try XCTUnwrap(controller.window)
+        defer { controller.close() }
+        func assertLimits(_ stage: String) {
+            XCTAssertEqual(window.contentMinSize.width, Design.Settings.windowWidth, stage)
+            XCTAssertEqual(window.contentMaxSize.width, Design.Settings.windowWidth, stage)
+            XCTAssertEqual(window.contentMinSize.height, Design.Settings.minimumHeight, stage)
+            XCTAssertGreaterThan(window.contentMaxSize.height, 10_000, stage)
+        }
+        controller.showWindow(nil)
+        assertLimits("首次显示")
+        controller.show(section: .about)
+        try await Task.sleep(for: .milliseconds(200))
+        assertLimits("切换页面")
+        controller.close()
+        controller.showWindow(nil)
+        try await Task.sleep(for: .milliseconds(200))
+        assertLimits("关闭后重开")
+    }
+
     func testMenuBarIconPickerExposesItsControlAndChoicesToAccessibility() async throws {
         _ = NSApplication.shared
         let (model, _, _, _, _) = try fixture()

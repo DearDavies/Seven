@@ -242,7 +242,6 @@ enum Design {
         static let navigationWidth: CGFloat = 180
         static let windowWidth: CGFloat = 820
         static let minimumHeight: CGFloat = 560
-        static let maximumHeight: CGFloat = 900
         static let sliderWidth: CGFloat = 168
     }
 
