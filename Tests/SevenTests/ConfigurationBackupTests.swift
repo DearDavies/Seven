@@ -72,6 +72,54 @@ final class ConfigurationBackupTests: XCTestCase {
         XCTAssertTrue(overlap.isEmpty, "Machine-local keys must never enter allowlist: \(overlap)")
     }
 
+    func testAllVersionedPreferenceKeysAreClassifiedInRegistry() throws {
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/Seven", isDirectory: true)
+        let files = try FileManager.default.subpathsOfDirectory(atPath: sources.path)
+            .filter { $0.hasSuffix(".swift") && !$0.hasPrefix("Configuration") }
+            .sorted()
+            .map { sources.appendingPathComponent($0) }
+        let literalPattern = try NSRegularExpression(pattern: #""([A-Za-z][A-Za-z0-9._]*\.v\d+)""#)
+        let keyShapePattern = try NSRegularExpression(pattern: #"^[A-Za-z][A-Za-z0-9._]*\.v\d+$"#)
+
+        var sourceVersionedKeys = Set<String>()
+        for file in files {
+            let layers = try SwiftSourceLayers(file)
+            let stripped = String(utf16CodeUnits: zip(layers.source.utf16, layers.comments.utf16).map { sourceUnit, commentUnit in
+                commentUnit == 0x20 || commentUnit == 0x0A ? sourceUnit : 0x20
+            }, count: layers.source.utf16.count)
+            let nsText = stripped as NSString
+            for match in literalPattern.matches(in: stripped, range: NSRange(location: 0, length: nsText.length)) {
+                sourceVersionedKeys.insert(nsText.substring(with: match.range(at: 1)))
+            }
+        }
+        XCTAssertGreaterThan(sourceVersionedKeys.count, 100, "Versioned key scanner found too few keys")
+
+        let descriptorKeys = Set(ConfigurationSettingRegistry.descriptors.map(\.key))
+        let excludedKeys = ConfigurationSettingRegistry.excludedMachineLocalKeys
+        let separatelyHandled: Set<String> = [
+            SettingsStore.serviceInstancesKey,
+            OCRAIServiceStore.storageKey
+        ]
+        let classified = descriptorKeys.union(excludedKeys).union(separatelyHandled)
+        let unclassified = sourceVersionedKeys.subtracting(classified).sorted()
+        XCTAssertTrue(
+            unclassified.isEmpty,
+            "Classify every versioned preference key in ConfigurationSettingRegistry (descriptors or excludedMachineLocalKeys): \(unclassified)"
+        )
+
+        let interpolatedSpeechKeys = Set(SpeechEngineID.allCases.flatMap { engine in
+            ["speech.\(engine.rawValue).englishAccent.v1", "speech.\(engine.rawValue).rate.v1"]
+        })
+        let registryVersionedKeys = descriptorKeys.union(excludedKeys).filter { key in
+            !interpolatedSpeechKeys.contains(key)
+                && keyShapePattern.firstMatch(in: key, range: NSRange(location: 0, length: (key as NSString).length)) != nil
+        }
+        let stale = registryVersionedKeys.subtracting(sourceVersionedKeys).sorted()
+        XCTAssertTrue(stale.isEmpty, "Registry references versioned keys not found in Sources/Seven: \(stale)")
+    }
+
     func testExportExcludesMachineLocalKeysAndAPIKeysByDefault() throws {
         let source = try Fixture()
         defer { source.cleanup() }
