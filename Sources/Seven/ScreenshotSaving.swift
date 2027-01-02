@@ -145,7 +145,9 @@ final class ScreenshotSavePreferences {
 
     static func makePanel(parent:NSWindow?,format:ScreenshotSaveFormat)->NSSavePanel {
         let panel=NSSavePanel();panel.nameFieldStringValue=filename(format:format);panel.allowedContentTypes=[format.type]
-        panel.level=NSWindow.Level(rawValue:(parent?.level.rawValue ?? 0)+2);return panel
+        panel.level=NSWindow.Level(rawValue:(parent?.level.rawValue ?? 0)+2)
+        if parent == nil { AppAlert.raiseAboveOwnOverlays(panel) }
+        return panel
     }
     static func writeUnique(_ data:Data,directory:URL,name:String)throws->URL {
         let base=directory.appending(path: name, directoryHint: .checkFileSystem),ext=base.pathExtension,stem=base.deletingPathExtension().lastPathComponent

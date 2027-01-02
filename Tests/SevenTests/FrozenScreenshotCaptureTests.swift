@@ -136,14 +136,14 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         let app = AppDelegate(frozenScreenshotCapture: coordinator)
         app.screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore(directory: root),
                                                                      defaults: try XCTUnwrap(isolatedDefaults()))
-        let blocked = [app.historyHotKeyManager, app.clipboardPinHotKeyManager]
+        let blocked = [app.historyHotKeyManager, app.clipboardPinHotKeyManager, app.replacementHotKeyManager]
         var pins: [NSWindow] { NSApp.windows.filter { $0.isVisible && $0.windowController is ScreenshotPinWindowController } }
         defer { coordinator.cancel(); app.screenshotEditors.forEach { $0.close() }; ScreenshotAuxiliaryWindows.closeAllPins() }
-        XCTAssertEqual(blocked.map(app.canRunShortcut), [true, true])
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [true, true, true])
 
         app.captureScreenshot()
         await waitForSelectionPanel()
-        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false])
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false, false])
 
         let panel = try XCTUnwrap(NSApp.windows.first { $0.isVisible && ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil })
         let view = try XCTUnwrap((panel as? ScreenshotEditorOverlayPanel)?.frozenSelectionView)
@@ -159,16 +159,16 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         }
         for _ in 0..<100 where app.screenshotEditors.isEmpty { await Task.yield() }
         let editor = try XCTUnwrap(app.screenshotEditors.first)
-        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false])
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false, false])
 
         editor.onPin?(NSImage(cgImage: capture.frames[0].image, size: CGSize(width: 300, height: 200)), nil)
         editor.close()
-        XCTAssertEqual(blocked.map(app.canRunShortcut), [true, true])
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [true, true, true])
 
         let pinned = try XCTUnwrap(pins.last?.windowController as? ScreenshotPinWindowController)
         pinned.onAnnotate?(pinned.currentImage)
         XCTAssertTrue(app.screenshotEditors.last?.window?.isVisible == true)
-        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false], "编辑钉图时同样不响应")
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false, false], "编辑钉图时同样不响应")
     }
 
     func testEdgeWatcherLeavesThePointerAloneDuringCaptureAndReturnsAfterward() async throws {

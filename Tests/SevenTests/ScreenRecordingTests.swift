@@ -291,6 +291,20 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertTrue(controller.phase.isRecordingActive)
         XCTAssertEqual(allowedDuringAlert(), [true, false])
         XCTAssertTrue(app.canRunShortcut(app.historyHotKeyManager), "录制不影响其他快捷键")
+
+        // The alert below blocks main-actor tasks, so the engine itself stops only after it closes.
+        for _ in 0..<200 where !engine.running { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(50))
+        var cutWhileAlertIsOpen = false
+        engine.onPause = { cutWhileAlertIsOpen = NSApp.modalWindow != nil }
+        let alert = NSAlert()
+        alert.messageText = "test"
+        let stop = Timer(timeInterval: 0.1, repeats: false) { _ in
+            MainActor.assumeIsolated { app.screenRecording?.handleGlobalShortcut(); NSApp.abortModal() }
+        }
+        RunLoop.main.add(stop, forMode: .modalPanel)
+        _ = alert.runModal()
+        XCTAssertTrue(cutWhileAlertIsOpen, "按下快捷键后的画面和声音不再录入")
     }
 
     func testTemporaryStoreStagesIndependentCopyAndCleansOnlyStaleFolders() throws {

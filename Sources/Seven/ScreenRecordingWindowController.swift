@@ -1175,6 +1175,8 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         guard phase.isRecordingActive, !cleanedUp, let activeEngine = engine else { return }
         dismissConfirmCard(resumeIfNeeded: false)
         let pendingStart = startTask
+        // The task below may have to wait until an open alert closes; nothing after this moment belongs in the recording.
+        if NSApp.modalWindow != nil, pendingStart == nil { activeEngine.pause() }
         activeAnnotationTool = nil
         phase = .finishing
         stopElapsedTimer()

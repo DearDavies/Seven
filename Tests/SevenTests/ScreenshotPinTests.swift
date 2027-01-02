@@ -350,6 +350,25 @@ final class ScreenshotPinTests: XCTestCase {
         }
     }
 
+    @MainActor func testSavePanelThatDoesNotBlockTheAppStillHoldsBackShortcuts() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main).frame
+        let pin = ScreenshotPinWindowController(image: NSImage(size: screen.size), preferences: .init())
+        defer { pin.close() }
+        ScreenshotAuxiliaryWindows.show(pin, activateApplication: false)
+        let app = AppDelegate()
+        let shortcuts = [app.hotKeyManager, app.replacementHotKeyManager, app.closeAllPinsHotKeyManager]
+        XCTAssertEqual(shortcuts.map(app.canRunShortcut), [true, true, true])
+        let panel = ScreenshotSaving.makePanel(parent: nil, format: .png)
+        panel.begin { _ in }
+        XCTAssertNil(NSApp.modalWindow)
+        XCTAssertGreaterThan(panel.level, try XCTUnwrap(pin.window?.level))
+        XCTAssertEqual(shortcuts.map(app.canRunShortcut), [false, false, false])
+        panel.cancel(nil)
+        for _ in 0..<100 where panel.isVisible { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        XCTAssertEqual(shortcuts.map(app.canRunShortcut), [true, true, true])
+    }
+
     @MainActor func testToggleAndCloseAllPinsLeaveOtherAuxiliaryWindowsAlone() throws {
         _ = NSApplication.shared
         let a=ScreenshotPinWindowController(image:image(),preferences:.init()),b=ScreenshotPinWindowController(image:image(),preferences:.init())

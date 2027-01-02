@@ -12,6 +12,11 @@ enum AppAlert {
         present(panel) { panel.runModal() }
     }
 
+    /// For a file panel that opens without blocking the app.
+    static func raiseAboveOwnOverlays(_ panel: NSSavePanel) {
+        if let level = levelAboveOwnOverlays(for: panel), level > panel.level { panel.level = level }
+    }
+
     private static func present(_ window: NSWindow, run: () -> NSApplication.ModalResponse) -> NSApplication.ModalResponse {
         guard let level = levelAboveOwnOverlays(for: window) else {
             NSApp.activate(ignoringOtherApps: true)

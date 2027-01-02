@@ -150,13 +150,14 @@ extension AppDelegate {
 
     /// A shortcut must not open a window the user can neither see nor reach.
     func canRunShortcut(_ manager: HotKeyManager) -> Bool {
-        if NSApp.modalWindow != nil {
-            // Everything behind an alert or file chooser is blocked until it closes, but a recording would keep running.
+        // Not every file panel is modal, and a shortcut could close the window or capture waiting for its answer.
+        if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0 is NSSavePanel && $0.isVisible }) {
+            // A recording keeps running behind an alert or file panel, so it can still be stopped.
             return manager === imageEntryShortcuts.record && screenRecording?.phase.isRecordingActive == true
         }
         guard isCaptureOverlayOpen else { return true }
         // These open no window beneath the overlay, or check for it themselves.
-        let allowed = [pinVisibilityHotKeyManager, closeAllPinsHotKeyManager, replacementHotKeyManager,
+        let allowed = [pinVisibilityHotKeyManager, closeAllPinsHotKeyManager,
                        imageEntryShortcuts.record, screenshotShelfPreferences.shortcut]
         return allowed.contains { $0 === manager }
     }
