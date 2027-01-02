@@ -57,8 +57,7 @@ struct SettingsConfigurationBackupSection: View {
         panel.nameFieldStringValue = ConfigurationBackupService.defaultExportFilename()
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        guard AppAlert.runModal(panel) == .OK, let destination = panel.url else { return }
         do {
             try service.exportToFile(at: destination, includeAPIKeys: includeAPIKeys)
             statusMessage = .key("configBackup.exportSuccess")
@@ -79,8 +78,7 @@ struct SettingsConfigurationBackupSection: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.json]
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let sourceURL = panel.url else { return }
+        guard AppAlert.runModal(panel) == .OK, let sourceURL = panel.url else { return }
         do {
             let prepared = try service.prepareImport(fromFile: sourceURL)
             statusMessage = nil
