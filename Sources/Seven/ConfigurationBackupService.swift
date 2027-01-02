@@ -414,7 +414,7 @@ final class ConfigurationBackupService {
                   prepared.mergedOCRServices == previewed.mergedOCRServices,
                   prepared.mergedTranslationCredentials == previewed.mergedTranslationCredentials,
                   prepared.mergedOCRCredentials == previewed.mergedOCRCredentials
-            else { throw ConfigurationBackupError.readFailed }
+            else { throw ConfigurationBackupError.localStateChangedOrBusy }
             let extraCardModeIDs = Set(prepared.resolvedServiceCardModes.keys)
                 .union(prepared.mergedTranslationServices.map(\.id.rawValue))
             let snapshot = try captureSnapshot(extraCardModeIDs: extraCardModeIDs)
@@ -476,7 +476,9 @@ final class ConfigurationBackupService {
         }) {
         case .acquired:
             break
-        case .missingDirectory, .busy:
+        case .busy:
+            throw ConfigurationBackupError.localStateChangedOrBusy
+        case .missingDirectory:
             throw ConfigurationBackupError.writeFailed
         }
     }
@@ -662,7 +664,10 @@ final class ConfigurationBackupService {
             if errno == ENOENT { return false }
             throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
         }
-        guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid() else {
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw ConfigurationBackupError.pendingSnapshotCorrupted(pending.fileSystemPath)
+        }
+        guard info.st_uid == getuid() else {
             throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
         }
         let snapshot = try readSnapshot(at: pending)
@@ -679,6 +684,10 @@ final class ConfigurationBackupService {
     }
 
     private func readSnapshot(at url: URL) throws -> ConfigurationRestoreSnapshot {
+        struct SnapshotVersionProbe: Decodable {
+            let version: Int?
+        }
+
         let descriptor = open(url.fileSystemPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         if descriptor < 0 {
             throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
@@ -686,9 +695,13 @@ final class ConfigurationBackupService {
         defer { close(descriptor) }
 
         var info = stat()
-        guard fstat(descriptor, &info) == 0,
-              info.st_mode & S_IFMT == S_IFREG,
-              info.st_uid == getuid() else {
+        guard fstat(descriptor, &info) == 0 else {
+            throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
+        }
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw ConfigurationBackupError.pendingSnapshotCorrupted(url.fileSystemPath)
+        }
+        guard info.st_uid == getuid() else {
             throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
         }
 
@@ -704,9 +717,15 @@ final class ConfigurationBackupService {
             data.append(contentsOf: buffer.prefix(count))
         }
 
-        guard let snapshot = try? makeDecoder().decode(ConfigurationRestoreSnapshot.self, from: data),
+        let decoder = makeDecoder()
+        if let probe = try? decoder.decode(SnapshotVersionProbe.self, from: data),
+           let version = probe.version,
+           version > ConfigurationRestoreSnapshot.currentVersion {
+            throw ConfigurationBackupError.pendingSnapshotUnsupportedVersion(version)
+        }
+        guard let snapshot = try? decoder.decode(ConfigurationRestoreSnapshot.self, from: data),
               (1...ConfigurationRestoreSnapshot.currentVersion).contains(snapshot.version) else {
-            throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
+            throw ConfigurationBackupError.pendingSnapshotCorrupted(url.fileSystemPath)
         }
         return snapshot
     }

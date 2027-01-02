@@ -1061,5 +1061,8 @@
 "configBackup.error.relaunch" = "無法自動重新啟動，請手動重新開啟 Seven。";
 "configBackup.error.readFailed" = "無法讀取所選設定檔，請檢查檔案權限。";
 "configBackup.error.writeFailed" = "無法寫入設定檔，請檢查儲存權限與可用空間。";
+"configBackup.error.stateChangedOrBusy" = "本機設定已變更，或另一項匯入正在進行。請重新選擇檔案再試。";
+"configBackup.error.pendingSnapshotCorrupted" = "上次匯入留下的還原檔案已損毀：%1$@。刪除該檔案後可重新匯入。";
+"configBackup.error.pendingSnapshotUnsupportedVersion" = "上次匯入留下的還原檔案版本（v%lld）高於目前的 Seven，請先更新 Seven 後再匯入。";
 "configBackup.error.commitRolledBack" = "寫入設定失敗，已自動還原至匯入前的狀態。";
-"configBackup.error.rollbackIncomplete" = "寫入設定失敗且自動還原未完全成功，請檢查應用程式資料目錄權限。";
+"configBackup.error.rollbackIncomplete" = "匯入失敗，自動還原也未完成。請檢查磁碟空間後重新啟動 Seven，重啟時會還原至匯入前的狀態，此前的修改將會遺失。";

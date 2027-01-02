@@ -5,6 +5,9 @@ enum ConfigurationBackupError: LocalizableIssue, Equatable {
     case unsupportedVersion(Int)
     case readFailed
     case writeFailed
+    case localStateChangedOrBusy
+    case pendingSnapshotCorrupted(String)
+    case pendingSnapshotUnsupportedVersion(Int)
     case commitFailedAndRolledBack
     case commitFailedAndRollbackIncomplete
 
@@ -18,6 +21,12 @@ enum ConfigurationBackupError: LocalizableIssue, Equatable {
             return .key("configBackup.error.readFailed")
         case .writeFailed:
             return .key("configBackup.error.writeFailed")
+        case .localStateChangedOrBusy:
+            return .key("configBackup.error.stateChangedOrBusy")
+        case .pendingSnapshotCorrupted(let path):
+            return .key("configBackup.error.pendingSnapshotCorrupted", .text(path))
+        case .pendingSnapshotUnsupportedVersion(let version):
+            return .key("configBackup.error.pendingSnapshotUnsupportedVersion", .count(version))
         case .commitFailedAndRolledBack:
             return .key("configBackup.error.commitRolledBack")
         case .commitFailedAndRollbackIncomplete:

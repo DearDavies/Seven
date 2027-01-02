@@ -1061,5 +1061,8 @@
 "configBackup.error.relaunch" = "自動で再起動できませんでした。Seven を終了して開き直してください。";
 "configBackup.error.readFailed" = "選択した設定ファイルを読み込めませんでした。ファイルの権限を確認してください。";
 "configBackup.error.writeFailed" = "設定ファイルを書き込めませんでした。保存権限と空き容量を確認してください。";
+"configBackup.error.stateChangedOrBusy" = "ローカル設定が変更されたか、別のインポートが進行中です。ファイルを選び直してもう一度お試しください。";
+"configBackup.error.pendingSnapshotCorrupted" = "前回のインポートで残った復元ファイルが破損しています：%1$@。削除すると再インポートできます。";
+"configBackup.error.pendingSnapshotUnsupportedVersion" = "前回のインポートで残った復元ファイルのバージョン（v%lld）がこの Seven より新しいため、先に Seven をアップデートしてください。";
 "configBackup.error.commitRolledBack" = "設定の書き込みに失敗したため、インポート前の状態に自動復元しました。";
-"configBackup.error.rollbackIncomplete" = "設定の書き込みに失敗し、自動復元も完了しませんでした。アプリのデータフォルダ権限を確認してください。";
+"configBackup.error.rollbackIncomplete" = "インポートに失敗し、自動復元も完了しませんでした。ディスクの空き容量を確認して Seven を再起動してください。再起動時にインポート前の状態へ復元され、それまでの変更は失われます。";

@@ -650,7 +650,7 @@ final class ConfigurationBackupTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: other.pendingSnapshotURL.fileSystemPath))
             XCTAssertEqual(target.defaults.string(forKey: "primaryLanguage"), "en")
             XCTAssertThrowsError(try other.applyImport(parallelPlan)) { error in
-                XCTAssertEqual(error as? ConfigurationBackupError, .writeFailed)
+                XCTAssertEqual(error as? ConfigurationBackupError, .localStateChangedOrBusy)
             }
             checkedConcurrency = true
         })
@@ -695,7 +695,9 @@ final class ConfigurationBackupTests: XCTestCase {
         let plan = try prepare(.init(translationServices: [incoming]), using: service)
         XCTAssertEqual(plan.preview.skippedUnsafeServices, 0)
         try target.translationCredentials.save("now-configured", account: local.configuration.credentialAccount)
-        XCTAssertThrowsError(try service.applyImport(plan))
+        XCTAssertThrowsError(try service.applyImport(plan)) { error in
+            XCTAssertEqual(error as? ConfigurationBackupError, .localStateChangedOrBusy)
+        }
         XCTAssertEqual(SettingsStore(defaults: target.defaults).serviceInstances, [local])
         XCTAssertFalse(FileManager.default.fileExists(atPath: service.pendingSnapshotURL.fileSystemPath))
     }
@@ -933,10 +935,10 @@ final class ConfigurationBackupTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: pending, withDestinationURL: other)
 
         XCTAssertThrowsError(try service.recoverInterruptedImport()) { error in
-            XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRollbackIncomplete)
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotCorrupted(pending.fileSystemPath))
         }
         XCTAssertThrowsError(try service.applyImport(prepare(.init(settings: ["primaryLanguage": .string("ja")]), using: service))) { error in
-            XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRollbackIncomplete)
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotCorrupted(pending.fileSystemPath))
         }
         XCTAssertEqual(try Data(contentsOf: other), otherData)
         XCTAssertEqual(target.defaults.string(forKey: "primaryLanguage"), "en")
@@ -944,17 +946,29 @@ final class ConfigurationBackupTests: XCTestCase {
         XCTAssertEqual(lstat(pending.fileSystemPath, &linkStat), 0)
         XCTAssertEqual(linkStat.st_mode & S_IFMT, S_IFLNK)
 
-        // Corrupted regular pending snapshot also blocks without deleting itself.
+        // Corrupted regular pending snapshot reports its path without deleting itself.
         try FileManager.default.removeItem(at: pending)
         let broken = Data("not-valid-json".utf8)
         try broken.write(to: pending)
         XCTAssertThrowsError(try service.recoverInterruptedImport()) { error in
-            XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRollbackIncomplete)
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotCorrupted(pending.fileSystemPath))
         }
         XCTAssertThrowsError(try service.applyImport(prepare(.init(settings: ["primaryLanguage": .string("ja")]), using: service))) { error in
-            XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRollbackIncomplete)
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotCorrupted(pending.fileSystemPath))
         }
         XCTAssertEqual(try Data(contentsOf: pending), broken)
+        XCTAssertEqual(target.defaults.string(forKey: "primaryLanguage"), "en")
+
+        // A pending snapshot from a newer Seven version asks to update instead of suggesting deletion.
+        let futureSnapshot = Data("{\"version\":99}".utf8)
+        try futureSnapshot.write(to: pending)
+        XCTAssertThrowsError(try service.recoverInterruptedImport()) { error in
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotUnsupportedVersion(99))
+        }
+        XCTAssertThrowsError(try service.applyImport(prepare(.init(settings: ["primaryLanguage": .string("ja")]), using: service))) { error in
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotUnsupportedVersion(99))
+        }
+        XCTAssertEqual(try Data(contentsOf: pending), futureSnapshot)
         XCTAssertEqual(target.defaults.string(forKey: "primaryLanguage"), "en")
     }
 

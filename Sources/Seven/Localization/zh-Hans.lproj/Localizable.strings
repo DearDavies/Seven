@@ -1061,5 +1061,8 @@
 "configBackup.error.relaunch" = "无法自动重启，请手动重新打开 Seven。";
 "configBackup.error.readFailed" = "无法读取所选配置文件，请检查文件权限。";
 "configBackup.error.writeFailed" = "无法写入配置文件，请检查保存权限和可用空间。";
+"configBackup.error.stateChangedOrBusy" = "本机配置已变化，或另一项导入正在进行。请重新选择文件再试。";
+"configBackup.error.pendingSnapshotCorrupted" = "上次导入留下的恢复文件已损坏：%1$@。删除该文件后可重新导入。";
+"configBackup.error.pendingSnapshotUnsupportedVersion" = "上次导入留下的恢复文件版本（v%lld）高于当前 Seven，请先更新 Seven 后再导入。";
 "configBackup.error.commitRolledBack" = "写入配置失败，已自动恢复到导入前的状态。";
-"configBackup.error.rollbackIncomplete" = "写入配置失败且自动回滚未完全成功，请检查应用数据目录权限。";
+"configBackup.error.rollbackIncomplete" = "导入失败，自动恢复也未完成。请检查磁盘空间后重启 Seven，重启时会恢复到导入前的状态，此前的修改会丢失。";
