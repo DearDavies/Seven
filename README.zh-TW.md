@@ -5,7 +5,13 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>原生 macOS 選單列效率工具，整合 AI 翻譯、截圖標註、剪貼簿管理與本機 OCR。</strong>
+  <strong>一款免費開源的原生 macOS 選單列工具（安裝包僅 ~3.3 MB），整合截圖、錄影、離線 OCR、剪貼簿暫存架與 AI 翻譯。</strong>
+</p>
+
+<p align="center">
+  <a href="https://appseven.top">官方網站</a> ·
+  <a href="https://github.com/crismakes/Seven/releases/latest">下載最新版本</a> ·
+  <a href="https://github.com/crismakes/Seven/issues">回報問題 / 提建議</a>
 </p>
 
 <p align="center">
@@ -17,13 +23,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">下載最新版本</a></h3>
-
-<p align="center">Apple 簽名與公證 · 內建應用程式自動更新 · MIT 開源</p>
-
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>繁體中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
+
+### 一款輕量原生 App，替代 4–5 個選單列工具
+
+| 日常場景 | 常見同類 Mac 工具 | Seven（免費 · MIT 開源） |
+| --- | --- | --- |
+| 截圖、捲動長截圖與 MP4 / GIF 錄影 | CleanShot X / Shottr / Snipaste / Kap / Xnip | 內建 —— 60fps 捲動長截圖、無損標註、錄影中標註並匯出 MP4 / GIF |
+| 剪貼簿歷史與螢幕邊緣暫存架 | Paste / Maccy / PastePal / Yoink / Dropover | 內建 —— 僅存本機的剪貼簿歷史 + 標準卡片 / 晾衣架式邊緣暫存架 |
+| 本機離線 OCR | TextSniper / OwlOCR / TRex / NormCap | 內建 —— 採用 Apple Vision 離線辨識，自動多欄排版與 QR Code 辨識 |
+| 跨 App 翻譯與原圖翻譯 | DeepL / PopClip / Mate Translate / Easydict / Pot | 內建 —— 免 API Key 開箱即用（Apple / Google / 有道與離線詞典），另可自備 Key 接 OpenAI / Claude / Gemini / DeepSeek |
+| 螢幕內容 → AI Agent 交付 | 手動打碼、儲存再切視窗貼上 | **本機離線自動打碼敏感憑證／電子郵件 + 工具列一鍵快捷貼上至 Claude、Cursor 或終端機** |
 
 ## 設計理念
 

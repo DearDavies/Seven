@@ -5,7 +5,13 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>AI翻訳・スクリーンショット注釈・クリップボード管理・オンデバイスOCRをひとつにまとめた、ネイティブ macOS メニューバーアプリ。</strong>
+  <strong>スクリーンショット、画面収録、オンデバイス OCR、クリップボード一時保管棚、AI 翻訳をひとつにまとめた無料・オープンソースのネイティブ macOS メニューバーアプリ（DMG 約 3.3 MB）。</strong>
+</p>
+
+<p align="center">
+  <a href="https://appseven.top">公式サイト</a> ·
+  <a href="https://github.com/crismakes/Seven/releases/latest">最新リリースをダウンロード</a> ·
+  <a href="https://github.com/crismakes/Seven/issues">不具合報告 / 機能リクエスト</a>
 </p>
 
 <p align="center">
@@ -17,13 +23,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">最新リリースをダウンロード</a></h3>
-
-<p align="center">Apple 署名・公証済み · アプリ内自動アップデート対応 · MIT オープンソース</p>
-
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <strong>日本語</strong> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
+
+### 4〜5 個のメニューバーツールを、軽快な Swift アプリ 1 つに
+
+| 日常のワークフロー | 一般的な Mac ツール | Seven（無料 · MIT） |
+| --- | --- | --- |
+| スクリーンショット・スクロールキャプチャ・MP4/GIF 収録 | CleanShot X / Shottr / Snipaste / Kap / Xnip | 内蔵 —— 60fps スクロールキャプチャ、非破壊注釈、収録中の注釈に対応 |
+| クリップボード履歴と画面端の一時保管棚 | Paste / Maccy / PastePal / Yoink / Dropover | 内蔵 —— ローカル完結のクリップボード履歴 + 標準カード＆物干しロープ式の一時保管棚 |
+| オフライン OCR | TextSniper / OwlOCR / TRex / NormCap | 内蔵 —— Apple Vision によるオンデバイス OCR（段組み自動整形・QR コード認識対応） |
+| アプリ横断翻訳・画像内翻訳 | DeepL / PopClip / Mate Translate / Easydict / Pot | 内蔵 — API キー不要ですぐ使える（Apple / Google / Youdao・オフライン辞書）、OpenAI / Claude / Gemini / DeepSeek 等の BYOK にも対応 |
+| 画面 → AI Agent への受け渡し | 手動ぼかし・保存・ウィンドウ切替 | **認証情報・メールアドレスのオフライン自動マスク + Claude・Cursor・ターミナルへのワンクリック クイック貼り付け** |
 
 ## 設計思想
 

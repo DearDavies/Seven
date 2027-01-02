@@ -5,7 +5,13 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>Una app nativa en la barra de menús de macOS para traducción con IA, anotación de capturas, gestión del portapapeles y OCR local.</strong>
+  <strong>Una app nativa gratuita y de código abierto en la barra de menús de macOS (~3,3 MB en DMG) para capturas, grabación de pantalla, OCR local, bandeja del portapapeles y traducción con IA.</strong>
+</p>
+
+<p align="center">
+  <a href="https://appseven.top">Sitio web</a> ·
+  <a href="https://github.com/crismakes/Seven/releases/latest">Descargar última versión</a> ·
+  <a href="https://github.com/crismakes/Seven/issues">Reportar error / Sugerir mejora</a>
 </p>
 
 <p align="center">
@@ -17,13 +23,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">Descargar última versión</a></h3>
-
-<p align="center">Firmada y notarizada por Apple · Actualizaciones automáticas integradas · Código abierto (MIT)</p>
-
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <strong>Español</strong>
 </p>
+
+### Una app ligera en Swift en lugar de 4 o 5 utilidades en la barra de menús
+
+| Flujo diario | Apps habituales de Mac | Seven (Gratis · MIT) |
+| --- | --- | --- |
+| Capturas, captura con desplazamiento y grabación MP4/GIF | CleanShot X / Shottr / Snipaste / Kap / Xnip | Integrado — captura con desplazamiento a 60fps, anotación no destructiva y anotación durante la grabación |
+| Historial del portapapeles y bandeja en el borde | Paste / Maccy / PastePal / Yoink / Dropover | Integrado — historial del portapapeles solo en local + bandeja en el borde estilo Tarjetas estándar y Cuerda de tender |
+| OCR sin conexión | TextSniper / OwlOCR / TRex / NormCap | Integrado — OCR local con Apple Vision, formato automático en varias columnas y códigos QR |
+| Traducción entre apps y sobre la imagen | DeepL / PopClip / Mate Translate / Easydict / Pot | Integrado — sin API key, listo para usar (Apple, Google, Youdao y diccionario sin conexión), además de BYOK para OpenAI, Claude, Gemini y DeepSeek |
+| Pantalla → entrega a AI Agent | Difuminar, guardar y cambiar de ventana manualmente | **Ocultación automática sin conexión de credenciales y correos + Pegado rápido en 1 clic hacia Claude, Cursor o Terminal** |
 
 ## Filosofía
 

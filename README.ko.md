@@ -5,7 +5,13 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>AI 번역, 스크린샷 주석, 클립보드 관리, 온디바이스 텍스트 인식을 하나로 묶은 네이티브 macOS 메뉴 막대 앱.</strong>
+  <strong>스크린샷, 화면 녹화, 온디바이스 OCR, 클립보드 임시 보관함, AI 번역을 하나로 담은 무료 오픈소스 네이티브 macOS 메뉴 막대 앱(DMG 약 3.3 MB).</strong>
+</p>
+
+<p align="center">
+  <a href="https://appseven.top">공식 웹사이트</a> ·
+  <a href="https://github.com/crismakes/Seven/releases/latest">최신 릴리스 다운로드</a> ·
+  <a href="https://github.com/crismakes/Seven/issues">버그 제보 / 기능 요청</a>
 </p>
 
 <p align="center">
@@ -17,13 +23,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">최신 릴리스 다운로드</a></h3>
-
-<p align="center">Apple 서명 및 공증 완료 · 앱 내 자동 업데이트 지원 · MIT 오픈소스</p>
-
 <p align="center">
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> · <a href="README.es.md">Español</a>
 </p>
+
+### 메뉴 막대 앱 4~5개를 가벼운 Swift 앱 하나로
+
+| 일상 워크플로 | 대표적인 Mac 도구 | Seven (무료 · MIT) |
+| --- | --- | --- |
+| 스크린샷, 스크롤 캡처 및 MP4/GIF 녹화 | CleanShot X / Shottr / Snipaste / Kap / Xnip | 기본 내장 — 60fps 스크롤 캡처, 비파괴 주석, 녹화 중 주석 지원 |
+| 클립보드 기록 및 화면 가장자리 임시 보관함 | Paste / Maccy / PastePal / Yoink / Dropover | 기본 내장 — 로컬 전용 클립보드 기록 + 기본 카드 및 빨랫줄 가장자리 임시 보관함 |
+| 오프라인 OCR | TextSniper / OwlOCR / TRex / NormCap | 기본 내장 — Apple Vision 온디바이스 OCR, 다단 레이아웃 자동 정리 및 QR 코드 인식 |
+| 앱 간 번역 및 이미지 내 번역 | DeepL / PopClip / Mate Translate / Easydict / Pot | 내장 — API 키 없이 바로 사용(Apple / Google / Youdao 및 오프라인 사전), OpenAI / Claude / Gemini / DeepSeek 등 BYOK 지원 |
+| 화면 → AI Agent 전달 | 수동 가리기·저장 후 창 전환해 붙여넣기 | **자격 증명·이메일 오프라인 자동 가리기 + Claude, Cursor, 터미널로 원클릭 빠른 붙여넣기** |
 
 ## 설계 철학
 

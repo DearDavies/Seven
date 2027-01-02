@@ -5,7 +5,13 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>A native macOS menu bar utility for AI translation, screenshot annotation, clipboard management, and on-device OCR.</strong>
+  <strong>One free, open-source native macOS menu bar app (~3.3 MB DMG) for screenshots, screen recording, on-device OCR, clipboard shelf, and AI translation.</strong>
+</p>
+
+<p align="center">
+  <a href="https://appseven.top">Website</a> ·
+  <a href="https://github.com/crismakes/Seven/releases/latest">Download Latest Release</a> ·
+  <a href="https://github.com/crismakes/Seven/issues">Report Bug / Request Feature</a>
 </p>
 
 <p align="center">
@@ -17,13 +23,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">Download Latest Release</a></h3>
-
-<p align="center">Signed &amp; Notarized by Apple · Auto-updates built in · Open source (MIT)</p>
-
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
+
+### One lightweight Swift app instead of 4–5 menu bar tools
+
+| Everyday workflow | Common Mac tools | Seven (Free · MIT) |
+| --- | --- | --- |
+| Screenshots, scrolling capture &amp; MP4/GIF recording | CleanShot X / Shottr / Snipaste / Kap / Xnip | Built in — 60fps scrolling capture, non-destructive annotations, annotate while recording |
+| Clipboard history &amp; screen-edge shelf | Paste / Maccy / PastePal / Yoink / Dropover | Built in — local-only clipboard history + Standard &amp; Clothesline edge shelf |
+| Offline OCR | TextSniper / OwlOCR / TRex / NormCap | Built in — on-device Apple Vision OCR with multi-column layout |
+| Cross-app &amp; in-place image translation | DeepL / PopClip / Mate Translate / Easydict / Pot | Built in — no API key needed (Apple, Google, Youdao & offline dictionary), plus BYOK OpenAI, Claude, Gemini, DeepSeek |
+| Screen → AI Agent handoff | Manual blur, save, and switch windows | **Offline auto-redaction of credentials/emails + 1-click Quick Paste to Claude, Cursor, or Terminal** |
 
 ## Philosophy
 

@@ -5,7 +5,13 @@
 <h1 align="center">Seven</h1>
 
 <p align="center">
-  <strong>原生 macOS 菜单栏效率工具，集 AI 翻译、截图标注、剪贴板管理与本机 OCR 于一身。</strong>
+  <strong>一个免费开源的原生 macOS 菜单栏工具（安装包仅 ~3.3 MB），集截图、录屏、离线 OCR、剪贴板暂存架与 AI 翻译于一身。</strong>
+</p>
+
+<p align="center">
+  <a href="https://appseven.top">官方网站</a> ·
+  <a href="https://github.com/crismakes/Seven/releases/latest">下载最新版本</a> ·
+  <a href="https://github.com/crismakes/Seven/issues">反馈问题 / 提建议</a>
 </p>
 
 <p align="center">
@@ -17,13 +23,19 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" /></a>
 </p>
 
-<h3 align="center"><a href="https://github.com/crismakes/Seven/releases/latest">下载最新版本</a></h3>
-
-<p align="center">Apple 签名公证 · 支持应用内自动更新 · MIT 开源</p>
-
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a>
 </p>
+
+### 一个轻量原生应用，替代 4–5 个菜单栏工具
+
+| 日常场景 | 常见同类 Mac 工具 | Seven（免费 · MIT 开源） |
+| --- | --- | --- |
+| 截图、滚动长截图与录屏 | CleanShot X / iShot / Snipaste / Shottr / PixPin / Xnip | 内置 —— 60fps 滚动长截图、无损标注、录中标注并导出 MP4 / GIF |
+| 剪贴板历史与边缘暂存架 | Paste / PasteNow / Maccy / EcoPaste / Yoink / Dropover | 内置 —— 仅存本机的剪贴板历史 + 标准卡片 / 晾衣架式边缘暂存架 |
+| 本机离线 OCR | TextSniper / OwlOCR / TRex / NormCap | 内置 —— 基于 Apple Vision 离线识字，自动多栏排版与二维码识别 |
+| 划词、截图与原图翻译 | Bob / Easydict / Pot / DeepL / 欧路词典 / PopClip | 内置 —— 免 API Key 开箱即用（Apple / Google / 有道与离线词典），也支持自带 Key 接 OpenAI / Claude / Gemini / DeepSeek |
+| 屏幕内容 → AI Agent | 手动打码、保存再切窗口粘贴 | **本机离线自动打码敏感凭据/邮箱 + 工具栏一键 Quick Paste 贴进 Claude / Cursor / 终端** |
 
 ## 设计理念
 
