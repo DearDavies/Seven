@@ -266,6 +266,43 @@ final class HotKeyAndSelectionTests: XCTestCase {
         manager.stop()
     }
 
+    /// The alert runs inside a main-actor task, as one opened from asynchronous work does.
+    @MainActor
+    func testShortcutPressedWhileAnAlertIsOpenIsIgnoredInsteadOfRunningAfterward() async throws {
+        _ = NSApplication.shared
+        let suite = "SevenTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(isolatedDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let rare = KeyboardShortcut(keyCode: UInt32(kVK_F17),
+                                    carbonModifiers: UInt32(controlKey | optionKey | shiftKey), keyLabel: "F17")
+        let manager = HotKeyManager(defaults: defaults, storageKey: "test.modal", defaultShortcut: rare, identifierID: 93)
+        let app = AppDelegate()
+        var fired = 0
+        manager.onHotKey = { fired += 1 }
+        manager.canFire = { [weak manager] in manager.map(app.canRunShortcut) ?? false }
+        manager.start()
+        defer { manager.stop() }
+        func press() throws {
+            var event: EventRef?
+            XCTAssertEqual(CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &event), noErr)
+            var identifier = EventHotKeyID(signature: 0, id: 93)
+            SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              MemoryLayout<EventHotKeyID>.size, &identifier)
+            XCTAssertEqual(SendEventToEventTarget(event, GetEventDispatcherTarget()), noErr)
+        }
+        let alert = NSAlert()
+        alert.messageText = "test"
+        let during = Timer(timeInterval: 0.1, repeats: false) { _ in MainActor.assumeIsolated { try? press() } }
+        let close = Timer(timeInterval: 0.4, repeats: false) { _ in MainActor.assumeIsolated { NSApp.abortModal() } }
+        for timer in [during, close] { RunLoop.main.add(timer, forMode: .modalPanel) }
+        _ = alert.runModal()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(fired, 0)
+        try press()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(fired, 1)
+    }
+
     func testRecordingIgnoresSevenSyntheticKeystrokes() throws {
         let source = try XCTUnwrap(CGEventSource(stateID: .hidSystemState))
         let synthetic = try XCTUnwrap(CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: true))

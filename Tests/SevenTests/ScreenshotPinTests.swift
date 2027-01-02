@@ -290,6 +290,85 @@ final class ScreenshotPinTests: XCTestCase {
         let original=image();board.clearContents();board.writeObjects([original]);board.setString("应优先使用图片",forType:.string)
         XCTAssertEqual(try ScreenshotClipboardPin.image(from:board).size,original.size)
     }
+    @MainActor func testPinningFromAnEmptyClipboardDoesNothing() {
+        _ = NSApplication.shared
+        let board = pasteboard(); defer { board.releaseGlobally() }
+        for text in [nil, " \n "] {
+            board.clearContents()
+            if let text { board.setString(text, forType: .string) }
+            var alerts = 0
+            AppDelegate().pinFromClipboard(board) { _ in alerts += 1; return .OK }
+            XCTAssertEqual(alerts, 0)
+        }
+    }
+
+    @MainActor func testClipboardPinFailureOpensAboveTheCaptureOverlay() throws {
+        _ = NSApplication.shared
+        let board = pasteboard(); defer { board.releaseGlobally() }
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        board.writeObjects([missing as NSURL])
+        let screen = try XCTUnwrap(NSScreen.main).frame
+        let delegate = AppDelegate()
+        for level in [ScreenshotPresentation.overlayLevel, .screenSaver] {
+            let overlay = ScreenshotEditorOverlayPanel(contentRect: screen, styleMask: [.borderless, .nonactivatingPanel],
+                                                       backing: .buffered, defer: false)
+            overlay.isReleasedWhenClosed = false
+            overlay.level = level
+            overlay.orderFrontRegardless()
+            defer { overlay.close() }
+            overlay.makeKey()
+            // Opens the real alert: runModal changes the level of the window it is given.
+            var alertLevel: NSWindow.Level?
+            let inspect = Timer(timeInterval: 0.1, repeats: false) { _ in
+                MainActor.assumeIsolated { alertLevel = NSApp.modalWindow?.level; NSApp.abortModal() }
+            }
+            RunLoop.main.add(inspect, forMode: .modalPanel)
+            delegate.pinFromClipboard(board)
+            inspect.invalidate()
+            XCTAssertGreaterThan(try XCTUnwrap(alertLevel), level)
+            XCTAssertTrue(overlay.isKeyWindow)
+        }
+    }
+
+    @MainActor func testFileChooserOpensAboveALargePin() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main).frame
+        let pin = ScreenshotPinWindowController(image: NSImage(size: screen.size), preferences: .init())
+        defer { pin.close() }
+        ScreenshotAuxiliaryWindows.show(pin, activateApplication: false)
+        let pinLevel = try XCTUnwrap(pin.window?.level)
+        // Opens the real panels: runModal changes the level of the window it is given.
+        for panel in [NSOpenPanel(), NSSavePanel()] {
+            var level: NSWindow.Level?
+            let inspect = Timer(timeInterval: 0.3, repeats: false) { _ in
+                MainActor.assumeIsolated { level = NSApp.modalWindow?.level; NSApp.abortModal() }
+            }
+            RunLoop.main.add(inspect, forMode: .modalPanel)
+            _ = AppAlert.runModal(panel)
+            inspect.invalidate()
+            XCTAssertGreaterThan(try XCTUnwrap(level), pinLevel)
+        }
+    }
+
+    @MainActor func testSavePanelThatDoesNotBlockTheAppStillHoldsBackShortcuts() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main).frame
+        let pin = ScreenshotPinWindowController(image: NSImage(size: screen.size), preferences: .init())
+        defer { pin.close() }
+        ScreenshotAuxiliaryWindows.show(pin, activateApplication: false)
+        let app = AppDelegate()
+        let shortcuts = [app.hotKeyManager, app.replacementHotKeyManager, app.closeAllPinsHotKeyManager]
+        XCTAssertEqual(shortcuts.map(app.canRunShortcut), [true, true, true])
+        let panel = ScreenshotSaving.makePanel(parent: nil, format: .png)
+        panel.begin { _ in }
+        XCTAssertNil(NSApp.modalWindow)
+        XCTAssertGreaterThan(panel.level, try XCTUnwrap(pin.window?.level))
+        XCTAssertEqual(shortcuts.map(app.canRunShortcut), [false, false, false])
+        panel.cancel(nil)
+        for _ in 0..<100 where panel.isVisible { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        XCTAssertEqual(shortcuts.map(app.canRunShortcut), [true, true, true])
+    }
+
     @MainActor func testToggleAndCloseAllPinsLeaveOtherAuxiliaryWindowsAlone() throws {
         _ = NSApplication.shared
         let a=ScreenshotPinWindowController(image:image(),preferences:.init()),b=ScreenshotPinWindowController(image:image(),preferences:.init())

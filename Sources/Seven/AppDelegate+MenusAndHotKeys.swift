@@ -128,6 +128,12 @@ extension AppDelegate {
         ocrShortcuts.file.onHotKey = { [weak self] in self?.openLocalImageOCR() }
         ocrShortcuts.openWindow.onHotKey = { [weak self] in self?.openOCRWindow() }
         for mode in OCRMode.allCases {ocrShortcuts.manager(mode).onHotKey={ [weak self] in self?.startOCR(mode)}}
+        for (manager, _) in shortcutConflictNames {
+            manager.canFire = { [weak self, weak manager] in
+                guard let self, let manager else { return false }
+                return self.canRunShortcut(manager)
+            }
+        }
         updateShortcutConflictNames()
         hotKeyManager.start()
         screenshotHotKeyManager.start()
@@ -140,6 +146,24 @@ extension AppDelegate {
         ocrShortcuts.managers.forEach{$0.start()}; imageEntryShortcuts.managers.forEach{$0.start()}
         installDoubleTapPermissionObservers()
         installPanelKeyboardMonitor()
+    }
+
+    /// A shortcut must not open a window the user can neither see nor reach.
+    func canRunShortcut(_ manager: HotKeyManager) -> Bool {
+        // Not every file panel is modal, and a shortcut could close the window or capture waiting for its answer.
+        if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0 is NSSavePanel && $0.isVisible }) {
+            // A recording keeps running behind an alert or file panel, so it can still be stopped.
+            return manager === imageEntryShortcuts.record && screenRecording?.phase.isRecordingActive == true
+        }
+        guard isCaptureOverlayOpen else { return true }
+        // These open no window beneath the overlay, or check for it themselves.
+        let allowed = [pinVisibilityHotKeyManager, closeAllPinsHotKeyManager,
+                       imageEntryShortcuts.record, screenshotShelfPreferences.shortcut]
+        return allowed.contains { $0 === manager }
+    }
+
+    private var isCaptureOverlayOpen: Bool {
+        frozenScreenshotCapture.isCapturing || screenshotEditors.contains { $0.window?.isVisible == true }
     }
 
     private func installDoubleTapPermissionObservers() {

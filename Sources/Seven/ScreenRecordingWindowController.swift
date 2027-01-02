@@ -927,6 +927,12 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         startTask?.cancel()
         startTask = Task { @MainActor [weak self] in
             guard let self, !self.cleanedUp else { return }
+            // Stopped before the engine ran, so there is nothing to record.
+            guard self.phase != .finishing else {
+                self.isEngineStarting = false
+                self.startTask = nil
+                return
+            }
             do {
                 try await newEngine.start(configuration: config)
                 guard !self.cleanedUp, self.engine === newEngine, !Task.isCancelled else {
@@ -1175,6 +1181,9 @@ final class ScreenRecordingWindowController: NSWindowController, NSWindowDelegat
         guard phase.isRecordingActive, !cleanedUp, let activeEngine = engine else { return }
         dismissConfirmCard(resumeIfNeeded: false)
         let pendingStart = startTask
+        // The task below may have to wait until an open alert closes; nothing after this moment belongs in the recording.
+        // An engine still starting may already be writing frames.
+        if NSApp.modalWindow != nil { activeEngine.pause() }
         activeAnnotationTool = nil
         phase = .finishing
         stopElapsedTimer()

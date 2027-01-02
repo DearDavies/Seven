@@ -14,8 +14,7 @@ extension AppDelegate {
         chooser.allowedContentTypes = ImageImport.supportedTypes
         chooser.canChooseDirectories = false; chooser.allowsMultipleSelection = false
         chooser.message = forOCR ? L10n.text("chooseAnImageForTextRecognition") : L10n.text("chooseAnImageToEdit")
-        NSApp.activate(ignoringOtherApps: true)
-        guard chooser.runModal() == .OK, let url = chooser.url else { return }
+        guard AppAlert.runModal(chooser) == .OK, let url = chooser.url else { return }
         openImageFiles([url], forOCR: forOCR)
     }
     @objc func openClipboardImage() { openClipboard(forOCR: false) }
@@ -43,8 +42,7 @@ extension AppDelegate {
         presentScreenshotEditor(editor)
     }
     private func showImageImportError(_ error: ImageImportError) {
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert(); alert.messageText = L10n.text("couldNotOpenImage"); alert.informativeText = error.localizedDescription
-        alert.runModal()
+        AppAlert.runModal(alert)
     }
 }

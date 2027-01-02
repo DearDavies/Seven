@@ -66,6 +66,7 @@ enum ScreenRecordingDelivery {
         panel.nameFieldStringValue = filename
         panel.allowedContentTypes = [artifact.format == .gif ? .gif : .mpeg4Movie]
         panel.level = NSWindow.Level(rawValue: (presentingWindow?.level.rawValue ?? 0) + 2)
+        AppAlert.raiseAboveOwnOverlays(panel)
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             MainActor.assumeIsolated {

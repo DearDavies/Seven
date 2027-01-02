@@ -224,11 +224,15 @@ extension AppDelegate {
         }
         ScreenshotAuxiliaryWindows.show(controller)
     }
-    @objc func pinFromClipboard() {
-        do { showScreenshotPin(try ScreenshotClipboardPin.image(from: .general)) }
+    func pinFromClipboard(
+        _ pasteboard: NSPasteboard = .general,
+        presentAlert: @MainActor (NSAlert) -> NSApplication.ModalResponse = { AppAlert.runModal($0) }
+    ) {
+        do { showScreenshotPin(try ScreenshotClipboardPin.image(from: pasteboard)) }
+        catch ScreenshotClipboardPinError.empty { /* Nothing to pin, so the shortcut does nothing. */ }
         catch {
             let alert = NSAlert(); alert.messageText = L10n.text("couldNotPinFromClipboard"); alert.informativeText = error.localizedDescription
-            AppAlert.runModal(alert)
+            _ = presentAlert(alert)
         }
     }
     func showScreenshotPin(_ image: NSImage, placement: CGRect? = nil) {
