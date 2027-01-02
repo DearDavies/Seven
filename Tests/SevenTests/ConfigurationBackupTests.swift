@@ -1050,4 +1050,33 @@ final class ConfigurationBackupTests: XCTestCase {
         }
         for file in files { XCTAssertEqual(try Data(contentsOf: file), sentinel) }
     }
+
+    func testExportUnmigratedLegacyServicesMatchesMigrationWithoutWritingV2() throws {
+        let source = try Fixture()
+        defer { source.cleanup() }
+        let store = SettingsStore(defaults: source.defaults)
+        store.ecdictEnabled = true
+        store.youdaoEnabled = true
+        store.googleEnabled = false
+        store.configured = true
+        store.customServiceEnabled = true
+        store.configuration = ServiceConfiguration(
+            name: "Legacy Custom",
+            endpoint: "https://api.deepseek.com/chat/completions",
+            model: "deepseek-chat",
+            timeoutSeconds: 45,
+            apiStyle: .openAICompatible
+        )
+        XCTAssertFalse(store.hasServiceInstancesData)
+
+        let exported = try source.makeService().buildExportEnvelope(includeAPIKeys: false)
+        // Read-only export must not write serviceInstances.v2 as a side effect.
+        XCTAssertFalse(store.hasServiceInstancesData)
+
+        let migrated = store.migrateServiceInstances()
+        XCTAssertTrue(store.hasServiceInstancesData)
+        XCTAssertEqual(exported.payload.translationServices, migrated)
+        XCTAssertEqual(exported.payload.translationServices.first?.provider, .dictionary)
+        XCTAssertTrue(exported.payload.translationServices.contains { $0.id == .compatible && $0.name == "Legacy Custom" })
+    }
 }
