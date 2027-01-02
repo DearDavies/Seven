@@ -1,12 +1,11 @@
 import Foundation
 
 extension SettingsStore {
-    /// Migrates only the service list and non-secret configuration without accessing credentials.
-    /// Once a v2 list exists (including an explicit user-cleared []), never re-add services from legacy settings.
-    func migrateServiceInstances() -> [ServiceInstance] {
+    /// Resolves the effective service list without writing to UserDefaults so read-only callers stay side-effect free.
+    func resolvedServiceInstances() -> [ServiceInstance] {
         if hasServiceInstancesData {
             var ids = Set<TranslationProviderID>()
-            let repaired = (serviceInstances ?? []).compactMap { item -> ServiceInstance? in
+            return (serviceInstances ?? []).compactMap { item -> ServiceInstance? in
                 var item = item
                 if item.provider.isBuiltIn, let id = item.provider.builtInID, item.id != id {
                     var replacement = ServiceInstance(provider: item.provider, id: id, name: item.name, enabled: item.enabled)
@@ -16,8 +15,6 @@ extension SettingsStore {
                 guard ids.insert(item.id).inserted else { return nil }
                 return item
             }
-            serviceInstances = repaired
-            return repaired
         }
         let hasLegacyPreferences = hasLegacyServicePreferences
         let dictionary = ServiceInstance(provider: .dictionary, enabled: ecdictEnabled)
@@ -40,7 +37,14 @@ extension SettingsStore {
             }
             instances.append(instance)
         }
-        serviceInstances = instances
         return instances
+    }
+
+    /// Migrates only the service list and non-secret configuration without accessing credentials.
+    /// Once a v2 list exists (including an explicit user-cleared []), never re-add services from legacy settings.
+    func migrateServiceInstances() -> [ServiceInstance] {
+        let resolved = resolvedServiceInstances()
+        serviceInstances = resolved
+        return resolved
     }
 }

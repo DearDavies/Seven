@@ -1061,5 +1061,8 @@
 "configBackup.error.relaunch" = "No se pudo reiniciar automáticamente. Cierra Seven y vuelve a abrirlo.";
 "configBackup.error.readFailed" = "No se pudo leer el archivo de configuración seleccionado. Comprueba los permisos.";
 "configBackup.error.writeFailed" = "No se pudo escribir el archivo de configuración. Comprueba los permisos y el espacio disponible.";
+"configBackup.error.stateChangedOrBusy" = "La configuración local cambió o hay otra importación en curso. Vuelve a elegir el archivo para intentarlo de nuevo.";
+"configBackup.error.pendingSnapshotCorrupted" = "El archivo de recuperación de una importación anterior está dañado: %1$@. Elimínalo para volver a importar.";
+"configBackup.error.pendingSnapshotUnsupportedVersion" = "El archivo de recuperación de una importación anterior (v%lld) es más reciente que esta versión de Seven. Actualiza Seven antes de importar.";
 "configBackup.error.commitRolledBack" = "No se pudo guardar la configuración importada. Se restauró automáticamente tu configuración anterior.";
-"configBackup.error.rollbackIncomplete" = "No se pudo guardar la configuración importada y la reversión automática no se completó. Comprueba los permisos del directorio de datos.";
+"configBackup.error.rollbackIncomplete" = "Error al importar y la reversión automática no se completó. Comprueba el espacio disponible y reinicia Seven; al reiniciar se restaurará la configuración anterior y se perderán los cambios hechos antes de reiniciar.";

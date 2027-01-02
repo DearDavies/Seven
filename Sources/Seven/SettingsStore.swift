@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 protocol CredentialStoring: Sendable {
     func read(account: String) throws -> String
@@ -14,49 +13,6 @@ extension CredentialStoring {
     }
 }
 
-struct KeychainStore: CredentialStoring {
-    let service = "com.crissun.seven.api-key"
-    private func base(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
-    }
-
-    func read(account: String) throws -> String {
-        var query = base(account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return "" }
-        guard status == errSecSuccess, let data = result as? Data,
-              let value = String(data: data, encoding: .utf8) else { throw keychainError(status) }
-        return value
-    }
-
-    func save(_ value: String, account: String) throws {
-        let query = base(account)
-        if value.isEmpty {
-            let status = SecItemDelete(query as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else { throw keychainError(status) }
-            return
-        }
-        let attributes = [kSecValueData as String: Data(value.utf8)]
-        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = query
-            item[kSecValueData as String] = Data(value.utf8)
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            status = SecItemAdd(item as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw keychainError(status) }
-    }
-
-    private func keychainError(_ status: OSStatus) -> TranslationError {
-        .configuration(.verbatim("无法读写钥匙串（\(status)）。请解锁钥匙串并允许 Seven 访问后重试。"))
-    }
-}
-
 enum CredentialStoreFactory {
     static func make() -> CredentialStoring {
         FileCredentialStore()
@@ -65,11 +21,13 @@ enum CredentialStoreFactory {
 
 final class SettingsStore {
     static let menuBarIconVisibilityKey = "showsMenuBarIcon.v1"
+    static let serviceInstancesKey = "serviceInstances.v2"
+    static func serviceCardModeKey(_ rawID: String) -> String { "serviceCardMode.\(rawID).v1" }
     private let defaults: UserDefaults
     private let configurationKey = "serviceConfiguration.v1"
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    var hasServiceInstancesData: Bool { defaults.object(forKey: "serviceInstances.v2") != nil }
+    var hasServiceInstancesData: Bool { defaults.object(forKey: Self.serviceInstancesKey) != nil }
     var hasLegacyServicePreferences: Bool {
         [configurationKey, "configured", "appleTranslationEnabled", "ecdictEnabled",
          "youdaoEnabled", "googleEnabled", "customServiceEnabled"]
@@ -78,7 +36,7 @@ final class SettingsStore {
 
     var serviceInstances: [ServiceInstance]? {
         get {
-            guard let data = defaults.data(forKey: "serviceInstances.v2") else { return nil }
+            guard let data = defaults.data(forKey: Self.serviceInstancesKey) else { return nil }
             guard let items = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return [] }
             return items.compactMap { item in
                 guard JSONSerialization.isValidJSONObject(item), let encoded = try? JSONSerialization.data(withJSONObject: item) else { return nil }
@@ -86,7 +44,7 @@ final class SettingsStore {
             }
         }
         set {
-            if let newValue, let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: "serviceInstances.v2") }
+            if let newValue, let data = try? JSONEncoder().encode(newValue) { defaults.set(data, forKey: Self.serviceInstancesKey) }
         }
     }
     var configuration: ServiceConfiguration {
@@ -176,11 +134,11 @@ final class SettingsStore {
         defaults.set(expanded, forKey: "serviceExpanded.\(provider.rawValue).v1")
     }
     func hasSavedServiceCardMode(_ provider: TranslationProviderID) -> Bool {
-        guard let raw = defaults.string(forKey: "serviceCardMode.\(provider.rawValue).v1") else { return false }
+        guard let raw = defaults.string(forKey: Self.serviceCardModeKey(provider.rawValue)) else { return false }
         return ServiceCardMode(rawValue: raw) != nil
     }
     func serviceCardMode(_ provider: TranslationProviderID) -> ServiceCardMode {
-        if let raw = defaults.string(forKey: "serviceCardMode.\(provider.rawValue).v1"),
+        if let raw = defaults.string(forKey: Self.serviceCardModeKey(provider.rawValue)),
            let mode = ServiceCardMode(rawValue: raw) {
             return mode
         }
@@ -192,10 +150,10 @@ final class SettingsStore {
         return .normal
     }
     func setServiceCardMode(_ mode: ServiceCardMode, provider: TranslationProviderID) {
-        defaults.set(mode.rawValue, forKey: "serviceCardMode.\(provider.rawValue).v1")
+        defaults.set(mode.rawValue, forKey: Self.serviceCardModeKey(provider.rawValue))
     }
     func removeServiceCardMode(_ provider: TranslationProviderID) {
-        defaults.removeObject(forKey: "serviceCardMode.\(provider.rawValue).v1")
+        defaults.removeObject(forKey: Self.serviceCardModeKey(provider.rawValue))
     }
     var inputReplacementService: TranslationProviderID? {
         get {

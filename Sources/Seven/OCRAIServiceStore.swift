@@ -62,13 +62,15 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         timeoutSeconds = service.timeoutSeconds
     }
 
+    var credentialSlot: String { "ocr-" + id.uuidString }
+
     var configuration: ServiceConfiguration {
         let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         var config = ServiceConfiguration(name: name,
             endpoint: ServiceEndpoint.requestAddress(base: baseAddress, style: apiStyle, model: model),
             model: model, timeoutSeconds: timeoutSeconds, apiStyle: apiStyle)
         config.reasoningProvider = provider
-        config.instanceID = "ocr-" + id.uuidString
+        config.instanceID = credentialSlot
         return config
     }
 
@@ -85,7 +87,7 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         credentials: FileCredentialStore(directory: FileCredentialStore().directory.appending(path: "OCR")))
     static let storageKey = "ocr.ai.services.v1"
 
-    private struct Library: Codable {
+    struct Library: Codable {
         var services: [OCRAIServiceDefinition] = []
     }
     @Published private var library: Library
@@ -101,7 +103,7 @@ struct OCRAIServiceDefinition: Codable, Equatable, Identifiable {
         library = Self.loadLibrary(from: defaults)
     }
 
-    private static func loadLibrary(from defaults: UserDefaults) -> Library {
+    static func loadLibrary(from defaults: UserDefaults) -> Library {
         defaults.data(forKey: storageKey)
             .flatMap { try? JSONDecoder().decode(Library.self, from: $0) } ?? Library()
     }

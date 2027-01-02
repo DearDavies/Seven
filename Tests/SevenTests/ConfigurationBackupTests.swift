@@ -72,6 +72,54 @@ final class ConfigurationBackupTests: XCTestCase {
         XCTAssertTrue(overlap.isEmpty, "Machine-local keys must never enter allowlist: \(overlap)")
     }
 
+    func testAllVersionedPreferenceKeysAreClassifiedInRegistry() throws {
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/Seven", isDirectory: true)
+        let files = try FileManager.default.subpathsOfDirectory(atPath: sources.path)
+            .filter { $0.hasSuffix(".swift") && !$0.hasPrefix("Configuration") }
+            .sorted()
+            .map { sources.appendingPathComponent($0) }
+        let literalPattern = try NSRegularExpression(pattern: #""([A-Za-z][A-Za-z0-9._]*\.v\d+)""#)
+        let keyShapePattern = try NSRegularExpression(pattern: #"^[A-Za-z][A-Za-z0-9._]*\.v\d+$"#)
+
+        var sourceVersionedKeys = Set<String>()
+        for file in files {
+            let layers = try SwiftSourceLayers(file)
+            let stripped = String(utf16CodeUnits: zip(layers.source.utf16, layers.comments.utf16).map { sourceUnit, commentUnit in
+                commentUnit == 0x20 || commentUnit == 0x0A ? sourceUnit : 0x20
+            }, count: layers.source.utf16.count)
+            let nsText = stripped as NSString
+            for match in literalPattern.matches(in: stripped, range: NSRange(location: 0, length: nsText.length)) {
+                sourceVersionedKeys.insert(nsText.substring(with: match.range(at: 1)))
+            }
+        }
+        XCTAssertGreaterThan(sourceVersionedKeys.count, 100, "Versioned key scanner found too few keys")
+
+        let descriptorKeys = Set(ConfigurationSettingRegistry.descriptors.map(\.key))
+        let excludedKeys = ConfigurationSettingRegistry.excludedMachineLocalKeys
+        let separatelyHandled: Set<String> = [
+            SettingsStore.serviceInstancesKey,
+            OCRAIServiceStore.storageKey
+        ]
+        let classified = descriptorKeys.union(excludedKeys).union(separatelyHandled)
+        let unclassified = sourceVersionedKeys.subtracting(classified).sorted()
+        XCTAssertTrue(
+            unclassified.isEmpty,
+            "Classify every versioned preference key in ConfigurationSettingRegistry (descriptors or excludedMachineLocalKeys): \(unclassified)"
+        )
+
+        let interpolatedSpeechKeys = Set(SpeechEngineID.allCases.flatMap { engine in
+            ["speech.\(engine.rawValue).englishAccent.v1", "speech.\(engine.rawValue).rate.v1"]
+        })
+        let registryVersionedKeys = descriptorKeys.union(excludedKeys).filter { key in
+            !interpolatedSpeechKeys.contains(key)
+                && keyShapePattern.firstMatch(in: key, range: NSRange(location: 0, length: (key as NSString).length)) != nil
+        }
+        let stale = registryVersionedKeys.subtracting(sourceVersionedKeys).sorted()
+        XCTAssertTrue(stale.isEmpty, "Registry references versioned keys not found in Sources/Seven: \(stale)")
+    }
+
     func testExportExcludesMachineLocalKeysAndAPIKeysByDefault() throws {
         let source = try Fixture()
         defer { source.cleanup() }
@@ -602,7 +650,7 @@ final class ConfigurationBackupTests: XCTestCase {
             XCTAssertTrue(FileManager.default.fileExists(atPath: other.pendingSnapshotURL.fileSystemPath))
             XCTAssertEqual(target.defaults.string(forKey: "primaryLanguage"), "en")
             XCTAssertThrowsError(try other.applyImport(parallelPlan)) { error in
-                XCTAssertEqual(error as? ConfigurationBackupError, .writeFailed)
+                XCTAssertEqual(error as? ConfigurationBackupError, .localStateChangedOrBusy)
             }
             checkedConcurrency = true
         })
@@ -647,7 +695,9 @@ final class ConfigurationBackupTests: XCTestCase {
         let plan = try prepare(.init(translationServices: [incoming]), using: service)
         XCTAssertEqual(plan.preview.skippedUnsafeServices, 0)
         try target.translationCredentials.save("now-configured", account: local.configuration.credentialAccount)
-        XCTAssertThrowsError(try service.applyImport(plan))
+        XCTAssertThrowsError(try service.applyImport(plan)) { error in
+            XCTAssertEqual(error as? ConfigurationBackupError, .localStateChangedOrBusy)
+        }
         XCTAssertEqual(SettingsStore(defaults: target.defaults).serviceInstances, [local])
         XCTAssertFalse(FileManager.default.fileExists(atPath: service.pendingSnapshotURL.fileSystemPath))
     }
@@ -885,10 +935,10 @@ final class ConfigurationBackupTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: pending, withDestinationURL: other)
 
         XCTAssertThrowsError(try service.recoverInterruptedImport()) { error in
-            XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRollbackIncomplete)
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotCorrupted(pending.fileSystemPath))
         }
         XCTAssertThrowsError(try service.applyImport(prepare(.init(settings: ["primaryLanguage": .string("ja")]), using: service))) { error in
-            XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRollbackIncomplete)
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotCorrupted(pending.fileSystemPath))
         }
         XCTAssertEqual(try Data(contentsOf: other), otherData)
         XCTAssertEqual(target.defaults.string(forKey: "primaryLanguage"), "en")
@@ -896,17 +946,29 @@ final class ConfigurationBackupTests: XCTestCase {
         XCTAssertEqual(lstat(pending.fileSystemPath, &linkStat), 0)
         XCTAssertEqual(linkStat.st_mode & S_IFMT, S_IFLNK)
 
-        // Corrupted regular pending snapshot also blocks without deleting itself.
+        // Corrupted regular pending snapshot reports its path without deleting itself.
         try FileManager.default.removeItem(at: pending)
         let broken = Data("not-valid-json".utf8)
         try broken.write(to: pending)
         XCTAssertThrowsError(try service.recoverInterruptedImport()) { error in
-            XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRollbackIncomplete)
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotCorrupted(pending.fileSystemPath))
         }
         XCTAssertThrowsError(try service.applyImport(prepare(.init(settings: ["primaryLanguage": .string("ja")]), using: service))) { error in
-            XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRollbackIncomplete)
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotCorrupted(pending.fileSystemPath))
         }
         XCTAssertEqual(try Data(contentsOf: pending), broken)
+        XCTAssertEqual(target.defaults.string(forKey: "primaryLanguage"), "en")
+
+        // A pending snapshot from a newer Seven version asks to update instead of suggesting deletion.
+        let futureSnapshot = Data("{\"version\":99}".utf8)
+        try futureSnapshot.write(to: pending)
+        XCTAssertThrowsError(try service.recoverInterruptedImport()) { error in
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotUnsupportedVersion(99))
+        }
+        XCTAssertThrowsError(try service.applyImport(prepare(.init(settings: ["primaryLanguage": .string("ja")]), using: service))) { error in
+            XCTAssertEqual(error as? ConfigurationBackupError, .pendingSnapshotUnsupportedVersion(99))
+        }
+        XCTAssertEqual(try Data(contentsOf: pending), futureSnapshot)
         XCTAssertEqual(target.defaults.string(forKey: "primaryLanguage"), "en")
     }
 
@@ -1049,5 +1111,34 @@ final class ConfigurationBackupTests: XCTestCase {
             XCTAssertEqual(error as? ConfigurationBackupError, .commitFailedAndRolledBack)
         }
         for file in files { XCTAssertEqual(try Data(contentsOf: file), sentinel) }
+    }
+
+    func testExportUnmigratedLegacyServicesMatchesMigrationWithoutWritingV2() throws {
+        let source = try Fixture()
+        defer { source.cleanup() }
+        let store = SettingsStore(defaults: source.defaults)
+        store.ecdictEnabled = true
+        store.youdaoEnabled = true
+        store.googleEnabled = false
+        store.configured = true
+        store.customServiceEnabled = true
+        store.configuration = ServiceConfiguration(
+            name: "Legacy Custom",
+            endpoint: "https://api.deepseek.com/chat/completions",
+            model: "deepseek-chat",
+            timeoutSeconds: 45,
+            apiStyle: .openAICompatible
+        )
+        XCTAssertFalse(store.hasServiceInstancesData)
+
+        let exported = try source.makeService().buildExportEnvelope(includeAPIKeys: false)
+        // Read-only export must not write serviceInstances.v2 as a side effect.
+        XCTAssertFalse(store.hasServiceInstancesData)
+
+        let migrated = store.migrateServiceInstances()
+        XCTAssertTrue(store.hasServiceInstancesData)
+        XCTAssertEqual(exported.payload.translationServices, migrated)
+        XCTAssertEqual(exported.payload.translationServices.first?.provider, .dictionary)
+        XCTAssertTrue(exported.payload.translationServices.contains { $0.id == .compatible && $0.name == "Legacy Custom" })
     }
 }

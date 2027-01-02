@@ -1061,5 +1061,8 @@
 "configBackup.error.relaunch" = "Automatic restart failed. Please quit and reopen Seven.";
 "configBackup.error.readFailed" = "Unable to read the selected configuration file. Check file permissions.";
 "configBackup.error.writeFailed" = "Unable to write the configuration file. Check save permissions and available disk space.";
+"configBackup.error.stateChangedOrBusy" = "Local settings changed or another import is in progress. Choose the file again to retry.";
+"configBackup.error.pendingSnapshotCorrupted" = "The recovery file left by a previous import is damaged: %1$@. Delete it to import again.";
+"configBackup.error.pendingSnapshotUnsupportedVersion" = "The recovery file left by a previous import (v%lld) is newer than this copy of Seven. Update Seven before importing.";
 "configBackup.error.commitRolledBack" = "Failed to save the imported configuration. Your previous configuration has been automatically restored.";
-"configBackup.error.rollbackIncomplete" = "Failed to save the imported configuration and automatic rollback did not fully complete. Check app data directory permissions.";
+"configBackup.error.rollbackIncomplete" = "Import failed and automatic rollback did not complete. Check available disk space and restart Seven; your previous configuration will be restored on restart, and changes made before restarting will be lost.";

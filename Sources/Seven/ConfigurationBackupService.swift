@@ -4,10 +4,6 @@ import Foundation
 /// Coordinates allowlisted configuration export, preview, merge-import, temporary pre-import snapshotting, and automatic rollback.
 @MainActor
 final class ConfigurationBackupService {
-    private struct OCRLibraryDocument: Codable {
-        var services: [OCRAIServiceDefinition] = []
-    }
-
     private enum DirectoryLockResult<Value> {
         case acquired(Value)
         case missingDirectory
@@ -118,8 +114,7 @@ final class ConfigurationBackupService {
 
             var ocrKeys: [String: String] = [:]
             for service in ocrServices {
-                let slot = "ocr-" + service.id.uuidString
-                if let value = ocrAll[slot], !value.isEmpty {
+                if let value = ocrAll[service.credentialSlot], !value.isEmpty {
                     ocrKeys[service.id.uuidString] = value
                 }
             }
@@ -321,10 +316,10 @@ final class ConfigurationBackupService {
                 skippedUnsafeServices += 1
                 continue
             }
-            let slot = normalized.id.uuidString
+            let idKey = normalized.id.uuidString
             let index = mergedOCRServices.firstIndex(where: { $0.id == normalized.id })
             guard !acceptedOCRIDs.contains(normalized.id),
-                  canMerge(existingKey: existingOCRCreds["ocr-" + slot], incomingKey: incomingCreds?.ocr[slot],
+                  canMerge(existingKey: existingOCRCreds[normalized.credentialSlot], incomingKey: incomingCreds?.ocr[idKey],
                            local: index.map { mergedOCRServices[$0].configuration },
                            incoming: normalized.configuration) else {
                 skippedUnsafeServices += 1
@@ -360,11 +355,10 @@ final class ConfigurationBackupService {
 
             var nextOCR = existingOCRCreds
             for service in mergedOCRServices {
-                let slot = "ocr-" + service.id.uuidString
                 if acceptedOCRIDs.contains(service.id), let candidate = usableKey(incomingCreds.ocr[service.id.uuidString]) {
-                    nextOCR[slot] = candidate
+                    nextOCR[service.credentialSlot] = candidate
                     apiKeysToWrite += 1
-                } else if let existing = existingOCRCreds[slot], !existing.isEmpty {
+                } else if let existing = existingOCRCreds[service.credentialSlot], !existing.isEmpty {
                     apiKeysPreservedLocally += 1
                 }
             }
@@ -420,7 +414,7 @@ final class ConfigurationBackupService {
                   prepared.mergedOCRServices == previewed.mergedOCRServices,
                   prepared.mergedTranslationCredentials == previewed.mergedTranslationCredentials,
                   prepared.mergedOCRCredentials == previewed.mergedOCRCredentials
-            else { throw ConfigurationBackupError.readFailed }
+            else { throw ConfigurationBackupError.localStateChangedOrBusy }
             let extraCardModeIDs = Set(prepared.resolvedServiceCardModes.keys)
                 .union(prepared.mergedTranslationServices.map(\.id.rawValue))
             let snapshot = try captureSnapshot(extraCardModeIDs: extraCardModeIDs)
@@ -438,11 +432,11 @@ final class ConfigurationBackupService {
                 // Persist merged service lists and card modes.
                 let settingsStore = SettingsStore(defaults: defaults)
                 let encodedTranslation = try JSONEncoder().encode(prepared.mergedTranslationServices)
-                defaults.set(encodedTranslation, forKey: "serviceInstances.v2")
+                defaults.set(encodedTranslation, forKey: SettingsStore.serviceInstancesKey)
                 for (rawID, mode) in prepared.resolvedServiceCardModes {
                     settingsStore.setServiceCardMode(mode, provider: TranslationProviderID(rawValue: rawID))
                 }
-                let encodedOCR = try JSONEncoder().encode(OCRLibraryDocument(services: prepared.mergedOCRServices))
+                let encodedOCR = try JSONEncoder().encode(OCRAIServiceStore.Library(services: prepared.mergedOCRServices))
                 defaults.set(encodedOCR, forKey: OCRAIServiceStore.storageKey)
 
                 for key in prepared.defaultSettings {
@@ -459,7 +453,7 @@ final class ConfigurationBackupService {
 
                 try onAfterDefaultsWrite?()
                 // Post-write verification for critical stores, then remove the temporary rollback snapshot.
-                guard defaults.data(forKey: "serviceInstances.v2") == encodedTranslation,
+                guard defaults.data(forKey: SettingsStore.serviceInstancesKey) == encodedTranslation,
                       defaults.data(forKey: OCRAIServiceStore.storageKey) == encodedOCR,
                       unlink(staged.fileSystemPath) == 0 else {
                     throw ConfigurationBackupError.writeFailed
@@ -482,7 +476,9 @@ final class ConfigurationBackupService {
         }) {
         case .acquired:
             break
-        case .missingDirectory, .busy:
+        case .busy:
+            throw ConfigurationBackupError.localStateChangedOrBusy
+        case .missingDirectory:
             throw ConfigurationBackupError.writeFailed
         }
     }
@@ -526,7 +522,7 @@ final class ConfigurationBackupService {
         let cardModeIDs = extraCardModeIDs.union((existingServices ?? []).map(\.id.rawValue))
         var cardModes: [String: String?] = [:]
         for rawID in cardModeIDs {
-            cardModes[rawID] = .some(defaults.string(forKey: "serviceCardMode.\(rawID).v1"))
+            cardModes[rawID] = .some(defaults.string(forKey: SettingsStore.serviceCardModeKey(rawID)))
         }
 
         let hadOCRServicesData = defaults.object(forKey: OCRAIServiceStore.storageKey) != nil
@@ -551,13 +547,13 @@ final class ConfigurationBackupService {
 
         if snapshot.hadServiceInstancesData, let services = snapshot.translationServices {
             let encoded = try JSONEncoder().encode(services)
-            defaults.set(encoded, forKey: "serviceInstances.v2")
+            defaults.set(encoded, forKey: SettingsStore.serviceInstancesKey)
         } else {
-            defaults.removeObject(forKey: "serviceInstances.v2")
+            defaults.removeObject(forKey: SettingsStore.serviceInstancesKey)
         }
 
         for (rawID, rawMode) in snapshot.translationCardModes {
-            let key = "serviceCardMode.\(rawID).v1"
+            let key = SettingsStore.serviceCardModeKey(rawID)
             if let rawMode {
                 defaults.set(rawMode, forKey: key)
             } else {
@@ -566,7 +562,7 @@ final class ConfigurationBackupService {
         }
 
         if snapshot.hadOCRServicesData, let ocrServices = snapshot.ocrServices {
-            let encoded = try JSONEncoder().encode(OCRLibraryDocument(services: ocrServices))
+            let encoded = try JSONEncoder().encode(OCRAIServiceStore.Library(services: ocrServices))
             defaults.set(encoded, forKey: OCRAIServiceStore.storageKey)
         } else {
             defaults.removeObject(forKey: OCRAIServiceStore.storageKey)
@@ -668,7 +664,10 @@ final class ConfigurationBackupService {
             if errno == ENOENT { return false }
             throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
         }
-        guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid() else {
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw ConfigurationBackupError.pendingSnapshotCorrupted(pending.fileSystemPath)
+        }
+        guard info.st_uid == getuid() else {
             throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
         }
         let snapshot = try readSnapshot(at: pending)
@@ -685,6 +684,10 @@ final class ConfigurationBackupService {
     }
 
     private func readSnapshot(at url: URL) throws -> ConfigurationRestoreSnapshot {
+        struct SnapshotVersionProbe: Decodable {
+            let version: Int?
+        }
+
         let descriptor = open(url.fileSystemPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         if descriptor < 0 {
             throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
@@ -692,9 +695,13 @@ final class ConfigurationBackupService {
         defer { close(descriptor) }
 
         var info = stat()
-        guard fstat(descriptor, &info) == 0,
-              info.st_mode & S_IFMT == S_IFREG,
-              info.st_uid == getuid() else {
+        guard fstat(descriptor, &info) == 0 else {
+            throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
+        }
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw ConfigurationBackupError.pendingSnapshotCorrupted(url.fileSystemPath)
+        }
+        guard info.st_uid == getuid() else {
             throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
         }
 
@@ -710,9 +717,15 @@ final class ConfigurationBackupService {
             data.append(contentsOf: buffer.prefix(count))
         }
 
-        guard let snapshot = try? makeDecoder().decode(ConfigurationRestoreSnapshot.self, from: data),
+        let decoder = makeDecoder()
+        if let probe = try? decoder.decode(SnapshotVersionProbe.self, from: data),
+           let version = probe.version,
+           version > ConfigurationRestoreSnapshot.currentVersion {
+            throw ConfigurationBackupError.pendingSnapshotUnsupportedVersion(version)
+        }
+        guard let snapshot = try? decoder.decode(ConfigurationRestoreSnapshot.self, from: data),
               (1...ConfigurationRestoreSnapshot.currentVersion).contains(snapshot.version) else {
-            throw ConfigurationBackupError.commitFailedAndRollbackIncomplete
+            throw ConfigurationBackupError.pendingSnapshotCorrupted(url.fileSystemPath)
         }
         return snapshot
     }
@@ -720,23 +733,11 @@ final class ConfigurationBackupService {
     // MARK: - Helpers
 
     private func currentTranslationServices(using settingsStore: SettingsStore) -> [ServiceInstance] {
-        if let stored = settingsStore.serviceInstances {
-            return stored
-        }
-        return [
-            ServiceInstance(provider: .apple, enabled: settingsStore.appleTranslationEnabled),
-            ServiceInstance(provider: .youdao, enabled: !settingsStore.hasLegacyServicePreferences || settingsStore.youdaoEnabled),
-            ServiceInstance(provider: .google, enabled: !settingsStore.hasLegacyServicePreferences || settingsStore.googleEnabled),
-            ServiceInstance(provider: .dictionary, enabled: settingsStore.ecdictEnabled)
-        ]
+        settingsStore.resolvedServiceInstances()
     }
 
     private func currentOCRServices() -> [OCRAIServiceDefinition] {
-        guard let data = defaults.data(forKey: OCRAIServiceStore.storageKey),
-              let library = try? JSONDecoder().decode(OCRLibraryDocument.self, from: data) else {
-            return []
-        }
-        return library.services
+        OCRAIServiceStore.loadLibrary(from: defaults).services
     }
 
     private func hasExistingFolder(forKey key: String) -> Bool {
