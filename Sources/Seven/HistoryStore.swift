@@ -12,6 +12,11 @@ final class HistoryStore: ObservableObject {
     private static let enabledKey = "historyEnabled"
     static let retentionKey = "historyRetention"
 
+    static func storedRetention(in defaults: UserDefaults?) -> HistoryRetention {
+        (defaults?.object(forKey: retentionKey) as? Int)
+            .flatMap(HistoryRetention.init(rawValue:)) ?? .fiveHundred
+    }
+
     @Published private(set) var revision = 0
     @Published private(set) var isBrowsing = false
     @Published var isEnabled: Bool {
@@ -41,8 +46,7 @@ final class HistoryStore: ObservableObject {
         let resolveLogger = { logger() ?? (fileURL == nil ? FileDiagnosticLogger.shared : NoopDiagnosticLogger()) }
         self.defaults = defaults
         self.isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
-        self.retention = (defaults.object(forKey: Self.retentionKey) as? Int)
-            .flatMap(HistoryRetention.init(rawValue:)) ?? .fiveHundred
+        self.retention = Self.storedRetention(in: defaults)
         historyArchive = HistoryArchive(
             collection: .history, fileURL: url, logger: resolveLogger,
             readData: readData, idleSnapshotLifetime: idleSnapshotLifetime

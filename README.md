@@ -113,6 +113,7 @@ As AI grows more capable, many heavy, complex features are no longer needed. Sev
 - **On-device OCR and smart layout** — Apple Vision recognizes text offline, no internet needed. Select text directly on the original image, get multi-column layouts sorted automatically, and send the result to translation in one click. Silent OCR copies straight to the clipboard, QR codes are recognized, and images can come from Finder, drag and drop, or the clipboard.
 - **Optional AI vision OCR** — When on-device results fall short, connect a vision model to recognize again. The current image is sent to the chosen service only when you switch to an AI source or run recognition again.
 - **Themes and other preferences** — Choose separate built-in themes for Light and Dark, and pick one of four menu bar icons or hide it. Set your own shortcuts, translation and OCR service order, screenshot toolbar buttons, and menu bar commands, in any of six interface languages.
+- **Configuration import and export** — Back up or migrate settings, shortcuts, and translation and OCR service configurations as a JSON file, optionally including API keys.
 
 <table>
   <tr>

@@ -113,6 +113,7 @@ En una era en la que la IA es cada vez más capaz, muchas funciones pesadas y co
 - **OCR local y formato inteligente** — Apple Vision reconoce texto sin conexión. Selecciona texto directamente sobre la imagen original, ordena las columnas automáticamente y envía el resultado a traducir con un clic. El OCR silencioso copia directo al portapapeles, reconoce códigos QR e importa imágenes desde Finder, arrastrándolas o desde el portapapeles.
 - **OCR visual con IA (opcional)** — Si el resultado local no basta, conecta un modelo de visión para reconocer de nuevo; la imagen actual solo se envía al servicio elegido cuando cambias a una fuente de IA o vuelves a reconocer.
 - **Temas y otras preferencias** — Elige temas integrados distintos para el modo claro y el oscuro, y uno de cuatro iconos de la barra de menús, o ocúltalo. Define tus atajos, el orden de los servicios de traducción y OCR, los botones de la barra de captura y los comandos del menú, en cualquiera de seis idiomas de interfaz.
+- **Importar y exportar configuración** — Haz copias de seguridad o migra ajustes, atajos y servicios de traducción y OCR en un archivo JSON, con la opción de incluir las claves de API.
 
 <table>
   <tr>

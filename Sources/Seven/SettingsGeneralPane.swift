@@ -50,6 +50,7 @@ extension SettingsView {
                     explanation: L10n.text("contentFontSizeDescription")
                 )
             }
+            SettingsConfigurationBackupSection(model: model, refreshDrafts: refreshImportedServiceDrafts)
             SettingsGroup(L10n.text("permissions")) {
                 SettingsPermissionRow(title: L10n.text("accessibility"), granted: accessibilityTrusted) {
                     PermissionGuide.shared.authorize(.accessibility)

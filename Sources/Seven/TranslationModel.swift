@@ -165,6 +165,24 @@ final class TranslationModel: ObservableObject {
         self.youdaoShowsExamples = settings.youdaoShowsExamples
         self.inputMaximumHeight = settings.inputMaximumHeight
         self.maximumWindowHeightRatio = settings.maximumWindowHeightRatio
+        loadServicePreferences()
+    }
+
+    func reloadImportedServices() {
+        let instances = settings.migrateServiceInstances()
+        if instances != serviceInstances {
+            // Import must not submit the current text to any newly enabled provider.
+            cancel()
+            clearConfigurationTestResult()
+            let unchanged = Set(instances.filter { instance($0.id) == $0 }.map(\.id))
+            serviceResults.removeAll { !unchanged.contains($0.id) }
+            serviceInstances = instances
+            serviceListDidChange(requestAddedServices: false)
+        }
+        loadServicePreferences()
+    }
+
+    private func loadServicePreferences() {
         var modes: [TranslationProviderID: ServiceCardMode] = [:]
         for item in serviceInstances {
             let mode = settings.serviceCardMode(item.id)

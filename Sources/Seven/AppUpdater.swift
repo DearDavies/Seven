@@ -116,7 +116,12 @@ final class AppUpdater: ObservableObject {
     private let defaults: UserDefaults
     private var backend: (any AppUpdateBackend)?
     private static let legacyAutomaticKey = "updates.automatic.v1"
-    private static let automaticDownloadsKey = "updates.automaticDownloads.v1"
+    static let automaticDownloadsKey = "updates.automaticDownloads.v1"
+
+    static func storedAutomaticDownloads(in defaults: UserDefaults?) -> Bool {
+        (defaults?.object(forKey: automaticDownloadsKey) as? Bool)
+            ?? (defaults?.object(forKey: legacyAutomaticKey) as? Bool) ?? false
+    }
 
     @Published private(set) var availability: AppUpdateConfiguration.Availability
     @Published private(set) var canCheckForUpdates = false
@@ -137,11 +142,11 @@ final class AppUpdater: ObservableObject {
         self.defaults = defaults
         availability = configuration.availability
         releaseNotesURL = configuration.releaseNotesURL
-        let legacyAutomatic = defaults.object(forKey: Self.legacyAutomaticKey) as? Bool
-        let storedDownloads = defaults.object(forKey: Self.automaticDownloadsKey) as? Bool
-        automaticDownloadsEnabled = storedDownloads ?? legacyAutomatic ?? false
-        if storedDownloads == nil, let legacyAutomatic {
-            defaults.set(legacyAutomatic, forKey: Self.automaticDownloadsKey)
+        let downloads = Self.storedAutomaticDownloads(in: defaults)
+        automaticDownloadsEnabled = downloads
+        if defaults.object(forKey: Self.automaticDownloadsKey) as? Bool == nil,
+           defaults.object(forKey: Self.legacyAutomaticKey) is Bool {
+            defaults.set(downloads, forKey: Self.automaticDownloadsKey)
         }
 
         guard configuration.availability == .supported else { return }

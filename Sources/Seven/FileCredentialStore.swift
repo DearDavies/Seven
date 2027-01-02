@@ -14,8 +14,13 @@ enum FileCredentialError: LocalizableIssue {
     }
 }
 
+protocol CredentialSnapshotStoring: CredentialStoring {
+    func readAllEntries() throws -> [String: String]
+    func replaceAllEntries(_ entries: [String: String]) throws
+}
+
 /// Stores plaintext credentials only in a dedicated file with atomic replacement and cross-process file locking; excluded from settings, history, and diagnostic exports.
-struct FileCredentialStore: CredentialStoring {
+struct FileCredentialStore: CredentialSnapshotStoring {
     struct Document: Codable {
         var version = 1
         var keys: [String: String] = [:]
@@ -50,6 +55,14 @@ struct FileCredentialStore: CredentialStoring {
         }
         try transaction(write: true) { document in
             if value.isEmpty { document.keys.removeValue(forKey: id) } else { document.keys[id] = value }
+        }
+    }
+    func readAllEntries() throws -> [String: String] {
+        try transaction { document in document.keys }
+    }
+    func replaceAllEntries(_ entries: [String: String]) throws {
+        try transaction(write: true) { document in
+            document.keys = entries.filter { !$0.key.isEmpty && !$0.value.isEmpty }
         }
     }
     private func transaction<T>(write: Bool = false, _ action: (inout Document) throws -> T) throws -> T {
