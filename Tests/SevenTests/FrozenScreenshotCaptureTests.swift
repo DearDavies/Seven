@@ -124,6 +124,53 @@ final class FrozenScreenshotCaptureTests: XCTestCase {
         XCTAssertTrue(app.screenshotShelfPanel?.isVisible == true)
     }
 
+    func testShortcutsDuringACaptureNeverOpenAWindowBeneathIt() async throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let screen = try XCTUnwrap(NSScreen.main)
+        let capture = FrozenCaptureFixture()
+        capture.frames = [FrozenScreenshotFrame(screenFrame: screen.frame, image: try image(width: Int(screen.frame.width), height: Int(screen.frame.height)))]
+        let coordinator = FrozenScreenshotCaptureCoordinator(capture: capture, hasPermission: { true },
+            defaults: try XCTUnwrap(isolatedDefaults()), windowCandidatesProvider: { [] }, hasAccessibilityPermission: { false })
+        let app = AppDelegate(frozenScreenshotCapture: coordinator)
+        app.screenshotShelfPreferences = ScreenshotShelfPreferences(store: ScreenshotShelfStore(directory: root),
+                                                                     defaults: try XCTUnwrap(isolatedDefaults()))
+        let blocked = [app.historyHotKeyManager, app.clipboardPinHotKeyManager]
+        var pins: [NSWindow] { NSApp.windows.filter { $0.isVisible && $0.windowController is ScreenshotPinWindowController } }
+        defer { coordinator.cancel(); app.screenshotEditors.forEach { $0.close() }; ScreenshotAuxiliaryWindows.closeAllPins() }
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [true, true])
+
+        app.captureScreenshot()
+        await waitForSelectionPanel()
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false])
+
+        let panel = try XCTUnwrap(NSApp.windows.first { $0.isVisible && ($0 as? ScreenshotEditorOverlayPanel)?.frozenSelectionView != nil })
+        let view = try XCTUnwrap((panel as? ScreenshotEditorOverlayPanel)?.frozenSelectionView)
+        for (type, point) in [(NSEvent.EventType.leftMouseDown, CGPoint(x: 200, y: 200)),
+                              (.leftMouseDragged, CGPoint(x: 500, y: 400)), (.leftMouseUp, CGPoint(x: 500, y: 400))] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 1,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            switch type {
+            case .leftMouseDown: view.mouseDown(with: event)
+            case .leftMouseDragged: view.mouseDragged(with: event)
+            default: view.mouseUp(with: event)
+            }
+        }
+        for _ in 0..<100 where app.screenshotEditors.isEmpty { await Task.yield() }
+        let editor = try XCTUnwrap(app.screenshotEditors.first)
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false])
+
+        editor.onPin?(NSImage(cgImage: capture.frames[0].image, size: CGSize(width: 300, height: 200)), nil)
+        editor.close()
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [true, true])
+
+        let pinned = try XCTUnwrap(pins.last?.windowController as? ScreenshotPinWindowController)
+        pinned.onAnnotate?(pinned.currentImage)
+        XCTAssertTrue(app.screenshotEditors.last?.window?.isVisible == true)
+        XCTAssertEqual(blocked.map(app.canRunShortcut), [false, false], "编辑钉图时同样不响应")
+    }
+
     func testEdgeWatcherLeavesThePointerAloneDuringCaptureAndReturnsAfterward() async throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)

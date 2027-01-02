@@ -257,6 +257,42 @@ final class ScreenRecordingTests: XCTestCase {
         XCTAssertFalse(engine.running)
     }
 
+    @MainActor
+    func testOnlyTheShortcutThatStopsARecordingWorksWhileAnAlertIsOpen() async throws {
+        _ = NSApplication.shared
+        let dir = try ScreenRecordingTemporaryStore.makeSessionDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let rect = CGRect(x: 100, y: 100, width: 320, height: 180)
+        let clip = ScreenRecordingClip(fileURL: dir.appending(path: "raw.mp4"), workspaceDirectory: dir,
+                                       pixelSize: rect.size, seconds: 1, hasAudio: false, targetFormat: .mp4,
+                                       captureRect: rect, screenFrame: rect)
+        let engine = ClipEngine(clip)
+        let controller = ScreenRecordingWindowController(rect: rect, makeEngine: { engine }, onFinished: { _ in true })
+        defer { controller.cancelAndClose() }
+        let app = AppDelegate()
+        app.screenRecording = controller
+        func allowedDuringAlert() -> [Bool] {
+            var allowed: [Bool] = []
+            let alert = NSAlert()
+            alert.messageText = "test"
+            let inspect = Timer(timeInterval: 0.1, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    allowed = [app.imageEntryShortcuts.record, app.regionCaptureHotKeyManager].map(app.canRunShortcut)
+                    NSApp.abortModal()
+                }
+            }
+            RunLoop.main.add(inspect, forMode: .modalPanel)
+            _ = alert.runModal()
+            return allowed
+        }
+        XCTAssertEqual(allowedDuringAlert(), [false, false], "录制尚未开始")
+        controller.handleGlobalShortcut()
+        for _ in 0..<200 where !controller.phase.isRecordingActive { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(controller.phase.isRecordingActive)
+        XCTAssertEqual(allowedDuringAlert(), [true, false])
+        XCTAssertTrue(app.canRunShortcut(app.historyHotKeyManager), "录制不影响其他快捷键")
+    }
+
     func testTemporaryStoreStagesIndependentCopyAndCleansOnlyStaleFolders() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "SevenTests-RecTemp-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

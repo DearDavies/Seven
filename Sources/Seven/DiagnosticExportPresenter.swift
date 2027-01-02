@@ -30,8 +30,7 @@ enum DiagnosticExportPresenter {
             let panel = NSSavePanel()
             panel.nameFieldStringValue = baseName + ".zip"
             panel.allowedContentTypes = [.zip]
-            NSApp.activate(ignoringOtherApps: true)
-            guard panel.runModal() == .OK, let chosen = panel.url else { return }
+            guard AppAlert.runModal(panel) == .OK, let chosen = panel.url else { return }
             do {
                 try await write(contents, baseName: baseName, replacing: chosen)
                 NSWorkspace.shared.activateFileViewerSelecting([chosen])
