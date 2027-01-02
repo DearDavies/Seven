@@ -6,6 +6,20 @@
     <description>Seven for macOS (Intel) releases</description>
     <!-- Tools/release.sh adds the signed Intel enclosure for each split release. -->
     <item>
+      <title>Seven 0.26.0</title>
+      <link>https://github.com/crismakes/Seven/releases/tag/v0.26.0</link>
+      <pubDate>Sat, 02 Jan 2027 05:32:16 GMT</pubDate>
+      <sparkle:version>95</sparkle:version>
+      <sparkle:shortVersionString>0.26.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.26.0/Seven-0.26.0-x86_64.zip" sparkle:edSignature="Cs736+dHh/CbbYCij0tCE/Wz5i0GoQxswJqlp1eokQlRHurABc8i6UaqkLit2WU7rK4GHw9mFuK23/E7J9jIAw==" length="4752334" type="application/octet-stream" />
+      <sparkle:deltas>
+        <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.26.0/Seven-0.26.0-x86_64-from-94.delta" sparkle:edSignature="YjFgjB867HUChGWf4XDxmGm1df29s8WTCJ8qPMc05vVxy2fGCfCZpQGufOWFkVGX1kmKGbca42i3aUBIK3HCDA==" length="840242" type="application/octet-stream" sparkle:deltaFrom="94" sparkle:deltaFromSparkleExecutableSize="479392" sparkle:deltaFromSparkleLocales="es,ja,ko,zh_CN,zh_TW" />
+        <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.26.0/Seven-0.26.0-x86_64-from-93.delta" sparkle:edSignature="Ne4BqBW+/LDdGuON9Q2D9DHYihKRbLJPzZfreNB96NLd6/AhH0CUNvmYIM0BpYAIrurPvGJ8IDn/JUDioit9BA==" length="855138" type="application/octet-stream" sparkle:deltaFrom="93" sparkle:deltaFromSparkleExecutableSize="479392" sparkle:deltaFromSparkleLocales="es,ja,ko,zh_CN,zh_TW" />
+        <enclosure url="https://github.com/crismakes/Seven/releases/download/v0.26.0/Seven-0.26.0-x86_64-from-92.delta" sparkle:edSignature="h/pSW4AIORu8nYFhKRFiZNc7bGuSYfELCUWIHM/S1dQes73c3TAmjEwPKTRZQyFXd2XCTVT1gSoyIhv2BRP5BA==" length="907242" type="application/octet-stream" sparkle:deltaFrom="92" sparkle:deltaFromSparkleExecutableSize="479392" sparkle:deltaFromSparkleLocales="es,ja,ko,zh_CN,zh_TW" />
+      </sparkle:deltas>
+    </item>
+    <item>
       <title>Seven 0.25.1</title>
       <link>https://github.com/crismakes/Seven/releases/tag/v0.25.1</link>
       <pubDate>Thu, 31 Dec 2026 13:08:39 GMT</pubDate>
